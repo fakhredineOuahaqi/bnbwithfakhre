@@ -2,6 +2,15 @@ export type Language = 'fr' | 'en';
 export type Currency = 'MAD' | 'EUR' | 'USD' | 'GBP';
 export type Theme = 'light' | 'dark';
 
+export interface AuthUser {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  countryCode: string;
+  createdAt: string;
+}
+
 export type NavTab =
   | 'overview'
   | 'properties'

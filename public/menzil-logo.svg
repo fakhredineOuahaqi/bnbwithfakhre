@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="menzilCoral" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF385C" />
+      <stop offset="100%" stop-color="#D70466" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="url(#menzilCoral)" />
+  <path
+    d="M17 44V29.5C17 21.8 23.7 15.5 32 15.5C40.3 15.5 47 21.8 47 29.5V44"
+    stroke="#FFFFFF"
+    stroke-width="4.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M25.5 44V32.5C25.5 29.1 28.4 26.5 32 26.5C35.6 26.5 38.5 29.1 38.5 32.5V44"
+    stroke="#FFFFFF"
+    stroke-width="3.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="32" cy="36.5" r="2.75" fill="#FFFFFF" />
+</svg>

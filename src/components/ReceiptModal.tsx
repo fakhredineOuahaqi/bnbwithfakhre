@@ -155,7 +155,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                       <td>
                         {lang === 'fr' ? 'Total acquitté' : 'Total paid'}
                       </td>
-                      <td className="num" style={{ textAlign: 'right', color: '#0d7a67' }}>
+                      <td className="num" style={{ textAlign: 'right', color: '#ff385c' }}>
                         {formatMoney(payment.paidAmountMad, cur, lang)}
                       </td>
                     </tr>
@@ -226,7 +226,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                       </tr>
                       <tr className="total-row">
                         <td>{t.properties.totalMonthly}</td>
-                        <td className="num" style={{ textAlign: 'right', color: '#0d7a67' }}>
+                        <td className="num" style={{ textAlign: 'right', color: '#ff385c' }}>
                           {formatMoney(lease.baseRentMad + lease.syndicMad, cur, lang)}
                         </td>
                       </tr>

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import type { NavTab } from './types';
-import { AppProvider } from './context/AppContext';
+import type { AuthUser, NavTab } from './types';
+import { AppProvider, useApp } from './context/AppContext';
 import { Layout } from './components/Layout';
+import { LandingPage } from './components/LandingPage';
 import { OverviewPage } from './components/OverviewPage';
 import { PropertiesPage } from './components/PropertiesPage';
 import { TenantsPage } from './components/TenantsPage';
@@ -16,7 +17,10 @@ function getInitialOnboardingToken(): string | null {
 }
 
 const AppShell: React.FC = () => {
+  const { state, setLanguage } = useApp();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [onboardingToken, setOnboardingToken] = useState<string | null>(() =>
     getInitialOnboardingToken()
   );
@@ -37,6 +41,46 @@ const AppShell: React.FC = () => {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  // Check active PostgreSQL session on mount
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        return data?.user ?? null;
+      })
+      .then((user: AuthUser | null) => {
+        if (!cancelled) {
+          setAuthUser(user);
+          setAuthLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAuthUser(null);
+          setAuthLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+    } catch {
+      // Ignore network error on logout
+    }
+    setAuthUser(null);
+    setActiveTab('overview');
+  };
+
+  // Standalone tenant WhatsApp onboarding link bypasses landlord login
   if (onboardingToken) {
     return (
       <OnboardingPortal
@@ -55,8 +99,42 @@ const AppShell: React.FC = () => {
     );
   }
 
+  if (authLoading) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          background: '#f7f7f7',
+          color: '#717171',
+          fontSize: 14,
+          fontWeight: 600,
+        }}
+      >
+        Menzil...
+      </div>
+    );
+  }
+
+  // Unauthenticated visitors land on the pro Airbnb-themed Landing Page + Register/Login
+  if (!authUser) {
+    return (
+      <LandingPage
+        language={state.language}
+        onChangeLanguage={setLanguage}
+        onAuthenticated={(user) => setAuthUser(user)}
+      />
+    );
+  }
+
   return (
-    <Layout activeTab={activeTab} onSelectTab={setActiveTab}>
+    <Layout
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      authUser={authUser}
+      onLogout={handleLogout}
+    >
       {activeTab === 'overview' && (
         <OverviewPage
           onNavigate={setActiveTab}

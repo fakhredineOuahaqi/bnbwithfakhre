@@ -3,6 +3,7 @@ import {
   Building2,
   CreditCard,
   LayoutDashboard,
+  LogOut,
   Moon,
   RotateCcw,
   Sparkles,
@@ -10,21 +11,26 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
-import type { Currency, NavTab } from '../types';
+import type { AuthUser, Currency, NavTab } from '../types';
 import { useApp } from '../context/AppContext';
 import { getTranslations } from '../utils/i18n';
 import { AVAILABLE_MONTHS } from '../data/seedData';
 import { CURRENCY_META, formatMonthLabel } from '../utils/currency';
+import { MenzilLogo } from './MenzilLogo';
 
 interface LayoutProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  authUser: AuthUser;
+  onLogout: () => void;
   children: React.ReactNode;
 }
 
 export const Layout: React.FC<LayoutProps> = ({
   activeTab,
   onSelectTab,
+  authUser,
+  onLogout,
   children,
 }) => {
   const {
@@ -90,7 +96,8 @@ export const Layout: React.FC<LayoutProps> = ({
     },
   ];
 
-  const initials = state.landlord.name
+  const displayName = authUser.fullName || state.landlord.name;
+  const initials = displayName
     .split(' ')
     .map((s) => s[0])
     .join('')
@@ -101,11 +108,10 @@ export const Layout: React.FC<LayoutProps> = ({
     <div className="app-shell">
       {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Main navigation">
-        <div className="sidebar-brand">
-          <div className="brand-mark">M</div>
-          <div>
-            <div className="brand-title">Menzil</div>
-            <div className="brand-sub">{t.brandSubtitle}</div>
+        <div className="sidebar-brand" style={{ paddingBottom: 18 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <MenzilLogo size="md" />
+            <div className="brand-sub" style={{ paddingLeft: 2 }}>{t.brandSubtitle}</div>
           </div>
         </div>
 
@@ -136,10 +142,10 @@ export const Layout: React.FC<LayoutProps> = ({
             <div className="landlord-avatar">{initials}</div>
             <div style={{ minWidth: 0 }}>
               <div className="landlord-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {state.landlord.name}
+                {displayName}
               </div>
-              <div className="landlord-city">
-                {state.landlord.city} · {state.properties.length} {t.common.units}
+              <div className="landlord-city" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {authUser.email}
               </div>
             </div>
           </div>
@@ -154,6 +160,17 @@ export const Layout: React.FC<LayoutProps> = ({
             <RotateCcw size={13} />
             <span>{t.common.resetDemo}</span>
           </button>
+
+          <button
+            type="button"
+            id="btn-logout"
+            className="btn btn-danger-soft btn-sm"
+            style={{ justifyContent: 'flex-start', width: '100%' }}
+            onClick={onLogout}
+          >
+            <LogOut size={13} />
+            <span>{state.language === 'fr' ? 'Déconnexion' : 'Sign out'}</span>
+          </button>
         </div>
       </aside>
 
@@ -162,10 +179,7 @@ export const Layout: React.FC<LayoutProps> = ({
         <header className="topbar">
           <div className="topbar-left">
             <div className="mobile-brand">
-              <div className="brand-mark" style={{ width: 28, height: 28, fontSize: 13 }}>
-                M
-              </div>
-              <span>Menzil</span>
+              <MenzilLogo size="sm" />
             </div>
 
             <select
