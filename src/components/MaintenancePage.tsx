@@ -1,0 +1,592 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Edit3,
+  Phone,
+  Plus,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react';
+import type {
+  MaintenanceCategory,
+  MaintenancePriority,
+  MaintenanceStatus,
+  MaintenanceTicket,
+} from '../types';
+import { useApp } from '../context/AppContext';
+import { getTranslations } from '../utils/i18n';
+import { formatDate, formatMoney } from '../utils/currency';
+
+interface MaintenancePageProps {
+  preselectedPropertyId?: string | null;
+  onClearPreselectedProperty?: () => void;
+}
+
+const CATEGORIES: MaintenanceCategory[] = [
+  'plumbing',
+  'electrical',
+  'hvac',
+  'carpentry',
+  'painting',
+  'elevator',
+  'security',
+  'general',
+];
+
+const PRIORITIES: MaintenancePriority[] = ['urgent', 'high', 'medium', 'low'];
+const STATUSES: MaintenanceStatus[] = ['open', 'in_progress', 'resolved'];
+
+export const MaintenancePage: React.FC<MaintenancePageProps> = ({
+  preselectedPropertyId,
+  onClearPreselectedProperty,
+}) => {
+  const {
+    state,
+    addMaintenanceTicket,
+    updateMaintenanceTicket,
+    deleteMaintenanceTicket,
+  } = useApp();
+  const t = getTranslations(state.language);
+  const lang = state.language;
+  const cur = state.currency;
+
+  const [statusFilter, setStatusFilter] = useState<'all' | MaintenanceStatus>('all');
+  const [propertyFilter, setPropertyFilter] = useState('all');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<MaintenanceTicket | null>(null);
+
+  const [form, setForm] = useState({
+    propertyId: state.properties[0]?.id || '',
+    title: '',
+    description: '',
+    category: 'plumbing' as MaintenanceCategory,
+    priority: 'medium' as MaintenancePriority,
+    status: 'open' as MaintenanceStatus,
+    scheduledDate: new Date().toISOString().slice(0, 10),
+    technicianName: '',
+    technicianPhone: '+212 6 ',
+    costMad: 0,
+  });
+
+  useEffect(() => {
+    if (preselectedPropertyId) {
+      setEditing(null);
+      setForm((prev) => ({
+        ...prev,
+        propertyId: preselectedPropertyId,
+        title: '',
+        description: '',
+        costMad: 0,
+      }));
+      setModalOpen(true);
+      onClearPreselectedProperty?.();
+    }
+  }, [preselectedPropertyId, onClearPreselectedProperty]);
+
+  const filtered = useMemo(() => {
+    return state.maintenance.filter((m) => {
+      if (statusFilter !== 'all' && m.status !== statusFilter) return false;
+      if (propertyFilter !== 'all' && m.propertyId !== propertyFilter) return false;
+      return true;
+    });
+  }, [state.maintenance, statusFilter, propertyFilter]);
+
+  const totalCostMad = state.maintenance.reduce((s, m) => s + m.costMad, 0);
+  const openCount = state.maintenance.filter((m) => m.status !== 'resolved').length;
+  const urgentCount = state.maintenance.filter(
+    (m) => m.status !== 'resolved' && m.priority === 'urgent'
+  ).length;
+
+  const openNewModal = () => {
+    setEditing(null);
+    setForm({
+      propertyId: state.properties[0]?.id || '',
+      title: '',
+      description: '',
+      category: 'plumbing',
+      priority: 'medium',
+      status: 'open',
+      scheduledDate: new Date().toISOString().slice(0, 10),
+      technicianName: '',
+      technicianPhone: '+212 6 ',
+      costMad: 0,
+    });
+    setModalOpen(true);
+  };
+
+  const openEditModal = (ticket: MaintenanceTicket) => {
+    setEditing(ticket);
+    setForm({
+      propertyId: ticket.propertyId,
+      title: ticket.title,
+      description: ticket.description,
+      category: ticket.category,
+      priority: ticket.priority,
+      status: ticket.status,
+      scheduledDate: ticket.scheduledDate || ticket.reportedDate,
+      technicianName: ticket.technicianName || '',
+      technicianPhone: ticket.technicianPhone || '',
+      costMad: ticket.costMad,
+    });
+    setModalOpen(true);
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.propertyId) return;
+    const today = new Date().toISOString().slice(0, 10);
+    if (editing) {
+      updateMaintenanceTicket(editing.id, {
+        propertyId: form.propertyId,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        category: form.category,
+        priority: form.priority,
+        status: form.status,
+        scheduledDate: form.scheduledDate,
+        resolvedDate: form.status === 'resolved' ? today : undefined,
+        technicianName: form.technicianName.trim(),
+        technicianPhone: form.technicianPhone.trim(),
+        costMad: Number(form.costMad) || 0,
+      });
+    } else {
+      addMaintenanceTicket({
+        propertyId: form.propertyId,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        category: form.category,
+        priority: form.priority,
+        status: form.status,
+        reportedDate: today,
+        scheduledDate: form.scheduledDate,
+        resolvedDate: form.status === 'resolved' ? today : undefined,
+        technicianName: form.technicianName.trim(),
+        technicianPhone: form.technicianPhone.trim(),
+        costMad: Number(form.costMad) || 0,
+      });
+    }
+    setModalOpen(false);
+  };
+
+  const priorityClass = (p: MaintenancePriority) =>
+    p === 'urgent'
+      ? 'badge-danger'
+      : p === 'high'
+        ? 'badge-warning'
+        : p === 'medium'
+          ? 'badge-info'
+          : 'badge-neutral';
+
+  const statusClass = (s: MaintenanceStatus) =>
+    s === 'resolved'
+      ? 'badge-success'
+      : s === 'in_progress'
+        ? 'badge-warning'
+        : 'badge-info';
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1>{t.maintenance.title}</h1>
+          <p>{t.maintenance.subtitle}</p>
+        </div>
+        <div className="header-actions">
+          <button
+            id="btn-new-maintenance"
+            type="button"
+            className="btn btn-primary"
+            onClick={openNewModal}
+          >
+            <Plus size={15} />
+            <span>{t.maintenance.newTicket}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Maintenance KPIs */}
+      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span className="kpi-label">{t.maintenance.openTickets}</span>
+            <span className="kpi-icon info">
+              <Clock size={16} />
+            </span>
+          </div>
+          <div className="kpi-value num">{openCount}</div>
+          <div className="kpi-meta">
+            <span>
+              {state.maintenance.length} {lang === 'fr' ? 'au total' : 'total logged'}
+            </span>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span className="kpi-label">{t.maintenance.urgentCount}</span>
+            <span className="kpi-icon warning">
+              <AlertCircle size={16} />
+            </span>
+          </div>
+          <div className="kpi-value num" style={{ color: urgentCount > 0 ? 'var(--danger)' : 'var(--text-primary)' }}>
+            {urgentCount}
+          </div>
+          <div className="kpi-meta">
+            <span>{lang === 'fr' ? 'Action prioritaire requise' : 'Requires priority action'}</span>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-top">
+            <span className="kpi-label">{t.maintenance.totalCostMonth}</span>
+            <span className="kpi-icon accent">
+              <Wrench size={16} />
+            </span>
+          </div>
+          <div className="kpi-value num">
+            {formatMoney(totalCostMad, cur, lang)}
+          </div>
+          <div className="kpi-meta">
+            <span style={{ color: 'var(--accent)' }}>{t.maintenance.syncedNote}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="toolbar">
+        <div className="segmented">
+          <button
+            type="button"
+            className={statusFilter === 'all' ? 'active' : ''}
+            onClick={() => setStatusFilter('all')}
+          >
+            {t.common.all} ({state.maintenance.length})
+          </button>
+          {STATUSES.map((st) => (
+            <button
+              key={st}
+              type="button"
+              className={statusFilter === st ? 'active' : ''}
+              onClick={() => setStatusFilter(st)}
+            >
+              {t.maintenanceStatus[st]}
+            </button>
+          ))}
+        </div>
+
+        <select
+          className="control-select"
+          value={propertyFilter}
+          onChange={(e) => setPropertyFilter(e.target.value)}
+        >
+          <option value="all">{t.common.all} ({t.common.units})</option>
+          {state.properties.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Tickets List */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {filtered.length === 0 ? (
+          <div className="card card-pad" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 40 }}>
+            {t.common.noResults}
+          </div>
+        ) : (
+          filtered.map((ticket) => {
+            const prop = state.properties.find((p) => p.id === ticket.propertyId);
+            return (
+              <div key={ticket.id} className="card card-pad">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+                  <div style={{ flex: 1, minWidth: 260 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                      <span className={`badge ${priorityClass(ticket.priority)}`}>
+                        {t.maintenancePriority[ticket.priority]}
+                      </span>
+                      <span className={`badge ${statusClass(ticket.status)}`}>
+                        <span className="status-dot" />
+                        {t.maintenanceStatus[ticket.status]}
+                      </span>
+                      <span className="badge badge-neutral">
+                        {t.maintenanceCategory[ticket.category]}
+                      </span>
+                    </div>
+
+                    <h3 style={{ margin: '4px 0', fontSize: 15.5, fontWeight: 700 }}>
+                      {ticket.title}
+                    </h3>
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--accent)' }}>
+                      {prop?.name} · {prop?.city}
+                    </div>
+                    {ticket.description && (
+                      <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                        {ticket.description}
+                      </p>
+                    )}
+
+                    <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 12, fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      {ticket.technicianName && (
+                        <span>
+                          <strong>{t.maintenance.technician}:</strong> {ticket.technicianName}
+                        </span>
+                      )}
+                      {ticket.technicianPhone && (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Phone size={12} /> {ticket.technicianPhone}
+                        </span>
+                      )}
+                      <span>
+                        <strong>{t.maintenance.scheduledDate}:</strong>{' '}
+                        {formatDate(ticket.scheduledDate || ticket.reportedDate, lang)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        {lang === 'fr' ? 'Coût imputé' : 'Logged cost'}
+                      </div>
+                      <div className="num" style={{ fontSize: 18, fontWeight: 700 }}>
+                        {ticket.costMad > 0
+                          ? formatMoney(ticket.costMad, cur, lang)
+                          : lang === 'fr'
+                            ? 'Devis en attente'
+                            : 'Quote pending'}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {ticket.status === 'open' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            updateMaintenanceTicket(ticket.id, {
+                              status: 'in_progress',
+                            })
+                          }
+                        >
+                          {t.maintenance.markInProgress}
+                        </button>
+                      )}
+                      {ticket.status !== 'resolved' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() =>
+                            updateMaintenanceTicket(ticket.id, {
+                              status: 'resolved',
+                              resolvedDate: new Date().toISOString().slice(0, 10),
+                            })
+                          }
+                        >
+                          <CheckCircle2 size={13} />
+                          <span>{t.maintenance.markResolved}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 30, height: 30 }}
+                        onClick={() => openEditModal(ticket)}
+                        title={t.common.edit}
+                      >
+                        <Edit3 size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 30, height: 30 }}
+                        onClick={() => deleteMaintenanceTicket(ticket.id)}
+                        title={t.common.delete}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Add / Edit Ticket Modal */}
+      {modalOpen && (
+        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>{editing ? t.maintenance.editTicket : t.maintenance.newTicket}</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setModalOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSave}>
+              <div className="modal-body">
+                <div className="form-grid">
+                  <div className="form-field full">
+                    <label>{t.common.unit}</label>
+                    <select
+                      className="select"
+                      value={form.propertyId}
+                      onChange={(e) =>
+                        setForm({ ...form, propertyId: e.target.value })
+                      }
+                    >
+                      {state.properties.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.city})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-field full">
+                    <label>{t.maintenance.issueTitle}</label>
+                    <input
+                      className="input"
+                      required
+                      placeholder="Ex : Remplacement chauffe-eau salle de bain"
+                      value={form.title}
+                      onChange={(e) => setForm({ ...form, title: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label>{t.maintenance.category}</label>
+                    <select
+                      className="select"
+                      value={form.category}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          category: e.target.value as MaintenanceCategory,
+                        })
+                      }
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {t.maintenanceCategory[c]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label>{t.maintenance.priority}</label>
+                    <select
+                      className="select"
+                      value={form.priority}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          priority: e.target.value as MaintenancePriority,
+                        })
+                      }
+                    >
+                      {PRIORITIES.map((p) => (
+                        <option key={p} value={p}>
+                          {t.maintenancePriority[p]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label>{t.common.status}</label>
+                    <select
+                      className="select"
+                      value={form.status}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          status: e.target.value as MaintenanceStatus,
+                        })
+                      }
+                    >
+                      {STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {t.maintenanceStatus[s]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-field">
+                    <label>{t.maintenance.costMad}</label>
+                    <input
+                      type="number"
+                      className="input"
+                      min={0}
+                      value={form.costMad}
+                      onChange={(e) =>
+                        setForm({ ...form, costMad: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label>{t.maintenance.technician}</label>
+                    <input
+                      className="input"
+                      placeholder="Nom ou entreprise"
+                      value={form.technicianName}
+                      onChange={(e) =>
+                        setForm({ ...form, technicianName: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label>{t.maintenance.technicianPhone}</label>
+                    <input
+                      className="input"
+                      value={form.technicianPhone}
+                      onChange={(e) =>
+                        setForm({ ...form, technicianPhone: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="form-field full">
+                    <label>{t.maintenance.scheduledDate}</label>
+                    <input
+                      type="date"
+                      className="input"
+                      value={form.scheduledDate}
+                      onChange={(e) =>
+                        setForm({ ...form, scheduledDate: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="form-field full">
+                    <label>{t.maintenance.description}</label>
+                    <textarea
+                      className="textarea"
+                      value={form.description}
+                      onChange={(e) =>
+                        setForm({ ...form, description: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setModalOpen(false)}
+                >
+                  {t.common.cancel}
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  {t.common.save}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

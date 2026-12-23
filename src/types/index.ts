@@ -1,0 +1,196 @@
+export type Language = 'fr' | 'en';
+export type Currency = 'MAD' | 'EUR' | 'USD' | 'GBP';
+export type Theme = 'light' | 'dark';
+
+export type NavTab =
+  | 'overview'
+  | 'properties'
+  | 'tenants'
+  | 'financials'
+  | 'maintenance'
+  | 'assistant';
+
+export type PropertyType =
+  | 'apartment'
+  | 'villa'
+  | 'studio'
+  | 'office'
+  | 'commercial'
+  | 'warehouse';
+
+export type PropertyStatus = 'occupied' | 'vacant' | 'maintenance';
+
+export interface Property {
+  id: string;
+  name: string;
+  type: PropertyType;
+  status: PropertyStatus;
+  city: string;
+  neighborhood: string;
+  address: string;
+  surfaceSqm: number;
+  rooms?: number;
+  floor?: string;
+  baseRentMad: number; // Loyer hors charges
+  syndicMad: number; // Charges de syndic
+  depositMad: number; // Caution
+  amenities: string[];
+  notes: string;
+  imageUrl?: string;
+  estimatedValueMad?: number;
+}
+
+export type TenantType = 'individual' | 'company';
+export type IdDocType = 'cin' | 'passport' | 'rc';
+
+export interface Tenant {
+  id: string;
+  fullName: string;
+  type: TenantType;
+  email: string;
+  phone: string;
+  idType: IdDocType;
+  idNumber: string;
+  profession: string;
+  idDocumentDataUrl?: string;
+  idDocumentName?: string;
+  signatureDataUrl?: string;
+  onboardedViaLink?: boolean;
+  createdAt: string;
+}
+
+export type LeaseType = 'residential' | 'commercial';
+export type LeaseStatus = 'active' | 'pending_signature' | 'ended';
+
+export interface Lease {
+  id: string;
+  propertyId: string;
+  tenantId: string;
+  leaseType: LeaseType;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  baseRentMad: number;
+  syndicMad: number;
+  depositMad: number;
+  depositPaid: boolean;
+  dueDay: number;
+  status: LeaseStatus;
+  signedAt?: string;
+  signatureDataUrl?: string;
+}
+
+export type PaymentStatus = 'paid' | 'partial' | 'pending' | 'overdue';
+export type PaymentMethod = 'bank_transfer' | 'cash' | 'check' | 'card';
+
+export interface RentPayment {
+  id: string;
+  leaseId: string;
+  propertyId: string;
+  tenantId: string;
+  month: string; // YYYY-MM
+  expectedBaseMad: number;
+  expectedSyndicMad: number;
+  paidAmountMad: number;
+  status: PaymentStatus;
+  paymentMethod?: PaymentMethod;
+  paidDate?: string;
+  reference?: string;
+  receiptNumber?: string;
+}
+
+export type ExpenseCategory =
+  | 'syndic'
+  | 'insurance'
+  | 'tax'
+  | 'utilities'
+  | 'management'
+  | 'maintenance'
+  | 'other';
+
+export interface Expense {
+  id: string;
+  propertyId: string;
+  category: ExpenseCategory;
+  title: string;
+  amountMad: number;
+  date: string; // YYYY-MM-DD
+  month: string; // YYYY-MM
+  vendor?: string;
+  maintenanceTicketId?: string;
+  notes?: string;
+}
+
+export type MaintenancePriority = 'urgent' | 'high' | 'medium' | 'low';
+export type MaintenanceStatus = 'open' | 'in_progress' | 'resolved';
+export type MaintenanceCategory =
+  | 'plumbing'
+  | 'electrical'
+  | 'hvac'
+  | 'carpentry'
+  | 'painting'
+  | 'elevator'
+  | 'security'
+  | 'general';
+
+export interface MaintenanceTicket {
+  id: string;
+  propertyId: string;
+  title: string;
+  description: string;
+  category: MaintenanceCategory;
+  priority: MaintenancePriority;
+  status: MaintenanceStatus;
+  reportedDate: string;
+  scheduledDate?: string;
+  resolvedDate?: string;
+  technicianName?: string;
+  technicianPhone?: string;
+  costMad: number;
+}
+
+export interface OnboardingInvite {
+  token: string;
+  propertyId: string;
+  tenantName: string;
+  tenantPhone: string;
+  tenantEmail: string;
+  leaseType: LeaseType;
+  baseRentMad: number;
+  syndicMad: number;
+  depositMad: number;
+  startDate: string;
+  durationMonths: number;
+  status: 'pending' | 'completed';
+  createdAt: string;
+  completedAt?: string;
+  tenantId?: string;
+  leaseId?: string;
+}
+
+export interface LandlordProfile {
+  name: string;
+  company: string;
+  city: string;
+  address: string;
+  phone: string;
+  email: string;
+  ice: string;
+  rib: string;
+}
+
+export type ReminderTone = 'friendly' | 'professional' | 'firm';
+
+export interface AppState {
+  language: Language;
+  currency: Currency;
+  theme: Theme;
+  selectedMonth: string; // YYYY-MM
+  landlord: LandlordProfile;
+  properties: Property[];
+  tenants: Tenant[];
+  leases: Lease[];
+  payments: RentPayment[];
+  expenses: Expense[];
+  maintenance: MaintenanceTicket[];
+  onboardingInvites: OnboardingInvite[];
+}
