@@ -78,6 +78,7 @@ const AppShell: React.FC = () => {
     }
     setAuthUser(null);
     setActiveTab('overview');
+    window.scrollTo({ top: 0 });
   };
 
   // Standalone tenant WhatsApp onboarding link bypasses landlord login
@@ -123,7 +124,10 @@ const AppShell: React.FC = () => {
       <LandingPage
         language={state.language}
         onChangeLanguage={setLanguage}
-        onAuthenticated={(user) => setAuthUser(user)}
+        onAuthenticated={(user) => {
+          setAuthUser(user);
+          window.scrollTo({ top: 0 });
+        }}
       />
     );
   }

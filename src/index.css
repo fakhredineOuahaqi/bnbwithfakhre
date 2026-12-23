@@ -1599,6 +1599,7 @@ a {
   z-index: 50;
   padding: 16px 24px;
   pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 100%);
 }
 
 .pill-navbar {
