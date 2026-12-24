@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
-  CheckCircle2,
   Download,
   Eraser,
   FileSignature,
@@ -15,11 +14,16 @@ import {
 import type { ClientContract, Currency, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
+import {
+  LegalContractDocument,
+  type PlatformLegalInfo,
+} from './LegalContractDocument';
 
 interface ClientContractsTabProps {
   language: Language;
   currency: Currency;
   contracts: ClientContract[];
+  platform?: PlatformLegalInfo;
   onUpdated: (contract: ClientContract) => void;
   onNotify: (kind: 'ok' | 'err', text: string) => void;
 }
@@ -36,10 +40,19 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   language,
   currency,
   contracts,
+  platform,
   onUpdated,
   onNotify,
 }) => {
   const fr = language === 'fr';
+  const legalPlatform: PlatformLegalInfo = platform ?? {
+    company: 'Menzil',
+    city: 'Marrakech',
+    address: '',
+    phone: '',
+    email: '',
+    ice: '',
+  };
   const [active, setActive] = useState<ClientContract | null>(null);
   const [idType, setIdType] = useState<'cin' | 'passport' | 'rc'>('cin');
   const [idNumber, setIdNumber] = useState('');
@@ -365,19 +378,28 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
         <div className="auth-modal-backdrop" onClick={() => setActive(null)}>
           <div
             className="mk-modal-card printable-document"
-            style={{ padding: 24, maxWidth: 680, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
+            style={{ padding: 24, maxWidth: 820, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{active.title}</h2>
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                  {active.propertyName} · {formatMoney(active.rentMad, currency, language)}
-                </div>
+            <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                {fr ? 'Aperçu officiel du contrat' : 'Official Contract Document'}
               </div>
-              <div className="no-print" style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {active.documentDataUrl && (
+                  <a
+                    href={active.documentDataUrl}
+                    download={active.documentName || 'contract'}
+                    className="btn btn-secondary btn-sm"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <Download size={13} />
+                    <span>{fr ? 'Pièce jointe' : 'Attachment'}</span>
+                  </a>
+                )}
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
                   <Printer size={13} />
+                  <span>{fr ? 'Imprimer / PDF' : 'Print / PDF'}</span>
                 </button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActive(null)}>
                   <X size={16} />
@@ -385,85 +407,14 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
               </div>
             </div>
 
-            {active.termsText && (
-              <div style={{ whiteSpace: 'pre-wrap', padding: 14, borderRadius: 14, background: 'var(--bg-subtle)', fontSize: 13, lineHeight: 1.55, maxHeight: 180, overflowY: 'auto' }}>
-                {active.termsText}
-              </div>
-            )}
+            <LegalContractDocument
+              contract={active}
+              platform={legalPlatform}
+              language={language}
+            />
 
-            {/* Attached House Rules */}
-            {((active.houseRules?.length ?? 0) > 0 || active.customHouseRules?.trim()) && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontSize: 14, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <ShieldCheck size={16} color="#FF385C" />
-                  <span>{fr ? 'Règlement intérieur du séjour' : 'Stay House Rules'}</span>
-                </div>
-                <div className="pro-rules-display-list">
-                  {active.houseRules?.map((rule) => (
-                    <div key={rule.id} className={`pro-rule-card-view ${rule.critical ? 'critical' : ''}`}>
-                      <strong style={{ fontSize: 12.5 }}>{fr ? rule.titleFr : rule.titleEn}</strong>
-                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                        {fr ? rule.textFr : rule.textEn}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                {active.customHouseRules?.trim() && (
-                  <div className="pro-rule-card-view critical">
-                    <strong style={{ fontSize: 12.5 }}>{fr ? 'Consignes particulières' : 'Custom Rules'}</strong>
-                    <span style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>{active.customHouseRules}</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {active.documentDataUrl && (
-              <a
-                href={active.documentDataUrl}
-                download={active.documentName || 'contract'}
-                className="btn btn-secondary btn-sm no-print"
-                style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
-              >
-                <Download size={14} />
-                <span>{active.documentName || 'Download Contract Document'}</span>
-              </a>
-            )}
-
-            {active.status === 'signed' ? (
-              <div style={{ padding: 14, borderRadius: 14, background: '#ecfdf5', border: '1px solid #a7f3d0', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: '#047857', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <CheckCircle2 size={16} />
-                  <span>
-                    {fr ? 'Signé le' : 'Signed on'} {active.signedAt ? new Date(active.signedAt).toLocaleString() : ''}
-                  </span>
-                </div>
-                {active.houseRulesAccepted && (
-                  <div style={{ fontSize: 12, color: '#065f46' }}>
-                    ✓ {fr ? 'Règlement intérieur accepté & données CIN protégées.' : 'House rules accepted & ID data protection acknowledged.'}
-                  </div>
-                )}
-                {active.signatureDataUrl && (
-                  <img src={active.signatureDataUrl} alt="Your signature" style={{ maxHeight: 90, background: '#fff', borderRadius: 8, padding: 6, alignSelf: 'flex-start' }} />
-                )}
-              </div>
-            ) : active.status === 'declined' ? (
-              <div className="pro-declined-banner">
-                <Ban size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-                <div>
-                  <strong>
-                    {fr
-                      ? 'Vous avez refusé le règlement intérieur.'
-                      : 'You declined the house rules.'}
-                  </strong>
-                  <div>
-                    {fr
-                      ? 'Sans acceptation, Menzil ne peut malheureusement pas héberger ce séjour.'
-                      : 'Without acceptance, Menzil cannot host this stay.'}
-                  </div>
-                </div>
-              </div>
-            ) : active.status !== 'cancelled' ? (
-              <form onSubmit={(e) => void handleSign(e)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {active.status !== 'signed' && active.status !== 'declined' && active.status !== 'cancelled' ? (
+              <form className="no-print" onSubmit={(e) => void handleSign(e)} style={{ display: 'flex', flexDirection: 'column', gap: 12, borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
                 {((active.houseRules?.length ?? 0) > 0 || Boolean(active.customHouseRules?.trim())) && (
                   <label
                     style={{

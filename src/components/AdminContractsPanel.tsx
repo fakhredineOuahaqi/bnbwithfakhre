@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Ban,
   Check,
   CheckCircle2,
@@ -30,6 +29,8 @@ import {
 } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
 import { buildWhatsAppUrl } from '../utils/metrics';
+import { useApp } from '../context/AppContext';
+import { LegalContractDocument } from './LegalContractDocument';
 
 interface ClientRef {
   id: string;
@@ -158,7 +159,16 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   onNotify,
   onPreviewContract,
 }) => {
+  const { state } = useApp();
   const fr = language === 'fr';
+  const platformLegal = {
+    company: state.landlord.company || 'Menzil',
+    city: state.landlord.city || 'Marrakech',
+    address: state.landlord.address || '',
+    phone: state.landlord.phone || '',
+    email: state.landlord.email || '',
+    ice: state.landlord.ice || '',
+  };
   const [filter, setFilter] = useState<'all' | ClientContract['status']>('all');
   const [search, setSearch] = useState('');
   const [composeOpen, setComposeOpen] = useState(false);
@@ -1162,23 +1172,44 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         <div className="auth-modal-backdrop" onClick={() => setInspecting(null)}>
           <div
             className="mk-modal-card printable-document"
-            style={{ padding: 24, maxWidth: 740, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
+            style={{ padding: 24, maxWidth: 840, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{inspecting.title}</h2>
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {inspecting.userName}
-                  {inspecting.userPhone ? ` · ${inspecting.userPhone}` : ''}
-                  {inspecting.userEmail ? ` · ${inspecting.userEmail}` : ''} ·{' '}
-                  <strong>{statusLabel(inspecting.status)}</strong>
-                </div>
+            <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                {fr ? 'Aperçu légal A4 · Auto-Entrepreneur' : 'Official A4 Legal Contract'}
+                {!platformLegal.ice && (
+                  <span style={{ marginLeft: 10, fontSize: 11.5, color: '#b45309', fontWeight: 600 }}>
+                    ({fr ? 'Ajoutez votre ICE dans Paramètres' : 'Add your ICE in Settings'})
+                  </span>
+                )}
               </div>
-              <div className="no-print" style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {inspecting.documentDataUrl && (
+                  <a
+                    href={inspecting.documentDataUrl}
+                    download={inspecting.documentName || 'contract'}
+                    className="btn btn-secondary btn-sm"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <Download size={13} />
+                    <span>{inspecting.documentName || 'PDF'}</span>
+                  </a>
+                )}
+                {inspecting.guestIdDocDataUrl && !inspecting.guestIdDocDataUrl.startsWith('data:image/') && (
+                  <a
+                    href={inspecting.guestIdDocDataUrl}
+                    download={inspecting.guestIdDocName || 'guest-id.pdf'}
+                    className="btn btn-secondary btn-sm"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <FileText size={13} />
+                    <span>{fr ? 'PDF Identité' : 'ID PDF'}</span>
+                  </a>
+                )}
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
                   <Printer size={13} />
-                  <span>{fr ? 'Imprimer' : 'Print'}</span>
+                  <span>{fr ? 'Imprimer / PDF' : 'Print / Save PDF'}</span>
                 </button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setInspecting(null)}>
                   <X size={16} />
@@ -1186,135 +1217,12 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               </div>
             </div>
 
-            {inspecting.status === 'declined' && (
-              <div className="pro-declined-banner">
-                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-                <div>
-                  <strong>
-                    {fr
-                      ? 'Le client a refusé le règlement intérieur — hébergement interdit.'
-                      : 'Guest declined the house rules — stay cannot be hosted.'}
-                  </strong>
-                  <div style={{ marginTop: 2 }}>
-                    {inspecting.houseRulesDeclinedAt
-                      ? new Date(inspecting.houseRulesDeclinedAt).toLocaleString()
-                      : ''}
-                    {inspecting.declineReason ? ` · « ${inspecting.declineReason} »` : ''}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Selected House Rules Snapshot */}
-            {(inspecting.houseRules?.length ?? 0) > 0 || inspecting.customHouseRules ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                  <strong style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <ShieldCheck size={15} color="#FF385C" />
-                    <span>{fr ? 'Règlement intérieur joint au contrat' : 'Attached House Rules'}</span>
-                  </strong>
-                  {inspecting.houseRulesAccepted && (
-                    <span className="badge badge-success">
-                      ✓ {fr ? 'Accepté le' : 'Accepted'}{' '}
-                      {inspecting.houseRulesAcceptedAt
-                        ? new Date(inspecting.houseRulesAcceptedAt).toLocaleString()
-                        : ''}
-                    </span>
-                  )}
-                </div>
-                <div className="pro-rules-display-list">
-                  {inspecting.houseRules?.map((rule) => (
-                    <div key={rule.id} className={`pro-rule-card-view ${rule.critical ? 'critical' : ''}`}>
-                      <strong style={{ fontSize: 12.5 }}>{fr ? rule.titleFr : rule.titleEn}</strong>
-                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                        {fr ? rule.textFr : rule.textEn}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                {inspecting.customHouseRules && (
-                  <div className="pro-rule-card-view" style={{ gridColumn: '1 / -1' }}>
-                    <strong style={{ fontSize: 12 }}>{fr ? 'Règles spécifiques' : 'Custom Rules'}</strong>
-                    <span style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>{inspecting.customHouseRules}</span>
-                  </div>
-                )}
-              </div>
-            ) : null}
-
-            <div style={{ whiteSpace: 'pre-wrap', padding: 14, borderRadius: 14, background: 'var(--bg-subtle)', fontSize: 13, lineHeight: 1.55 }}>
-              {inspecting.termsText || '—'}
-            </div>
-
-            {inspecting.documentDataUrl && (
-              <a
-                href={inspecting.documentDataUrl}
-                download={inspecting.documentName || 'contract'}
-                className="btn btn-secondary btn-sm no-print"
-                style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
-              >
-                <Download size={14} />
-                <span>{inspecting.documentName || 'Download Attached Contract'}</span>
-              </a>
-            )}
-
-            {inspecting.privacyConsentAccepted && (
-              <div className="pro-privacy-shield" style={{ padding: '10px 12px' }}>
-                <div className="pro-privacy-shield-icon" style={{ width: 28, height: 28 }}>
-                  <ShieldCheck size={14} />
-                </div>
-                <div style={{ fontSize: 12 }}>
-                  <strong>{fr ? 'Consentement données protégées (CIN / Passeport) validé' : 'Protected ID Data Consent Recorded'}</strong>
-                  <div style={{ color: 'var(--text-muted)' }}>
-                    {inspecting.privacyConsentAt ? new Date(inspecting.privacyConsentAt).toLocaleString() : ''}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {inspecting.guestIdDocDataUrl && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <FileText size={14} />
-                  <span>
-                    {fr ? 'Pièce d’identité (accès admin sécurisé) :' : 'Guest ID (admin-only secure view):'}{' '}
-                    {inspecting.guestIdType?.toUpperCase()} · {inspecting.guestIdNumber}
-                  </span>
-                </div>
-                {inspecting.guestIdDocDataUrl.startsWith('data:image/') ? (
-                  <img
-                    src={inspecting.guestIdDocDataUrl}
-                    alt="Guest ID"
-                    style={{ maxHeight: 200, objectFit: 'contain', borderRadius: 12, border: '1px solid var(--border-subtle)', background: '#fff' }}
-                  />
-                ) : (
-                  <a
-                    href={inspecting.guestIdDocDataUrl}
-                    download={inspecting.guestIdDocName || 'guest-id.pdf'}
-                    className="btn btn-secondary btn-sm no-print"
-                    style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
-                  >
-                    <Download size={13} /> {fr ? 'Télécharger PDF identité' : 'Download Guest ID PDF'}
-                  </a>
-                )}
-              </div>
-            )}
-
-            {inspecting.signatureDataUrl && (
-              <div style={{ padding: 12, borderRadius: 12, border: '1px solid #d1fae5', background: '#ecfdf5' }}>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#047857', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <CheckCircle2 size={14} />
-                  <span>
-                    {fr ? 'Signé électroniquement le' : 'Electronically signed'}{' '}
-                    {inspecting.signedAt ? new Date(inspecting.signedAt).toLocaleString() : ''}
-                  </span>
-                </div>
-                <img
-                  src={inspecting.signatureDataUrl}
-                  alt="Guest signature"
-                  style={{ maxHeight: 90, background: '#fff', borderRadius: 8, padding: 6 }}
-                />
-              </div>
-            )}
+            <LegalContractDocument
+              contract={inspecting}
+              platform={platformLegal}
+              language={language}
+              showRawIdDoc
+            />
           </div>
         </div>
       )}

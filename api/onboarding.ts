@@ -100,6 +100,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                  p.city AS prop_city, p.neighborhood AS prop_neighborhood,
                  p.address AS prop_address, p.image_url AS prop_image,
                  ls.company AS host_company, ls.city AS host_city,
+                 ls.address AS host_address, ls.ice AS host_ice,
                  ls.phone AS host_phone, ls.email AS host_email
           FROM client_contracts c
           LEFT JOIN properties p ON p.id = c.property_id
@@ -141,8 +142,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             imageUrl: row.prop_image ? String(row.prop_image) : undefined,
           },
           platform: {
-            name: String(row.host_company || 'Menzil Concierge'),
+            name: String(row.host_company || 'Menzil'),
             city: String(row.host_city || 'Marrakech'),
+            address: String(row.host_address || ''),
+            ice: String(row.host_ice || ''),
             phone: String(row.host_phone || ''),
             email: String(row.host_email || ''),
           },

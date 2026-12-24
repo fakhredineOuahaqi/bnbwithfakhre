@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   Ban,
-  CheckCircle2,
   Download,
   Eraser,
   FileCheck2,
@@ -18,6 +17,7 @@ import type { ClientContract, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
 import { resolvePropertyImage } from '../utils/propertyAssets';
+import { LegalContractDocument } from './LegalContractDocument';
 
 interface ContractPortalProps {
   token: string;
@@ -38,6 +38,8 @@ interface PublicProperty {
 interface PublicPlatform {
   name: string;
   city: string;
+  address?: string;
+  ice?: string;
   phone: string;
   email: string;
 }
@@ -345,9 +347,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         </div>
       )}
 
-      <div className="onboarding-card printable-document" style={{ maxWidth: 680 }}>
+      <div className="onboarding-card printable-document" style={{ maxWidth: step === 4 ? 860 : 680 }}>
         {/* Header */}
-        <div className="onboarding-header">
+        <div className={step === 4 && (contract.status === 'signed' || contract.status === 'declined') ? 'onboarding-header no-print' : 'onboarding-header'}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
               <div className="brand-mark" style={{ width: 30, height: 30, fontSize: 14 }}>
@@ -429,6 +431,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
         <div style={{ padding: '20px 24px 26px', display: 'flex', flexDirection: 'column', gap: 18 }}>
           {/* Stay Recap Card */}
+          {step < 4 && (
           <div
             style={{
               display: 'flex',
@@ -469,6 +472,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               </div>
             </div>
           </div>
+          )}
 
           {/* STEP 1: READ CONTRACT & ACCEPT / DECLINE HOUSE RULES */}
           {step === 1 && (
@@ -891,59 +895,21 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           )}
 
           {/* STEP 4: SIGNED / DECLINED / CLOSED */}
-          {step === 4 && contract.status === 'signed' && (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textAlign: 'center', padding: '6px 0' }}>
-              <CheckCircle2 size={50} color="#16a34a" />
-              <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', maxWidth: 460, lineHeight: 1.5 }}>
-                {fr
-                  ? `Votre contrat pour « ${contract.propertyName || contract.title} » est signé. Votre CIN/Passeport (${contract.guestIdNumberMasked || '••••'}) est stocké en toute sécurité et masqué sur ce lien.`
-                  : `Your contract for "${contract.propertyName || contract.title}" is officially signed. Your ID (${contract.guestIdNumberMasked || '••••'}) is securely encrypted and masked on this link.`}
-              </div>
-
-              <div className="print-only" style={{ width: '100%' }}>
-                <div style={{ width: '100%', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 10, marginTop: 6 }}>
-                  {contract.termsText && (
-                    <div style={{ whiteSpace: 'pre-wrap', padding: 12, borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 12, lineHeight: 1.5 }}>
-                      {contract.termsText}
-                    </div>
-                  )}
-                  {rules.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <strong style={{ fontSize: 12.5 }}>
-                        {fr ? 'Règlement intérieur accepté' : 'Accepted House Rules'}
-                      </strong>
-                      <div className="pro-rules-display-list">
-                        {rules.map((rule) => (
-                          <div key={rule.id} className="pro-rule-card-view">
-                            <strong style={{ fontSize: 11.5 }}>{fr ? rule.titleFr : rule.titleEn}</strong>
-                            <span style={{ fontSize: 11, lineHeight: 1.35 }}>{fr ? rule.textFr : rule.textEn}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {contract.customHouseRules?.trim() && (
-                    <div className="pro-rule-card-view">
-                      <strong style={{ fontSize: 11.5 }}>{fr ? 'Consignes particulières' : 'Custom Rules'}</strong>
-                      <span style={{ fontSize: 11.5, whiteSpace: 'pre-wrap' }}>{contract.customHouseRules}</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {contract.signatureDataUrl && (
-                <div style={{ padding: 12, borderRadius: 14, border: '1px solid #d1fae5', background: '#ecfdf5', width: '100%', maxWidth: 380 }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: '#047857', marginBottom: 6 }}>
-                    {fr ? 'Signé le' : 'Signed on'}{' '}
-                    {contract.signedAt ? new Date(contract.signedAt).toLocaleString() : ''}
-                  </div>
-                  <img
-                    src={contract.signatureDataUrl}
-                    alt="Signature"
-                    style={{ maxHeight: 80, background: '#fff', borderRadius: 8, padding: 6 }}
-                  />
-                </div>
-              )}
+          {step === 4 && (contract.status === 'signed' || contract.status === 'declined') && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <LegalContractDocument
+                contract={contract}
+                platform={{
+                  company: platform?.name || 'Menzil',
+                  city: platform?.city || 'Marrakech',
+                  address: platform?.address || '',
+                  phone: platform?.phone || '',
+                  email: platform?.email || '',
+                  ice: platform?.ice || '',
+                }}
+                language={lang}
+                maskGuestId
+              />
 
               <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {contract.documentDataUrl && (
@@ -954,36 +920,17 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     style={{ textDecoration: 'none' }}
                   >
                     <Download size={14} />
-                    <span>{fr ? 'Télécharger PDF' : 'Download PDF'}</span>
+                    <span>{fr ? 'Télécharger PDF joint' : 'Download Attachment'}</span>
                   </a>
                 )}
                 <button type="button" className="btn btn-secondary" onClick={() => window.print()}>
                   <Printer size={14} />
-                  <span>{fr ? 'Imprimer ma copie' : 'Print Copy'}</span>
+                  <span>{fr ? 'Imprimer / Enregistrer PDF' : 'Print / Save PDF'}</span>
                 </button>
                 <button type="button" className="btn btn-primary" onClick={onExit}>
                   {fr ? 'Retour à Menzil' : 'Return to Menzil'}
                 </button>
               </div>
-            </div>
-          )}
-
-          {step === 4 && contract.status === 'declined' && (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, textAlign: 'center', padding: '10px 0' }}>
-              <Ban size={48} color="#dc2626" />
-              <div style={{ fontSize: 14, color: 'var(--text-secondary)', maxWidth: 460, lineHeight: 1.55 }}>
-                {fr
-                  ? 'Vous avez choisi de ne pas accepter le règlement intérieur. Conformément à la politique de Menzil, nous ne pouvons pas héberger ce séjour sans accord préalable.'
-                  : 'You chose not to accept the house rules. Under Menzil policy, we cannot host this stay without agreement to the rules.'}
-              </div>
-              {contract.declineReason && (
-                <div style={{ padding: '10px 14px', borderRadius: 12, background: 'var(--bg-subtle)', fontSize: 13 }}>
-                  « {contract.declineReason} »
-                </div>
-              )}
-              <button type="button" className="btn btn-primary" onClick={onExit}>
-                {fr ? 'Retour à Menzil' : 'Return to Menzil'}
-              </button>
             </div>
           )}
 

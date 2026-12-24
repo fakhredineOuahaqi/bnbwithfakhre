@@ -217,6 +217,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           address: data.host.address || PUBLIC_HOST.address,
           phone: data.host.phone || PUBLIC_HOST.phone,
           email: data.host.email || PUBLIC_HOST.email,
+          ice: data.host.ice || '',
         });
       }
     } catch {
@@ -1066,6 +1067,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 language={language}
                 currency={currency}
                 contracts={contracts}
+                platform={host}
                 onUpdated={(updated) =>
                   setContracts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
                 }

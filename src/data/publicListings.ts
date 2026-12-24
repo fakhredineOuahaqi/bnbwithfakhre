@@ -30,6 +30,7 @@ export const PUBLIC_HOST = {
   address: 'Quartier Hivernage & Guéliz, Marrakech, Maroc',
   phone: '+212 6 61 42 88 15',
   email: 'concierge@menzil.ma',
+  ice: '',
 };
 
 export const PUBLIC_LISTINGS: PublicListing[] = [
