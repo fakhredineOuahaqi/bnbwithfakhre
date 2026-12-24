@@ -3,12 +3,11 @@ import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
-// Dev-only middleware so /api/* (auth, google oauth, admin) works locally against Neon Postgres in .env.local
+// Dev-only middleware mirroring Vercel routing & rewrites against real Neon Postgres in .env.local
 function localApiPlugin(): Plugin {
   return {
     name: 'menzil-local-api',
     configureServer(server) {
-      // Load .env.local into process.env if present (never overwriting existing env vars)
       const envPath = path.resolve(process.cwd(), '.env.local');
       if (fs.existsSync(envPath)) {
         const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
@@ -35,12 +34,23 @@ function localApiPlugin(): Plugin {
 
       server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url || '';
-        const pathname = rawUrl.split('?')[0].replace(/\/+$/, '');
+        const qIdx = rawUrl.indexOf('?');
+        const pathname = (qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl).replace(/\/+$/, '');
+        const existingQuery = qIdx >= 0 ? rawUrl.slice(qIdx + 1) : '';
         if (!pathname.startsWith('/api/')) {
           return next();
         }
         try {
-          const relative = pathname.slice('/api/'.length);
+          let targetPath = pathname;
+          if (pathname === '/api/admin/sessions') {
+            targetPath = '/api/admin/overview';
+            req.url = `/api/admin/overview?resource=sessions${existingQuery ? `&${existingQuery}` : ''}`;
+          } else if (pathname === '/api/admin/audit') {
+            targetPath = '/api/admin/overview';
+            req.url = `/api/admin/overview?resource=audit${existingQuery ? `&${existingQuery}` : ''}`;
+          }
+
+          const relative = targetPath.slice('/api/'.length);
           const segments = relative.split('/').filter(Boolean);
           if (
             segments.length === 0 ||

@@ -1,6 +1,7 @@
 import {
   type ApiRequest,
   type ApiResponse,
+  enforceCsrf,
   getSql,
   InvalidJsonError,
   logAudit,
@@ -8,9 +9,7 @@ import {
   requireAdmin,
   sendJson,
 } from '../_db.js';
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { UUID_REGEX } from '../_security.js';
 
 const TICKET_STATUSES = ['submitted', 'assigned', 'scheduled', 'in_progress', 'resolved'];
 const RESERVATION_STATUSES = ['pending', 'confirmed', 'cancelled'];
@@ -19,6 +18,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
+    if (!enforceCsrf(req, res)) return;
 
     const sql = getSql();
 

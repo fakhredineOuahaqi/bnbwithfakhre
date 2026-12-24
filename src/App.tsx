@@ -7,26 +7,7 @@ import { ClientDashboard } from './components/ClientDashboard';
 // Lazy-loaded strictly for the verified Admin account (clients never download landlord/admin code or demo data!)
 const AdminWorkspace = lazy(() => import('./components/AdminWorkspace'));
 const OnboardingPortalLazy = lazy(() =>
-  import('./context/AppContext').then((ctxMod) => ({
-    default: ({
-      token,
-      onExit,
-    }: {
-      token: string;
-      onExit: () => void;
-    }) => {
-      const OnboardingInner = lazy(() =>
-        import('./components/OnboardingPortal').then((m) => ({ default: m.OnboardingPortal }))
-      );
-      return (
-        <ctxMod.AppProvider>
-          <Suspense fallback={<div style={{ padding: 40, textAlign: 'center' }}>Loading...</div>}>
-            <OnboardingInner token={token} onExit={onExit} />
-          </Suspense>
-        </ctxMod.AppProvider>
-      );
-    },
-  }))
+  import('./components/OnboardingPortal').then((m) => ({ default: m.OnboardingPortal }))
 );
 
 function getInitialOnboardingToken(): string | null {
@@ -186,6 +167,7 @@ export function App() {
       <Suspense fallback={<div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>Menzil...</div>}>
         <OnboardingPortalLazy
           token={onboardingToken}
+          language={language}
           onExit={() => {
             setOnboardingToken(null);
             const url = new URL(window.location.href);

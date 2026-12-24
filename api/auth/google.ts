@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   type ApiRequest,
   type ApiResponse,
+  enforceRateLimit,
   getGoogleRedirectUri,
   getRequestOrigin,
   isGoogleOAuthConfigured,
@@ -10,6 +11,7 @@ import {
   sendJson,
   setCookie,
 } from '../_db.js';
+import { getClientIp } from '../_security.js';
 
 function base64Url(buf: Buffer): string {
   return buf
@@ -24,6 +26,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return sendJson(res, 405, { error: 'method_not_allowed' });
   }
 
+  const ip = getClientIp(req);
+  if (!(await enforceRateLimit(req, res, 'auth:google:ip', ip, 20, 900))) return;
+
   const origin = getRequestOrigin(req);
   const url = new URL(req.url || '/', origin);
   const intent: 'admin' | 'client' =
@@ -37,7 +42,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const clientId = process.env.GOOGLE_CLIENT_ID!;
   const redirectUri = getGoogleRedirectUri(req);
 
-  // CSRF state + RFC 7636 PKCE verifier/challenge + intent bound in HttpOnly cookie
   const state = crypto.randomBytes(24).toString('hex');
   const codeVerifier = base64Url(crypto.randomBytes(32));
   const codeChallenge = base64Url(

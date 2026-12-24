@@ -1,6 +1,7 @@
 import {
   type ApiRequest,
   type ApiResponse,
+  enforceCsrf,
   getRequestOrigin,
   getSql,
   InvalidJsonError,
@@ -11,6 +12,7 @@ import {
   sendJson,
   toSafeUser,
 } from '../_db.js';
+import { sanitizeText, UUID_REGEX } from '../_security.js';
 
 interface PatchUserBody {
   id?: string;
@@ -21,20 +23,20 @@ interface PatchUserBody {
   action?: 'revoke_sessions';
 }
 
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const admin = await requireAdmin(req, res);
     if (!admin) return;
+    if (!enforceCsrf(req, res)) return;
 
     const sql = getSql();
 
     if (req.method === 'GET') {
       const rows = await sql`
-        SELECT u.id, u.full_name, u.email, u.phone, u.country_code, u.password_hash,
-               u.google_id, u.avatar_url, u.role, u.is_active, u.created_at, u.last_login_at,
+        SELECT u.id, u.full_name, u.email, u.phone, u.country_code,
+               (u.password_hash LIKE '%:%') AS has_password,
+               (u.google_id IS NOT NULL) AS has_google,
+               u.avatar_url, u.role, u.is_active, u.created_at, u.last_login_at,
                (SELECT COUNT(*)::int FROM sessions s WHERE s.user_id = u.id AND s.expires_at > NOW()) AS active_sessions
         FROM users u
         ORDER BY u.created_at DESC
@@ -110,11 +112,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const nextActive =
         typeof body.isActive === 'boolean' ? body.isActive : Boolean(target.is_active);
       const nextName =
-        typeof body.fullName === 'string' && body.fullName.trim().length >= 2
-          ? body.fullName.trim()
+        typeof body.fullName === 'string' && sanitizeText(body.fullName, 120).length >= 2
+          ? sanitizeText(body.fullName, 120)
           : String(target.full_name);
       const nextPhone =
-        typeof body.phone === 'string' ? body.phone.trim() : String(target.phone ?? '');
+        typeof body.phone === 'string' ? sanitizeText(body.phone, 40) : String(target.phone ?? '');
 
       const updated = await sql`
         UPDATE users
@@ -123,8 +125,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             full_name = ${nextName},
             phone = ${nextPhone}
         WHERE id = ${id}
-        RETURNING id, full_name, email, phone, country_code, password_hash,
-                  google_id, avatar_url, role, is_active, created_at, last_login_at
+        RETURNING id, full_name, email, phone, country_code,
+                  (password_hash LIKE '%:%') AS has_password,
+                  (google_id IS NOT NULL) AS has_google,
+                  avatar_url, role, is_active, created_at, last_login_at
       `;
 
       // Automatically revoke sessions when suspending an account

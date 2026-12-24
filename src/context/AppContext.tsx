@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type {
   AppState,
   Currency,
@@ -7,7 +7,6 @@ import type {
   LandlordProfile,
   Language,
   Lease,
-  LocalAuditEntry,
   MaintenanceTicket,
   OnboardingInvite,
   PaymentMethod,
@@ -17,11 +16,9 @@ import type {
   Tenant,
   Theme,
 } from '../types';
-import { AVAILABLE_MONTHS, createInitialState } from '../data/seedData';
+import { AVAILABLE_MONTHS } from '../data/seedData';
 import { applyExchangeRates, DEFAULT_MAD_TO_CURRENCY } from '../utils/currency';
-
-const STORAGE_KEY = 'menzil_rental_app_v3';
-const MAX_AUDIT_ENTRIES = 200;
+import { resolvePropertyImage } from '../utils/propertyAssets';
 
 interface CompleteOnboardingPayload {
   token: string;
@@ -39,6 +36,9 @@ interface CompleteOnboardingPayload {
 interface AppContextValue {
   state: AppState;
   availableMonths: string[];
+  dbLoading: boolean;
+  dbError: string | null;
+  refreshPortfolio: () => Promise<void>;
   setLanguage: (lang: Language) => void;
   setCurrency: (currency: Currency) => void;
   setTheme: (theme: Theme) => void;
@@ -92,7 +92,7 @@ interface AppContextValue {
   updateExpense: (id: string, patch: Partial<Expense>) => void;
   deleteExpense: (id: string) => void;
 
-  // Maintenance (auto-synced with expenses!)
+  // Maintenance (auto-synced with expenses in PostgreSQL!)
   addMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id'>) => void;
   updateMaintenanceTicket: (id: string, patch: Partial<MaintenanceTicket>) => void;
   deleteMaintenanceTicket: (id: string) => void;
@@ -112,65 +112,89 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-function appendAudit(
-  existing: LocalAuditEntry[] | undefined,
-  action: string,
-  entity: string,
-  summary: string
-): LocalAuditEntry[] {
-  const entry: LocalAuditEntry = {
-    id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timestamp: new Date().toISOString(),
-    action,
-    entity,
-    summary,
+function emptyState(): AppState {
+  return {
+    language: 'fr',
+    currency: 'MAD',
+    theme: 'light',
+    selectedMonth: '2026-12',
+    customMonths: [],
+    exchangeRates: { ...DEFAULT_MAD_TO_CURRENCY },
+    auditLog: [],
+    landlord: {
+      name: '',
+      company: '',
+      city: 'Casablanca',
+      address: '',
+      phone: '',
+      email: '',
+      ice: '',
+      rib: '',
+    },
+    properties: [],
+    tenants: [],
+    leases: [],
+    payments: [],
+    expenses: [],
+    maintenance: [],
+    onboardingInvites: [],
   };
-  return [entry, ...(existing ?? [])].slice(0, MAX_AUDIT_ENTRIES);
 }
 
-function loadState(): AppState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState();
-    const parsed = JSON.parse(raw) as AppState;
-    if (!parsed || !Array.isArray(parsed.properties)) {
-      return createInitialState();
-    }
-    applyExchangeRates(parsed.exchangeRates);
-    return {
-      ...createInitialState(),
-      ...parsed,
-      customMonths: Array.isArray(parsed.customMonths) ? parsed.customMonths : [],
-      auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : [],
-    };
-  } catch {
-    return createInitialState();
-  }
-}
-
-function addMonthsToDate(dateStr: string, months: number): string {
-  const parts = dateStr.split('-').map(Number);
-  const d = new Date(parts[0], parts[1] - 1 + months, parts[2] - 1);
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+function hydrateSnapshot(raw: AppState): AppState {
+  applyExchangeRates(raw.exchangeRates);
+  return {
+    ...raw,
+    customMonths: Array.isArray(raw.customMonths) ? raw.customMonths : [],
+    auditLog: Array.isArray(raw.auditLog) ? raw.auditLog : [],
+    properties: (raw.properties ?? []).map((p) => ({
+      ...p,
+      imageUrl: resolvePropertyImage(p.imageUrl),
+    })),
+  };
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<AppState>(() => loadState());
+  const [state, setState] = useState<AppState>(() => emptyState());
+  const [dbLoading, setDbLoading] = useState<boolean>(true);
+  const [dbError, setDbError] = useState<string | null>(null);
 
   const availableMonths = Array.from(
     new Set([...AVAILABLE_MONTHS, ...(state.customMonths ?? [])])
   ).sort();
 
-  useEffect(() => {
+  const applyServerState = useCallback((next: AppState | undefined) => {
+    if (!next) return;
+    setState(hydrateSnapshot(next));
+    setDbError(null);
+  }, []);
+
+  const refreshPortfolio = useCallback(async () => {
+    setDbLoading(true);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors for large base64 uploads
+      const res = await fetch('/api/admin/portfolio', { credentials: 'same-origin' });
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          setDbError(null);
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      if (data?.state) {
+        applyServerState(data.state as AppState);
+      }
+    } catch (err) {
+      console.error('Portfolio load error:', err);
+      setDbError('Unable to load portfolio from PostgreSQL.');
+    } finally {
+      setDbLoading(false);
     }
-  }, [state]);
+  }, [applyServerState]);
+
+  useEffect(() => {
+    void refreshPortfolio();
+  }, [refreshPortfolio]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
@@ -181,467 +205,239 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     applyExchangeRates(state.exchangeRates);
   }, [state.exchangeRates]);
 
-  const setLanguage = (language: Language) =>
+  const mutateSettings = useCallback(
+    (patch: Record<string, unknown>) => {
+      void fetch('/api/admin/portfolio', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(patch),
+      })
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (data?.state) applyServerState(data.state as AppState);
+        })
+        .catch((err) => {
+          console.error('Settings sync failed:', err);
+          setDbError('Failed to save settings to PostgreSQL.');
+        });
+    },
+    [applyServerState]
+  );
+
+  const mutateEntity = useCallback(
+    (action: string, payload?: { id?: string; data?: Record<string, unknown> }) => {
+      void fetch('/api/admin/portfolio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action, id: payload?.id, data: payload?.data ?? {} }),
+      })
+        .then(async (res) => {
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.message || `HTTP ${res.status}`);
+          }
+          const data = await res.json();
+          if (data?.state) applyServerState(data.state as AppState);
+        })
+        .catch((err) => {
+          console.error(`Portfolio mutation failed (${action}):`, err);
+          setDbError(`Sync failed (${action}). Refreshing...`);
+          void refreshPortfolio();
+        });
+    },
+    [applyServerState, refreshPortfolio]
+  );
+
+  // Settings & preferences persisted to PostgreSQL
+  const setLanguage = (language: Language) => {
     setState((prev) => ({ ...prev, language }));
+    mutateSettings({ language });
+  };
 
-  const setCurrency = (currency: Currency) =>
+  const setCurrency = (currency: Currency) => {
     setState((prev) => ({ ...prev, currency }));
+    mutateSettings({ currency });
+  };
 
-  const setTheme = (theme: Theme) => setState((prev) => ({ ...prev, theme }));
+  const setTheme = (theme: Theme) => {
+    setState((prev) => ({ ...prev, theme }));
+    mutateSettings({ theme });
+  };
 
-  const toggleTheme = () =>
-    setState((prev) => ({
-      ...prev,
-      theme: prev.theme === 'light' ? 'dark' : 'light',
-    }));
-
-  const setSelectedMonth = (selectedMonth: string) =>
-    setState((prev) => ({ ...prev, selectedMonth }));
-
-  const resetDemoData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    applyExchangeRates(undefined);
-    const fresh = createInitialState();
-    setState({
-      ...fresh,
-      auditLog: appendAudit([], 'system.reset', 'workspace', 'Reset workspace to demo dataset'),
+  const toggleTheme = () => {
+    setState((prev) => {
+      const next: Theme = prev.theme === 'light' ? 'dark' : 'light';
+      mutateSettings({ theme: next });
+      return { ...prev, theme: next };
     });
   };
 
+  const setSelectedMonth = (selectedMonth: string) => {
+    setState((prev) => ({ ...prev, selectedMonth }));
+    mutateSettings({ selectedMonth });
+  };
+
+  const resetDemoData = () => {
+    mutateEntity('reset_demo');
+  };
+
   const updateLandlord = (patch: Partial<LandlordProfile>) => {
-    setState((prev) => ({
-      ...prev,
-      landlord: { ...prev.landlord, ...patch },
-      auditLog: appendAudit(
-        prev.auditLog,
-        'settings.landlord_update',
-        'landlord',
-        `Updated landlord profile (${Object.keys(patch).join(', ')})`
-      ),
-    }));
+    setState((prev) => ({ ...prev, landlord: { ...prev.landlord, ...patch } }));
+    mutateSettings({ landlord: patch });
   };
 
   const updateExchangeRates = (rates: Record<Currency, number>) => {
     applyExchangeRates(rates);
-    setState((prev) => ({
-      ...prev,
-      exchangeRates: { ...rates, MAD: 1 },
-      auditLog: appendAudit(
-        prev.auditLog,
-        'settings.fx_update',
-        'currency',
-        `Updated FX rates (EUR=${rates.EUR.toFixed(4)}, USD=${rates.USD.toFixed(4)}, GBP=${rates.GBP.toFixed(4)})`
-      ),
-    }));
+    const next = { ...rates, MAD: 1 };
+    setState((prev) => ({ ...prev, exchangeRates: next }));
+    mutateSettings({ exchangeRates: next });
   };
 
   const resetExchangeRates = () => {
     applyExchangeRates(undefined);
-    setState((prev) => ({
-      ...prev,
-      exchangeRates: { ...DEFAULT_MAD_TO_CURRENCY },
-      auditLog: appendAudit(prev.auditLog, 'settings.fx_reset', 'currency', 'Reset FX rates to defaults'),
-    }));
+    const next = { ...DEFAULT_MAD_TO_CURRENCY };
+    setState((prev) => ({ ...prev, exchangeRates: next }));
+    mutateSettings({ exchangeRates: next });
   };
 
   const addCustomMonth = (month: string) => {
     if (!/^\d{4}-\d{2}$/.test(month)) return;
-    setState((prev) => {
-      const next = Array.from(new Set([...(prev.customMonths ?? []), month])).sort();
-      return {
-        ...prev,
-        customMonths: next,
-        selectedMonth: month,
-        auditLog: appendAudit(prev.auditLog, 'month.add', 'calendar', `Added billing month ${month}`),
-      };
-    });
+    const next = Array.from(new Set([...(state.customMonths ?? []), month])).sort();
+    setState((prev) => ({ ...prev, customMonths: next, selectedMonth: month }));
+    mutateSettings({ customMonths: next, selectedMonth: month });
   };
 
-  const importFullState = (nextState: AppState) => {
-    applyExchangeRates(nextState.exchangeRates);
-    setState({
-      ...nextState,
-      customMonths: Array.isArray(nextState.customMonths) ? nextState.customMonths : [],
-      auditLog: appendAudit(
-        nextState.auditLog,
-        'system.import',
-        'workspace',
-        `Imported workspace snapshot (${nextState.properties.length} properties, ${nextState.tenants.length} tenants)`
-      ),
-    });
+  const importFullState = (_nextState: AppState) => {
+    // Snapshot import intentionally routes through reload for PostgreSQL integrity
+    setDbError('Direct client-side snapshot overwrite is disabled for PostgreSQL security. Use individual actions or Reset demo data.');
   };
 
   const clearLocalAuditLog = () => {
-    setState((prev) => ({ ...prev, auditLog: [] }));
+    // Audit logs are immutable in PostgreSQL for security compliance
+    setDbError('Security audit logs are append-only in PostgreSQL and cannot be cleared.');
   };
 
+  // Properties
   const addProperty = (prop: Omit<Property, 'id'>) => {
-    const id = `prop-${Date.now()}`;
-    setState((prev) => ({
-      ...prev,
-      properties: [{ ...prop, id }, ...prev.properties],
-      auditLog: appendAudit(prev.auditLog, 'property.create', id, `Created property "${prop.name}"`),
-    }));
+    mutateEntity('property.create', { data: prop as unknown as Record<string, unknown> });
   };
 
   const updateProperty = (id: string, patch: Partial<Property>) => {
-    setState((prev) => ({
-      ...prev,
-      properties: prev.properties.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-      auditLog: appendAudit(
-        prev.auditLog,
-        'property.update',
-        id,
-        `Updated property ${id} (${Object.keys(patch).join(', ')})`
-      ),
-    }));
+    mutateEntity('property.update', { id, data: patch as unknown as Record<string, unknown> });
   };
 
   const deleteProperty = (id: string) => {
-    setState((prev) => {
-      const target = prev.properties.find((p) => p.id === id);
-      return {
-        ...prev,
-        properties: prev.properties.filter((p) => p.id !== id),
-        auditLog: appendAudit(
-          prev.auditLog,
-          'property.delete',
-          id,
-          `Deleted property "${target?.name ?? id}"`
-        ),
-      };
-    });
+    setState((prev) => ({ ...prev, properties: prev.properties.filter((p) => p.id !== id) }));
+    mutateEntity('property.delete', { id });
   };
 
   const duplicateProperty = (id: string) => {
-    setState((prev) => {
-      const src = prev.properties.find((p) => p.id === id);
-      if (!src) return prev;
-      const copy: Property = {
-        ...src,
-        id: `prop-${Date.now()}`,
-        name: `${src.name} (Copy)`,
-        status: 'vacant',
-      };
-      return {
-        ...prev,
-        properties: [copy, ...prev.properties],
-        auditLog: appendAudit(prev.auditLog, 'property.duplicate', copy.id, `Duplicated "${src.name}"`),
-      };
-    });
+    mutateEntity('property.duplicate', { id });
   };
 
   const bulkUpdatePropertyStatus = (ids: string[], status: PropertyStatus) => {
-    const idSet = new Set(ids);
-    setState((prev) => ({
-      ...prev,
-      properties: prev.properties.map((p) => (idSet.has(p.id) ? { ...p, status } : p)),
-      auditLog: appendAudit(
-        prev.auditLog,
-        'property.bulk_status',
-        'properties',
-        `Set ${ids.length} property(ies) to "${status}"`
-      ),
-    }));
+    mutateEntity('property.bulk_status', { data: { ids, status } });
   };
 
+  // Tenants
   const addTenant = (tenant: Omit<Tenant, 'id' | 'createdAt'>): Tenant => {
-    const created: Tenant = {
+    const temp: Tenant = {
       ...tenant,
-      id: `ten-${Date.now()}`,
+      id: `pending-${Date.now()}`,
       createdAt: new Date().toISOString().slice(0, 10),
     };
-    setState((prev) => ({
-      ...prev,
-      tenants: [created, ...prev.tenants],
-      auditLog: appendAudit(prev.auditLog, 'tenant.create', created.id, `Created tenant "${created.fullName}"`),
-    }));
-    return created;
+    mutateEntity('tenant.create', { data: tenant as unknown as Record<string, unknown> });
+    return temp;
   };
 
   const updateTenant = (id: string, patch: Partial<Tenant>) => {
-    setState((prev) => ({
-      ...prev,
-      tenants: prev.tenants.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-      auditLog: appendAudit(prev.auditLog, 'tenant.update', id, `Updated tenant ${id}`),
-    }));
+    mutateEntity('tenant.update', { id, data: patch as unknown as Record<string, unknown> });
   };
 
   const deleteTenant = (id: string) => {
-    setState((prev) => {
-      const target = prev.tenants.find((t) => t.id === id);
-      return {
-        ...prev,
-        tenants: prev.tenants.filter((t) => t.id !== id),
-        auditLog: appendAudit(prev.auditLog, 'tenant.delete', id, `Deleted tenant "${target?.fullName ?? id}"`),
-      };
-    });
+    setState((prev) => ({ ...prev, tenants: prev.tenants.filter((t) => t.id !== id) }));
+    mutateEntity('tenant.delete', { id });
   };
 
+  // Leases
   const addLease = (lease: Omit<Lease, 'id'>): Lease => {
-    const created: Lease = { ...lease, id: `lease-${Date.now()}` };
-    setState((prev) => ({
-      ...prev,
-      leases: [created, ...prev.leases],
-      properties:
-        created.status === 'active'
-          ? prev.properties.map((p) =>
-              p.id === created.propertyId ? { ...p, status: 'occupied' } : p
-            )
-          : prev.properties,
-      auditLog: appendAudit(prev.auditLog, 'lease.create', created.id, `Created lease for property ${created.propertyId}`),
-    }));
-    return created;
+    const temp: Lease = { ...lease, id: `pending-${Date.now()}` };
+    mutateEntity('lease.create', { data: lease as unknown as Record<string, unknown> });
+    return temp;
   };
 
   const updateLease = (id: string, patch: Partial<Lease>) => {
-    setState((prev) => ({
-      ...prev,
-      leases: prev.leases.map((l) => (l.id === id ? { ...l, ...patch } : l)),
-      auditLog: appendAudit(prev.auditLog, 'lease.update', id, `Updated lease ${id}`),
-    }));
+    mutateEntity('lease.update', { id, data: patch as unknown as Record<string, unknown> });
   };
 
   const deleteLease = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      leases: prev.leases.filter((l) => l.id !== id),
-      auditLog: appendAudit(prev.auditLog, 'lease.delete', id, `Deleted lease ${id}`),
-    }));
+    setState((prev) => ({ ...prev, leases: prev.leases.filter((l) => l.id !== id) }));
+    mutateEntity('lease.delete', { id });
   };
 
+  // Payments
   const addPayment = (payment: Omit<RentPayment, 'id'>) => {
-    const id = `pay-${payment.month}-${Date.now()}`;
-    setState((prev) => ({
-      ...prev,
-      payments: [{ ...payment, id }, ...prev.payments],
-      auditLog: appendAudit(prev.auditLog, 'payment.create', id, `Created payment entry for ${payment.month}`),
-    }));
+    mutateEntity('payment.create', { data: payment as unknown as Record<string, unknown> });
   };
 
   const updatePayment = (id: string, patch: Partial<RentPayment>) => {
-    setState((prev) => ({
-      ...prev,
-      payments: prev.payments.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-      auditLog: appendAudit(prev.auditLog, 'payment.update', id, `Updated payment ${id}`),
-    }));
+    mutateEntity('payment.update', { id, data: patch as unknown as Record<string, unknown> });
   };
 
   const deletePayment = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      payments: prev.payments.filter((p) => p.id !== id),
-      auditLog: appendAudit(prev.auditLog, 'payment.delete', id, `Deleted payment ${id}`),
-    }));
+    setState((prev) => ({ ...prev, payments: prev.payments.filter((p) => p.id !== id) }));
+    mutateEntity('payment.delete', { id });
   };
 
   const recordPayment: AppContextValue['recordPayment'] = (paymentId, payload) => {
-    setState((prev) => ({
-      ...prev,
-      payments: prev.payments.map((p) => {
-        if (p.id !== paymentId) return p;
-        const expected = p.expectedBaseMad + p.expectedSyndicMad;
-        const status: RentPayment['status'] =
-          payload.paidAmountMad >= expected
-            ? 'paid'
-            : payload.paidAmountMad > 0
-              ? 'partial'
-              : p.status;
-        const receiptNumber =
-          status === 'paid'
-            ? p.receiptNumber ||
-              `QL-${p.month.replace('-', '')}-${Math.floor(1000 + Math.random() * 9000)}`
-            : p.receiptNumber;
-        return {
-          ...p,
-          paidAmountMad: payload.paidAmountMad,
-          paymentMethod: payload.paymentMethod,
-          paidDate: payload.paidDate,
-          reference: payload.reference || p.reference,
-          status,
-          receiptNumber,
-        };
-      }),
-      auditLog: appendAudit(
-        prev.auditLog,
-        'payment.record',
-        paymentId,
-        `Recorded ${payload.paidAmountMad} MAD via ${payload.paymentMethod}`
-      ),
-    }));
+    mutateEntity('payment.record', {
+      id: paymentId,
+      data: payload as unknown as Record<string, unknown>,
+    });
   };
 
   const bulkMarkMonthPaymentsPaid = (
     month: string,
     method: PaymentMethod = 'bank_transfer'
   ): number => {
-    const today = new Date().toISOString().slice(0, 10);
-    let count = 0;
-    setState((prev) => {
-      const nextPayments = prev.payments.map((p) => {
-        if (p.month !== month || p.status === 'paid') return p;
-        count += 1;
-        const expected = p.expectedBaseMad + p.expectedSyndicMad;
-        return {
-          ...p,
-          paidAmountMad: expected,
-          status: 'paid' as const,
-          paymentMethod: p.paymentMethod || method,
-          paidDate: p.paidDate || today,
-          reference: p.reference || `BLK-${month.replace('-', '')}-${count}`,
-          receiptNumber:
-            p.receiptNumber ||
-            `QL-${month.replace('-', '')}-${Math.floor(1000 + Math.random() * 9000)}`,
-        };
-      });
-      if (count === 0) return prev;
-      return {
-        ...prev,
-        payments: nextPayments,
-        auditLog: appendAudit(
-          prev.auditLog,
-          'payment.bulk_collect',
-          month,
-          `Bulk marked ${count} payment(s) as paid for ${month}`
-        ),
-      };
-    });
+    const count = state.payments.filter((p) => p.month === month && p.status !== 'paid').length;
+    if (count > 0) {
+      mutateEntity('payment.bulk_collect', { data: { month, method } });
+    }
     return count;
   };
 
   const generateMonthPayments = (month: string): number => {
     if (!/^\d{4}-\d{2}$/.test(month)) return 0;
-    let created = 0;
-    setState((prev) => {
-      const activeLeases = prev.leases.filter((l) => l.status === 'active');
-      const newRows: RentPayment[] = [];
-      for (const lease of activeLeases) {
-        const exists = prev.payments.some(
-          (p) => p.month === month && p.leaseId === lease.id
-        );
-        if (!exists) {
-          created += 1;
-          newRows.push({
-            id: `pay-${month}-${lease.id}`,
-            leaseId: lease.id,
-            propertyId: lease.propertyId,
-            tenantId: lease.tenantId,
-            month,
-            expectedBaseMad: lease.baseRentMad,
-            expectedSyndicMad: lease.syndicMad,
-            paidAmountMad: 0,
-            status: 'pending',
-          });
-        }
-      }
-      const nextMonths = Array.from(new Set([...(prev.customMonths ?? []), month])).sort();
-      return {
-        ...prev,
-        customMonths: nextMonths,
-        selectedMonth: month,
-        payments: [...newRows, ...prev.payments],
-        auditLog: appendAudit(
-          prev.auditLog,
-          'ledger.generate_month',
-          month,
-          `Generated ${created} pending rent ledger row(s) for ${month}`
-        ),
-      };
-    });
-    return created;
+    const activeCount = state.leases.filter((l) => l.status === 'active').length;
+    mutateEntity('ledger.generate_month', { data: { month } });
+    return activeCount;
   };
 
+  // Expenses
   const addExpense = (expense: Omit<Expense, 'id'>) => {
-    const id = `exp-${Date.now()}`;
-    setState((prev) => ({
-      ...prev,
-      expenses: [{ ...expense, id }, ...prev.expenses],
-      auditLog: appendAudit(prev.auditLog, 'expense.create', id, `Logged expense "${expense.title}" (${expense.amountMad} MAD)`),
-    }));
+    mutateEntity('expense.create', { data: expense as unknown as Record<string, unknown> });
   };
 
   const updateExpense = (id: string, patch: Partial<Expense>) => {
-    setState((prev) => ({
-      ...prev,
-      expenses: prev.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e)),
-      auditLog: appendAudit(prev.auditLog, 'expense.update', id, `Updated expense ${id}`),
-    }));
+    mutateEntity('expense.update', { id, data: patch as unknown as Record<string, unknown> });
   };
 
   const deleteExpense = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      expenses: prev.expenses.filter((e) => e.id !== id),
-      auditLog: appendAudit(prev.auditLog, 'expense.delete', id, `Deleted expense ${id}`),
-    }));
+    setState((prev) => ({ ...prev, expenses: prev.expenses.filter((e) => e.id !== id) }));
+    mutateEntity('expense.delete', { id });
   };
 
-  const syncMaintenanceExpense = (
-    expenses: Expense[],
-    ticket: MaintenanceTicket
-  ): Expense[] => {
-    const existingIdx = expenses.findIndex(
-      (e) => e.maintenanceTicketId === ticket.id
-    );
-    const expenseDate = ticket.resolvedDate || ticket.scheduledDate || ticket.reportedDate;
-    const month = expenseDate.slice(0, 7);
-
-    if (ticket.costMad <= 0) {
-      if (existingIdx >= 0) {
-        return expenses.filter((e) => e.maintenanceTicketId !== ticket.id);
-      }
-      return expenses;
-    }
-
-    const syncedExpense: Expense = {
-      id: existingIdx >= 0 ? expenses[existingIdx].id : `exp-maint-${ticket.id}`,
-      propertyId: ticket.propertyId,
-      category: 'maintenance',
-      title: ticket.title,
-      amountMad: ticket.costMad,
-      date: expenseDate,
-      month,
-      vendor: ticket.technicianName || 'Intervention technique',
-      maintenanceTicketId: ticket.id,
-    };
-
-    if (existingIdx >= 0) {
-      return expenses.map((e, i) => (i === existingIdx ? syncedExpense : e));
-    }
-    return [syncedExpense, ...expenses];
-  };
-
+  // Maintenance (auto-synced with expenses server-side in PostgreSQL)
   const addMaintenanceTicket = (ticket: Omit<MaintenanceTicket, 'id'>) => {
-    const id = `mt-${Date.now()}`;
-    const created: MaintenanceTicket = { ...ticket, id };
-    setState((prev) => ({
-      ...prev,
-      maintenance: [created, ...prev.maintenance],
-      expenses: syncMaintenanceExpense(prev.expenses, created),
-      auditLog: appendAudit(prev.auditLog, 'maintenance.create', id, `Logged ticket "${ticket.title}"`),
-    }));
+    mutateEntity('maintenance.create', { data: ticket as unknown as Record<string, unknown> });
   };
 
-  const updateMaintenanceTicket = (
-    id: string,
-    patch: Partial<MaintenanceTicket>
-  ) => {
-    setState((prev) => {
-      let updatedTicket: MaintenanceTicket | null = null;
-      const nextMaintenance = prev.maintenance.map((t) => {
-        if (t.id !== id) return t;
-        updatedTicket = { ...t, ...patch };
-        return updatedTicket;
-      });
-      return {
-        ...prev,
-        maintenance: nextMaintenance,
-        expenses: updatedTicket
-          ? syncMaintenanceExpense(prev.expenses, updatedTicket)
-          : prev.expenses,
-        auditLog: appendAudit(prev.auditLog, 'maintenance.update', id, `Updated ticket ${id}`),
-      };
-    });
+  const updateMaintenanceTicket = (id: string, patch: Partial<MaintenanceTicket>) => {
+    mutateEntity('maintenance.update', { id, data: patch as unknown as Record<string, unknown> });
   };
 
   const deleteMaintenanceTicket = (id: string) => {
@@ -649,153 +445,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...prev,
       maintenance: prev.maintenance.filter((t) => t.id !== id),
       expenses: prev.expenses.filter((e) => e.maintenanceTicketId !== id),
-      auditLog: appendAudit(prev.auditLog, 'maintenance.delete', id, `Deleted ticket ${id}`),
     }));
+    mutateEntity('maintenance.delete', { id });
   };
 
   const bulkResolveMaintenance = (): number => {
-    const today = new Date().toISOString().slice(0, 10);
-    let count = 0;
-    setState((prev) => {
-      const nextMaintenance = prev.maintenance.map((t) => {
-        if (t.status === 'resolved') return t;
-        count += 1;
-        return { ...t, status: 'resolved' as const, resolvedDate: today };
-      });
-      if (count === 0) return prev;
-      return {
-        ...prev,
-        maintenance: nextMaintenance,
-        auditLog: appendAudit(
-          prev.auditLog,
-          'maintenance.bulk_resolve',
-          'maintenance',
-          `Bulk resolved ${count} ticket(s)`
-        ),
-      };
-    });
+    const count = state.maintenance.filter((m) => m.status !== 'resolved').length;
+    if (count > 0) {
+      mutateEntity('maintenance.bulk_resolve');
+    }
     return count;
   };
 
-  const createOnboardingInvite: AppContextValue['createOnboardingInvite'] = (
-    invite
-  ) => {
-    const slug = invite.tenantName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-      .slice(0, 18);
-    const token = `${slug || 'bail'}-${Math.random().toString(36).slice(2, 7)}`;
-    const newInvite: OnboardingInvite = {
+  // Onboarding Invites
+  const createOnboardingInvite: AppContextValue['createOnboardingInvite'] = (invite) => {
+    const temp: OnboardingInvite = {
       ...invite,
-      token,
+      token: 'generating',
       status: 'pending',
       createdAt: new Date().toISOString().slice(0, 10),
     };
-    setState((prev) => ({
-      ...prev,
-      onboardingInvites: [newInvite, ...prev.onboardingInvites],
-      auditLog: appendAudit(prev.auditLog, 'onboarding.create', token, `Created invite for "${invite.tenantName}"`),
-    }));
-    return newInvite;
+    mutateEntity('invite.create', { data: invite as unknown as Record<string, unknown> });
+    return temp;
   };
 
   const updateOnboardingInvite = (token: string, patch: Partial<OnboardingInvite>) => {
-    setState((prev) => ({
-      ...prev,
-      onboardingInvites: prev.onboardingInvites.map((inv) =>
-        inv.token === token ? { ...inv, ...patch } : inv
-      ),
-      auditLog: appendAudit(prev.auditLog, 'onboarding.update', token, `Updated invite ${token}`),
-    }));
+    mutateEntity('invite.update', { id: token, data: patch as unknown as Record<string, unknown> });
   };
 
   const deleteOnboardingInvite = (token: string) => {
     setState((prev) => ({
       ...prev,
       onboardingInvites: prev.onboardingInvites.filter((inv) => inv.token !== token),
-      auditLog: appendAudit(prev.auditLog, 'onboarding.delete', token, `Deleted invite ${token}`),
     }));
+    mutateEntity('invite.delete', { id: token });
   };
 
-  const completeOnboarding: AppContextValue['completeOnboarding'] = (payload) => {
-    const invite = state.onboardingInvites.find((i) => i.token === payload.token);
-    if (!invite) return null;
-
-    const today = new Date().toISOString().slice(0, 10);
-    const tenant: Tenant = {
-      id: `ten-${Date.now()}`,
-      fullName: payload.fullName.trim(),
-      type: invite.leaseType === 'commercial' ? 'company' : 'individual',
-      email: payload.email.trim(),
-      phone: payload.phone.trim(),
-      idType: payload.idType,
-      idNumber: payload.idNumber.trim().toUpperCase(),
-      profession: payload.profession.trim(),
-      idDocumentDataUrl: payload.idDocumentDataUrl,
-      idDocumentName: payload.idDocumentName,
-      signatureDataUrl: payload.signatureDataUrl,
-      onboardedViaLink: true,
-      createdAt: today,
-    };
-
-    const lease: Lease = {
-      id: `lease-${Date.now()}`,
-      propertyId: invite.propertyId,
-      tenantId: tenant.id,
-      leaseType: invite.leaseType,
-      startDate: invite.startDate,
-      endDate: addMonthsToDate(invite.startDate, invite.durationMonths),
-      baseRentMad: invite.baseRentMad,
-      syndicMad: invite.syndicMad,
-      depositMad: invite.depositMad,
-      depositPaid: false,
-      dueDay: 5,
-      status: 'active',
-      signedAt: today,
-      signatureDataUrl: payload.signatureDataUrl,
-    };
-
-    const newPayment: RentPayment = {
-      id: `pay-${state.selectedMonth}-${lease.id}`,
-      leaseId: lease.id,
-      propertyId: invite.propertyId,
-      tenantId: tenant.id,
-      month: state.selectedMonth,
-      expectedBaseMad: invite.baseRentMad,
-      expectedSyndicMad: invite.syndicMad,
-      paidAmountMad: 0,
-      status: 'pending',
-    };
-
-    setState((prev) => ({
-      ...prev,
-      tenants: [tenant, ...prev.tenants],
-      leases: [lease, ...prev.leases],
-      payments: [newPayment, ...prev.payments],
-      properties: prev.properties.map((p) =>
-        p.id === invite.propertyId ? { ...p, status: 'occupied' } : p
-      ),
-      onboardingInvites: prev.onboardingInvites.map((inv) =>
-        inv.token === payload.token
-          ? {
-              ...inv,
-              status: 'completed',
-              completedAt: today,
-              tenantId: tenant.id,
-              leaseId: lease.id,
-            }
-          : inv
-      ),
-      auditLog: appendAudit(
-        prev.auditLog,
-        'onboarding.complete',
-        invite.token,
-        `Tenant "${tenant.fullName}" signed lease for ${invite.propertyId}`
-      ),
-    }));
-
-    return { tenant, lease };
+  // Preview onboarding completion refreshes from Postgres directly (OnboardingPortal posts to /api/onboarding)
+  const completeOnboarding: AppContextValue['completeOnboarding'] = () => {
+    void refreshPortfolio();
+    return null;
   };
 
   return (
@@ -803,6 +492,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         state,
         availableMonths,
+        dbLoading,
+        dbError,
+        refreshPortfolio,
         setLanguage,
         setCurrency,
         setTheme,

@@ -14,6 +14,7 @@ import {
   OAUTH_STATE_COOKIE_NAME,
   parseCookie,
   redirect,
+  revokeCurrentSessionIfPresent,
   sendJson,
   sessionExpiryDate,
   setCookie,
@@ -111,7 +112,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const email = String(profile.email ?? '').trim().toLowerCase();
     const emailVerified = profile.email_verified === true;
     const fullName = String(profile.name ?? '').trim() || email.split('@')[0] || 'Menzil User';
-    const avatarUrl = String(profile.picture ?? '').trim();
+    const rawAvatar = String(profile.picture ?? '').trim();
+    const avatarUrl = rawAvatar.startsWith('https://') ? rawAvatar.slice(0, 500) : '';
 
     if (!googleId || !email || !emailVerified) {
       return redirect(res, `${failBase}?auth_error=google_unverified`);
@@ -180,7 +182,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       userEmail = String(inserted[0].email);
     }
 
-    // 4. Create session and set HttpOnly cookie
+    // 4. Create session and set HttpOnly cookie (revoke old cookie first)
+    await revokeCurrentSessionIfPresent(req);
     const rawToken = generateSessionToken();
     const tokenHash = hashSessionToken(rawToken);
     const expiresAt = sessionExpiryDate();

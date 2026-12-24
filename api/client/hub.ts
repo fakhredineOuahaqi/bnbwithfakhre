@@ -1,6 +1,8 @@
 import {
   type ApiRequest,
   type ApiResponse,
+  enforceCsrf,
+  enforceRateLimit,
   getAuthenticatedUser,
   getSql,
   InvalidJsonError,
@@ -9,9 +11,7 @@ import {
   sendJson,
   toSafeUser,
 } from '../_db.js';
-
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { UUID_REGEX } from '../_security.js';
 
 function mapReservation(r: Record<string, unknown>) {
   return {
@@ -71,11 +71,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         message: 'Authentication required.',
       });
     }
+    if (!enforceCsrf(req, res)) return;
 
     const sql = getSql();
 
     if (req.method === 'GET') {
-      const [resRows, tktRows, msgRows] = await Promise.all([
+      const [resRows, tktRows, msgRows, propRows, hostRows] = await Promise.all([
         sql`
           SELECT * FROM client_reservations
           WHERE user_id = ${user.id}
@@ -94,17 +95,56 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           ORDER BY created_at ASC
           LIMIT 200
         `,
+        sql`
+          SELECT id, name, type, status, city, neighborhood, surface_sqm, rooms,
+                 base_rent_mad, syndic_mad, deposit_mad, amenities, image_url
+          FROM properties
+          ORDER BY (status = 'vacant') DESC, created_at DESC
+          LIMIT 50
+        `,
+        sql`
+          SELECT name, company, city, address, phone, email
+          FROM landlord_settings
+          ORDER BY updated_at DESC
+          LIMIT 1
+        `,
       ]);
 
       return sendJson(res, 200, {
         reservations: resRows.map(mapReservation),
         tickets: tktRows.map(mapTicket),
         messages: msgRows.map(mapMessage),
+        listings: propRows.map((p) => ({
+          id: String(p.id),
+          name: String(p.name),
+          type: String(p.type),
+          city: String(p.city),
+          neighborhood: String(p.neighborhood ?? ''),
+          surfaceSqm: Number(p.surface_sqm ?? 0),
+          rooms: Number(p.rooms ?? 1),
+          baseRentMad: Number(p.base_rent_mad ?? 0),
+          syndicMad: Number(p.syndic_mad ?? 0),
+          depositMad: Number(p.deposit_mad ?? 0),
+          available: p.status === 'vacant',
+          amenities: Array.isArray(p.amenities) ? p.amenities.map(String) : [],
+          imageUrl: String(p.image_url ?? ''),
+        })),
+        host: hostRows[0]
+          ? {
+              name: String(hostRows[0].name),
+              company: String(hostRows[0].company),
+              city: String(hostRows[0].city),
+              address: String(hostRows[0].address),
+              phone: String(hostRows[0].phone),
+              email: String(hostRows[0].email),
+            }
+          : null,
       });
     }
 
     if (req.method === 'POST') {
-      const body = await readJsonBody<Record<string, unknown>>(req);
+      if (!(await enforceRateLimit(req, res, 'client:hub:post', user.id, 30, 300))) return;
+      const body = await readJsonBody<Record<string, unknown>>(req, 64 * 1024);
       const kind = String(body.kind ?? '');
 
       if (kind === 'reservation') {

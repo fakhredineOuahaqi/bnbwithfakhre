@@ -18,14 +18,11 @@ import {
   Settings2,
   ShieldAlert,
   Trash2,
-  Undo2,
-  Upload,
   Users,
   Wrench,
   Zap,
 } from 'lucide-react';
 import type {
-  AppState,
   AuthConfig,
   AuthUser,
   Currency,
@@ -77,9 +74,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     updateExchangeRates,
     resetExchangeRates,
     addCustomMonth,
-    importFullState,
     resetDemoData,
-    clearLocalAuditLog,
     addProperty,
     updateProperty,
     deleteProperty,
@@ -170,9 +165,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [newInvName, setNewInvName] = useState('');
   const [newInvPhone, setNewInvPhone] = useState('+212 6 ');
 
-  // Raw JSON God Mode state + undo snapshot
+  // Raw JSON Inspector state (read-only)
   const [rawJson, setRawJson] = useState(() => JSON.stringify(state, null, 2));
-  const [undoSnapshot, setUndoSnapshot] = useState<AppState | null>(null);
 
   const notify = (kind: 'ok' | 'err', text: string) => {
     setToast({ kind, text });
@@ -207,61 +201,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     notify('ok', fr ? 'Sauvegarde JSON téléchargée.' : 'JSON backup exported.');
   };
 
-  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result)) as AppState;
-        if (
-          !parsed ||
-          !Array.isArray(parsed.properties) ||
-          !Array.isArray(parsed.tenants) ||
-          !Array.isArray(parsed.leases) ||
-          !Array.isArray(parsed.payments)
-        ) {
-          throw new Error('Invalid schema');
-        }
-        setUndoSnapshot(state);
-        importFullState(parsed);
-        setRawJson(JSON.stringify(parsed, null, 2));
-        notify('ok', fr ? 'Sauvegarde importée avec succès !' : 'Snapshot imported!');
-      } catch {
-        notify('err', fr ? 'Fichier JSON invalide.' : 'Invalid Menzil JSON snapshot.');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
   const handleApplyRawJson = () => {
-    try {
-      const parsed = JSON.parse(rawJson) as AppState;
-      if (
-        !parsed ||
-        !Array.isArray(parsed.properties) ||
-        !Array.isArray(parsed.tenants) ||
-        !Array.isArray(parsed.leases) ||
-        !Array.isArray(parsed.payments)
-      ) {
-        notify(
-          'err',
-          fr
-            ? 'Le JSON doit contenir properties, tenants, leases et payments.'
-            : 'JSON must include properties, tenants, leases, and payments arrays.'
-        );
-        return;
-      }
-      setUndoSnapshot(state);
-      importFullState(parsed);
-      notify('ok', fr ? 'État global mis à jour depuis JSON.' : 'Workspace state updated from JSON.');
-    } catch (err) {
-      notify(
-        'err',
-        `${fr ? 'Erreur JSON' : 'JSON syntax error'}: ${(err as Error).message}`
-      );
-    }
+    notify(
+      'err',
+      fr
+        ? 'L’édition brute JSON est en lecture seule depuis la migration PostgreSQL. Exportez une sauvegarde JSON ou utilisez les formulaires sécurisés.'
+        : 'Raw JSON editing is read-only after migrating to PostgreSQL. Export backups or use the validated entity actions.'
+    );
   };
 
   const togglePropSelect = (id: string) => {
@@ -292,8 +238,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     { id: 'entities', label: fr ? 'Toutes les données' : 'All Entities', icon: <Database size={14} /> },
     { id: 'users', label: fr ? 'Utilisateurs & Sécurité' : 'Users & Security', icon: <ShieldAlert size={14} /> },
     { id: 'settings', label: fr ? 'Système & OAuth' : 'Settings & OAuth', icon: <Settings2 size={14} /> },
-    { id: 'audit', label: fr ? 'Audit Local' : 'Audit Log', icon: <Activity size={14} /> },
-    { id: 'raw', label: 'JSON God Mode', icon: <Code2 size={14} /> },
+    { id: 'audit', label: fr ? 'Audit PostgreSQL' : 'Audit Log', icon: <Activity size={14} /> },
+    { id: 'raw', label: fr ? 'Inspecteur JSON' : 'JSON Inspector', icon: <Code2 size={14} /> },
   ];
 
   const entityTabs: { id: EntityTab; label: string; count: number; icon: React.ReactNode }[] = [
@@ -1542,18 +1488,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {/* Backup & Restore */}
             <div className="card card-pad">
               <h3 className="card-title" style={{ marginBottom: 10 }}>
-                {fr ? 'Sauvegarde & Restauration' : 'Backup & Restore'}
+                {fr ? 'Sauvegarde JSON (Export)' : 'JSON Backup (Export)'}
               </h3>
+              <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', margin: '0 0 10px' }}>
+                {fr
+                  ? 'Exportez vos données PostgreSQL au format JSON. L’écrasement direct par import est désactivé pour préserver l’intégrité.'
+                  : 'Export your PostgreSQL portfolio snapshot as JSON. Direct overwrite import is disabled to protect DB integrity.'}
+              </p>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <button type="button" className="btn btn-secondary" onClick={handleExportJson}>
                   <Download size={14} />
                   <span>Export JSON</span>
                 </button>
-                <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-                  <Upload size={14} />
-                  <span>Import JSON</span>
-                  <input type="file" accept="application/json" style={{ display: 'none' }} onChange={handleImportFile} />
-                </label>
               </div>
             </div>
           </div>
@@ -1563,7 +1509,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {/* 5. LOCAL AUDIT LOG */}
       {tab === 'audit' && (
         <div className="card">
-          <div className="card-pad" style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+          <div className="card-pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <input
               type="text"
               className="input"
@@ -1572,17 +1518,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               value={auditSearch}
               onChange={(e) => setAuditSearch(e.target.value)}
             />
-            <button
-              type="button"
-              className="btn btn-danger-soft btn-sm"
-              onClick={() => {
-                clearLocalAuditLog();
-                notify('ok', fr ? 'Journal vidé.' : 'Local audit log cleared.');
-              }}
-            >
-              <Trash2 size={13} />
-              <span>{fr ? 'Vider' : 'Clear'}</span>
-            </button>
+            <span className="badge badge-success">
+              {fr ? 'Journal immuable PostgreSQL' : 'Immutable PostgreSQL Audit'}
+            </span>
           </div>
           <div className="table-wrap">
             <table className="data-table">
@@ -1621,56 +1559,44 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </div>
       )}
 
-      {/* 6. RAW JSON GOD MODE */}
+      {/* 6. RAW JSON INSPECTOR (READ-ONLY) */}
       {tab === 'raw' && (
         <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <h3 className="card-title">Raw AppState JSON Editor</h3>
+              <h3 className="card-title">
+                {fr ? 'Inspecteur JSON (Lecture seule)' : 'AppState JSON Inspector (Read-Only)'}
+              </h3>
               <p className="card-subtitle">
                 {fr
-                  ? 'Éditez directement tout le dataset Menzil (avec snapshot Undo automatique).'
-                  : 'Directly inspect and modify the entire Menzil state tree with automatic Undo snapshot.'}
+                  ? 'Écriture directe désactivée pour protéger l’intégrité PostgreSQL. Utilisez les formulaires ou l’export JSON.'
+                  : 'Direct overwrite is disabled to preserve PostgreSQL integrity. Use validated entity forms or Export JSON.'}
               </p>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              {undoSnapshot && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    importFullState(undoSnapshot);
-                    setRawJson(JSON.stringify(undoSnapshot, null, 2));
-                    setUndoSnapshot(null);
-                    notify('ok', fr ? 'Snapshot restauré.' : 'Undo snapshot restored.');
-                  }}
-                >
-                  <Undo2 size={14} />
-                  <span>Undo</span>
-                </button>
-              )}
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => setRawJson(JSON.stringify(state, null, 2))}
               >
-                Reload
+                {fr ? 'Actualiser' : 'Refresh'}
               </button>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={handleApplyRawJson}
+                title={fr ? 'Lecture seule PostgreSQL' : 'Read-only PostgreSQL'}
               >
                 <Save size={14} />
-                <span>Apply JSON</span>
+                <span>{fr ? 'Lecture seule' : 'Read-Only'}</span>
               </button>
             </div>
           </div>
           <textarea
             className="admin-json-editor mono"
             spellCheck={false}
+            readOnly
             value={rawJson}
-            onChange={(e) => setRawJson(e.target.value)}
           />
         </div>
       )}

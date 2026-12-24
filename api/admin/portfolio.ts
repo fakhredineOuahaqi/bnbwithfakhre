@@ -1,0 +1,1031 @@
+import crypto from 'node:crypto';
+import {
+  type ApiRequest,
+  type ApiResponse,
+  enforceCsrf,
+  getSql,
+  InvalidJsonError,
+  logAudit,
+  PayloadTooLargeError,
+  readJsonBody,
+  requireAdmin,
+  sendJson,
+} from '../_db.js';
+import { seedOwnerPortfolio } from '../_seedPortfolio.js';
+import {
+  generateOpaqueToken,
+  isValidDocumentDataUrl,
+  isValidIsoDate,
+  isValidMonth,
+  isValidSafeHttpsUrl,
+  SAFE_ID_REGEX,
+  safeInt,
+  safeNumber,
+  sanitizeText,
+} from '../_security.js';
+
+const PROPERTY_TYPES = ['apartment', 'villa', 'studio', 'office', 'commercial', 'warehouse'];
+const PROPERTY_STATUSES = ['occupied', 'vacant', 'maintenance'];
+const PAYMENT_STATUSES = ['paid', 'partial', 'pending', 'overdue'];
+const PAYMENT_METHODS = ['bank_transfer', 'cash', 'check', 'card'];
+const EXPENSE_CATEGORIES = ['syndic', 'insurance', 'tax', 'utilities', 'management', 'maintenance', 'other'];
+const MAINT_PRIORITIES = ['urgent', 'high', 'medium', 'low'];
+const MAINT_STATUSES = ['open', 'in_progress', 'resolved'];
+const MAINT_CATEGORIES = ['plumbing', 'electrical', 'hvac', 'carpentry', 'painting', 'elevator', 'security', 'general'];
+const ID_DOC_TYPES = ['cin', 'passport', 'rc'];
+const LEASE_TYPES = ['residential', 'commercial'];
+const LEASE_STATUSES = ['active', 'pending_signature', 'ended'];
+
+function enumOr<T extends string>(val: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof val === 'string' && (allowed as readonly string[]).includes(val)
+    ? (val as T)
+    : fallback;
+}
+
+function makeId(prefix: string, ownerId: string): string {
+  return `${ownerId.slice(0, 8)}-${prefix}-${crypto.randomBytes(6).toString('hex')}`;
+}
+
+async function syncMaintenanceExpenseInDb(
+  ownerId: string,
+  ticket: {
+    id: string;
+    propertyId: string;
+    title: string;
+    costMad: number;
+    date: string;
+    vendor: string;
+  }
+) {
+  const sql = getSql();
+  const existing = await sql`
+    SELECT id FROM expenses WHERE owner_id = ${ownerId} AND maintenance_ticket_id = ${ticket.id} LIMIT 1
+  `;
+  if (ticket.costMad <= 0) {
+    if (existing.length > 0) {
+      await sql`DELETE FROM expenses WHERE owner_id = ${ownerId} AND maintenance_ticket_id = ${ticket.id}`;
+    }
+    return;
+  }
+  const month = ticket.date.slice(0, 7);
+  if (existing.length > 0) {
+    await sql`
+      UPDATE expenses
+      SET property_id = ${ticket.propertyId},
+          title = ${ticket.title},
+          amount_mad = ${ticket.costMad},
+          date = ${ticket.date},
+          month = ${month},
+          vendor = ${ticket.vendor || 'Intervention technique'}
+      WHERE id = ${existing[0].id} AND owner_id = ${ownerId}
+    `;
+  } else {
+    const expId = makeId('expm', ownerId);
+    await sql`
+      INSERT INTO expenses (
+        id, owner_id, property_id, category, title, amount_mad, date, month, vendor, maintenance_ticket_id
+      )
+      VALUES (
+        ${expId}, ${ownerId}, ${ticket.propertyId}, 'maintenance', ${ticket.title},
+        ${ticket.costMad}, ${ticket.date}, ${month}, ${ticket.vendor || 'Intervention technique'}, ${ticket.id}
+      )
+    `;
+  }
+}
+
+function mapProperty(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    type: String(r.type),
+    status: String(r.status),
+    city: String(r.city),
+    neighborhood: String(r.neighborhood ?? ''),
+    address: String(r.address ?? ''),
+    surfaceSqm: Number(r.surface_sqm ?? 0),
+    rooms: r.rooms !== null && r.rooms !== undefined ? Number(r.rooms) : undefined,
+    floor: String(r.floor ?? ''),
+    baseRentMad: Number(r.base_rent_mad ?? 0),
+    syndicMad: Number(r.syndic_mad ?? 0),
+    depositMad: Number(r.deposit_mad ?? 0),
+    amenities: Array.isArray(r.amenities) ? r.amenities.map(String) : [],
+    notes: String(r.notes ?? ''),
+    imageUrl: r.image_url ? String(r.image_url) : undefined,
+    estimatedValueMad:
+      r.estimated_value_mad !== null && r.estimated_value_mad !== undefined
+        ? Number(r.estimated_value_mad)
+        : undefined,
+  };
+}
+
+function mapTenant(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    fullName: String(r.full_name),
+    type: r.type === 'company' ? 'company' : 'individual',
+    email: String(r.email ?? ''),
+    phone: String(r.phone ?? ''),
+    idType: enumOr(r.id_type, ID_DOC_TYPES, 'cin'),
+    idNumber: String(r.id_number ?? ''),
+    profession: String(r.profession ?? ''),
+    idDocumentDataUrl: r.id_document_data_url ? String(r.id_document_data_url) : undefined,
+    idDocumentName: r.id_document_name ? String(r.id_document_name) : undefined,
+    signatureDataUrl: r.signature_data_url ? String(r.signature_data_url) : undefined,
+    onboardedViaLink: Boolean(r.onboarded_via_link),
+    createdAt: String(r.created_at ?? ''),
+  };
+}
+
+function mapLease(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    propertyId: String(r.property_id),
+    tenantId: String(r.tenant_id),
+    leaseType: enumOr(r.lease_type, LEASE_TYPES, 'residential'),
+    startDate: String(r.start_date),
+    endDate: String(r.end_date),
+    baseRentMad: Number(r.base_rent_mad ?? 0),
+    syndicMad: Number(r.syndic_mad ?? 0),
+    depositMad: Number(r.deposit_mad ?? 0),
+    depositPaid: Boolean(r.deposit_paid),
+    dueDay: Number(r.due_day ?? 5),
+    status: enumOr(r.status, LEASE_STATUSES, 'active'),
+    signedAt: r.signed_at ? String(r.signed_at) : undefined,
+    signatureDataUrl: r.signature_data_url ? String(r.signature_data_url) : undefined,
+  };
+}
+
+function mapPayment(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    leaseId: String(r.lease_id),
+    propertyId: String(r.property_id),
+    tenantId: String(r.tenant_id),
+    month: String(r.month),
+    expectedBaseMad: Number(r.expected_base_mad ?? 0),
+    expectedSyndicMad: Number(r.expected_syndic_mad ?? 0),
+    paidAmountMad: Number(r.paid_amount_mad ?? 0),
+    status: enumOr(r.status, PAYMENT_STATUSES, 'pending'),
+    paymentMethod: r.payment_method ? enumOr(r.payment_method, PAYMENT_METHODS, 'bank_transfer') : undefined,
+    paidDate: r.paid_date ? String(r.paid_date) : undefined,
+    reference: r.reference ? String(r.reference) : undefined,
+    receiptNumber: r.receipt_number ? String(r.receipt_number) : undefined,
+  };
+}
+
+function mapExpense(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    propertyId: String(r.property_id),
+    category: enumOr(r.category, EXPENSE_CATEGORIES, 'other'),
+    title: String(r.title),
+    amountMad: Number(r.amount_mad ?? 0),
+    date: String(r.date),
+    month: String(r.month),
+    vendor: r.vendor ? String(r.vendor) : undefined,
+    maintenanceTicketId: r.maintenance_ticket_id ? String(r.maintenance_ticket_id) : undefined,
+    notes: r.notes ? String(r.notes) : undefined,
+  };
+}
+
+function mapTicket(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    propertyId: String(r.property_id),
+    title: String(r.title),
+    description: String(r.description ?? ''),
+    category: enumOr(r.category, MAINT_CATEGORIES, 'general'),
+    priority: enumOr(r.priority, MAINT_PRIORITIES, 'medium'),
+    status: enumOr(r.status, MAINT_STATUSES, 'open'),
+    reportedDate: String(r.reported_date),
+    scheduledDate: r.scheduled_date ? String(r.scheduled_date) : undefined,
+    resolvedDate: r.resolved_date ? String(r.resolved_date) : undefined,
+    technicianName: r.technician_name ? String(r.technician_name) : undefined,
+    technicianPhone: r.technician_phone ? String(r.technician_phone) : undefined,
+    costMad: Number(r.cost_mad ?? 0),
+  };
+}
+
+function mapInvite(r: Record<string, unknown>) {
+  return {
+    token: String(r.token),
+    propertyId: String(r.property_id),
+    tenantName: String(r.tenant_name),
+    tenantPhone: String(r.tenant_phone ?? ''),
+    tenantEmail: String(r.tenant_email ?? ''),
+    leaseType: enumOr(r.lease_type, LEASE_TYPES, 'residential'),
+    baseRentMad: Number(r.base_rent_mad ?? 0),
+    syndicMad: Number(r.syndic_mad ?? 0),
+    depositMad: Number(r.deposit_mad ?? 0),
+    startDate: String(r.start_date),
+    durationMonths: Number(r.duration_months ?? 12),
+    status: r.status === 'completed' ? 'completed' : 'pending',
+    createdAt: String(r.created_at),
+    completedAt: r.completed_at ? String(r.completed_at) : undefined,
+    tenantId: r.tenant_id ? String(r.tenant_id) : undefined,
+    leaseId: r.lease_id ? String(r.lease_id) : undefined,
+  };
+}
+
+async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail: string) {
+  await seedOwnerPortfolio(ownerId, ownerName, ownerEmail, false);
+  const sql = getSql();
+
+  const [settingsRows, props, tens, leas, pays, exps, maints, invs, logs] =
+    await Promise.all([
+      sql`SELECT * FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
+      sql`SELECT * FROM properties WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
+      sql`SELECT * FROM tenants WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
+      sql`SELECT * FROM leases WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
+      sql`SELECT * FROM rent_payments WHERE owner_id = ${ownerId} ORDER BY month DESC, created_at DESC`,
+      sql`SELECT * FROM expenses WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
+      sql`SELECT * FROM maintenance_tickets WHERE owner_id = ${ownerId} ORDER BY reported_date DESC, created_at DESC`,
+      sql`SELECT * FROM onboarding_invites WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
+      sql`
+        SELECT id, action, target_type, details, created_at
+        FROM audit_logs
+        WHERE actor_user_id = ${ownerId}
+        ORDER BY created_at DESC
+        LIMIT 200
+      `,
+    ]);
+
+  const s = settingsRows[0] ?? {};
+  const ratesRaw = (s.exchange_rates && typeof s.exchange_rates === 'object')
+    ? (s.exchange_rates as Record<string, unknown>)
+    : {};
+
+  return {
+    language: s.language === 'en' ? 'en' : 'fr',
+    currency: enumOr(s.currency, ['MAD', 'EUR', 'USD', 'GBP'], 'MAD'),
+    theme: s.theme === 'dark' ? 'dark' : 'light',
+    selectedMonth: isValidMonth(s.selected_month) ? s.selected_month : '2026-12',
+    customMonths: Array.isArray(s.custom_months) ? s.custom_months.filter(isValidMonth) : [],
+    exchangeRates: {
+      MAD: 1,
+      EUR: safeNumber(ratesRaw.EUR, 1 / 10.85, 0.0001, 100),
+      USD: safeNumber(ratesRaw.USD, 1 / 10.0, 0.0001, 100),
+      GBP: safeNumber(ratesRaw.GBP, 1 / 12.75, 0.0001, 100),
+    },
+    landlord: {
+      name: String(s.name ?? ownerName),
+      company: String(s.company ?? ''),
+      city: String(s.city ?? 'Casablanca'),
+      address: String(s.address ?? ''),
+      phone: String(s.phone ?? ''),
+      email: String(s.email ?? ownerEmail),
+      ice: String(s.ice ?? ''),
+      rib: String(s.rib ?? ''),
+    },
+    properties: props.map(mapProperty),
+    tenants: tens.map(mapTenant),
+    leases: leas.map(mapLease),
+    payments: pays.map(mapPayment),
+    expenses: exps.map(mapExpense),
+    maintenance: maints.map(mapTicket),
+    onboardingInvites: invs.map(mapInvite),
+    auditLog: logs.map((r) => ({
+      id: String(r.id),
+      timestamp: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+      action: String(r.action),
+      entity: String(r.target_type ?? ''),
+      summary: String(r.details ?? ''),
+    })),
+  };
+}
+
+export default async function handler(req: ApiRequest, res: ApiResponse) {
+  try {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+    if (!enforceCsrf(req, res)) return;
+
+    const ownerId = admin.id;
+    const sql = getSql();
+
+    // GET full portfolio snapshot from PostgreSQL
+    if (req.method === 'GET') {
+      const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+      return sendJson(res, 200, { state });
+    }
+
+    // PATCH landlord settings & preferences
+    if (req.method === 'PATCH') {
+      const body = await readJsonBody<Record<string, unknown>>(req, 64 * 1024);
+      await seedOwnerPortfolio(ownerId, admin.fullName, admin.email, false);
+
+      const curRows = await sql`SELECT * FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`;
+      const cur = curRows[0] ?? {};
+      const landlordPatch =
+        body.landlord && typeof body.landlord === 'object'
+          ? (body.landlord as Record<string, unknown>)
+          : null;
+
+      const name = landlordPatch ? sanitizeText(landlordPatch.name, 140) || String(cur.name) : String(cur.name);
+      const company = landlordPatch ? sanitizeText(landlordPatch.company, 160) : String(cur.company);
+      const city = landlordPatch ? sanitizeText(landlordPatch.city, 80) : String(cur.city);
+      const address = landlordPatch ? sanitizeText(landlordPatch.address, 260) : String(cur.address);
+      const phone = landlordPatch ? sanitizeText(landlordPatch.phone, 40) : String(cur.phone);
+      const email = landlordPatch ? sanitizeText(landlordPatch.email, 254) : String(cur.email);
+      const ice = landlordPatch ? sanitizeText(landlordPatch.ice, 40) : String(cur.ice);
+      const rib = landlordPatch ? sanitizeText(landlordPatch.rib, 100) : String(cur.rib);
+
+      const language = body.language === 'en' || body.language === 'fr' ? body.language : String(cur.language ?? 'fr');
+      const currency = enumOr(body.currency, ['MAD', 'EUR', 'USD', 'GBP'], enumOr(cur.currency, ['MAD', 'EUR', 'USD', 'GBP'], 'MAD'));
+      const theme = body.theme === 'dark' || body.theme === 'light' ? body.theme : String(cur.theme ?? 'light');
+      const selectedMonth = isValidMonth(body.selectedMonth) ? body.selectedMonth : String(cur.selected_month ?? '2026-12');
+
+      let exchangeRates = cur.exchange_rates ?? { MAD: 1, EUR: 1 / 10.85, USD: 1 / 10.0, GBP: 1 / 12.75 };
+      if (body.exchangeRates && typeof body.exchangeRates === 'object') {
+        const er = body.exchangeRates as Record<string, unknown>;
+        exchangeRates = {
+          MAD: 1,
+          EUR: safeNumber(er.EUR, 1 / 10.85, 0.0001, 100),
+          USD: safeNumber(er.USD, 1 / 10.0, 0.0001, 100),
+          GBP: safeNumber(er.GBP, 1 / 12.75, 0.0001, 100),
+        };
+      }
+
+      let customMonths = Array.isArray(cur.custom_months) ? cur.custom_months : [];
+      if (Array.isArray(body.customMonths)) {
+        customMonths = Array.from(new Set(body.customMonths.filter(isValidMonth))).sort().slice(0, 120);
+      }
+
+      await sql`
+        UPDATE landlord_settings
+        SET name = ${name},
+            company = ${company},
+            city = ${city},
+            address = ${address},
+            phone = ${phone},
+            email = ${email},
+            ice = ${ice},
+            rib = ${rib},
+            language = ${language},
+            currency = ${currency},
+            theme = ${theme},
+            selected_month = ${selectedMonth},
+            exchange_rates = ${JSON.stringify(exchangeRates)}::jsonb,
+            custom_months = ${JSON.stringify(customMonths)}::jsonb,
+            updated_at = NOW()
+        WHERE owner_id = ${ownerId}
+      `;
+
+      if (landlordPatch || body.exchangeRates) {
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'settings.update',
+          'landlord_settings',
+          ownerId,
+          landlordPatch ? 'Updated landlord profile in PostgreSQL' : 'Updated exchange rates in PostgreSQL'
+        );
+      }
+
+      const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+      return sendJson(res, 200, { state });
+    }
+
+    // POST mutations (all entity CRUD + bulk operations + reset)
+    if (req.method === 'POST') {
+      const body = await readJsonBody<Record<string, unknown>>(req, 5 * 1024 * 1024);
+      const action = sanitizeText(body.action, 60);
+      const data = (body.data && typeof body.data === 'object' ? body.data : {}) as Record<string, unknown>;
+      const id = sanitizeText(body.id, 120);
+
+      await seedOwnerPortfolio(ownerId, admin.fullName, admin.email, false);
+
+      // Reset to demo dataset
+      if (action === 'reset_demo') {
+        await seedOwnerPortfolio(ownerId, admin.fullName, admin.email, true);
+        await logAudit({ id: admin.id, email: admin.email }, 'system.reset', 'workspace', ownerId, 'Reset portfolio to demo dataset in PostgreSQL');
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- PROPERTIES ----
+      if (action === 'property.create') {
+        const newId = makeId('prop', ownerId);
+        const name = sanitizeText(data.name, 160);
+        if (!name) return sendJson(res, 400, { error: 'invalid_name' });
+        const imgRaw = sanitizeText(data.imageUrl, 500);
+        const safeImg = imgRaw.startsWith('asset:') || isValidSafeHttpsUrl(imgRaw) ? imgRaw : '';
+        const amenities = Array.isArray(data.amenities) ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30) : [];
+
+        await sql`
+          INSERT INTO properties (
+            id, owner_id, name, type, status, city, neighborhood, address,
+            surface_sqm, rooms, floor, base_rent_mad, syndic_mad, deposit_mad,
+            amenities, notes, image_url, estimated_value_mad
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${name},
+            ${enumOr(data.type, PROPERTY_TYPES, 'apartment')},
+            ${enumOr(data.status, PROPERTY_STATUSES, 'vacant')},
+            ${sanitizeText(data.city, 80) || 'Casablanca'},
+            ${sanitizeText(data.neighborhood, 120)},
+            ${sanitizeText(data.address, 260)},
+            ${safeInt(data.surfaceSqm, 0, 0, 100000)},
+            ${data.rooms !== undefined ? safeInt(data.rooms, 1, 0, 200) : null},
+            ${sanitizeText(data.floor, 60)},
+            ${safeInt(data.baseRentMad, 0, 0, 50_000_000)},
+            ${safeInt(data.syndicMad, 0, 0, 10_000_000)},
+            ${safeInt(data.depositMad, 0, 0, 100_000_000)},
+            ${JSON.stringify(amenities)}::jsonb,
+            ${sanitizeText(data.notes, 2000)},
+            ${safeImg},
+            ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : null}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'property.create', 'property', newId, `Created property "${name}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'property.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM properties WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const cur = curRows[0];
+        const imgRaw = data.imageUrl !== undefined ? sanitizeText(data.imageUrl, 500) : String(cur.image_url ?? '');
+        const safeImg = imgRaw.startsWith('asset:') || isValidSafeHttpsUrl(imgRaw) ? imgRaw : String(cur.image_url ?? '');
+        const amenities = Array.isArray(data.amenities)
+          ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30)
+          : cur.amenities;
+
+        await sql`
+          UPDATE properties
+          SET name = ${data.name !== undefined ? sanitizeText(data.name, 160) || String(cur.name) : String(cur.name)},
+              type = ${enumOr(data.type, PROPERTY_TYPES, enumOr(cur.type, PROPERTY_TYPES, 'apartment'))},
+              status = ${enumOr(data.status, PROPERTY_STATUSES, enumOr(cur.status, PROPERTY_STATUSES, 'vacant'))},
+              city = ${data.city !== undefined ? sanitizeText(data.city, 80) : String(cur.city)},
+              neighborhood = ${data.neighborhood !== undefined ? sanitizeText(data.neighborhood, 120) : String(cur.neighborhood)},
+              address = ${data.address !== undefined ? sanitizeText(data.address, 260) : String(cur.address)},
+              surface_sqm = ${data.surfaceSqm !== undefined ? safeInt(data.surfaceSqm, 0, 0, 100000) : Number(cur.surface_sqm)},
+              rooms = ${data.rooms !== undefined ? safeInt(data.rooms, 1, 0, 200) : cur.rooms},
+              floor = ${data.floor !== undefined ? sanitizeText(data.floor, 60) : String(cur.floor)},
+              base_rent_mad = ${data.baseRentMad !== undefined ? safeInt(data.baseRentMad, 0, 0, 50_000_000) : Number(cur.base_rent_mad)},
+              syndic_mad = ${data.syndicMad !== undefined ? safeInt(data.syndicMad, 0, 0, 10_000_000) : Number(cur.syndic_mad)},
+              deposit_mad = ${data.depositMad !== undefined ? safeInt(data.depositMad, 0, 0, 100_000_000) : Number(cur.deposit_mad)},
+              amenities = ${JSON.stringify(amenities)}::jsonb,
+              notes = ${data.notes !== undefined ? sanitizeText(data.notes, 2000) : String(cur.notes)},
+              image_url = ${safeImg},
+              estimated_value_mad = ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : cur.estimated_value_mad},
+              updated_at = NOW()
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'property.update', 'property', id, `Updated property ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'property.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM properties WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'property.delete', 'property', id, `Deleted property ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'property.duplicate' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM properties WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const src = curRows[0];
+        const copyId = makeId('prop', ownerId);
+        await sql`
+          INSERT INTO properties (
+            id, owner_id, name, type, status, city, neighborhood, address,
+            surface_sqm, rooms, floor, base_rent_mad, syndic_mad, deposit_mad,
+            amenities, notes, image_url, estimated_value_mad
+          )
+          VALUES (
+            ${copyId}, ${ownerId}, ${`${String(src.name)} (Copy)`}, ${src.type}, 'vacant',
+            ${src.city}, ${src.neighborhood}, ${src.address}, ${src.surface_sqm}, ${src.rooms},
+            ${src.floor}, ${src.base_rent_mad}, ${src.syndic_mad}, ${src.deposit_mad},
+            ${JSON.stringify(src.amenities ?? [])}::jsonb, ${src.notes}, ${src.image_url}, ${src.estimated_value_mad}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'property.duplicate', 'property', copyId, `Duplicated "${src.name}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: copyId });
+      }
+
+      if (action === 'property.bulk_status') {
+        const ids = Array.isArray(data.ids) ? data.ids.map(String).filter((x) => SAFE_ID_REGEX.test(x)).slice(0, 200) : [];
+        const status = enumOr(data.status, PROPERTY_STATUSES, 'vacant');
+        for (const pid of ids) {
+          await sql`UPDATE properties SET status = ${status}, updated_at = NOW() WHERE id = ${pid} AND owner_id = ${ownerId}`;
+        }
+        await logAudit({ id: admin.id, email: admin.email }, 'property.bulk_status', 'properties', String(ids.length), `Set ${ids.length} properties to ${status}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- TENANTS ----
+      if (action === 'tenant.create') {
+        const newId = makeId('ten', ownerId);
+        const fullName = sanitizeText(data.fullName, 160);
+        if (!fullName) return sendJson(res, 400, { error: 'invalid_name' });
+        const docUrl = data.idDocumentDataUrl ? String(data.idDocumentDataUrl) : null;
+        const sigUrl = data.signatureDataUrl ? String(data.signatureDataUrl) : null;
+        if (!isValidDocumentDataUrl(docUrl, 4 * 1024 * 1024, false) || !isValidDocumentDataUrl(sigUrl, 512 * 1024, true)) {
+          return sendJson(res, 400, { error: 'invalid_file_type' });
+        }
+        const createdAt = new Date().toISOString().slice(0, 10);
+        await sql`
+          INSERT INTO tenants (
+            id, owner_id, full_name, type, email, phone, id_type, id_number,
+            profession, id_document_data_url, id_document_name, signature_data_url, onboarded_via_link, created_at
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${fullName}, ${data.type === 'company' ? 'company' : 'individual'},
+            ${sanitizeText(data.email, 254)}, ${sanitizeText(data.phone, 40)},
+            ${enumOr(data.idType, ID_DOC_TYPES, 'cin')}, ${sanitizeText(data.idNumber, 60)},
+            ${sanitizeText(data.profession, 120)}, ${docUrl},
+            ${sanitizeText(data.idDocumentName, 180) || null}, ${sigUrl},
+            ${Boolean(data.onboardedViaLink)}, ${createdAt}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'tenant.create', 'tenant', newId, `Created tenant "${fullName}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'tenant.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM tenants WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const cur = curRows[0];
+        await sql`
+          UPDATE tenants
+          SET full_name = ${data.fullName !== undefined ? sanitizeText(data.fullName, 160) || String(cur.full_name) : String(cur.full_name)},
+              type = ${data.type === 'company' || data.type === 'individual' ? data.type : String(cur.type)},
+              email = ${data.email !== undefined ? sanitizeText(data.email, 254) : String(cur.email)},
+              phone = ${data.phone !== undefined ? sanitizeText(data.phone, 40) : String(cur.phone)},
+              id_type = ${enumOr(data.idType, ID_DOC_TYPES, enumOr(cur.id_type, ID_DOC_TYPES, 'cin'))},
+              id_number = ${data.idNumber !== undefined ? sanitizeText(data.idNumber, 60) : String(cur.id_number)},
+              profession = ${data.profession !== undefined ? sanitizeText(data.profession, 120) : String(cur.profession)}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'tenant.update', 'tenant', id, `Updated tenant ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'tenant.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM tenants WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'tenant.delete', 'tenant', id, `Deleted tenant ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- LEASES ----
+      if (action === 'lease.create') {
+        const propertyId = sanitizeText(data.propertyId, 120);
+        const tenantId = sanitizeText(data.tenantId, 120);
+        const [propCheck, tenCheck] = await Promise.all([
+          sql`SELECT id FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`,
+          sql`SELECT id FROM tenants WHERE id = ${tenantId} AND owner_id = ${ownerId} LIMIT 1`,
+        ]);
+        if (!propCheck[0] || !tenCheck[0]) {
+          return sendJson(res, 400, { error: 'invalid_reference' });
+        }
+        const newId = makeId('lease', ownerId);
+        const status = enumOr(data.status, LEASE_STATUSES, 'active');
+        await sql`
+          INSERT INTO leases (
+            id, owner_id, property_id, tenant_id, lease_type, start_date, end_date,
+            base_rent_mad, syndic_mad, deposit_mad, deposit_paid, due_day, status, signed_at
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${propertyId}, ${tenantId},
+            ${enumOr(data.leaseType, LEASE_TYPES, 'residential')},
+            ${isValidIsoDate(data.startDate) ? data.startDate : new Date().toISOString().slice(0, 10)},
+            ${isValidIsoDate(data.endDate) ? data.endDate : '2027-12-31'},
+            ${safeInt(data.baseRentMad, 0, 0, 50_000_000)},
+            ${safeInt(data.syndicMad, 0, 0, 10_000_000)},
+            ${safeInt(data.depositMad, 0, 0, 100_000_000)},
+            ${Boolean(data.depositPaid)},
+            ${safeInt(data.dueDay, 5, 1, 28)},
+            ${status},
+            ${isValidIsoDate(data.signedAt) ? data.signedAt : null}
+          )
+        `;
+        if (status === 'active') {
+          await sql`UPDATE properties SET status = 'occupied', updated_at = NOW() WHERE id = ${propertyId} AND owner_id = ${ownerId}`;
+        }
+        await logAudit({ id: admin.id, email: admin.email }, 'lease.create', 'lease', newId, `Created lease for ${propertyId}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'lease.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM leases WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const cur = curRows[0];
+        await sql`
+          UPDATE leases
+          SET lease_type = ${enumOr(data.leaseType, LEASE_TYPES, enumOr(cur.lease_type, LEASE_TYPES, 'residential'))},
+              start_date = ${isValidIsoDate(data.startDate) ? data.startDate : String(cur.start_date)},
+              end_date = ${isValidIsoDate(data.endDate) ? data.endDate : String(cur.end_date)},
+              base_rent_mad = ${data.baseRentMad !== undefined ? safeInt(data.baseRentMad, 0, 0, 50_000_000) : Number(cur.base_rent_mad)},
+              syndic_mad = ${data.syndicMad !== undefined ? safeInt(data.syndicMad, 0, 0, 10_000_000) : Number(cur.syndic_mad)},
+              deposit_mad = ${data.depositMad !== undefined ? safeInt(data.depositMad, 0, 0, 100_000_000) : Number(cur.deposit_mad)},
+              deposit_paid = ${data.depositPaid !== undefined ? Boolean(data.depositPaid) : Boolean(cur.deposit_paid)},
+              due_day = ${data.dueDay !== undefined ? safeInt(data.dueDay, 5, 1, 28) : Number(cur.due_day)},
+              status = ${enumOr(data.status, LEASE_STATUSES, enumOr(cur.status, LEASE_STATUSES, 'active'))}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'lease.update', 'lease', id, `Updated lease ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'lease.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM leases WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'lease.delete', 'lease', id, `Deleted lease ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- PAYMENTS ----
+      if (action === 'payment.create') {
+        const leaseId = sanitizeText(data.leaseId, 120);
+        const propertyId = sanitizeText(data.propertyId, 120);
+        const tenantId = sanitizeText(data.tenantId, 120);
+        const leaseCheck = await sql`SELECT id FROM leases WHERE id = ${leaseId} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!leaseCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
+        const month = isValidMonth(data.month) ? data.month : '2026-12';
+        const newId = makeId('pay', ownerId);
+        await sql`
+          INSERT INTO rent_payments (
+            id, owner_id, lease_id, property_id, tenant_id, month,
+            expected_base_mad, expected_syndic_mad, paid_amount_mad, status,
+            payment_method, paid_date, reference, receipt_number
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${leaseId}, ${propertyId}, ${tenantId}, ${month},
+            ${safeInt(data.expectedBaseMad, 0, 0, 50_000_000)},
+            ${safeInt(data.expectedSyndicMad, 0, 0, 10_000_000)},
+            ${safeInt(data.paidAmountMad, 0, 0, 60_000_000)},
+            ${enumOr(data.status, PAYMENT_STATUSES, 'pending')},
+            ${data.paymentMethod ? enumOr(data.paymentMethod, PAYMENT_METHODS, 'bank_transfer') : null},
+            ${isValidIsoDate(data.paidDate) ? data.paidDate : null},
+            ${sanitizeText(data.reference, 80) || null},
+            ${sanitizeText(data.receiptNumber, 60) || null}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'payment.create', 'payment', newId, `Created payment for ${month}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'payment.record' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM rent_payments WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const cur = curRows[0];
+        const paidAmountMad = safeInt(data.paidAmountMad, 0, 0, 60_000_000);
+        const expected = Number(cur.expected_base_mad) + Number(cur.expected_syndic_mad);
+        const status =
+          paidAmountMad >= expected
+            ? 'paid'
+            : paidAmountMad > 0
+              ? 'partial'
+              : String(cur.status);
+        const receiptNumber =
+          status === 'paid'
+            ? String(cur.receipt_number || `QL-${String(cur.month).replace('-', '')}-${crypto.randomInt(1000, 9999)}`)
+            : cur.receipt_number;
+        const method = enumOr(data.paymentMethod, PAYMENT_METHODS, 'bank_transfer');
+        const paidDate = isValidIsoDate(data.paidDate) ? data.paidDate : new Date().toISOString().slice(0, 10);
+        const reference = sanitizeText(data.reference, 80) || (cur.reference ? String(cur.reference) : null);
+
+        await sql`
+          UPDATE rent_payments
+          SET paid_amount_mad = ${paidAmountMad},
+              payment_method = ${method},
+              paid_date = ${paidDate},
+              reference = ${reference},
+              status = ${status},
+              receipt_number = ${receiptNumber}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'payment.record', 'payment', id, `Recorded ${paidAmountMad} MAD via ${method}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'payment.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM rent_payments WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const cur = curRows[0];
+        await sql`
+          UPDATE rent_payments
+          SET paid_amount_mad = ${data.paidAmountMad !== undefined ? safeInt(data.paidAmountMad, 0, 0, 60_000_000) : Number(cur.paid_amount_mad)},
+              status = ${enumOr(data.status, PAYMENT_STATUSES, enumOr(cur.status, PAYMENT_STATUSES, 'pending'))},
+              payment_method = ${data.paymentMethod ? enumOr(data.paymentMethod, PAYMENT_METHODS, 'bank_transfer') : cur.payment_method},
+              paid_date = ${isValidIsoDate(data.paidDate) ? data.paidDate : cur.paid_date},
+              reference = ${data.reference !== undefined ? sanitizeText(data.reference, 80) || null : cur.reference}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'payment.update', 'payment', id, `Updated payment ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'payment.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM rent_payments WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'payment.delete', 'payment', id, `Deleted payment ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'payment.bulk_collect') {
+        const month = isValidMonth(data.month) ? data.month : '2026-12';
+        const method = enumOr(data.method, PAYMENT_METHODS, 'bank_transfer');
+        const today = new Date().toISOString().slice(0, 10);
+        const rows = await sql`
+          SELECT id, expected_base_mad, expected_syndic_mad, payment_method, paid_date, reference, receipt_number
+          FROM rent_payments
+          WHERE owner_id = ${ownerId} AND month = ${month} AND status <> 'paid'
+        `;
+        let count = 0;
+        for (const r of rows) {
+          count += 1;
+          const total = Number(r.expected_base_mad) + Number(r.expected_syndic_mad);
+          const ref = r.reference ? String(r.reference) : `BLK-${month.replace('-', '')}-${count}`;
+          const rec = r.receipt_number ? String(r.receipt_number) : `QL-${month.replace('-', '')}-${crypto.randomInt(1000, 9999)}`;
+          await sql`
+            UPDATE rent_payments
+            SET paid_amount_mad = ${total},
+                status = 'paid',
+                payment_method = ${r.payment_method || method},
+                paid_date = ${r.paid_date || today},
+                reference = ${ref},
+                receipt_number = ${rec}
+            WHERE id = ${r.id} AND owner_id = ${ownerId}
+          `;
+        }
+        await logAudit({ id: admin.id, email: admin.email }, 'payment.bulk_collect', 'payment', month, `Bulk marked ${count} payment(s) paid for ${month}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state, count });
+      }
+
+      if (action === 'ledger.generate_month') {
+        const month = isValidMonth(data.month) ? data.month : '';
+        if (!month) return sendJson(res, 400, { error: 'invalid_month' });
+        const leases = await sql`SELECT * FROM leases WHERE owner_id = ${ownerId} AND status = 'active'`;
+        let created = 0;
+        for (const l of leases) {
+          const exists = await sql`
+            SELECT id FROM rent_payments WHERE owner_id = ${ownerId} AND month = ${month} AND lease_id = ${l.id} LIMIT 1
+          `;
+          if (exists.length === 0) {
+            created += 1;
+            const newId = `${ownerId.slice(0, 8)}-pay-${month}-${crypto.randomBytes(4).toString('hex')}`;
+            await sql`
+              INSERT INTO rent_payments (
+                id, owner_id, lease_id, property_id, tenant_id, month,
+                expected_base_mad, expected_syndic_mad, paid_amount_mad, status
+              )
+              VALUES (
+                ${newId}, ${ownerId}, ${l.id}, ${l.property_id}, ${l.tenant_id}, ${month},
+                ${l.base_rent_mad}, ${l.syndic_mad}, 0, 'pending'
+              )
+            `;
+          }
+        }
+        const curSet = await sql`SELECT custom_months FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`;
+        const curMonths = Array.isArray(curSet[0]?.custom_months) ? curSet[0].custom_months : [];
+        const nextMonths = Array.from(new Set([...curMonths, month])).sort();
+        await sql`
+          UPDATE landlord_settings
+          SET custom_months = ${JSON.stringify(nextMonths)}::jsonb, selected_month = ${month}, updated_at = NOW()
+          WHERE owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'ledger.generate_month', 'calendar', month, `Generated ${created} ledger row(s) for ${month}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state, count: created });
+      }
+
+      // ---- EXPENSES ----
+      if (action === 'expense.create') {
+        const propertyId = sanitizeText(data.propertyId, 120);
+        const propCheck = await sql`SELECT id FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
+        const newId = makeId('exp', ownerId);
+        const date = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
+        const month = isValidMonth(data.month) ? data.month : date.slice(0, 7);
+        const title = sanitizeText(data.title, 180);
+        if (!title) return sendJson(res, 400, { error: 'invalid_title' });
+
+        await sql`
+          INSERT INTO expenses (id, owner_id, property_id, category, title, amount_mad, date, month, vendor, notes)
+          VALUES (
+            ${newId}, ${ownerId}, ${propertyId},
+            ${enumOr(data.category, EXPENSE_CATEGORIES, 'other')},
+            ${title}, ${safeInt(data.amountMad, 0, 0, 50_000_000)},
+            ${date}, ${month}, ${sanitizeText(data.vendor, 160)}, ${sanitizeText(data.notes, 1000)}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'expense.create', 'expense', newId, `Logged expense "${title}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'expense.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM expenses WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const cur = curRows[0];
+        const nextDate = isValidIsoDate(data.date) ? data.date : String(cur.date);
+        await sql`
+          UPDATE expenses
+          SET title = ${data.title !== undefined ? sanitizeText(data.title, 180) || String(cur.title) : String(cur.title)},
+              category = ${enumOr(data.category, EXPENSE_CATEGORIES, enumOr(cur.category, EXPENSE_CATEGORIES, 'other'))},
+              amount_mad = ${data.amountMad !== undefined ? safeInt(data.amountMad, 0, 0, 50_000_000) : Number(cur.amount_mad)},
+              date = ${nextDate},
+              month = ${isValidMonth(data.month) ? data.month : nextDate.slice(0, 7)},
+              vendor = ${data.vendor !== undefined ? sanitizeText(data.vendor, 160) : String(cur.vendor)},
+              notes = ${data.notes !== undefined ? sanitizeText(data.notes, 1000) : String(cur.notes)}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'expense.update', 'expense', id, `Updated expense ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'expense.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM expenses WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'expense.delete', 'expense', id, `Deleted expense ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- MAINTENANCE (auto-synced with expenses!) ----
+      if (action === 'maintenance.create') {
+        const propertyId = sanitizeText(data.propertyId, 120);
+        const propCheck = await sql`SELECT id FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
+        const newId = makeId('mt', ownerId);
+        const title = sanitizeText(data.title, 180);
+        if (!title) return sendJson(res, 400, { error: 'invalid_title' });
+        const reportedDate = isValidIsoDate(data.reportedDate) ? data.reportedDate : new Date().toISOString().slice(0, 10);
+        const scheduledDate = isValidIsoDate(data.scheduledDate) ? data.scheduledDate : null;
+        const resolvedDate = isValidIsoDate(data.resolvedDate) ? data.resolvedDate : null;
+        const technicianName = sanitizeText(data.technicianName, 140);
+        const costMad = safeInt(data.costMad, 0, 0, 50_000_000);
+
+        await sql`
+          INSERT INTO maintenance_tickets (
+            id, owner_id, property_id, title, description, category, priority, status,
+            reported_date, scheduled_date, resolved_date, technician_name, technician_phone, cost_mad
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${propertyId}, ${title}, ${sanitizeText(data.description, 2000)},
+            ${enumOr(data.category, MAINT_CATEGORIES, 'general')},
+            ${enumOr(data.priority, MAINT_PRIORITIES, 'medium')},
+            ${enumOr(data.status, MAINT_STATUSES, 'open')},
+            ${reportedDate}, ${scheduledDate}, ${resolvedDate},
+            ${technicianName}, ${sanitizeText(data.technicianPhone, 40)}, ${costMad}
+          )
+        `;
+        await syncMaintenanceExpenseInDb(ownerId, {
+          id: newId,
+          propertyId,
+          title,
+          costMad,
+          date: resolvedDate || scheduledDate || reportedDate,
+          vendor: technicianName,
+        });
+        await logAudit({ id: admin.id, email: admin.email }, 'maintenance.create', 'maintenance', newId, `Logged ticket "${title}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'maintenance.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM maintenance_tickets WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const cur = curRows[0];
+        const propertyId = data.propertyId ? sanitizeText(data.propertyId, 120) : String(cur.property_id);
+        const title = data.title !== undefined ? sanitizeText(data.title, 180) || String(cur.title) : String(cur.title);
+        const status = enumOr(data.status, MAINT_STATUSES, enumOr(cur.status, MAINT_STATUSES, 'open'));
+        const scheduledDate = data.scheduledDate !== undefined ? (isValidIsoDate(data.scheduledDate) ? data.scheduledDate : null) : (cur.scheduled_date ? String(cur.scheduled_date) : null);
+        const resolvedDate = data.resolvedDate !== undefined ? (isValidIsoDate(data.resolvedDate) ? data.resolvedDate : null) : (status === 'resolved' ? (cur.resolved_date ? String(cur.resolved_date) : new Date().toISOString().slice(0, 10)) : null);
+        const technicianName = data.technicianName !== undefined ? sanitizeText(data.technicianName, 140) : String(cur.technician_name ?? '');
+        const costMad = data.costMad !== undefined ? safeInt(data.costMad, 0, 0, 50_000_000) : Number(cur.cost_mad);
+
+        await sql`
+          UPDATE maintenance_tickets
+          SET property_id = ${propertyId},
+              title = ${title},
+              description = ${data.description !== undefined ? sanitizeText(data.description, 2000) : String(cur.description)},
+              category = ${enumOr(data.category, MAINT_CATEGORIES, enumOr(cur.category, MAINT_CATEGORIES, 'general'))},
+              priority = ${enumOr(data.priority, MAINT_PRIORITIES, enumOr(cur.priority, MAINT_PRIORITIES, 'medium'))},
+              status = ${status},
+              scheduled_date = ${scheduledDate},
+              resolved_date = ${resolvedDate},
+              technician_name = ${technicianName},
+              technician_phone = ${data.technicianPhone !== undefined ? sanitizeText(data.technicianPhone, 40) : String(cur.technician_phone)},
+              cost_mad = ${costMad}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await syncMaintenanceExpenseInDb(ownerId, {
+          id,
+          propertyId,
+          title,
+          costMad,
+          date: resolvedDate || scheduledDate || String(cur.reported_date),
+          vendor: technicianName,
+        });
+        await logAudit({ id: admin.id, email: admin.email }, 'maintenance.update', 'maintenance', id, `Updated ticket ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'maintenance.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM maintenance_tickets WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await sql`DELETE FROM expenses WHERE owner_id = ${ownerId} AND maintenance_ticket_id = ${id}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'maintenance.delete', 'maintenance', id, `Deleted ticket ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'maintenance.bulk_resolve') {
+        const today = new Date().toISOString().slice(0, 10);
+        const updated = await sql`
+          UPDATE maintenance_tickets
+          SET status = 'resolved', resolved_date = ${today}
+          WHERE owner_id = ${ownerId} AND status <> 'resolved'
+          RETURNING id
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'maintenance.bulk_resolve', 'maintenance', String(updated.length), `Bulk resolved ${updated.length} ticket(s)`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state, count: updated.length });
+      }
+
+      // ---- ONBOARDING INVITES (192-bit cryptographic tokens, 14-day expiry) ----
+      if (action === 'invite.create') {
+        const propertyId = sanitizeText(data.propertyId, 120);
+        const propCheck = await sql`SELECT id FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
+        const tenantName = sanitizeText(data.tenantName, 160);
+        if (!tenantName) return sendJson(res, 400, { error: 'invalid_name' });
+        const token = generateOpaqueToken(24);
+        const createdAt = new Date().toISOString().slice(0, 10);
+        await sql`
+          INSERT INTO onboarding_invites (
+            token, owner_id, property_id, tenant_name, tenant_phone, tenant_email,
+            lease_type, base_rent_mad, syndic_mad, deposit_mad, start_date,
+            duration_months, status, created_at, expires_at
+          )
+          VALUES (
+            ${token}, ${ownerId}, ${propertyId}, ${tenantName},
+            ${sanitizeText(data.tenantPhone, 40)}, ${sanitizeText(data.tenantEmail, 254)},
+            ${enumOr(data.leaseType, LEASE_TYPES, 'residential')},
+            ${safeInt(data.baseRentMad, 0, 0, 50_000_000)},
+            ${safeInt(data.syndicMad, 0, 0, 10_000_000)},
+            ${safeInt(data.depositMad, 0, 0, 100_000_000)},
+            ${isValidIsoDate(data.startDate) ? data.startDate : createdAt},
+            ${safeInt(data.durationMonths, 12, 1, 120)},
+            'pending', ${createdAt}, NOW() + INTERVAL '14 days'
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'onboarding.create', 'invite', token.slice(0, 10), `Created onboarding link for "${tenantName}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, token });
+      }
+
+      if (action === 'invite.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM onboarding_invites WHERE token = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
+        const cur = curRows[0];
+        await sql`
+          UPDATE onboarding_invites
+          SET tenant_name = ${data.tenantName !== undefined ? sanitizeText(data.tenantName, 160) || String(cur.tenant_name) : String(cur.tenant_name)},
+              tenant_phone = ${data.tenantPhone !== undefined ? sanitizeText(data.tenantPhone, 40) : String(cur.tenant_phone)},
+              tenant_email = ${data.tenantEmail !== undefined ? sanitizeText(data.tenantEmail, 254) : String(cur.tenant_email)},
+              status = ${data.status === 'completed' || data.status === 'pending' ? data.status : String(cur.status)}
+          WHERE token = ${id} AND owner_id = ${ownerId}
+        `;
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'invite.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM onboarding_invites WHERE token = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'onboarding.delete', 'invite', id.slice(0, 10), 'Revoked onboarding invite');
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      return sendJson(res, 400, { error: 'unknown_action' });
+    }
+
+    return sendJson(res, 405, { error: 'method_not_allowed' });
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return sendJson(res, 413, { error: 'payload_too_large' });
+    }
+    if (err instanceof InvalidJsonError) {
+      return sendJson(res, 400, { error: 'invalid_json' });
+    }
+    console.error('Admin portfolio API error:', err);
+    return sendJson(res, 500, { error: 'server_error' });
+  }
+}

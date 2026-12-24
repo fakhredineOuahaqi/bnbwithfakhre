@@ -1,16 +1,23 @@
 import { neon } from '@neondatabase/serverless';
 import crypto from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  type ApiRequest,
+  type ApiResponse,
+  applySecurityHeaders,
+  getSafeRequestOrigin,
+  hashRateLimitKey,
+  verifyCsrfOrigin,
+} from './_security.js';
 
-export interface ApiRequest extends IncomingMessage {
-  body?: unknown;
-}
-
-export type ApiResponse = ServerResponse<IncomingMessage>;
+export type { ApiRequest, ApiResponse };
 
 const SESSION_COOKIE_NAME = 'menzil_session';
 export const OAUTH_STATE_COOKIE_NAME = 'menzil_oauth_state';
 const SESSION_TTL_DAYS = 30;
+const DUMMY_PASSWORD_SALT = '00112233445566778899aabbccddeeff';
+const DUMMY_PASSWORD_HASH = crypto
+  .scryptSync('menzil-dummy-timing-guard', DUMMY_PASSWORD_SALT, 64)
+  .toString('hex');
 
 export type UserRole = 'user' | 'admin';
 
@@ -30,15 +37,13 @@ export function isGoogleOAuthConfigured(): boolean {
   return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 }
 
-const DEFAULT_OWNER_ADMIN_EMAIL = 'aitouahaqi.fakhereddine@gmail.com';
-
+// Fail-closed: admin access requires explicit ADMIN_EMAILS env var (never hardcoded in source)
 export function getAllowedAdminEmails(): string[] {
   const raw = process.env.ADMIN_EMAILS || '';
-  const parsed = raw
+  return raw
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  return parsed.length > 0 ? parsed : [DEFAULT_OWNER_ADMIN_EMAIL];
 }
 
 export function isAdminEmail(email: string): boolean {
@@ -53,6 +58,8 @@ export async function ensureSchema(): Promise<void> {
   if (!schemaReadyPromise) {
     schemaReadyPromise = (async () => {
       const sql = getSql();
+
+      // Core Auth & Audit
       await sql`
         CREATE TABLE IF NOT EXISTS users (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -69,7 +76,6 @@ export async function ensureSchema(): Promise<void> {
           last_login_at TIMESTAMPTZ
         )
       `;
-      // Safe additive migrations for existing deployments
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id TEXT UNIQUE`;
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'`;
@@ -85,6 +91,7 @@ export async function ensureSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+
       await sql`
         CREATE TABLE IF NOT EXISTS audit_logs (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -97,15 +104,16 @@ export async function ensureSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+
       await sql`
-        CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)
+        CREATE TABLE IF NOT EXISTS rate_limits (
+          key TEXT PRIMARY KEY,
+          hits INT NOT NULL DEFAULT 1,
+          reset_at TIMESTAMPTZ NOT NULL
+        )
       `;
-      await sql`
-        CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email))
-      `;
-      await sql`
-        CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC)
-      `;
+
+      // Client Portal Tables
       await sql`
         CREATE TABLE IF NOT EXISTS client_reservations (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -152,21 +160,248 @@ export async function ensureSchema(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+
+      // Landlord / Portfolio Tables (100% PostgreSQL — owner-isolated)
       await sql`
-        CREATE INDEX IF NOT EXISTS idx_client_res_user ON client_reservations(user_id, created_at DESC)
+        CREATE TABLE IF NOT EXISTS landlord_settings (
+          owner_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL DEFAULT '',
+          company TEXT NOT NULL DEFAULT '',
+          city TEXT NOT NULL DEFAULT 'Casablanca',
+          address TEXT NOT NULL DEFAULT '',
+          phone TEXT NOT NULL DEFAULT '',
+          email TEXT NOT NULL DEFAULT '',
+          ice TEXT NOT NULL DEFAULT '',
+          rib TEXT NOT NULL DEFAULT '',
+          language TEXT NOT NULL DEFAULT 'fr',
+          currency TEXT NOT NULL DEFAULT 'MAD',
+          theme TEXT NOT NULL DEFAULT 'light',
+          selected_month TEXT NOT NULL DEFAULT '2026-12',
+          exchange_rates JSONB NOT NULL DEFAULT '{"MAD":1,"EUR":0.0921658986,"USD":0.1,"GBP":0.0784313725}'::jsonb,
+          custom_months JSONB NOT NULL DEFAULT '[]'::jsonb,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
       `;
+
       await sql`
-        CREATE INDEX IF NOT EXISTS idx_client_tkt_user ON client_tickets(user_id, created_at DESC)
+        CREATE TABLE IF NOT EXISTS properties (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL DEFAULT 'apartment',
+          status TEXT NOT NULL DEFAULT 'vacant',
+          city TEXT NOT NULL DEFAULT 'Casablanca',
+          neighborhood TEXT NOT NULL DEFAULT '',
+          address TEXT NOT NULL DEFAULT '',
+          surface_sqm INT NOT NULL DEFAULT 0,
+          rooms INT,
+          floor TEXT NOT NULL DEFAULT '',
+          base_rent_mad INT NOT NULL DEFAULT 0,
+          syndic_mad INT NOT NULL DEFAULT 0,
+          deposit_mad INT NOT NULL DEFAULT 0,
+          amenities JSONB NOT NULL DEFAULT '[]'::jsonb,
+          notes TEXT NOT NULL DEFAULT '',
+          image_url TEXT NOT NULL DEFAULT '',
+          estimated_value_mad INT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
       `;
+
       await sql`
-        CREATE INDEX IF NOT EXISTS idx_client_msg_user ON client_messages(user_id, created_at ASC)
+        CREATE TABLE IF NOT EXISTS tenants (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          full_name TEXT NOT NULL,
+          type TEXT NOT NULL DEFAULT 'individual',
+          email TEXT NOT NULL DEFAULT '',
+          phone TEXT NOT NULL DEFAULT '',
+          id_type TEXT NOT NULL DEFAULT 'cin',
+          id_number TEXT NOT NULL DEFAULT '',
+          profession TEXT NOT NULL DEFAULT '',
+          id_document_data_url TEXT,
+          id_document_name TEXT,
+          signature_data_url TEXT,
+          onboarded_via_link BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TEXT NOT NULL DEFAULT ''
+        )
       `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS leases (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+          lease_type TEXT NOT NULL DEFAULT 'residential',
+          start_date TEXT NOT NULL,
+          end_date TEXT NOT NULL,
+          base_rent_mad INT NOT NULL DEFAULT 0,
+          syndic_mad INT NOT NULL DEFAULT 0,
+          deposit_mad INT NOT NULL DEFAULT 0,
+          deposit_paid BOOLEAN NOT NULL DEFAULT FALSE,
+          due_day INT NOT NULL DEFAULT 5,
+          status TEXT NOT NULL DEFAULT 'active',
+          signed_at TEXT,
+          signature_data_url TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS rent_payments (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          lease_id TEXT NOT NULL REFERENCES leases(id) ON DELETE CASCADE,
+          property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+          tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+          month TEXT NOT NULL,
+          expected_base_mad INT NOT NULL DEFAULT 0,
+          expected_syndic_mad INT NOT NULL DEFAULT 0,
+          paid_amount_mad INT NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending',
+          payment_method TEXT,
+          paid_date TEXT,
+          reference TEXT,
+          receipt_number TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS expenses (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+          category TEXT NOT NULL DEFAULT 'other',
+          title TEXT NOT NULL,
+          amount_mad INT NOT NULL DEFAULT 0,
+          date TEXT NOT NULL,
+          month TEXT NOT NULL,
+          vendor TEXT NOT NULL DEFAULT '',
+          maintenance_ticket_id TEXT,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS maintenance_tickets (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          category TEXT NOT NULL DEFAULT 'general',
+          priority TEXT NOT NULL DEFAULT 'medium',
+          status TEXT NOT NULL DEFAULT 'open',
+          reported_date TEXT NOT NULL,
+          scheduled_date TEXT,
+          resolved_date TEXT,
+          technician_name TEXT NOT NULL DEFAULT '',
+          technician_phone TEXT NOT NULL DEFAULT '',
+          cost_mad INT NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS onboarding_invites (
+          token TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+          tenant_name TEXT NOT NULL,
+          tenant_phone TEXT NOT NULL DEFAULT '',
+          tenant_email TEXT NOT NULL DEFAULT '',
+          lease_type TEXT NOT NULL DEFAULT 'residential',
+          base_rent_mad INT NOT NULL DEFAULT 0,
+          syndic_mad INT NOT NULL DEFAULT 0,
+          deposit_mad INT NOT NULL DEFAULT 0,
+          start_date TEXT NOT NULL,
+          duration_months INT NOT NULL DEFAULT 12,
+          status TEXT NOT NULL DEFAULT 'pending',
+          created_at TEXT NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '14 days'),
+          completed_at TEXT,
+          tenant_id TEXT,
+          lease_id TEXT
+        )
+      `;
+
+      // Indexes
+      await sql`CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email))`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_client_res_user ON client_reservations(user_id, created_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_client_tkt_user ON client_tickets(user_id, created_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_client_msg_user ON client_messages(user_id, created_at ASC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_properties_owner ON properties(owner_id, created_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_tenants_owner ON tenants(owner_id)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_leases_owner ON leases(owner_id)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_payments_owner_month ON rent_payments(owner_id, month)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_expenses_owner_month ON expenses(owner_id, month)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_maint_owner ON maintenance_tickets(owner_id)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_invites_owner ON onboarding_invites(owner_id)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`;
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;
     });
   }
   return schemaReadyPromise;
+}
+
+export async function enforceRateLimit(
+  _req: ApiRequest,
+  res: ApiResponse,
+  scope: string,
+  identifier: string,
+  limit: number,
+  windowSeconds: number
+): Promise<boolean> {
+  try {
+    await ensureSchema();
+    const sql = getSql();
+    const key = hashRateLimitKey(scope, identifier);
+    const rows = await sql`
+      INSERT INTO rate_limits (key, hits, reset_at)
+      VALUES (${key}, 1, NOW() + make_interval(secs => ${windowSeconds}))
+      ON CONFLICT (key) DO UPDATE SET
+        hits = CASE WHEN rate_limits.reset_at <= NOW() THEN 1 ELSE rate_limits.hits + 1 END,
+        reset_at = CASE WHEN rate_limits.reset_at <= NOW() THEN NOW() + make_interval(secs => ${windowSeconds}) ELSE rate_limits.reset_at END
+      RETURNING hits, reset_at
+    `;
+    const row = rows[0];
+    const hits = Number(row?.hits ?? 1);
+    if (hits > limit) {
+      const retryAfter = Math.max(
+        1,
+        Math.ceil((new Date(String(row.reset_at)).getTime() - Date.now()) / 1000)
+      );
+      res.setHeader('Retry-After', String(retryAfter));
+      sendJson(res, 429, {
+        error: 'rate_limited',
+        message: 'Too many requests. Please wait a moment and try again.',
+        retryAfterSeconds: retryAfter,
+      });
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('Rate limit check error:', err);
+    return true; // Do not outage-block legitimate traffic if housekeeping fails
+  }
+}
+
+export function enforceCsrf(req: ApiRequest, res: ApiResponse): boolean {
+  if (!verifyCsrfOrigin(req)) {
+    sendJson(res, 403, {
+      error: 'csrf_rejected',
+      message: 'Cross-site request blocked.',
+    });
+    return false;
+  }
+  return true;
 }
 
 export function hashPassword(password: string): string {
@@ -177,13 +412,23 @@ export function hashPassword(password: string): string {
 
 export function verifyPassword(password: string, stored: string): boolean {
   const parts = stored.split(':');
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) {
+    // Timing equalization when account uses OAuth-only or invalid hash
+    crypto.scryptSync(password.slice(0, 128), DUMMY_PASSWORD_SALT, 64);
+    return false;
+  }
   const [salt, keyHex] = parts;
   if (!salt || !keyHex) return false;
   const keyBuf = Buffer.from(keyHex, 'hex');
-  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  const derivedBuf = crypto.scryptSync(password.slice(0, 128), salt, 64);
   if (keyBuf.length !== derivedBuf.length) return false;
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+export function burnDummyPasswordCheck(password: string): void {
+  const dummyBuf = Buffer.from(DUMMY_PASSWORD_HASH, 'hex');
+  const derivedBuf = crypto.scryptSync(password.slice(0, 128), DUMMY_PASSWORD_SALT, 64);
+  crypto.timingSafeEqual(dummyBuf, derivedBuf);
 }
 
 export function generateSessionToken(): string {
@@ -254,18 +499,20 @@ export function clearSessionCookie(req: ApiRequest, res: ApiResponse): void {
   setCookie(req, res, SESSION_COOKIE_NAME, '', 0);
 }
 
+export async function revokeCurrentSessionIfPresent(req: ApiRequest): Promise<void> {
+  const rawToken = getSessionCookie(req);
+  if (!rawToken) return;
+  try {
+    const sql = getSql();
+    const tokenHash = hashSessionToken(rawToken);
+    await sql`DELETE FROM sessions WHERE token_hash = ${tokenHash}`;
+  } catch {
+    // ignore cleanup error
+  }
+}
+
 export function getRequestOrigin(req: ApiRequest): string {
-  const host =
-    (req.headers['x-forwarded-host'] as string) ||
-    req.headers.host ||
-    'localhost:5173';
-  const protoHeader = (req.headers['x-forwarded-proto'] as string) || '';
-  const proto = protoHeader
-    ? protoHeader.split(',')[0].trim()
-    : host.startsWith('localhost') || host.startsWith('127.0.0.1')
-      ? 'http'
-      : 'https';
-  return `${proto}://${host}`;
+  return getSafeRequestOrigin(req);
 }
 
 export function getGoogleRedirectUri(req: ApiRequest): string {
@@ -281,21 +528,45 @@ export class InvalidJsonError extends Error {
   }
 }
 
-export async function readJsonBody<T = Record<string, unknown>>(req: ApiRequest): Promise<T> {
+export class PayloadTooLargeError extends Error {
+  constructor() {
+    super('Payload too large');
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+export async function readJsonBody<T = Record<string, unknown>>(
+  req: ApiRequest,
+  maxBytes = 256 * 1024
+): Promise<T> {
   try {
     if (req.body && typeof req.body === 'object') {
+      const serialized = JSON.stringify(req.body);
+      if (Buffer.byteLength(serialized, 'utf8') > maxBytes) {
+        throw new PayloadTooLargeError();
+      }
       return req.body as T;
     }
     if (typeof req.body === 'string') {
+      if (Buffer.byteLength(req.body, 'utf8') > maxBytes) {
+        throw new PayloadTooLargeError();
+      }
       return JSON.parse(req.body || '{}') as T;
     }
     const chunks: Buffer[] = [];
+    let total = 0;
     for await (const chunk of req) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > maxBytes) {
+        throw new PayloadTooLargeError();
+      }
+      chunks.push(buf);
     }
     const raw = Buffer.concat(chunks).toString('utf8');
     return (raw ? JSON.parse(raw) : {}) as T;
-  } catch {
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) throw err;
     throw new InvalidJsonError();
   }
 }
@@ -303,14 +574,14 @@ export async function readJsonBody<T = Record<string, unknown>>(req: ApiRequest)
 export function sendJson(res: ApiResponse, statusCode: number, data: unknown): void {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
+  applySecurityHeaders(res);
   res.end(JSON.stringify(data));
 }
 
 export function redirect(res: ApiResponse, location: string): void {
   res.statusCode = 302;
   res.setHeader('Location', location);
-  res.setHeader('Cache-Control', 'no-store');
+  applySecurityHeaders(res);
   res.end();
 }
 
@@ -329,9 +600,11 @@ export interface SafeUser {
 }
 
 export function toSafeUser(row: Record<string, unknown>): SafeUser {
-  const hasGoogle = Boolean(row.google_id);
-  const passwordHash = typeof row.password_hash === 'string' ? row.password_hash : '';
-  const hasPassword = passwordHash.includes(':');
+  const hasGoogle = Boolean(row.google_id || row.has_google);
+  const hasPassword =
+    typeof row.has_password === 'boolean'
+      ? row.has_password
+      : typeof row.password_hash === 'string' && row.password_hash.includes(':');
   const authProvider: SafeUser['authProvider'] =
     hasGoogle && hasPassword ? 'both' : hasGoogle ? 'google' : 'password';
 
@@ -372,8 +645,10 @@ export async function getAuthenticatedUser(req: ApiRequest): Promise<SafeUser | 
   const tokenHash = hashSessionToken(rawToken);
 
   const rows = await sql`
-    SELECT u.id, u.full_name, u.email, u.phone, u.country_code, u.password_hash,
-           u.google_id, u.avatar_url, u.role, u.is_active, u.created_at, u.last_login_at
+    SELECT u.id, u.full_name, u.email, u.phone, u.country_code,
+           (u.password_hash LIKE '%:%') AS has_password,
+           (u.google_id IS NOT NULL) AS has_google,
+           u.avatar_url, u.role, u.is_active, u.created_at, u.last_login_at
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ${tokenHash} AND s.expires_at > NOW()
@@ -383,7 +658,7 @@ export async function getAuthenticatedUser(req: ApiRequest): Promise<SafeUser | 
   if (!row) return null;
   if (row.is_active === false) return null;
 
-  // Strictly sync DB role to allowlist (promotes owner, demotes anyone else)
+  // Strictly sync DB role to allowlist (promotes authorized owner, demotes anyone else)
   const email = String(row.email);
   const expectedRole: UserRole = isAdminEmail(email) ? 'admin' : 'user';
   if (row.role !== expectedRole) {

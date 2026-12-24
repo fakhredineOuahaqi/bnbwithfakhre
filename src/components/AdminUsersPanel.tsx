@@ -201,20 +201,6 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
     }
   };
 
-  const clearAudit = async () => {
-    if (!window.confirm(fr ? 'Vider l’historique d’audit DB ?' : 'Clear Postgres audit log history?')) {
-      return;
-    }
-    const res = await fetch('/api/admin/audit', {
-      method: 'DELETE',
-      credentials: 'same-origin',
-    });
-    if (res.ok) {
-      setFeedback({ kind: 'ok', text: fr ? 'Journal d’audit réinitialisé.' : 'Audit log cleared.' });
-      await loadAll();
-    }
-  };
-
   if (!isAdmin) {
     return (
       <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -585,12 +571,12 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
 
       {section === 'audit' && (
         <div className="card">
-          <div className="card-pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="card-pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h3 className="card-title">{fr ? 'Journal de sécurité Postgres' : 'Postgres Security Audit Log'}</h3>
-            <button type="button" className="btn btn-danger-soft btn-sm" onClick={() => void clearAudit()}>
-              <Trash2 size={13} />
-              <span>{fr ? 'Vider' : 'Clear'}</span>
-            </button>
+            <span className="badge badge-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Shield size={12} />
+              <span>{fr ? 'Immuable (ajout seul)' : 'Immutable append-only'}</span>
+            </span>
           </div>
           <div className="table-wrap">
             <table className="data-table">

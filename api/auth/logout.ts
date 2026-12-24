@@ -2,6 +2,7 @@ import {
   type ApiRequest,
   type ApiResponse,
   clearSessionCookie,
+  enforceCsrf,
   ensureSchema,
   getSessionCookie,
   getSql,
@@ -13,6 +14,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (req.method !== 'POST') {
     return sendJson(res, 405, { error: 'method_not_allowed' });
   }
+  if (!enforceCsrf(req, res)) return;
 
   try {
     const rawToken = getSessionCookie(req);

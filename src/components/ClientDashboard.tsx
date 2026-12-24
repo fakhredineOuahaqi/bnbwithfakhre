@@ -43,6 +43,7 @@ import {
   type PublicListing,
 } from '../data/publicListings';
 import { CURRENCY_META, formatDate, formatMoney } from '../utils/currency';
+import { resolvePropertyImage } from '../utils/propertyAssets';
 import { MenzilLogo } from './MenzilLogo';
 
 type ClientTab = 'home' | 'reservations' | 'contract' | 'repairs' | 'messages' | 'profile';
@@ -94,6 +95,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [reservations, setReservations] = useState<ClientReservation[]>([]);
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
+  const [listings, setListings] = useState<PublicListing[]>(PUBLIC_LISTINGS);
+  const [host, setHost] = useState(PUBLIC_HOST);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [cityFilter, setCityFilter] = useState('all');
@@ -147,6 +150,27 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       setReservations(Array.isArray(data.reservations) ? data.reservations : []);
       setTickets(Array.isArray(data.tickets) ? data.tickets : []);
       setMessages(Array.isArray(data.messages) ? data.messages : []);
+      if (Array.isArray(data.listings) && data.listings.length > 0) {
+        setListings(
+          data.listings.map((item: PublicListing, idx: number) => ({
+            ...item,
+            imageUrl:
+              resolvePropertyImage(item.imageUrl) ||
+              PUBLIC_LISTINGS[idx % PUBLIC_LISTINGS.length].imageUrl,
+          }))
+        );
+      }
+      if (data.host && typeof data.host.name === 'string' && data.host.name.trim()) {
+        setHost({
+          ...PUBLIC_HOST,
+          name: data.host.name,
+          company: data.host.company || PUBLIC_HOST.company,
+          city: data.host.city || PUBLIC_HOST.city,
+          address: data.host.address || PUBLIC_HOST.address,
+          phone: data.host.phone || PUBLIC_HOST.phone,
+          email: data.host.email || PUBLIC_HOST.email,
+        });
+      }
     } catch {
       // Keep UI usable on transient errors
     } finally {
@@ -186,13 +210,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     .toUpperCase();
 
   const cities = useMemo(
-    () => Array.from(new Set(PUBLIC_LISTINGS.map((p) => p.city))).sort(),
-    []
+    () => Array.from(new Set(listings.map((p) => p.city))).sort(),
+    [listings]
   );
 
   const filteredListings = useMemo(
-    () => PUBLIC_LISTINGS.filter((p) => (cityFilter === 'all' ? true : p.city === cityFilter)),
-    [cityFilter]
+    () => listings.filter((p) => (cityFilter === 'all' ? true : p.city === cityFilter)),
+    [cityFilter, listings]
   );
 
   const estimateBookingAmount = (prop: PublicListing) => {
@@ -358,12 +382,12 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   };
 
   const openWhatsAppHost = (customText?: string) => {
-    const digits = PUBLIC_HOST.phone.replace(/[^0-9]/g, '');
+    const digits = host.phone.replace(/[^0-9]/g, '');
     const text =
       customText ||
       (fr
-        ? `Bonjour ${PUBLIC_HOST.name}, c’est ${authUser.fullName} depuis mon espace client Menzil.`
-        : `Hi ${PUBLIC_HOST.name}, this is ${authUser.fullName} reaching out from my Menzil Client Portal.`);
+        ? `Bonjour ${host.name}, c’est ${authUser.fullName} depuis mon espace client Menzil.`
+        : `Hi ${host.name}, this is ${authUser.fullName} reaching out from my Menzil Client Portal.`);
     window.open(
       `https://wa.me/${digits}?text=${encodeURIComponent(text)}`,
       '_blank',
@@ -401,7 +425,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   ];
 
   const heroImage =
-    PUBLIC_LISTINGS.find((p) => p.id === activeReservation?.propertyId)?.imageUrl ||
+    listings.find((p) => p.id === activeReservation?.propertyId)?.imageUrl ||
+    listings[2]?.imageUrl ||
+    listings[0]?.imageUrl ||
     PUBLIC_LISTINGS[2].imageUrl;
 
   const statusLabel = (s: string) => {
@@ -694,7 +720,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <button type="button" className="admin-action-tile" onClick={() => setTab('reservations')}>
                       <Building2 size={18} color="var(--accent)" />
                       <strong>{fr ? 'Réserver / Visiter' : 'Reserve / Visit'}</strong>
-                      <span>{PUBLIC_LISTINGS.length} {fr ? 'biens présentés' : 'featured homes'}</span>
+                      <span>{listings.length} {fr ? 'biens présentés' : 'featured homes'}</span>
                     </button>
                     <button type="button" className="admin-action-tile" onClick={() => setTab('contract')}>
                       <FileText size={18} color="var(--info)" />
@@ -716,7 +742,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <button type="button" className="admin-action-tile" onClick={() => openWhatsAppHost()}>
                       <MessageCircle size={18} color="#15803d" />
                       <strong>WhatsApp Direct</strong>
-                      <span>{PUBLIC_HOST.phone}</span>
+                      <span>{host.phone}</span>
                     </button>
                   </div>
                 </div>
@@ -759,11 +785,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <div className="client-essential-row">
                     <span className="client-essential-icon"><Phone size={16} /></span>
                     <div style={{ flex: 1 }}>
-                      <strong>{PUBLIC_HOST.name}</strong>
-                      <small>{PUBLIC_HOST.phone} · {PUBLIC_HOST.email}</small>
+                      <strong>{host.name}</strong>
+                      <small>{host.phone} · {host.email}</small>
                     </div>
                     <a
-                      href={`tel:${PUBLIC_HOST.phone.replace(/\s+/g, '')}`}
+                      href={`tel:${host.phone.replace(/\s+/g, '')}`}
                       className="btn btn-secondary btn-sm"
                     >
                       {fr ? 'Appeler' : 'Call'}
@@ -1156,7 +1182,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <div className="landlord-avatar" style={{ width: 38, height: 38 }}>FO</div>
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 14.5 }}>{PUBLIC_HOST.name}</div>
+                      <div style={{ fontWeight: 700, fontSize: 14.5 }}>{host.name}</div>
                       <div style={{ fontSize: 12, color: 'var(--success)' }}>
                         ● {fr ? 'Propriétaire vérifié · Répond vite' : 'Verified Host · Replies < 15 min'}
                       </div>
@@ -1218,7 +1244,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     type="text"
                     className="input"
                     placeholder={
-                      fr ? 'Écrire un message à Fakhredine...' : 'Write a message to Fakhredine...'
+                      fr ? `Écrire un message à ${host.name}...` : `Write a message to ${host.name}...`
                     }
                     value={msgInput}
                     onChange={(e) => setMsgInput(e.target.value)}
@@ -1234,8 +1260,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <div className="landlord-avatar" style={{ width: 52, height: 52, fontSize: 17 }}>FO</div>
                   <div>
-                    <h2 style={{ margin: 0, fontSize: 17 }}>{PUBLIC_HOST.name}</h2>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{PUBLIC_HOST.company}</div>
+                    <h2 style={{ margin: 0, fontSize: 17 }}>{host.name}</h2>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{host.company}</div>
                   </div>
                 </div>
 
@@ -1255,18 +1281,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <ExternalLink size={14} />
                 </button>
 
-                <a href={`tel:${PUBLIC_HOST.phone.replace(/\s+/g, '')}`} className="btn btn-secondary btn-lg" style={{ width: '100%' }}>
+                <a href={`tel:${host.phone.replace(/\s+/g, '')}`} className="btn btn-secondary btn-lg" style={{ width: '100%' }}>
                   <Phone size={16} />
-                  <span>{PUBLIC_HOST.phone}</span>
+                  <span>{host.phone}</span>
                 </a>
 
-                <a href={`mailto:${PUBLIC_HOST.email}`} className="btn btn-secondary btn-lg" style={{ width: '100%' }}>
+                <a href={`mailto:${host.email}`} className="btn btn-secondary btn-lg" style={{ width: '100%' }}>
                   <Mail size={16} />
-                  <span>{PUBLIC_HOST.email}</span>
+                  <span>{host.email}</span>
                 </a>
 
                 <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)', fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  {PUBLIC_HOST.address}
+                  {host.address}
                 </div>
               </aside>
             </div>
@@ -1556,9 +1582,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   </div>
                   <div className="receipt-box">
                     <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>HOST</div>
-                    <strong>{PUBLIC_HOST.name}</strong>
-                    <div>{PUBLIC_HOST.company}</div>
-                    <div>{PUBLIC_HOST.phone}</div>
+                    <strong>{host.name}</strong>
+                    <div>{host.company}</div>
+                    <div>{host.phone}</div>
                   </div>
                 </div>
                 <table className="receipt-table">

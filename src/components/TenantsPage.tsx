@@ -385,36 +385,44 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => onPreviewOnboarding(invite.token)}
-                    >
-                      <Smartphone size={13} />
-                      <span>{t.tenants.previewMobile}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => handleCopyInvite(invite.token)}
-                    >
-                      {copiedToken === invite.token ? <Check size={13} /> : <Copy size={13} />}
-                      <span>
-                        {copiedToken === invite.token ? t.common.copied : t.tenants.copyLink}
+                    {invite.token === 'generating' ? (
+                      <span className="badge badge-neutral">
+                        {lang === 'fr' ? 'Génération du lien sécurisé...' : 'Generating secure link...'}
                       </span>
-                    </button>
-                    <a
-                      href={buildWhatsAppUrl(
-                        invite.tenantPhone,
-                        getInviteWhatsAppMessage(invite)
-                      )}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-whatsapp btn-sm"
-                    >
-                      <MessageCircle size={13} />
-                      <span>WhatsApp</span>
-                    </a>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => onPreviewOnboarding(invite.token)}
+                        >
+                          <Smartphone size={13} />
+                          <span>{t.tenants.previewMobile}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCopyInvite(invite.token)}
+                        >
+                          {copiedToken === invite.token ? <Check size={13} /> : <Copy size={13} />}
+                          <span>
+                            {copiedToken === invite.token ? t.common.copied : t.tenants.copyLink}
+                          </span>
+                        </button>
+                        <a
+                          href={buildWhatsAppUrl(
+                            invite.tenantPhone,
+                            getInviteWhatsAppMessage(invite)
+                          )}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-whatsapp btn-sm"
+                        >
+                          <MessageCircle size={13} />
+                          <span>WhatsApp</span>
+                        </a>
+                      </>
+                    )}
                   </div>
                 </div>
               );

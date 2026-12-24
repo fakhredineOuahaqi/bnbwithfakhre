@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import type { AuthConfig, AuthUser, NavTab } from '../types';
-import { AppProvider } from '../context/AppContext';
+import { AppProvider, useApp } from '../context/AppContext';
 import { Layout } from './Layout';
 import { OverviewPage } from './OverviewPage';
 import { PropertiesPage } from './PropertiesPage';
@@ -20,13 +21,14 @@ interface AdminWorkspaceProps {
   onLogout: () => void;
 }
 
-export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
+const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   authUser,
   authConfig,
   initialTab,
   onRouteChange,
   onLogout,
 }) => {
+  const { state, dbLoading, dbError, refreshPortfolio } = useApp();
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
   const [commandOpen, setCommandOpen] = useState(false);
   const [onboardingToken, setOnboardingToken] = useState<string | null>(null);
@@ -50,26 +52,75 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     onRouteChange(tab === 'admin' ? '/admin' : '/');
   };
 
+  if (onboardingToken) {
+    return (
+      <OnboardingPortal
+        token={onboardingToken}
+        isPreview={isOnboardingPreview}
+        language={state.language}
+        onExit={() => {
+          setOnboardingToken(null);
+          setIsOnboardingPreview(false);
+          void refreshPortfolio();
+        }}
+      />
+    );
+  }
+
   return (
-    <AppProvider>
-      {onboardingToken ? (
-        <OnboardingPortal
-          token={onboardingToken}
-          isPreview={isOnboardingPreview}
-          onExit={() => {
-            setOnboardingToken(null);
-            setIsOnboardingPreview(false);
-          }}
-        />
-      ) : (
-        <>
-          <Layout
-            activeTab={activeTab}
-            onSelectTab={handleSelectTab}
-            authUser={authUser}
-            onLogout={onLogout}
-            onOpenCommandPalette={() => setCommandOpen(true)}
+    <>
+      <Layout
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        authUser={authUser}
+        onLogout={onLogout}
+        onOpenCommandPalette={() => setCommandOpen(true)}
+      >
+        {dbError && (
+          <div
+            className="admin-banner err"
+            role="alert"
+            style={{
+              marginBottom: 14,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
           >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <AlertCircle size={15} />
+              <span>{dbError}</span>
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void refreshPortfolio()}
+            >
+              <RefreshCw size={13} />
+              <span>{state.language === 'fr' ? 'Recharger' : 'Reload'}</span>
+            </button>
+          </div>
+        )}
+
+        {dbLoading && state.properties.length === 0 ? (
+          <div
+            className="card card-pad"
+            style={{
+              padding: 40,
+              textAlign: 'center',
+              color: 'var(--text-muted)',
+              fontSize: 14,
+              fontWeight: 600,
+            }}
+          >
+            {state.language === 'fr'
+              ? 'Chargement du portefeuille depuis PostgreSQL...'
+              : 'Loading portfolio from PostgreSQL...'}
+          </div>
+        ) : (
+          <>
             {activeTab === 'overview' && (
               <OverviewPage
                 onNavigate={handleSelectTab}
@@ -122,17 +173,23 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 onNavigate={handleSelectTab}
               />
             )}
-          </Layout>
+          </>
+        )}
+      </Layout>
 
-          <CommandPalette
-            open={commandOpen}
-            onClose={() => setCommandOpen(false)}
-            onNavigate={handleSelectTab}
-          />
-        </>
-      )}
-    </AppProvider>
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={handleSelectTab}
+      />
+    </>
   );
 };
+
+export const AdminWorkspace: React.FC<AdminWorkspaceProps> = (props) => (
+  <AppProvider>
+    <AdminWorkspaceInner {...props} />
+  </AppProvider>
+);
 
 export default AdminWorkspace;
