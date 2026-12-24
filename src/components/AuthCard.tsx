@@ -229,32 +229,32 @@ export const AuthCard: React.FC<AuthCardProps> = ({
         <div className="auth-brand-top">
           <MenzilLogo variant="white" size="md" />
           <span className="auth-portal-pill">
-            {fr ? 'PORTAIL BAILLEUR' : 'LANDLORD PORTAL'}
+            {fr ? 'ESPACE INVITÉ' : 'GUEST PORTAL'}
           </span>
         </div>
 
         <div className="auth-brand-middle">
           <h2>
             {fr
-              ? 'Pilotez tous vos biens en quelques minutes.'
-              : 'Start managing your properties in minutes.'}
+              ? 'Votre séjour à Marrakech, pensé pour vous.'
+              : 'Your Marrakech stay, curated directly for you.'}
           </h2>
           <p>
             {fr
-              ? 'Rejoignez les propriétaires au Maroc qui suivent leurs baux, quittances, revenus et locataires en toute sécurité avec Menzil.'
-              : 'Join property owners who track leases, rent receipts, cashflow, and tenants effortlessly with Menzil.'}
+              ? 'Réservez mes appartements et villas, choisissez vos excursions, débloquez les pins restaurants et signez votre contrat en ligne.'
+              : 'Reserve my apartments and villas, book tours & events, unlock secret dining pins, and sign your contract online.'}
           </p>
 
           <div className="auth-glass-card">
             <div className="auth-glass-row">
               <div>
                 <div className="auth-glass-kicker">
-                  {fr ? 'PROTECTION NIVEAU BANCAIRE' : 'BANK-GRADE PROTECTION'}
+                  {fr ? 'CONCIERGERIE DIRECTE' : 'DIRECT HOST CONCIERGE'}
                 </div>
                 <div className="auth-glass-main">
                   {fr
-                    ? 'Base PostgreSQL & Scrypt 256-bit'
-                    : 'PostgreSQL DB & 256-bit Encryption'}
+                    ? 'Fakhredine · Hivernage, Marrakech'
+                    : 'Fakhredine · Hivernage, Marrakech'}
                 </div>
               </div>
               <span className="auth-live-dot" aria-hidden="true" />
@@ -262,12 +262,12 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
             <div className="auth-glass-stats">
               <div className="auth-glass-stat">
-                <span>{fr ? 'ESSAI GRATUIT' : 'FREE TRIAL'}</span>
-                <strong>{fr ? '14 Jours' : '14 Days'}</strong>
+                <span>{fr ? 'RÉSERVATION' : 'BOOKING'}</span>
+                <strong>{fr ? 'Directe' : 'Direct'}</strong>
               </div>
               <div className="auth-glass-stat">
-                <span>{fr ? 'TEMPS CONFIG' : 'SETUP TIME'}</span>
-                <strong>{fr ? '< 2 Minutes' : '< 2 Minutes'}</strong>
+                <span>{fr ? 'CONTRAT' : 'CONTRACT'}</span>
+                <strong>{fr ? 'Envoyé & Signé' : 'Sent & e-Signed'}</strong>
               </div>
             </div>
           </div>
@@ -350,11 +350,11 @@ export const AuthCard: React.FC<AuthCardProps> = ({
             <p>
               {mode === 'register'
                 ? fr
-                  ? 'Gérez vos biens immobiliers avec Menzil, en toute sécurité.'
-                  : 'Manage your Moroccan rental portfolio securely with Menzil.'
+                  ? 'Réservez un séjour, une excursion et recevez votre contrat directement.'
+                  : 'Book a stay or tour, unlock dining pins, and receive your contract directly.'
                 : fr
-                  ? 'Accédez à votre tableau de bord immobilier en temps réel.'
-                  : 'Sign in to access your real-time property dashboard.'}
+                  ? 'Accédez à vos réservations, adresses partagées et contrats signés.'
+                  : 'Sign in to view your bookings, dining pins, and contracts.'}
             </p>
           </div>
           <ArrowRight size={24} className="auth-heading-arrow" />
