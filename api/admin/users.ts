@@ -4,6 +4,7 @@ import {
   getRequestOrigin,
   getSql,
   InvalidJsonError,
+  isAdminEmail,
   logAudit,
   readJsonBody,
   requireAdmin,
@@ -99,6 +100,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           : target.role === 'admin'
             ? 'admin'
             : 'user';
+
+      if (nextRole === 'admin' && !isAdminEmail(String(target.email))) {
+        return sendJson(res, 403, {
+          error: 'admin_email_restricted',
+          message: 'Only emails listed in ADMIN_EMAILS can hold the admin role.',
+        });
+      }
       const nextActive =
         typeof body.isActive === 'boolean' ? body.isActive : Boolean(target.is_active);
       const nextName =

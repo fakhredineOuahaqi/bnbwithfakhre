@@ -3,6 +3,7 @@ import {
   type ApiRequest,
   type ApiResponse,
   getGoogleRedirectUri,
+  getRequestOrigin,
   isGoogleOAuthConfigured,
   OAUTH_STATE_COOKIE_NAME,
   redirect,
@@ -23,22 +24,33 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return sendJson(res, 405, { error: 'method_not_allowed' });
   }
 
+  const origin = getRequestOrigin(req);
+  const url = new URL(req.url || '/', origin);
+  const intent: 'admin' | 'client' =
+    url.searchParams.get('intent') === 'admin' ? 'admin' : 'client';
+  const failBase = intent === 'admin' ? '/admin/login' : '/';
+
   if (!isGoogleOAuthConfigured()) {
-    return redirect(res, '/?auth_error=google_not_configured');
+    return redirect(res, `${failBase}?auth_error=google_not_configured`);
   }
 
   const clientId = process.env.GOOGLE_CLIENT_ID!;
   const redirectUri = getGoogleRedirectUri(req);
 
-  // CSRF state + RFC 7636 PKCE verifier/challenge
+  // CSRF state + RFC 7636 PKCE verifier/challenge + intent bound in HttpOnly cookie
   const state = crypto.randomBytes(24).toString('hex');
   const codeVerifier = base64Url(crypto.randomBytes(32));
   const codeChallenge = base64Url(
     crypto.createHash('sha256').update(codeVerifier).digest()
   );
 
-  // Bind state and code verifier in an HttpOnly cookie (10 min expiry)
-  setCookie(req, res, OAUTH_STATE_COOKIE_NAME, `${state}.${codeVerifier}`, 600);
+  setCookie(
+    req,
+    res,
+    OAUTH_STATE_COOKIE_NAME,
+    `${state}.${codeVerifier}.${intent}`,
+    600
+  );
 
   const params = new URLSearchParams({
     client_id: clientId,

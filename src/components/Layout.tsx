@@ -56,6 +56,8 @@ export const Layout: React.FC<LayoutProps> = ({
     (m) => m.status !== 'resolved'
   ).length;
 
+  const isAdmin = authUser.role === 'admin';
+
   const navItems: {
     id: NavTab;
     label: string;
@@ -99,12 +101,16 @@ export const Layout: React.FC<LayoutProps> = ({
       label: t.nav.assistant,
       icon: <Sparkles size={17} />,
     },
-    {
-      id: 'admin',
-      label: t.nav.admin,
-      icon: <ShieldAlert size={17} />,
-      isAdmin: true,
-    },
+    ...(isAdmin
+      ? [
+          {
+            id: 'admin' as NavTab,
+            label: t.nav.admin,
+            icon: <ShieldAlert size={17} />,
+            isAdmin: true,
+          },
+        ]
+      : []),
   ];
 
   const displayName = authUser.fullName || state.landlord.name;
@@ -141,9 +147,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 <span>{item.label}</span>
               </span>
               {item.isAdmin ? (
-                <span className="nav-admin-tag">
-                  {authUser.role === 'admin' ? 'ROOT' : 'PRO'}
-                </span>
+                <span className="nav-admin-tag">ROOT</span>
               ) : (
                 item.badge !== undefined && (
                   <span className={`nav-badge ${item.badgeNeutral ? 'neutral' : ''}`}>
@@ -240,17 +244,19 @@ export const Layout: React.FC<LayoutProps> = ({
               ))}
             </select>
 
-            <button
-              type="button"
-              id="btn-command-palette"
-              className="cmd-trigger-btn"
-              onClick={onOpenCommandPalette}
-              title="Quick Actions (Ctrl+K)"
-            >
-              <Search size={14} />
-              <span>{state.language === 'fr' ? 'Actions rapides...' : 'Quick actions...'}</span>
-              <kbd>Ctrl K</kbd>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                id="btn-command-palette"
+                className="cmd-trigger-btn"
+                onClick={onOpenCommandPalette}
+                title="Quick Actions (Ctrl+K)"
+              >
+                <Search size={14} />
+                <span>{state.language === 'fr' ? 'Actions rapides...' : 'Quick actions...'}</span>
+                <kbd>Ctrl K</kbd>
+              </button>
+            )}
           </div>
 
           <div className="topbar-controls">

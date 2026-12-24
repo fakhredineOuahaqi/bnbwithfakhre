@@ -465,19 +465,19 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
                       </td>
                       <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', gap: 5 }}>
-                          {!isSelf && (
+                          {!isSelf && u.role === 'admin' && (
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
-                              title={u.role === 'admin' ? 'Demote to user' : 'Promote to admin'}
+                              title="Demote to user"
                               onClick={() =>
                                 void patchUser(
-                                  { id: u.id, role: u.role === 'admin' ? 'user' : 'admin' },
+                                  { id: u.id, role: 'user' },
                                   `Updated role for ${u.email}`
                                 )
                               }
                             >
-                              {u.role === 'admin' ? <ShieldOff size={13} /> : <Shield size={13} />}
+                              <ShieldOff size={13} />
                             </button>
                           )}
                           {!isSelf && (

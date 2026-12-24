@@ -50,30 +50,32 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   const stored = parseCookie(req, OAUTH_STATE_COOKIE_NAME);
   setCookie(req, res, OAUTH_STATE_COOKIE_NAME, '', 0);
 
+  const parts = (stored || '').split('.');
+  const expectedState = parts[0] || '';
+  const codeVerifier = parts[1] || '';
+  const intent: 'admin' | 'client' = parts[2] === 'admin' ? 'admin' : 'client';
+  const failBase = intent === 'admin' ? '/admin/login' : '/';
+
   if (!isGoogleOAuthConfigured()) {
-    return redirect(res, '/?auth_error=google_not_configured');
+    return redirect(res, `${failBase}?auth_error=google_not_configured`);
   }
 
   const origin = getRequestOrigin(req);
   const url = new URL(req.url || '/', origin);
 
   if (url.searchParams.get('error')) {
-    return redirect(res, '/?auth_error=google_cancelled');
+    return redirect(res, `${failBase}?auth_error=google_cancelled`);
   }
 
   const code = url.searchParams.get('code') || '';
   const state = url.searchParams.get('state') || '';
 
-  if (!code || !state || !stored || !stored.includes('.')) {
-    return redirect(res, '/?auth_error=google_state_invalid');
+  if (!code || !state || !expectedState || !codeVerifier) {
+    return redirect(res, `${failBase}?auth_error=google_state_invalid`);
   }
 
-  const sepIdx = stored.indexOf('.');
-  const expectedState = stored.slice(0, sepIdx);
-  const codeVerifier = stored.slice(sepIdx + 1);
-
-  if (!safeEqual(state, expectedState) || !codeVerifier) {
-    return redirect(res, '/?auth_error=google_state_invalid');
+  if (!safeEqual(state, expectedState)) {
+    return redirect(res, `${failBase}?auth_error=google_state_invalid`);
   }
 
   try {
@@ -96,7 +98,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const tokenData = (await tokenRes.json().catch(() => ({}))) as GoogleTokenResponse;
     if (!tokenRes.ok || !tokenData.access_token) {
       console.error('Google token exchange failed:', tokenData.error || tokenRes.status);
-      return redirect(res, '/?auth_error=google_failed');
+      return redirect(res, `${failBase}?auth_error=google_failed`);
     }
 
     // 2. Fetch verified user profile from Google OpenID Connect userinfo endpoint
@@ -112,13 +114,27 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const avatarUrl = String(profile.picture ?? '').trim();
 
     if (!googleId || !email || !emailVerified) {
-      return redirect(res, '/?auth_error=google_unverified');
+      return redirect(res, `${failBase}?auth_error=google_unverified`);
     }
 
-    // 3. Upsert user in Neon PostgreSQL (link by google_id or verified email)
+    const allowedAdmin = isAdminEmail(email);
+
     await ensureSchema();
     const sql = getSql();
 
+    // STRICT: Refuse non-admin Google accounts on the dedicated Admin Sign-In flow without creating any session!
+    if (intent === 'admin' && !allowedAdmin) {
+      await logAudit(
+        { id: null, email },
+        'auth.google_admin_denied',
+        'user',
+        email,
+        'Blocked unauthorized Google account on /admin/login'
+      );
+      return redirect(res, '/admin/login?auth_error=admin_only');
+    }
+
+    // 3. Upsert user in Neon PostgreSQL (strictly sync role to allowlist)
     const existingRows = await sql`
       SELECT id, email, role, is_active, google_id, full_name, avatar_url
       FROM users
@@ -129,16 +145,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     let userId: string;
     let userEmail = email;
     let isNewUser = false;
+    const strictRole = allowedAdmin ? 'admin' : 'user';
 
     if (existingRows.length > 0) {
       const existing = existingRows[0];
       if (existing.is_active === false) {
-        return redirect(res, '/?auth_error=account_disabled');
+        return redirect(res, `${failBase}?auth_error=account_disabled`);
       }
       userId = String(existing.id);
       userEmail = String(existing.email);
-      const nextRole =
-        existing.role === 'admin' || isAdminEmail(userEmail) ? 'admin' : 'user';
       const nextAvatar = avatarUrl || String(existing.avatar_url ?? '');
       const nextName = String(existing.full_name ?? '').trim() || fullName;
 
@@ -147,20 +162,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         SET google_id = ${googleId},
             full_name = ${nextName},
             avatar_url = ${nextAvatar},
-            role = ${nextRole},
+            role = ${strictRole},
             last_login_at = NOW()
         WHERE id = ${userId}
       `;
     } else {
       isNewUser = true;
-      const role = isAdminEmail(email) ? 'admin' : 'user';
       const inserted = await sql`
         INSERT INTO users (full_name, email, phone, country_code, password_hash, google_id, avatar_url, role, last_login_at)
-        VALUES (${fullName}, ${email}, '', '+212', 'google_oauth_only', ${googleId}, ${avatarUrl}, ${role}, NOW())
+        VALUES (${fullName}, ${email}, '', '+212', 'google_oauth_only', ${googleId}, ${avatarUrl}, ${strictRole}, NOW())
         RETURNING id, email
       `;
       if (!inserted[0]) {
-        return redirect(res, '/?auth_error=google_failed');
+        return redirect(res, `${failBase}?auth_error=google_failed`);
       }
       userId = String(inserted[0].id);
       userEmail = String(inserted[0].email);
@@ -181,13 +195,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       isNewUser ? 'user.google_register' : 'user.google_login',
       'user',
       userId,
-      isNewUser ? 'Created account via Google OAuth' : 'Signed in via Google OAuth'
+      intent === 'admin'
+        ? 'Admin signed in via Google OAuth (/admin/login)'
+        : isNewUser
+          ? 'Created client account via Google OAuth'
+          : 'Signed in via Google OAuth'
     );
 
     setSessionCookie(req, res, rawToken);
-    return redirect(res, '/');
+    return redirect(res, intent === 'admin' ? '/admin' : '/');
   } catch (err) {
     console.error('Google OAuth callback error:', err);
-    return redirect(res, '/?auth_error=google_failed');
+    return redirect(res, `${failBase}?auth_error=google_failed`);
   }
 }

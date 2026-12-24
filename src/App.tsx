@@ -3,6 +3,7 @@ import type { AuthConfig, AuthUser, NavTab } from './types';
 import { AppProvider, useApp } from './context/AppContext';
 import { Layout } from './components/Layout';
 import { LandingPage } from './components/LandingPage';
+import { AdminAccessDenied, AdminLoginPage } from './components/AdminLoginPage';
 import { OverviewPage } from './components/OverviewPage';
 import { PropertiesPage } from './components/PropertiesPage';
 import { TenantsPage } from './components/TenantsPage';
@@ -23,9 +24,23 @@ function getInitialAuthError(): string | null {
   return params.get('auth_error');
 }
 
+function normalizePath(pathname: string): string {
+  return pathname.replace(/\/+$/, '') || '/';
+}
+
+function isAdminPath(pathname: string): boolean {
+  const clean = normalizePath(pathname);
+  return clean === '/admin' || clean === '/admin/login' || clean.startsWith('/admin/');
+}
+
 const AppShell: React.FC = () => {
   const { state, setLanguage } = useApp();
-  const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [pathname, setPathname] = useState<string>(() =>
+    normalizePath(window.location.pathname)
+  );
+  const [activeTab, setActiveTab] = useState<NavTab>(() =>
+    normalizePath(window.location.pathname) === '/admin' ? 'admin' : 'overview'
+  );
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
   const [authError, setAuthError] = useState<string | null>(() => getInitialAuthError());
@@ -42,37 +57,70 @@ const AppShell: React.FC = () => {
     null
   );
 
+  const isAdmin = authUser?.role === 'admin';
+  const onAdminRoute = isAdminPath(pathname);
+
+  const navigatePath = (nextPath: string, replace = false) => {
+    const clean = normalizePath(nextPath);
+    if (replace) {
+      window.history.replaceState({}, '', clean);
+    } else if (normalizePath(window.location.pathname) !== clean) {
+      window.history.pushState({}, '', clean);
+    }
+    setPathname(clean);
+    if (clean === '/admin') {
+      setActiveTab('admin');
+    } else if (clean === '/') {
+      setActiveTab((prev) => (prev === 'admin' ? 'overview' : prev));
+    }
+    window.scrollTo({ top: 0 });
+  };
+
   // Clean ?auth_error=... from URL bar after reading it
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.has('auth_error')) {
       url.searchParams.delete('auth_error');
-      window.history.replaceState({}, '', url.toString());
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
   }, []);
 
   useEffect(() => {
     const onPop = () => {
+      const next = normalizePath(window.location.pathname);
+      setPathname(next);
       setOnboardingToken(getInitialOnboardingToken());
       setIsOnboardingPreview(false);
+      if (next === '/admin') {
+        setActiveTab('admin');
+      } else if (next === '/') {
+        setActiveTab((prev) => (prev === 'admin' ? 'overview' : prev));
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Global Ctrl+K / Cmd+K shortcut for Super Admin Quick Command Palette
+  // Redirect verified admin from /admin/login directly into /admin without mutating state during render
+  useEffect(() => {
+    if (authUser && isAdmin && pathname === '/admin/login') {
+      window.history.replaceState({}, '', '/admin');
+      setPathname('/admin');
+      setActiveTab('admin');
+    }
+  }, [authUser, isAdmin, pathname]);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (authUser) {
+        if (isAdmin) {
+          e.preventDefault();
           setCommandOpen((prev) => !prev);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authUser]);
+  }, [isAdmin]);
 
   // Check active PostgreSQL session + Google OAuth config on mount
   useEffect(() => {
@@ -106,7 +154,7 @@ const AppShell: React.FC = () => {
     };
   }, []);
 
-  const handleLogout = async () => {
+  const handleLogout = async (redirectTo = '/') => {
     try {
       await fetch('/api/auth/logout', {
         method: 'POST',
@@ -116,12 +164,25 @@ const AppShell: React.FC = () => {
       // Ignore network error on logout
     }
     setAuthUser(null);
+    setAuthError(null);
     setActiveTab('overview');
     setCommandOpen(false);
-    window.scrollTo({ top: 0 });
+    navigatePath(redirectTo, true);
   };
 
-  // Standalone tenant WhatsApp onboarding link bypasses landlord login
+  const handleSelectTab = (tab: NavTab) => {
+    if (tab === 'admin') {
+      if (!isAdmin) return;
+      navigatePath('/admin');
+      return;
+    }
+    if (onAdminRoute) {
+      navigatePath('/');
+    }
+    setActiveTab(tab);
+  };
+
+  // Standalone tenant WhatsApp onboarding link bypasses login
   if (onboardingToken) {
     return (
       <OnboardingPortal
@@ -147,18 +208,51 @@ const AppShell: React.FC = () => {
           minHeight: '100vh',
           display: 'grid',
           placeItems: 'center',
-          background: '#f7f7f7',
-          color: '#717171',
+          background: onAdminRoute ? '#0f0f12' : '#f7f7f7',
+          color: onAdminRoute ? '#a1a1aa' : '#717171',
           fontSize: 14,
           fontWeight: 600,
         }}
       >
-        Menzil...
+        {onAdminRoute ? 'Menzil Admin Console...' : 'Menzil...'}
       </div>
     );
   }
 
-  // Unauthenticated visitors land on the pro Airbnb-themed Landing Page + Register/Login
+  // Dedicated /admin and /admin/login route protection
+  if (onAdminRoute) {
+    if (!authUser) {
+      return (
+        <AdminLoginPage
+          language={state.language}
+          authConfig={authConfig}
+          externalError={authError}
+          onBackToSite={() => {
+            setAuthError(null);
+            navigatePath('/');
+          }}
+          onAuthenticated={(user) => {
+            setAuthError(null);
+            setAuthUser(user);
+            navigatePath('/admin', true);
+          }}
+        />
+      );
+    }
+
+    if (!isAdmin) {
+      return (
+        <AdminAccessDenied
+          language={state.language}
+          userEmail={authUser.email}
+          onBackToClient={() => navigatePath('/')}
+          onSwitchAccount={() => void handleLogout('/admin/login')}
+        />
+      );
+    }
+  }
+
+  // Public landing page for unauthenticated client visitors
   if (!authUser) {
     return (
       <LandingPage
@@ -170,45 +264,51 @@ const AppShell: React.FC = () => {
         onAuthenticated={(user) => {
           setAuthError(null);
           setAuthUser(user);
+          setActiveTab('overview');
           window.scrollTo({ top: 0 });
         }}
       />
     );
   }
 
+  const resolvedTab: NavTab =
+    activeTab === 'admin' && !isAdmin ? 'overview' : activeTab;
+
   return (
     <>
       <Layout
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        activeTab={resolvedTab}
+        onSelectTab={handleSelectTab}
         authUser={authUser}
-        onLogout={handleLogout}
-        onOpenCommandPalette={() => setCommandOpen(true)}
+        onLogout={() => void handleLogout(onAdminRoute ? '/admin/login' : '/')}
+        onOpenCommandPalette={() => {
+          if (isAdmin) setCommandOpen(true);
+        }}
       >
-        {activeTab === 'overview' && (
+        {resolvedTab === 'overview' && (
           <OverviewPage
-            onNavigate={setActiveTab}
+            onNavigate={handleSelectTab}
             onStartOnboardingForProperty={(propId) => {
               setOnboardingPropertyId(propId);
-              setActiveTab('tenants');
+              handleSelectTab('tenants');
             }}
           />
         )}
 
-        {activeTab === 'properties' && (
+        {resolvedTab === 'properties' && (
           <PropertiesPage
             onStartOnboarding={(propId) => {
               setOnboardingPropertyId(propId);
-              setActiveTab('tenants');
+              handleSelectTab('tenants');
             }}
             onLogMaintenance={(propId) => {
               setMaintenancePropertyId(propId);
-              setActiveTab('maintenance');
+              handleSelectTab('maintenance');
             }}
           />
         )}
 
-        {activeTab === 'tenants' && (
+        {resolvedTab === 'tenants' && (
           <TenantsPage
             preselectedPropertyId={onboardingPropertyId}
             onClearPreselectedProperty={() => setOnboardingPropertyId(null)}
@@ -219,31 +319,33 @@ const AppShell: React.FC = () => {
           />
         )}
 
-        {activeTab === 'financials' && <FinancialsPage />}
+        {resolvedTab === 'financials' && <FinancialsPage />}
 
-        {activeTab === 'maintenance' && (
+        {resolvedTab === 'maintenance' && (
           <MaintenancePage
             preselectedPropertyId={maintenancePropertyId}
             onClearPreselectedProperty={() => setMaintenancePropertyId(null)}
           />
         )}
 
-        {activeTab === 'assistant' && <AssistantPage onNavigate={setActiveTab} />}
+        {resolvedTab === 'assistant' && <AssistantPage onNavigate={handleSelectTab} />}
 
-        {activeTab === 'admin' && (
+        {resolvedTab === 'admin' && isAdmin && (
           <AdminPage
             authUser={authUser}
             authConfig={authConfig}
-            onNavigate={setActiveTab}
+            onNavigate={handleSelectTab}
           />
         )}
       </Layout>
 
-      <CommandPalette
-        open={commandOpen}
-        onClose={() => setCommandOpen(false)}
-        onNavigate={setActiveTab}
-      />
+      {isAdmin && (
+        <CommandPalette
+          open={commandOpen}
+          onClose={() => setCommandOpen(false)}
+          onNavigate={handleSelectTab}
+        />
+      )}
     </>
   );
 };

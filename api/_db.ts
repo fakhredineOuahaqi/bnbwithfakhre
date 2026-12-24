@@ -30,15 +30,21 @@ export function isGoogleOAuthConfigured(): boolean {
   return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 }
 
-export function isAdminEmail(email: string): boolean {
+const DEFAULT_OWNER_ADMIN_EMAIL = 'aitouahaqi.fakhereddine@gmail.com';
+
+export function getAllowedAdminEmails(): string[] {
   const raw = process.env.ADMIN_EMAILS || '';
-  if (!raw.trim()) return false;
-  const target = email.trim().toLowerCase();
-  return raw
+  const parsed = raw
     .split(',')
     .map((e) => e.trim().toLowerCase())
-    .filter(Boolean)
-    .includes(target);
+    .filter(Boolean);
+  return parsed.length > 0 ? parsed : [DEFAULT_OWNER_ADMIN_EMAIL];
+}
+
+export function isAdminEmail(email: string): boolean {
+  const target = email.trim().toLowerCase();
+  if (!target) return false;
+  return getAllowedAdminEmails().includes(target);
 }
 
 let schemaReadyPromise: Promise<void> | null = null;
@@ -274,13 +280,17 @@ export function toSafeUser(row: Record<string, unknown>): SafeUser {
   const authProvider: SafeUser['authProvider'] =
     hasGoogle && hasPassword ? 'both' : hasGoogle ? 'google' : 'password';
 
+  const email = String(row.email).trim().toLowerCase();
+  const effectiveRole: UserRole =
+    row.role === 'admin' && isAdminEmail(email) ? 'admin' : 'user';
+
   return {
     id: String(row.id),
     fullName: String(row.full_name),
     email: String(row.email),
     phone: String(row.phone ?? ''),
     countryCode: String(row.country_code ?? '+212'),
-    role: row.role === 'admin' ? 'admin' : 'user',
+    role: effectiveRole,
     avatarUrl: String(row.avatar_url ?? ''),
     isActive: row.is_active === undefined ? true : Boolean(row.is_active),
     authProvider,
@@ -318,11 +328,12 @@ export async function getAuthenticatedUser(req: ApiRequest): Promise<SafeUser | 
   if (!row) return null;
   if (row.is_active === false) return null;
 
-  // Keep ADMIN_EMAILS allowlist synchronized on active session lookup
+  // Strictly sync DB role to allowlist (promotes owner, demotes anyone else)
   const email = String(row.email);
-  if (row.role !== 'admin' && isAdminEmail(email)) {
-    await sql`UPDATE users SET role = 'admin' WHERE id = ${row.id}`;
-    row.role = 'admin';
+  const expectedRole: UserRole = isAdminEmail(email) ? 'admin' : 'user';
+  if (row.role !== expectedRole) {
+    await sql`UPDATE users SET role = ${expectedRole} WHERE id = ${row.id}`;
+    row.role = expectedRole;
   }
 
   return toSafeUser(row);
@@ -340,10 +351,10 @@ export async function requireAdmin(
     });
     return null;
   }
-  if (user.role !== 'admin') {
+  if (user.role !== 'admin' || !isAdminEmail(user.email)) {
     sendJson(res, 403, {
       error: 'forbidden',
-      message: 'Administrator privileges required.',
+      message: 'Access restricted to the authorized administrator account.',
     });
     return null;
   }

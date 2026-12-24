@@ -19,6 +19,7 @@ import {
 interface LoginBody {
   email?: string;
   password?: string;
+  adminOnly?: boolean;
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -63,8 +64,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       });
     }
 
-    const nextRole =
-      userRow.role === 'admin' || isAdminEmail(email) ? 'admin' : 'user';
+    const allowedAdmin = isAdminEmail(email);
+    if (body.adminOnly && !allowedAdmin) {
+      await logAudit(
+        { id: String(userRow.id), email },
+        'auth.admin_login_denied',
+        'user',
+        String(userRow.id),
+        'Blocked non-admin password login attempt on /admin/login'
+      );
+      return sendJson(res, 403, {
+        error: 'admin_only',
+        message: 'Access restricted to the authorized administrator account.',
+      });
+    }
+
+    const nextRole = allowedAdmin ? 'admin' : 'user';
 
     const updated = await sql`
       UPDATE users
