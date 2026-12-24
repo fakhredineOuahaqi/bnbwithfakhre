@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Compass,
   Copy,
   ExternalLink,
   FileText,
@@ -24,6 +25,7 @@ import {
   Star,
   Sun,
   User,
+  UtensilsCrossed,
   Wifi,
   Wrench,
   X,
@@ -34,7 +36,10 @@ import type {
   ClientReservation,
   ClientTicket,
   Currency,
+  ExperienceBooking,
   Language,
+  MarrakechExperience,
+  MarrakechRestaurant,
   Theme,
 } from '../types';
 import {
@@ -42,11 +47,24 @@ import {
   PUBLIC_LISTINGS,
   type PublicListing,
 } from '../data/publicListings';
+import {
+  FALLBACK_EXPERIENCES,
+  FALLBACK_RESTAURANTS,
+} from '../data/marrakechSeed';
 import { CURRENCY_META, formatDate, formatMoney } from '../utils/currency';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { MenzilLogo } from './MenzilLogo';
+import { ClientDiningTab, ClientExperiencesTab } from './ClientMarrakechSection';
 
-type ClientTab = 'home' | 'reservations' | 'contract' | 'repairs' | 'messages' | 'profile';
+type ClientTab =
+  | 'home'
+  | 'reservations'
+  | 'experiences'
+  | 'dining'
+  | 'contract'
+  | 'repairs'
+  | 'messages'
+  | 'profile';
 
 const TICKET_STEPS: ClientTicket['status'][] = [
   'submitted',
@@ -95,6 +113,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [reservations, setReservations] = useState<ClientReservation[]>([]);
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
+  const [experiences, setExperiences] = useState<MarrakechExperience[]>(FALLBACK_EXPERIENCES);
+  const [restaurants, setRestaurants] = useState<MarrakechRestaurant[]>(FALLBACK_RESTAURANTS);
+  const [experienceBookings, setExperienceBookings] = useState<ExperienceBooking[]>([]);
+  const [hasActiveReservation, setHasActiveReservation] = useState(false);
   const [listings, setListings] = useState<PublicListing[]>(PUBLIC_LISTINGS);
   const [host, setHost] = useState(PUBLIC_HOST);
   const [loading, setLoading] = useState(true);
@@ -150,6 +172,28 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       setReservations(Array.isArray(data.reservations) ? data.reservations : []);
       setTickets(Array.isArray(data.tickets) ? data.tickets : []);
       setMessages(Array.isArray(data.messages) ? data.messages : []);
+      setExperienceBookings(Array.isArray(data.experienceBookings) ? data.experienceBookings : []);
+      setHasActiveReservation(Boolean(data.hasActiveReservation));
+      if (Array.isArray(data.experiences) && data.experiences.length > 0) {
+        setExperiences(
+          data.experiences.map((item: MarrakechExperience, idx: number) => ({
+            ...item,
+            imageUrl:
+              resolvePropertyImage(item.imageUrl) ||
+              FALLBACK_EXPERIENCES[idx % FALLBACK_EXPERIENCES.length].imageUrl,
+          }))
+        );
+      }
+      if (Array.isArray(data.restaurants) && data.restaurants.length > 0) {
+        setRestaurants(
+          data.restaurants.map((item: MarrakechRestaurant, idx: number) => ({
+            ...item,
+            imageUrl:
+              resolvePropertyImage(item.imageUrl) ||
+              FALLBACK_RESTAURANTS[idx % FALLBACK_RESTAURANTS.length].imageUrl,
+          }))
+        );
+      }
       if (Array.isArray(data.listings) && data.listings.length > 0) {
         setListings(
           data.listings.map((item: PublicListing, idx: number) => ({
@@ -402,6 +446,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       label: fr ? 'Réservations' : 'Reservations',
       icon: <CalendarCheck2 size={17} />,
       badge: reservations.length || undefined,
+    },
+    {
+      id: 'experiences',
+      label: fr ? 'Tours & Events' : 'Tours & Events',
+      icon: <Compass size={17} />,
+      badge: experienceBookings.length || undefined,
+    },
+    {
+      id: 'dining',
+      label: fr ? 'Restaurants' : 'Dining Map',
+      icon: <UtensilsCrossed size={17} />,
     },
     {
       id: 'contract',
@@ -1296,6 +1351,38 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 </div>
               </aside>
             </div>
+          )}
+
+          {/* ============ MARRAKECH TOURS & EVENTS ============ */}
+          {tab === 'experiences' && (
+            <ClientExperiencesTab
+              language={language}
+              currency={currency}
+              experiences={experiences}
+              bookings={experienceBookings}
+              onBooked={(booking) => {
+                setExperienceBookings((prev) => [booking, ...prev]);
+                setHasActiveReservation(true);
+                void fetchHub();
+              }}
+              onCancelled={(booking) => {
+                setExperienceBookings((prev) =>
+                  prev.map((b) => (b.id === booking.id ? booking : b))
+                );
+              }}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ============ MARRAKECH DINING & MAP PINS ============ */}
+          {tab === 'dining' && (
+            <ClientDiningTab
+              language={language}
+              restaurants={restaurants}
+              hasActiveReservation={hasActiveReservation}
+              hostPhone={host.phone}
+              onGoReserve={() => setTab('reservations')}
+            />
           )}
 
           {/* ============ TAB 6: CLIENT PROFILE ============ */}

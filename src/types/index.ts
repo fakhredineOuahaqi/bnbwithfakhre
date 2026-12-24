@@ -76,6 +76,76 @@ export interface ClientMessage {
   createdAt: string;
 }
 
+export type ExperienceCategory =
+  | 'desert'
+  | 'atlas'
+  | 'medina'
+  | 'air'
+  | 'wellness'
+  | 'event';
+
+export interface MarrakechExperience {
+  id: string;
+  titleFr: string;
+  titleEn: string;
+  category: ExperienceCategory;
+  neighborhood: string;
+  meetingPoint: string;
+  durationLabel: string;
+  priceMad: number;
+  rating: number;
+  reviewCount: number;
+  maxGuests: number;
+  summaryFr: string;
+  summaryEn: string;
+  highlightsFr: string[];
+  highlightsEn: string[];
+  availableTimes: string[];
+  imageUrl: string;
+  mapUrl: string;
+  isFeatured: boolean;
+  isActive?: boolean;
+}
+
+export interface MarrakechRestaurant {
+  id: string;
+  name: string;
+  cuisine: string;
+  priceTier: '$' | '$$' | '$$$';
+  neighborhood: string;
+  address: string;
+  hours: string;
+  phone: string;
+  googleMapsUrl: string;
+  pinX: number;
+  pinY: number;
+  tipFr: string;
+  tipEn: string;
+  signatureDishes: string[];
+  imageUrl: string;
+  vipOnly: boolean;
+  locationUnlocked?: boolean;
+  isFeatured: boolean;
+  isActive?: boolean;
+}
+
+export interface ExperienceBooking {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  experienceId: string;
+  experienceTitle: string;
+  bookingDate: string;
+  timeSlot: string;
+  guests: number;
+  unitPriceMad: number;
+  totalMad: number;
+  status: 'pending' | 'confirmed' | 'cancelled';
+  notes: string;
+  createdAt: string;
+}
+
 export type NavTab =
   | 'overview'
   | 'properties'

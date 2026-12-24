@@ -1,18 +1,96 @@
+import crypto from 'node:crypto';
 import {
   type ApiRequest,
   type ApiResponse,
   enforceCsrf,
+  ensureSchema,
   getSql,
   InvalidJsonError,
   logAudit,
+  PayloadTooLargeError,
   readJsonBody,
   requireAdmin,
   sendJson,
 } from '../_db.js';
-import { UUID_REGEX } from '../_security.js';
+import { ensureMarrakechCatalog } from '../_seedMarrakech.js';
+import {
+  isValidSafeHttpsUrl,
+  SAFE_ID_REGEX,
+  safeInt,
+  safeNumber,
+  sanitizeText,
+  UUID_REGEX,
+} from '../_security.js';
 
 const TICKET_STATUSES = ['submitted', 'assigned', 'scheduled', 'in_progress', 'resolved'];
 const RESERVATION_STATUSES = ['pending', 'confirmed', 'cancelled'];
+const EXP_CATEGORIES = ['desert', 'atlas', 'medina', 'air', 'wellness', 'event'];
+const PRICE_TIERS = ['$', '$$', '$$$'];
+
+function safeMediaOrAsset(raw: unknown): string {
+  const val = sanitizeText(raw, 500);
+  if (!val) return '';
+  if (val.startsWith('asset:') && /^asset:[a-z0-9-]+$/i.test(val)) return val;
+  if (isValidSafeHttpsUrl(val)) return val;
+  return '';
+}
+
+function safeList(raw: unknown, maxItems = 10, maxLen = 120): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => sanitizeText(item, maxLen))
+    .filter(Boolean)
+    .slice(0, maxItems);
+}
+
+function mapExperience(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    titleFr: String(r.title_fr ?? ''),
+    titleEn: String(r.title_en ?? ''),
+    category: String(r.category ?? 'desert'),
+    neighborhood: String(r.neighborhood ?? ''),
+    meetingPoint: String(r.meeting_point ?? ''),
+    durationLabel: String(r.duration_label ?? ''),
+    priceMad: Number(r.price_mad ?? 0),
+    rating: Number(r.rating ?? 4.9),
+    reviewCount: Number(r.review_count ?? 0),
+    maxGuests: Number(r.max_guests ?? 12),
+    summaryFr: String(r.summary_fr ?? ''),
+    summaryEn: String(r.summary_en ?? ''),
+    highlightsFr: Array.isArray(r.highlights_fr) ? r.highlights_fr.map(String) : [],
+    highlightsEn: Array.isArray(r.highlights_en) ? r.highlights_en.map(String) : [],
+    availableTimes: Array.isArray(r.available_times) ? r.available_times.map(String) : [],
+    imageUrl: String(r.image_url ?? ''),
+    mapUrl: String(r.map_url ?? ''),
+    isFeatured: Boolean(r.is_featured),
+    isActive: Boolean(r.is_active),
+  };
+}
+
+function mapRestaurant(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    name: String(r.name ?? ''),
+    cuisine: String(r.cuisine ?? ''),
+    priceTier: String(r.price_tier ?? '$$'),
+    neighborhood: String(r.neighborhood ?? ''),
+    address: String(r.address ?? ''),
+    hours: String(r.hours ?? ''),
+    phone: String(r.phone ?? ''),
+    googleMapsUrl: String(r.google_maps_url ?? ''),
+    pinX: Number(r.pin_x ?? 50),
+    pinY: Number(r.pin_y ?? 50),
+    tipFr: String(r.tip_fr ?? ''),
+    tipEn: String(r.tip_en ?? ''),
+    signatureDishes: Array.isArray(r.signature_dishes) ? r.signature_dishes.map(String) : [],
+    imageUrl: String(r.image_url ?? ''),
+    vipOnly: Boolean(r.vip_only),
+    locationUnlocked: true,
+    isFeatured: Boolean(r.is_featured),
+    isActive: Boolean(r.is_active),
+  };
+}
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
@@ -20,20 +98,32 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     if (!admin) return;
     if (!enforceCsrf(req, res)) return;
 
+    await ensureSchema();
     const sql = getSql();
 
     if (req.method === 'GET') {
-      const [resRows, tktRows, msgRows] = await Promise.all([
-        sql`SELECT * FROM client_reservations ORDER BY created_at DESC LIMIT 200`,
-        sql`SELECT * FROM client_tickets ORDER BY created_at DESC LIMIT 200`,
-        sql`
-          SELECT m.*, u.email AS client_email, u.full_name AS client_name
-          FROM client_messages m
-          LEFT JOIN users u ON u.id = m.user_id
-          ORDER BY m.created_at DESC
-          LIMIT 300
-        `,
-      ]);
+      await ensureMarrakechCatalog(sql);
+      const [resRows, tktRows, msgRows, expRows, restRows, expBookRows, clientRows] =
+        await Promise.all([
+          sql`SELECT * FROM client_reservations ORDER BY created_at DESC LIMIT 200`,
+          sql`SELECT * FROM client_tickets ORDER BY created_at DESC LIMIT 200`,
+          sql`
+            SELECT m.*, u.email AS client_email, u.full_name AS client_name
+            FROM client_messages m
+            LEFT JOIN users u ON u.id = m.user_id
+            ORDER BY m.created_at DESC
+            LIMIT 300
+          `,
+          sql`SELECT * FROM experiences ORDER BY is_featured DESC, created_at DESC LIMIT 100`,
+          sql`SELECT * FROM restaurants ORDER BY is_featured DESC, name ASC LIMIT 100`,
+          sql`SELECT * FROM experience_bookings ORDER BY created_at DESC LIMIT 200`,
+          sql`
+            SELECT id, full_name, email FROM users
+            WHERE is_active = TRUE
+            ORDER BY created_at DESC
+            LIMIT 100
+          `,
+        ]);
 
       return sendJson(res, 200, {
         reservations: resRows.map((r) => ({
@@ -78,11 +168,34 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           body: String(r.body),
           createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
         })),
+        experiences: expRows.map(mapExperience),
+        restaurants: restRows.map(mapRestaurant),
+        experienceBookings: expBookRows.map((b) => ({
+          id: String(b.id),
+          userId: String(b.user_id),
+          userEmail: String(b.user_email ?? ''),
+          userName: String(b.user_name ?? ''),
+          experienceId: String(b.experience_id),
+          experienceTitle: String(b.experience_title ?? ''),
+          bookingDate: String(b.booking_date ?? ''),
+          timeSlot: String(b.time_slot ?? ''),
+          guests: Number(b.guests ?? 1),
+          unitPriceMad: Number(b.unit_price_mad ?? 0),
+          totalMad: Number(b.total_mad ?? 0),
+          status: String(b.status ?? 'pending'),
+          notes: String(b.notes ?? ''),
+          createdAt: b.created_at instanceof Date ? b.created_at.toISOString() : String(b.created_at),
+        })),
+        clients: clientRows.map((u) => ({
+          id: String(u.id),
+          fullName: String(u.full_name ?? ''),
+          email: String(u.email ?? ''),
+        })),
       });
     }
 
     if (req.method === 'PATCH') {
-      const body = await readJsonBody<Record<string, unknown>>(req);
+      const body = await readJsonBody<Record<string, unknown>>(req, 64 * 1024);
       const kind = String(body.kind ?? '');
       const id = String(body.id ?? '').trim();
 
@@ -109,9 +222,28 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, id, status });
       }
 
+      if (kind === 'experience_booking') {
+        const status = String(body.status ?? '');
+        if (!RESERVATION_STATUSES.includes(status)) {
+          return sendJson(res, 400, { error: 'invalid_status' });
+        }
+        const updated = await sql`
+          UPDATE experience_bookings SET status = ${status} WHERE id = ${id} RETURNING *
+        `;
+        if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.experience_booking_status',
+          'experience_booking',
+          id,
+          `Set experience booking status to ${status}`
+        );
+        return sendJson(res, 200, { ok: true, id, status });
+      }
+
       if (kind === 'ticket') {
         const status = String(body.status ?? '');
-        const adminNote = String(body.adminNote ?? '').trim().slice(0, 1000);
+        const adminNote = sanitizeText(body.adminNote, 1000);
         if (!TICKET_STATUSES.includes(status)) {
           return sendJson(res, 400, { error: 'invalid_status' });
         }
@@ -136,10 +268,237 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     if (req.method === 'POST') {
-      const body = await readJsonBody<Record<string, unknown>>(req);
+      const body = await readJsonBody<Record<string, unknown>>(req, 128 * 1024);
+      const kind = String(body.kind ?? 'message');
+
+      // ---- 1. One-click share restaurant Google Maps location to guest thread ----
+      if (kind === 'share_restaurant') {
+        const userId = String(body.userId ?? '').trim();
+        const restaurantId = sanitizeText(body.restaurantId, 120);
+        const note = sanitizeText(body.note, 500);
+        if (!UUID_REGEX.test(userId) || !SAFE_ID_REGEX.test(restaurantId)) {
+          return sendJson(res, 400, { error: 'invalid_request' });
+        }
+        const restRows = await sql`
+          SELECT * FROM restaurants WHERE id = ${restaurantId} LIMIT 1
+        `;
+        const rest = restRows[0];
+        if (!rest) return sendJson(res, 404, { error: 'restaurant_not_found' });
+
+        const lines = [
+          `📍 ${String(rest.name)} (${String(rest.neighborhood)})`,
+          `${String(rest.cuisine)} · ${String(rest.price_tier)} · ${String(rest.hours)}`,
+          rest.address ? `Address: ${String(rest.address)}` : '',
+          rest.google_maps_url ? `Google Maps: ${String(rest.google_maps_url)}` : '',
+          rest.phone ? `Phone: ${String(rest.phone)}` : '',
+          rest.tip_en ? `Insider tip: ${String(rest.tip_en)}` : '',
+          note ? `\nNote: ${note}` : '',
+        ].filter(Boolean);
+
+        const inserted = await sql`
+          INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+          VALUES (${userId}, 'admin', ${admin.fullName || 'Fakhredine (Menzil)'}, 'dining_pin', ${lines.join('\n')})
+          RETURNING *
+        `;
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.share_restaurant',
+          'restaurant',
+          restaurantId,
+          `Shared location of ${String(rest.name)} with client ${userId}`
+        );
+
+        return sendJson(res, 201, {
+          message: {
+            id: String(inserted[0].id),
+            userId: String(inserted[0].user_id),
+            senderRole: 'admin',
+            senderName: String(inserted[0].sender_name),
+            topic: String(inserted[0].topic),
+            body: String(inserted[0].body),
+            createdAt:
+              inserted[0].created_at instanceof Date
+                ? inserted[0].created_at.toISOString()
+                : String(inserted[0].created_at),
+          },
+        });
+      }
+
+      // ---- 2. Marrakech Tours & Events CRUD ----
+      if (kind === 'experience.create') {
+        const d = (body.data ?? {}) as Record<string, unknown>;
+        const id = `exp-${crypto.randomBytes(5).toString('hex')}`;
+        const titleFr = sanitizeText(d.titleFr, 160);
+        const titleEn = sanitizeText(d.titleEn || d.titleFr, 160);
+        const category = EXP_CATEGORIES.includes(String(d.category)) ? String(d.category) : 'desert';
+        const neighborhood = sanitizeText(d.neighborhood || 'Marrakech', 80);
+        const meetingPoint = sanitizeText(d.meetingPoint, 160);
+        const durationLabel = sanitizeText(d.durationLabel || '3h', 30);
+        const priceMad = safeInt(d.priceMad, 450, 0, 100_000);
+        const maxGuests = safeInt(d.maxGuests, 12, 1, 200);
+        const summaryFr = sanitizeText(d.summaryFr, 1000);
+        const summaryEn = sanitizeText(d.summaryEn || d.summaryFr, 1000);
+        const highlightsFr = safeList(d.highlightsFr);
+        const highlightsEn = safeList(d.highlightsEn);
+        const availableTimes = safeList(d.availableTimes, 8, 20);
+        const imageUrl = safeMediaOrAsset(d.imageUrl) || 'asset:marrakech-agafay-sunset';
+        const mapUrlRaw = sanitizeText(d.mapUrl, 500);
+        const mapUrl = mapUrlRaw && isValidSafeHttpsUrl(mapUrlRaw) ? mapUrlRaw : '';
+
+        if (titleFr.length < 3) {
+          return sendJson(res, 400, { error: 'invalid_title', message: 'Title is required.' });
+        }
+
+        const inserted = await sql`
+          INSERT INTO experiences (
+            id, owner_id, title_fr, title_en, category, neighborhood, meeting_point,
+            duration_label, price_mad, rating, review_count, max_guests,
+            summary_fr, summary_en, highlights_fr, highlights_en,
+            available_times, image_url, map_url, is_featured, is_active
+          )
+          VALUES (
+            ${id}, ${admin.id}, ${titleFr}, ${titleEn}, ${category}, ${neighborhood},
+            ${meetingPoint}, ${durationLabel}, ${priceMad}, 5.0, 1, ${maxGuests},
+            ${summaryFr}, ${summaryEn}, ${JSON.stringify(highlightsFr)}::jsonb,
+            ${JSON.stringify(highlightsEn)}::jsonb,
+            ${JSON.stringify(availableTimes.length ? availableTimes : ['09:30', '16:30'])}::jsonb,
+            ${imageUrl}, ${mapUrl}, ${Boolean(d.isFeatured !== false)}, TRUE
+          )
+          RETURNING *
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.experience_create', 'experience', id, `Created experience: ${titleEn}`);
+        return sendJson(res, 201, { experience: mapExperience(inserted[0]) });
+      }
+
+      if (kind === 'experience.update') {
+        const id = sanitizeText(body.id, 120);
+        if (!SAFE_ID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
+        const d = (body.data ?? {}) as Record<string, unknown>;
+        const existingRows = await sql`SELECT * FROM experiences WHERE id = ${id} LIMIT 1`;
+        const cur = existingRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+
+        const updated = await sql`
+          UPDATE experiences SET
+            title_fr = ${d.titleFr !== undefined ? sanitizeText(d.titleFr, 160) : String(cur.title_fr)},
+            title_en = ${d.titleEn !== undefined ? sanitizeText(d.titleEn, 160) : String(cur.title_en)},
+            category = ${d.category !== undefined && EXP_CATEGORIES.includes(String(d.category)) ? String(d.category) : String(cur.category)},
+            neighborhood = ${d.neighborhood !== undefined ? sanitizeText(d.neighborhood, 80) : String(cur.neighborhood)},
+            duration_label = ${d.durationLabel !== undefined ? sanitizeText(d.durationLabel, 30) : String(cur.duration_label)},
+            price_mad = ${d.priceMad !== undefined ? safeInt(d.priceMad, 0, 0, 100_000) : Number(cur.price_mad)},
+            max_guests = ${d.maxGuests !== undefined ? safeInt(d.maxGuests, 12, 1, 200) : Number(cur.max_guests)},
+            summary_fr = ${d.summaryFr !== undefined ? sanitizeText(d.summaryFr, 1000) : String(cur.summary_fr)},
+            summary_en = ${d.summaryEn !== undefined ? sanitizeText(d.summaryEn, 1000) : String(cur.summary_en)},
+            image_url = ${d.imageUrl !== undefined ? (safeMediaOrAsset(d.imageUrl) || String(cur.image_url)) : String(cur.image_url)},
+            is_featured = ${d.isFeatured !== undefined ? Boolean(d.isFeatured) : Boolean(cur.is_featured)},
+            is_active = ${d.isActive !== undefined ? Boolean(d.isActive) : Boolean(cur.is_active)},
+            updated_at = NOW()
+          WHERE id = ${id}
+          RETURNING *
+        `;
+        return sendJson(res, 200, { experience: mapExperience(updated[0]) });
+      }
+
+      if (kind === 'experience.delete') {
+        const id = sanitizeText(body.id, 120);
+        if (!SAFE_ID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
+        await sql`DELETE FROM experiences WHERE id = ${id}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.experience_delete', 'experience', id, `Deleted experience ${id}`);
+        return sendJson(res, 200, { ok: true, id });
+      }
+
+      // ---- 3. Marrakech Restaurants CRUD ----
+      if (kind === 'restaurant.create') {
+        const d = (body.data ?? {}) as Record<string, unknown>;
+        const id = `rest-${crypto.randomBytes(5).toString('hex')}`;
+        const name = sanitizeText(d.name, 140);
+        const cuisine = sanitizeText(d.cuisine || 'Moroccan', 80);
+        const priceTier = PRICE_TIERS.includes(String(d.priceTier)) ? String(d.priceTier) : '$$';
+        const neighborhood = sanitizeText(d.neighborhood || 'Médina', 80);
+        const address = sanitizeText(d.address, 220);
+        const hours = sanitizeText(d.hours || '12:00 – 23:00', 60);
+        const phone = sanitizeText(d.phone, 40);
+        const mapsRaw = sanitizeText(d.googleMapsUrl, 500);
+        const googleMapsUrl =
+          mapsRaw && isValidSafeHttpsUrl(mapsRaw)
+            ? mapsRaw
+            : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} Marrakech`)}`;
+        const pinX = safeNumber(d.pinX, 50, 8, 92);
+        const pinY = safeNumber(d.pinY, 50, 12, 88);
+        const tipFr = sanitizeText(d.tipFr, 400);
+        const tipEn = sanitizeText(d.tipEn || d.tipFr, 400);
+        const signatureDishes = safeList(d.signatureDishes, 6, 80);
+        const imageUrl = safeMediaOrAsset(d.imageUrl) || 'asset:marrakech-rooftop-dining';
+
+        if (name.length < 2) {
+          return sendJson(res, 400, { error: 'invalid_name', message: 'Restaurant name is required.' });
+        }
+
+        const inserted = await sql`
+          INSERT INTO restaurants (
+            id, owner_id, name, cuisine, price_tier, neighborhood, address, hours, phone,
+            google_maps_url, pin_x, pin_y, tip_fr, tip_en, signature_dishes, image_url,
+            vip_only, is_featured, is_active
+          )
+          VALUES (
+            ${id}, ${admin.id}, ${name}, ${cuisine}, ${priceTier}, ${neighborhood},
+            ${address}, ${hours}, ${phone}, ${googleMapsUrl}, ${pinX}, ${pinY},
+            ${tipFr}, ${tipEn}, ${JSON.stringify(signatureDishes)}::jsonb, ${imageUrl},
+            ${Boolean(d.vipOnly)}, ${Boolean(d.isFeatured !== false)}, TRUE
+          )
+          RETURNING *
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.restaurant_create', 'restaurant', id, `Added restaurant: ${name}`);
+        return sendJson(res, 201, { restaurant: mapRestaurant(inserted[0]) });
+      }
+
+      if (kind === 'restaurant.update') {
+        const id = sanitizeText(body.id, 120);
+        if (!SAFE_ID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
+        const d = (body.data ?? {}) as Record<string, unknown>;
+        const existingRows = await sql`SELECT * FROM restaurants WHERE id = ${id} LIMIT 1`;
+        const cur = existingRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+
+        const nextMaps =
+          d.googleMapsUrl !== undefined
+            ? isValidSafeHttpsUrl(sanitizeText(d.googleMapsUrl, 500))
+              ? sanitizeText(d.googleMapsUrl, 500)
+              : String(cur.google_maps_url)
+            : String(cur.google_maps_url);
+
+        const updated = await sql`
+          UPDATE restaurants SET
+            name = ${d.name !== undefined ? sanitizeText(d.name, 140) : String(cur.name)},
+            cuisine = ${d.cuisine !== undefined ? sanitizeText(d.cuisine, 80) : String(cur.cuisine)},
+            price_tier = ${d.priceTier !== undefined && PRICE_TIERS.includes(String(d.priceTier)) ? String(d.priceTier) : String(cur.price_tier)},
+            neighborhood = ${d.neighborhood !== undefined ? sanitizeText(d.neighborhood, 80) : String(cur.neighborhood)},
+            address = ${d.address !== undefined ? sanitizeText(d.address, 220) : String(cur.address)},
+            hours = ${d.hours !== undefined ? sanitizeText(d.hours, 60) : String(cur.hours)},
+            phone = ${d.phone !== undefined ? sanitizeText(d.phone, 40) : String(cur.phone)},
+            google_maps_url = ${nextMaps},
+            vip_only = ${d.vipOnly !== undefined ? Boolean(d.vipOnly) : Boolean(cur.vip_only)},
+            is_featured = ${d.isFeatured !== undefined ? Boolean(d.isFeatured) : Boolean(cur.is_featured)},
+            is_active = ${d.isActive !== undefined ? Boolean(d.isActive) : Boolean(cur.is_active)},
+            updated_at = NOW()
+          WHERE id = ${id}
+          RETURNING *
+        `;
+        return sendJson(res, 200, { restaurant: mapRestaurant(updated[0]) });
+      }
+
+      if (kind === 'restaurant.delete') {
+        const id = sanitizeText(body.id, 120);
+        if (!SAFE_ID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
+        await sql`DELETE FROM restaurants WHERE id = ${id}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.restaurant_delete', 'restaurant', id, `Deleted restaurant ${id}`);
+        return sendJson(res, 200, { ok: true, id });
+      }
+
+      // ---- 4. Default: direct admin reply to client message ----
       const userId = String(body.userId ?? '').trim();
-      const messageBody = String(body.body ?? '').trim().slice(0, 3000);
-      const topic = String(body.topic ?? 'general').trim().slice(0, 60);
+      const messageBody = sanitizeText(body.body, 3000);
+      const topic = sanitizeText(body.topic ?? 'general', 60) || 'general';
 
       if (!UUID_REGEX.test(userId) || !messageBody) {
         return sendJson(res, 400, { error: 'invalid_message' });
@@ -168,6 +527,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     return sendJson(res, 405, { error: 'method_not_allowed' });
   } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return sendJson(res, 413, { error: 'payload_too_large' });
+    }
     if (err instanceof InvalidJsonError) {
       return sendJson(res, 400, { error: 'invalid_json' });
     }

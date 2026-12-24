@@ -328,6 +328,79 @@ export async function ensureSchema(): Promise<void> {
         )
       `;
 
+      await sql`
+        CREATE TABLE IF NOT EXISTS experiences (
+          id TEXT PRIMARY KEY,
+          owner_id UUID REFERENCES users(id) ON DELETE SET NULL,
+          title_fr TEXT NOT NULL,
+          title_en TEXT NOT NULL,
+          category TEXT NOT NULL DEFAULT 'desert',
+          neighborhood TEXT NOT NULL DEFAULT 'Marrakech',
+          meeting_point TEXT NOT NULL DEFAULT '',
+          duration_label TEXT NOT NULL DEFAULT '3h',
+          price_mad INT NOT NULL DEFAULT 0,
+          rating NUMERIC(2,1) NOT NULL DEFAULT 4.9,
+          review_count INT NOT NULL DEFAULT 0,
+          max_guests INT NOT NULL DEFAULT 12,
+          summary_fr TEXT NOT NULL DEFAULT '',
+          summary_en TEXT NOT NULL DEFAULT '',
+          highlights_fr JSONB NOT NULL DEFAULT '[]'::jsonb,
+          highlights_en JSONB NOT NULL DEFAULT '[]'::jsonb,
+          available_times JSONB NOT NULL DEFAULT '["09:00","16:00"]'::jsonb,
+          image_url TEXT NOT NULL DEFAULT '',
+          map_url TEXT NOT NULL DEFAULT '',
+          is_featured BOOLEAN NOT NULL DEFAULT TRUE,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS restaurants (
+          id TEXT PRIMARY KEY,
+          owner_id UUID REFERENCES users(id) ON DELETE SET NULL,
+          name TEXT NOT NULL,
+          cuisine TEXT NOT NULL DEFAULT 'Moroccan',
+          price_tier TEXT NOT NULL DEFAULT '$$',
+          neighborhood TEXT NOT NULL DEFAULT 'Médina',
+          address TEXT NOT NULL DEFAULT '',
+          hours TEXT NOT NULL DEFAULT '',
+          phone TEXT NOT NULL DEFAULT '',
+          google_maps_url TEXT NOT NULL DEFAULT '',
+          pin_x NUMERIC(5,2) NOT NULL DEFAULT 50,
+          pin_y NUMERIC(5,2) NOT NULL DEFAULT 50,
+          tip_fr TEXT NOT NULL DEFAULT '',
+          tip_en TEXT NOT NULL DEFAULT '',
+          signature_dishes JSONB NOT NULL DEFAULT '[]'::jsonb,
+          image_url TEXT NOT NULL DEFAULT '',
+          vip_only BOOLEAN NOT NULL DEFAULT FALSE,
+          is_featured BOOLEAN NOT NULL DEFAULT TRUE,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS experience_bookings (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          user_email TEXT NOT NULL,
+          user_name TEXT NOT NULL,
+          experience_id TEXT NOT NULL REFERENCES experiences(id) ON DELETE CASCADE,
+          experience_title TEXT NOT NULL,
+          booking_date TEXT NOT NULL,
+          time_slot TEXT NOT NULL DEFAULT '16:00',
+          guests INT NOT NULL DEFAULT 2,
+          unit_price_mad INT NOT NULL DEFAULT 0,
+          total_mad INT NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
       // Indexes
       await sql`CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email))`;
@@ -343,6 +416,9 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_maint_owner ON maintenance_tickets(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_invites_owner ON onboarding_invites(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_experiences_active ON experiences(is_active, is_featured)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_restaurants_active ON restaurants(is_active, is_featured)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_exp_bookings_user ON experience_bookings(user_id, created_at DESC)`;
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;

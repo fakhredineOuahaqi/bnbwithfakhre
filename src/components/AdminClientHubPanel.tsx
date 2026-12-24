@@ -2,18 +2,24 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarCheck2,
   CheckCircle2,
+  Compass,
   MessageCircle,
   RefreshCw,
   Send,
+  UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
 import type {
   ClientMessage,
   ClientReservation,
   ClientTicket,
+  ExperienceBooking,
   Language,
+  MarrakechExperience,
+  MarrakechRestaurant,
 } from '../types';
 import { formatDate } from '../utils/currency';
+import { AdminMarrakechPanel } from './AdminMarrakechPanel';
 
 const TICKET_STATUSES: ClientTicket['status'][] = [
   'submitted',
@@ -31,10 +37,16 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
   language,
 }) => {
   const fr = language === 'fr';
-  const [section, setSection] = useState<'reservations' | 'tickets' | 'messages'>('reservations');
+  const [section, setSection] = useState<
+    'reservations' | 'exp_bookings' | 'experiences' | 'restaurants' | 'tickets' | 'messages'
+  >('reservations');
   const [reservations, setReservations] = useState<ClientReservation[]>([]);
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
+  const [experiences, setExperiences] = useState<MarrakechExperience[]>([]);
+  const [restaurants, setRestaurants] = useState<MarrakechRestaurant[]>([]);
+  const [expBookings, setExpBookings] = useState<ExperienceBooking[]>([]);
+  const [clients, setClients] = useState<{ id: string; fullName: string; email: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [activeClientId, setActiveClientId] = useState<string>('');
@@ -53,6 +65,10 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
       const data = await res.json();
       setReservations(Array.isArray(data.reservations) ? data.reservations : []);
       setTickets(Array.isArray(data.tickets) ? data.tickets : []);
+      setExperiences(Array.isArray(data.experiences) ? data.experiences : []);
+      setRestaurants(Array.isArray(data.restaurants) ? data.restaurants : []);
+      setExpBookings(Array.isArray(data.experienceBookings) ? data.experienceBookings : []);
+      setClients(Array.isArray(data.clients) ? data.clients : []);
       const loadedMsgs: ClientMessage[] = Array.isArray(data.messages) ? data.messages : [];
       setMessages(loadedMsgs);
       if (loadedMsgs.length > 0 && !activeClientId) {
@@ -139,14 +155,38 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
       )}
 
       <div className="toolbar" style={{ marginBottom: 0 }}>
-        <div className="tabs-bar" style={{ marginBottom: 0 }}>
+        <div className="tabs-bar" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
           <button
             type="button"
             className={`tab-btn ${section === 'reservations' ? 'active' : ''}`}
             onClick={() => setSection('reservations')}
           >
             <CalendarCheck2 size={14} />
-            <span>{fr ? 'Réservations' : 'Reservations'} ({reservations.length})</span>
+            <span>{fr ? 'Réservations' : 'Stays'} ({reservations.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${section === 'exp_bookings' ? 'active' : ''}`}
+            onClick={() => setSection('exp_bookings')}
+          >
+            <Compass size={14} />
+            <span>{fr ? 'Résas Tours' : 'Tour Bookings'} ({expBookings.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${section === 'experiences' ? 'active' : ''}`}
+            onClick={() => setSection('experiences')}
+          >
+            <Compass size={14} />
+            <span>{fr ? 'Tours & Events' : 'Tours & Events'} ({experiences.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${section === 'restaurants' ? 'active' : ''}`}
+            onClick={() => setSection('restaurants')}
+          >
+            <UtensilsCrossed size={14} />
+            <span>{fr ? 'Restaurants & Pins' : 'Dining Pins'} ({restaurants.length})</span>
           </button>
           <button
             type="button"
@@ -154,7 +194,7 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
             onClick={() => setSection('tickets')}
           >
             <Wrench size={14} />
-            <span>{fr ? 'Tickets clients' : 'Client Tickets'} ({tickets.length})</span>
+            <span>{fr ? 'Tickets' : 'Tickets'} ({tickets.length})</span>
           </button>
           <button
             type="button"
@@ -176,6 +216,19 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
           <span>{loading ? '...' : fr ? 'Actualiser' : 'Refresh'}</span>
         </button>
       </div>
+
+      {(section === 'exp_bookings' || section === 'experiences' || section === 'restaurants') && (
+        <AdminMarrakechPanel
+          language={language}
+          section={section}
+          experiences={experiences}
+          restaurants={restaurants}
+          bookings={expBookings}
+          clients={clients}
+          onReload={loadData}
+          onNotify={(kind, text) => setFeedback({ kind, text })}
+        />
+      )}
 
       {section === 'reservations' && (
         <div className="card">
