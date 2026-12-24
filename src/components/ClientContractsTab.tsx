@@ -169,7 +169,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       const updated = data.contract as ClientContract;
       onUpdated(updated);
       setActive(updated);
-      onNotify('ok', fr ? 'Contrat signé ! Fakhredine a été notifié.' : 'Contract signed! Fakhredine has been notified.');
+      onNotify('ok', fr ? 'Contrat signé ! L’équipe Menzil a été notifiée.' : 'Contract signed! The Menzil team has been notified.');
     } finally {
       setSubmitting(false);
     }
@@ -184,8 +184,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
         </div>
         <p style={{ margin: 0, fontSize: 13.5 }}>
           {fr
-            ? 'Dès que Fakhredine confirme votre réservation, votre contrat officiel apparaîtra ici pour téléchargement et signature.'
-            : 'Once Fakhredine confirms your reservation, your contract will appear here ready to download and e-sign.'}
+            ? 'Dès confirmation de votre réservation, votre contrat officiel Menzil apparaîtra ici pour téléchargement et signature.'
+            : 'Once your reservation is confirmed, your official Menzil contract will appear here ready to download and e-sign.'}
         </p>
       </div>
     );

@@ -24,12 +24,12 @@ export interface PublicListing {
 }
 
 export const PUBLIC_HOST = {
-  name: 'Fakhredine Ouahaqi',
-  company: 'Bnb With Fakhre · Marrakech',
+  name: 'Menzil Concierge',
+  company: 'Menzil · Marrakech Hospitality Platform',
   city: 'Marrakech',
   address: 'Quartier Hivernage & Guéliz, Marrakech, Maroc',
   phone: '+212 6 61 42 88 15',
-  email: 'fakhredine@menzil-immo.ma',
+  email: 'concierge@menzil.ma',
 };
 
 export const PUBLIC_LISTINGS: PublicListing[] = [

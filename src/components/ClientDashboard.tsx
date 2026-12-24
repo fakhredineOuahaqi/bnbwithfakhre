@@ -310,8 +310,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       notify(
         'ok',
         fr
-          ? 'Demande envoyée à Fakhredine ! Suivez son statut ici.'
-          : 'Request sent to Fakhredine! Track confirmation status here.'
+          ? 'Demande envoyée à Menzil Concierge ! Suivez son statut ici.'
+          : 'Request sent to Menzil Concierge! Track confirmation status here.'
       );
     } finally {
       setSubmitting(false);
@@ -666,8 +666,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     {activeReservation
                       ? `${fr ? 'Arrivée prévue' : 'Check-in / Move-in'}: ${formatDate(activeReservation.checkIn, language)} · ${activeReservation.guests} ${fr ? 'personne(s)' : 'guest(s)'}`
                       : fr
-                        ? 'Réservez un logement ou une visite, suivez votre contrat, signalez un besoin et contactez Fakhredine directement.'
-                        : 'Book a viewing or stay, access your confirmed contract, submit repairs, and reach Fakhredine directly anytime.'}
+                        ? 'Réservez un logement ou une visite, suivez votre contrat, signalez un besoin et contactez Menzil Concierge directement.'
+                        : 'Book a viewing or stay, access your confirmed contract, submit repairs, and reach Menzil Concierge directly anytime.'}
                   </p>
                   <div className="client-hero-ctas">
                     <button
@@ -692,7 +692,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       onClick={() => setTab('messages')}
                     >
                       <MessageCircle size={15} />
-                      <span>{fr ? 'Contacter Fakhredine' : 'Message Host'}</span>
+                      <span>{fr ? 'Contacter Menzil Concierge' : 'Message Host'}</span>
                     </button>
                   </div>
                 </div>
@@ -758,7 +758,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <ShieldCheck size={16} />
                     </span>
                   </div>
-                  <div className="kpi-value" style={{ fontSize: 19 }}>Fakhredine</div>
+                  <div className="kpi-value" style={{ fontSize: 19 }}>Menzil Concierge</div>
                   <div className="kpi-meta">
                     <span style={{ color: 'var(--success)', fontWeight: 600 }}>
                       ● {fr ? 'Répond < 15 min' : 'Replies < 15 min'}
@@ -945,8 +945,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               setMsgTopic('reservation');
                               setMsgInput(
                                 fr
-                                  ? `Bonjour Fakhredine, concernant ma demande pour « ${r.propertyName} » (${r.checkIn}) : `
-                                  : `Hi Fakhredine, regarding my request for "${r.propertyName}" (${r.checkIn}): `
+                                  ? `Bonjour Menzil Concierge, concernant ma demande pour « ${r.propertyName} » (${r.checkIn}) : `
+                                  : `Hi Menzil Concierge, regarding my request for "${r.propertyName}" (${r.checkIn}): `
                               );
                               setTab('messages');
                             }}
@@ -1056,8 +1056,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <h1>{fr ? 'Mes contrats & confirmations' : 'My Contracts & Confirmations'}</h1>
                   <p>
                     {fr
-                      ? 'Téléchargez les contrats envoyés par Fakhredine, déposez votre CIN/Passeport et signez en ligne.'
-                      : 'Download contracts sent by Fakhredine, upload your CIN/Passport, and e-sign securely.'}
+                      ? 'Téléchargez les contrats envoyés par Menzil Concierge, déposez votre CIN/Passeport et signez en ligne.'
+                      : 'Download contracts sent by Menzil Concierge, upload your CIN/Passport, and e-sign securely.'}
                   </p>
                 </div>
               </div>
@@ -1184,7 +1184,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           <div className="admin-banner ok">
                             <ShieldCheck size={14} />
                             <span>
-                              <strong>{fr ? 'Note de Fakhredine :' : 'Host update:'}</strong>{' '}
+                              <strong>{fr ? 'Note de Menzil Concierge :' : 'Host update:'}</strong>{' '}
                               {tkt.adminNote}
                             </span>
                           </div>
@@ -1493,7 +1493,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <input type="number" min={1} max={12} className="input" value={bookGuests} onChange={(e) => setBookGuests(Number(e.target.value))} />
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Message pour Fakhredine' : 'Note to host'}</label>
+                    <label>{fr ? 'Message pour Menzil Concierge' : 'Note to host'}</label>
                     <textarea
                       className="textarea"
                       placeholder={fr ? 'Ex : Visite samedi matin...' : 'e.g. Saturday morning visit...'}

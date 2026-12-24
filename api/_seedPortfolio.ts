@@ -34,12 +34,12 @@ export async function seedOwnerPortfolio(
     )
     VALUES (
       ${ownerId},
-      ${ownerName || 'Fakhredine Ouahaqi'},
-      'Menzil Patrimoine Immobilier SARL',
-      'Casablanca',
-      '42 Boulevard d’Anfa, Quartier Racine, 20050 Casablanca',
+      ${ownerName || 'Menzil Concierge'},
+      'Menzil · Marrakech Hospitality',
+      'Marrakech',
+      'Quartier Hivernage & Guéliz, Marrakech',
       '+212 6 61 42 88 15',
-      ${ownerEmail || 'fakhredine@menzil-immo.ma'},
+      ${ownerEmail || 'concierge@menzil.ma'},
       '002489174000083',
       '007 780 0004829100001842 54 (Attijariwafa Bank)',
       'fr',

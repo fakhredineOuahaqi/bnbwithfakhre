@@ -263,40 +263,40 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const marqueeItems = fr
     ? [
-        'Mes Villas & Appartements à Marrakech',
-        'Réservation Directe Sans Frais Plateforme',
+        'Villas & Appartements Sélectionnés à Marrakech',
+        'Réservation Directe Sur Menzil',
         'Agafay Sunset & Dîner Berbère',
         'Montgolfière Palmeraie à l’Aube',
         'Soirées Rooftop Hivernage',
-        'Localisations Restaurants Partagées',
-        'Contrat Envoyé Directement Dans Votre Espace',
-        'Conciergerie WhatsApp 7j/7',
+        'Localisations Restaurants Vérifiées',
+        'Contrats Envoyés Dans Votre Espace Client',
+        'Conciergerie Menzil WhatsApp 7j/7',
       ]
     : [
-        'Private Villas & Apartments in Marrakech',
-        'Direct Booking With Your Host Fakhredine',
+        'Curated Villas & Apartments in Marrakech',
+        'Direct Booking On Menzil',
         'Agafay Desert Sunset Dinner',
         'Palmeraie Sunrise Hot Air Balloons',
         'Hivernage Rooftop DJ Events',
-        'Secret Dining Pins Unlocked On Booking',
-        'Contracts Sent Straight To Your Portal',
-        'Personal WhatsApp Concierge 7/7',
+        'Verified Dining Pins Unlocked On Booking',
+        'Digital Contracts Issued Via Menzil',
+        'Menzil Concierge WhatsApp 7/7',
       ];
 
   const journeySteps = [
     {
       num: '01',
-      title: fr ? 'Choisissez votre villa, appartement ou tour' : 'Pick your villa, apartment or tour',
+      title: fr ? 'Choisissez un séjour, une villa ou un tour' : 'Browse stays, villas & curated tours',
       desc: fr
-        ? 'Parcourez mes biens disponibles à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et envoyez votre demande de séjour ou de visite.'
-        : 'Browse my available stays in Marrakech (Hivernage, Palmeraie, Guéliz, Medina) and send a stay, viewing, or tour request in seconds.',
+        ? 'Parcourez la sélection Menzil à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et envoyez votre demande de séjour ou d’excursion en quelques secondes.'
+        : 'Explore verified stays across Marrakech (Hivernage, Palmeraie, Guéliz, Medina) and submit a booking or tour request in seconds.',
     },
     {
       num: '02',
-      title: fr ? 'Je vous envoie votre contrat directement' : 'I send your contract straight to your portal',
+      title: fr ? 'Menzil vous transmet votre contrat officiel' : 'Menzil delivers your official contract',
       desc: fr
-        ? 'Une fois votre demande confirmée, je prépare et envoie votre contrat (PDF ou conditions détaillées) directement dans votre espace client.'
-        : 'Once confirmed, I prepare and send your personalized contract (attached PDF & stay terms) directly into your private account.',
+        ? 'Une fois la réservation confirmée, l’équipe Menzil prépare et envoie votre contrat (PDF & conditions détaillées) directement dans votre espace client.'
+        : 'Once confirmed, the Menzil team sends your personalized contract (attached PDF & stay terms) directly into your private portal.',
     },
     {
       num: '03',
@@ -309,8 +309,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       num: '04',
       title: fr ? 'Vivez Marrakech comme un initié' : 'Experience Marrakech like an insider',
       desc: fr
-        ? 'Vos réservations débloquent automatiquement mes adresses restaurants secrètes avec lien Google Maps exact et vos excursions préférées.'
-        : 'Your reservation unlocks my hidden restaurant map pins with exact Google Maps directions, plus priority access to curated tours & events.',
+        ? 'Vos réservations débloquent automatiquement les adresses restaurants sélectionnées par Menzil avec lien Google Maps exact et accès prioritaire aux événements.'
+        : 'Reservations automatically unlock curated restaurant map pins with exact Google Maps directions, plus priority access to tours & rooftop events.',
     },
   ];
 
@@ -395,33 +395,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </nav>
       </header>
 
-      {/* HERO SECTION — Personal Marrakech Stays, Tours, Dining & Guest Portal */}
+      {/* HERO SECTION — Menzil Marrakech Platform */}
       <section id="hero" className="landing-hero mk-landing-hero">
         <div className="hero-inner">
           <div className="hero-copy">
             <span className="mk-hero-eyebrow">
               <MapPin size={13} />
               <span>
-                {fr ? 'Bnb With Fakhre · Marrakech' : 'Bnb With Fakhre · Marrakech'}
+                {fr ? 'Menzil · Marrakech Hospitality Platform' : 'Menzil · Marrakech Hospitality Platform'}
               </span>
             </span>
 
             <h1 className="mk-hero-title">
               {fr ? (
                 <>
-                  Mes Villas, <span className="mk-hero-highlight">Tours</span> &amp; Adresses Secrètes à Marrakech
+                  Villas, <span className="mk-hero-highlight">Tours</span> &amp; Adresses Secrètes à Marrakech
                 </>
               ) : (
                 <>
-                  My Villas, <span className="mk-hero-highlight">Tours</span> &amp; Hidden Dining in Marrakech
+                  Villas, <span className="mk-hero-highlight">Tours</span> &amp; Curated Dining in Marrakech
                 </>
               )}
             </h1>
 
             <p className="hero-sub">
               {fr
-                ? 'Réservez directement mes appartements et villas à Marrakech, vivez nos excursions privées (Agafay, montgolfière, soirées rooftop), recevez vos localisations restaurants et signez votre contrat en ligne — sans intermédiaire.'
-                : 'Book my personal apartments and villas directly in Marrakech, reserve curated tours & rooftop events, unlock exact restaurant map pins, and receive your contract straight in your private portal.'}
+                ? 'La plateforme de référence à Marrakech pour réserver des appartements et villas sélectionnés, vivre des excursions privées (Agafay, montgolfière, soirées rooftop), débloquer des adresses restaurants et signer chaque contrat en ligne.'
+                : 'The Marrakech platform to book curated apartments and villas, reserve tours & rooftop events, unlock exact restaurant map pins, and manage digital contracts in one place.'}
             </p>
 
             <div className="hero-cta-row">
@@ -431,7 +431,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="btn-hero-primary"
                 onClick={() => scrollTo('stays')}
               >
-                <span>{fr ? 'Voir mes appartements & villas' : 'Browse My Stays'}</span>
+                <span>{fr ? 'Explorer les séjours' : 'Browse Stays'}</span>
                 <ArrowRight size={17} />
               </button>
               <button
@@ -448,15 +448,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <ShieldCheck size={16} />
               <span>
                 {fr
-                  ? 'Réservation directe avec Fakhredine · Contrats envoyés dans votre espace · Concierge WhatsApp'
-                  : 'Direct booking with Fakhredine · Personal contracts in your portal · WhatsApp concierge'}
+                  ? 'Réservation directe sur Menzil · Contrats envoyés dans votre espace · Concierge WhatsApp'
+                  : 'Direct booking on Menzil · Digital contracts in your portal · WhatsApp concierge'}
               </span>
             </div>
 
             <div className="hero-stats-strip">
               <div>
                 <strong>{stays.length}</strong>
-                <span>{fr ? 'Villas & Apparts' : 'Private Stays'}</span>
+                <span>{fr ? 'Villas & Apparts' : 'Curated Stays'}</span>
               </div>
               <div>
                 <strong>{experiences.length}+</strong>
@@ -514,7 +514,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </span>
               <div style={{ textAlign: 'left' }}>
                 <strong>{fr ? 'Contrat prêt' : 'Contract ready'}</strong>
-                <small>{fr ? 'Envoyé par Fakhredine' : 'Sent by Fakhredine'}</small>
+                <small>{fr ? 'Envoyé via Menzil' : 'Issued via Menzil'}</small>
               </div>
             </button>
 
@@ -607,23 +607,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </div>
 
-      {/* MY APARTMENTS & VILLAS SHOWCASE (DIRECT RESERVATIONS) */}
+      {/* CURATED APARTMENTS & VILLAS SHOWCASE */}
       <section id="stays" className="mk-section-white">
         <div className="section-container">
           <div className="mk-section-head mk-reveal">
             <div>
               <span className="section-eyebrow">
-                {fr ? 'MES BIENS DISPONIBLES · MARRAKECH' : 'MY PRIVATE COLLECTION · MARRAKECH'}
+                {fr ? 'SÉLECTION MENZIL · MARRAKECH' : 'MENZIL COLLECTION · MARRAKECH'}
               </span>
               <h2>
                 {fr
-                  ? 'Réservez mes appartements & villas en direct'
-                  : 'Book my personal apartments & villas directly'}
+                  ? 'Réservez des appartements & villas sélectionnés'
+                  : 'Book curated apartments & villas directly'}
               </h2>
               <p>
                 {fr
-                  ? 'Des logements sélectionnés, entretenus personnellement et disponibles pour un séjour court, un bail longue durée ou une visite privée.'
-                  : 'Handpicked homes hosted personally by me — available for short stays, longer rentals, or private viewings across Marrakech.'}
+                  ? 'Des logements vérifiés, entretenus avec exigence et disponibles pour un séjour court, une location longue durée ou une visite privée.'
+                  : 'Handpicked residences verified by Menzil — available for short stays, extended rentals, or private viewings across Marrakech.'}
               </p>
             </div>
             <button
@@ -631,7 +631,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="btn-hero-secondary"
               onClick={() => openAuthModal('register')}
             >
-              <span>{fr ? 'Créer mon compte invité' : 'Create Guest Account'}</span>
+              <span>{fr ? 'Créer un compte invité' : 'Create Guest Account'}</span>
               <ArrowRight size={15} />
             </button>
           </div>
@@ -842,17 +842,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="mk-section-head mk-reveal">
             <div>
               <span className="section-eyebrow" style={{ color: '#FF385C' }}>
-                {fr ? 'MES ADRESSES SECRÈTES · MARRAKECH' : 'MY CURATED DINING MAP'}
+                {fr ? 'ADRESSES SÉLECTIONNÉES · MARRAKECH' : 'CURATED DINING MAP'}
               </span>
               <h2 style={{ color: '#f9f5ef' }}>
                 {fr
-                  ? 'Les meilleurs restaurants partagés avec mes invités'
-                  : 'Exact restaurant pins shared when you book with me'}
+                  ? 'Les meilleurs restaurants partagés avec nos invités'
+                  : 'Exact restaurant pins shared on every reservation'}
               </h2>
               <p style={{ color: 'rgba(249,245,239,0.72)' }}>
                 {fr
-                  ? 'Rooftops face à la Koutoubia, tables confidentielles à Guéliz ou dîners dans Agafay : dès votre réservation, je vous débloque mes liens Google Maps exacts.'
-                  : 'Koutoubia rooftops, Guéliz bistros, and hidden Agafay camps: reserve any stay or tour and unlock exact Google Maps directions sent directly from me.'}
+                  ? 'Rooftops face à la Koutoubia, tables confidentielles à Guéliz ou dîners dans Agafay : dès confirmation, Menzil débloque les liens Google Maps exacts.'
+                  : 'Koutoubia rooftops, Guéliz bistros, and hidden Agafay camps: reserve any stay or tour to unlock exact Google Maps directions from Menzil.'}
               </p>
             </div>
           </div>
@@ -868,23 +868,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* HOW IT WORKS — PERSONAL HOST-SENT CONTRACTS FLOW (NOT SAAS!) */}
+      {/* HOW IT WORKS — MENZIL DIGITAL CONTRACTS FLOW */}
       <section id="journey" className="mk-section-white">
         <div className="section-container">
           <div className="mk-section-head mk-reveal">
             <div>
               <span className="section-eyebrow">
-                {fr ? 'SIMPLE, DIRECT & PERSONNALISÉ' : 'HOW YOUR STAY & CONTRACT WORK'}
+                {fr ? 'SIMPLE, FLUIDE & SÉCURISÉ' : 'HOW STAYS & CONTRACTS WORK'}
               </span>
               <h2>
                 {fr
-                  ? 'Je vous envoie votre contrat directement dans votre espace'
-                  : 'I handle your contract — you simply review & sign'}
+                  ? 'Vos contrats transmis directement dans votre espace Menzil'
+                  : 'Official contracts delivered straight to your portal'}
               </h2>
               <p>
                 {fr
-                  ? 'Aucun abonnement, aucun logiciel complexe : vous réservez votre logement ou excursion, et je m’occupe personnellement de vous envoyer votre contrat prêt à signer.'
-                  : 'No middlemen, no confusing tools: reserve your apartment, villa, or tour and I send your official contract straight to your portal to download and e-sign.'}
+                  ? 'Réservez un logement ou une excursion : l’équipe Menzil vous transmet votre contrat prêt à télécharger, compléter et signer en ligne.'
+                  : 'Reserve any apartment, villa, or tour — the Menzil platform delivers your official contract ready to download and e-sign from mobile.'}
               </p>
             </div>
           </div>
@@ -914,7 +914,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </span>
                 <span className="mk-glass-chip light" style={{ background: '#ecfdf5', color: '#047857' }}>
                   <CheckCircle2 size={12} />
-                  <span>{fr ? 'Envoyé par Fakhredine' : 'Sent by Fakhredine'}</span>
+                  <span>{fr ? 'Émis via Menzil' : 'Issued by Menzil'}</span>
                 </span>
               </div>
 
@@ -924,10 +924,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <strong>{fr ? 'CONTRAT DE SÉJOUR / LOCATION' : 'VILLA RENTAL AGREEMENT'}</strong>
                     <span>Villa Les Palmiers · Hivernage, Marrakech</span>
                   </div>
-                  <span className="qpm-num">N° BWF-2026-019</span>
+                  <span className="qpm-num">N° MZL-2026-019</span>
                 </div>
                 <div className="qpm-row">
-                  <span>{fr ? 'Hôte / Bailleur' : 'Host'}</span>
+                  <span>{fr ? 'Plateforme / Conciergerie' : 'Platform'}</span>
                   <strong>{PUBLIC_HOST.name}</strong>
                 </div>
                 <div className="qpm-row">
@@ -969,7 +969,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   style={{ padding: '10px 18px', fontSize: 13 }}
                   onClick={() => openAuthModal('register')}
                 >
-                  <span>{fr ? 'Accéder à mon espace' : 'Create guest account'}</span>
+                  <span>{fr ? 'Accéder au portail' : 'Create guest account'}</span>
                   <ArrowRight size={14} />
                 </button>
               </div>
@@ -993,7 +993,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <p>
               {fr
                 ? 'Vos réservations, excursions, adresses restaurants débloquées et contrats signés au même endroit.'
-                : 'Your stay bookings, Marrakech tours, unlocked dining pins, and host-sent contracts — all in one private portal.'}
+                : 'Your stay bookings, Marrakech tours, unlocked dining pins, and digital contracts — all in one private portal.'}
             </p>
           </div>
 
@@ -1011,15 +1011,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* FOOTER — Personal Marrakech Brand, Zero Pricing/SaaS */}
+      {/* FOOTER — Menzil Marrakech Platform */}
       <footer id="about" className="landing-footer">
         <div className="section-container footer-inner">
           <div className="footer-brand">
             <MenzilLogo size="md" />
             <p>
               {fr
-                ? 'Ma collection personnelle d’appartements, villas, excursions et adresses secrètes à Marrakech — réservation directe avec Fakhredine.'
-                : 'My personal collection of Marrakech apartments, villas, curated tours, and dining spots — hosted directly by Fakhredine.'}
+                ? 'Plateforme de séjours, excursions, événements, adresses restaurants vérifiées et contrats numériques à Marrakech.'
+                : 'The Marrakech platform for curated stays, tours & events, verified dining map pins, and digital contracts.'}
             </p>
           </div>
 
@@ -1040,7 +1040,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </button>
             </div>
             <div>
-              <h4>{fr ? 'Contact Direct' : 'Direct Host'}</h4>
+              <h4>{fr ? 'Conciergerie' : 'Concierge'}</h4>
               <button type="button" onClick={() => openAuthModal('login')}>
                 {fr ? 'Connexion invité' : 'Guest Sign in'}
               </button>
@@ -1061,7 +1061,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
 
         <div className="section-container footer-bottom">
-          <span>© 2026 Bnb With Fakhre · Marrakech. {fr ? 'Tous droits réservés.' : 'All rights reserved.'}</span>
+          <span>© 2026 Menzil · Marrakech. {fr ? 'Tous droits réservés.' : 'All rights reserved.'}</span>
           <span>Médina · Guéliz · Hivernage · Palmeraie · Agafay</span>
         </div>
       </footer>
@@ -1105,8 +1105,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.55, color: '#5c524c' }}>
                 {(fr ? selectedStay.summaryFr : selectedStay.summaryEn) ||
                   (fr
-                    ? 'Disponible en réservation directe avec Fakhredine. Votre contrat vous sera envoyé directement dans votre espace client.'
-                    : 'Available to book directly with Fakhredine. Your contract will be sent straight to your private guest portal.')}
+                    ? 'Disponible en réservation directe sur Menzil. Votre contrat vous sera transmis directement dans votre espace client.'
+                    : 'Available to book directly on Menzil. Your official contract will be delivered straight to your guest portal.')}
               </p>
 
               <div className="mk-highlights-grid">

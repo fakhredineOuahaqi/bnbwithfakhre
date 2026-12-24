@@ -241,20 +241,20 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           </h2>
           <p>
             {fr
-              ? 'Réservez mes appartements et villas, choisissez vos excursions, débloquez les pins restaurants et signez votre contrat en ligne.'
-              : 'Reserve my apartments and villas, book tours & events, unlock secret dining pins, and sign your contract online.'}
+              ? 'Réservez des appartements et villas d’exception, choisissez vos excursions, débloquez les adresses restaurants et signez votre contrat en ligne.'
+              : 'Reserve curated apartments and villas, book tours & events, unlock verified dining pins, and sign your contract online.'}
           </p>
 
           <div className="auth-glass-card">
             <div className="auth-glass-row">
               <div>
                 <div className="auth-glass-kicker">
-                  {fr ? 'CONCIERGERIE DIRECTE' : 'DIRECT HOST CONCIERGE'}
+                  {fr ? 'CONCIERGERIE MENZIL' : 'MENZIL CONCIERGE'}
                 </div>
                 <div className="auth-glass-main">
                   {fr
-                    ? 'Fakhredine · Hivernage, Marrakech'
-                    : 'Fakhredine · Hivernage, Marrakech'}
+                    ? 'Menzil · Marrakech'
+                    : 'Menzil · Marrakech'}
                 </div>
               </div>
               <span className="auth-live-dot" aria-hidden="true" />

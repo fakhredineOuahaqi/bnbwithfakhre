@@ -68,17 +68,17 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
         <div>
           <span className="pro-hero-eyebrow">
             <MapPin size={12} />
-            <span>{fr ? 'Bnb With Fakhre · Host Command Center' : 'Bnb With Fakhre · Host Command Center'}</span>
+            <span>{fr ? 'Menzil Marrakech · Operations Console' : 'Menzil Marrakech · Operations Console'}</span>
           </span>
           <h1>
             {fr
-              ? 'Pilotez vos villas, tours, restaurants & contrats'
-              : 'Command your stays, tours, dining pins & contracts'}
+              ? 'Pilotez les villas, tours, restaurants & contrats'
+              : 'Command stays, tours, dining pins & contracts'}
           </h1>
           <p>
             {fr
-              ? `${pendingStays.length + pendingTours.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer · ${publicStaysCount} logement(s) en ligne sur votre site.`
-              : `${pendingStays.length + pendingTours.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature · ${publicStaysCount} live stay(s) on your website.`}
+              ? `${pendingStays.length + pendingTours.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer · ${publicStaysCount} logement(s) en ligne sur Menzil.`
+              : `${pendingStays.length + pendingTours.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature · ${publicStaysCount} live stay(s) on Menzil.`}
           </p>
         </div>
 
@@ -99,7 +99,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
             onClick={() => onNavigate('properties')}
           >
             <Plus size={15} />
-            <span>{fr ? 'Gérer mes biens' : 'Manage Stays'}</span>
+            <span>{fr ? 'Gérer les biens' : 'Manage Stays'}</span>
           </button>
         </div>
       </section>

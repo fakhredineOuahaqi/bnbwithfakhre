@@ -402,7 +402,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         await sql`
           INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
           VALUES (
-            ${userId}, 'admin', ${admin.fullName || 'Fakhredine (Menzil)'}, 'contract',
+            ${userId}, 'admin', ${admin.fullName || 'Menzil Concierge'}, 'contract',
             ${`📄 New contract ready for your review & signature: "${title}"${propertyName ? ` — ${propertyName}` : ''}. Open "My Contract" to read, download, upload your ID, and e-sign.`}
           )
         `;
@@ -450,7 +450,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
         const inserted = await sql`
           INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
-          VALUES (${userId}, 'admin', ${admin.fullName || 'Fakhredine (Menzil)'}, 'dining_pin', ${lines.join('\n')})
+          VALUES (${userId}, 'admin', ${admin.fullName || 'Menzil Concierge'}, 'dining_pin', ${lines.join('\n')})
           RETURNING *
         `;
         await logAudit({ id: admin.id, email: admin.email }, 'admin.share_restaurant', 'restaurant', restaurantId, `Shared location of ${String(rest.name)} with client ${userId}`);
@@ -650,7 +650,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
       const inserted = await sql`
         INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
-        VALUES (${userId}, 'admin', ${admin.fullName || 'Fakhredine (Menzil)'}, ${topic}, ${messageBody})
+        VALUES (${userId}, 'admin', ${admin.fullName || 'Menzil Concierge'}, ${topic}, ${messageBody})
         RETURNING *
       `;
       return sendJson(res, 201, {
