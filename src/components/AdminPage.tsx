@@ -332,7 +332,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <div className="admin-stat-strip">
             {[
               { label: fr ? 'Biens' : 'Properties', value: state.properties.length, sub: `${summary.occupiedCount} occupés`, go: 'properties' as NavTab },
-              { label: fr ? 'Locataires' : 'Tenants', value: state.tenants.length, sub: `${state.leases.filter((l) => l.status === 'active').length} baux actifs`, go: 'tenants' as NavTab },
+              { label: fr ? 'Contrats' : 'Contracts', value: state.tenants.length, sub: `${state.leases.filter((l) => l.status === 'active').length} actifs`, go: 'contracts' as NavTab },
               { label: fr ? 'Encaissé ce mois' : 'Collected', value: formatMoney(summary.collectedMad, cur, state.language), sub: `${summary.collectionRate.toFixed(0)}% taux`, go: 'financials' as NavTab },
               { label: fr ? 'Tickets ouverts' : 'Open Repairs', value: state.maintenance.filter((m) => m.status !== 'resolved').length, sub: `${state.maintenance.length} total`, go: 'maintenance' as NavTab },
               { label: fr ? 'NOI Mensuel' : 'Monthly NOI', value: formatMoney(summary.noiMad, cur, state.language), sub: `${summary.noiMargin.toFixed(1)}% marge`, go: 'overview' as NavTab },

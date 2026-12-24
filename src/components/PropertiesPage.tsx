@@ -589,7 +589,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         }}
                       >
                         <UserPlus size={13} />
-                        <span>{t.properties.createOnboarding}</span>
+                        <span>{state.language === 'fr' ? 'Envoyer un contrat' : 'Send Contract'}</span>
                       </button>
                     </div>
                   )}

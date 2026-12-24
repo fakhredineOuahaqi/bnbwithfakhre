@@ -105,12 +105,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         run: () => go('properties'),
       },
       {
-        id: 'go-tenants',
-        label: fr ? 'Locataires & Baux' : 'Tenants & Leases',
+        id: 'go-contracts',
+        label: fr ? 'Contrats Clients' : 'Guest Contracts',
         group: fr ? 'Navigation' : 'Navigate',
-        hint: `${state.tenants.length}`,
         icon: <Users size={16} />,
-        run: () => go('tenants'),
+        run: () => go('contracts'),
       },
       {
         id: 'go-financials',

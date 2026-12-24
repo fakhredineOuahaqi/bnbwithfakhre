@@ -16,7 +16,6 @@ import { AppProvider, useApp } from '../context/AppContext';
 import { Layout } from './Layout';
 import { AdminOverviewHub } from './AdminOverviewHub';
 import { PropertiesPage } from './PropertiesPage';
-import { TenantsPage } from './TenantsPage';
 import { FinancialsPage } from './FinancialsPage';
 import { MaintenancePage } from './MaintenancePage';
 import { AssistantPage } from './AssistantPage';
@@ -25,7 +24,6 @@ import { AdminClientHubPanel } from './AdminClientHubPanel';
 import { AdminMarrakechPanel } from './AdminMarrakechPanel';
 import { AdminContractsPanel } from './AdminContractsPanel';
 import { CommandPalette } from './CommandPalette';
-import { OnboardingPortal } from './OnboardingPortal';
 import { ContractPortal } from './ContractPortal';
 import { formatDate } from '../utils/currency';
 
@@ -82,10 +80,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   const fr = state.language === 'fr';
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
   const [commandOpen, setCommandOpen] = useState(false);
-  const [onboardingToken, setOnboardingToken] = useState<string | null>(null);
-  const [isOnboardingPreview, setIsOnboardingPreview] = useState(false);
   const [previewContractToken, setPreviewContractToken] = useState<string | null>(null);
-  const [onboardingPropertyId, setOnboardingPropertyId] = useState<string | null>(null);
   const [maintenancePropertyId, setMaintenancePropertyId] = useState<string | null>(null);
   const [expSubTab, setExpSubTab] = useState<'exp_bookings' | 'experiences'>('experiences');
 
@@ -185,21 +180,6 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     );
   }
 
-  if (onboardingToken) {
-    return (
-      <OnboardingPortal
-        token={onboardingToken}
-        isPreview={isOnboardingPreview}
-        language={state.language}
-        onExit={() => {
-          setOnboardingToken(null);
-          setIsOnboardingPreview(false);
-          void refreshPortfolio();
-        }}
-      />
-    );
-  }
-
   return (
     <>
       <Layout
@@ -270,9 +250,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'properties' && (
               <PropertiesPage
-                onStartOnboarding={(propId) => {
-                  setOnboardingPropertyId(propId);
-                  handleSelectTab('tenants');
+                onStartOnboarding={() => {
+                  handleSelectTab('contracts');
                 }}
                 onLogMaintenance={(propId) => {
                   setMaintenancePropertyId(propId);
@@ -411,17 +390,6 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
             )}
 
             {activeTab === 'clients' && <AdminClientHubPanel language={state.language} />}
-
-            {activeTab === 'tenants' && (
-              <TenantsPage
-                preselectedPropertyId={onboardingPropertyId}
-                onClearPreselectedProperty={() => setOnboardingPropertyId(null)}
-                onPreviewOnboarding={(token) => {
-                  setIsOnboardingPreview(true);
-                  setOnboardingToken(token);
-                }}
-              />
-            )}
 
             {activeTab === 'financials' && <FinancialsPage />}
 

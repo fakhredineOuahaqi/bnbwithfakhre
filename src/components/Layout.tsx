@@ -14,7 +14,6 @@ import {
   ShieldAlert,
   Sparkles,
   Sun,
-  Users,
   UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
@@ -97,7 +96,6 @@ export const Layout: React.FC<LayoutProps> = ({
       items: [
         { id: 'contracts', label: fr ? 'Contrats Clients' : 'Contracts', icon: <FileSignature size={17} /> },
         { id: 'clients', label: fr ? 'Inbox & Tickets' : 'Inbox & Tickets', icon: <MessageCircle size={17} /> },
-        { id: 'tenants', label: fr ? 'Baux & Onboarding' : 'Leases & Onboarding', icon: <Users size={17} /> },
       ],
     },
     {
