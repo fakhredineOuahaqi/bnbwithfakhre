@@ -1161,7 +1161,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       {inspecting && (
         <div className="auth-modal-backdrop" onClick={() => setInspecting(null)}>
           <div
-            className="mk-modal-card"
+            className="mk-modal-card printable-document"
             style={{ padding: 24, maxWidth: 740, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
             onClick={(e) => e.stopPropagation()}
           >

@@ -1558,7 +1558,26 @@ a {
    Print Styles (Clean Official A4 Quittance / Lease Summary)
    ========================================================================== */
 
+.print-only {
+  display: none;
+}
+
 @media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
   body * {
     visibility: hidden;
   }
@@ -1566,15 +1585,70 @@ a {
   .printable-document * {
     visibility: visible;
   }
+  .app-shell,
+  .app-shell *:has(.printable-document),
+  .auth-modal-backdrop:has(.printable-document),
+  .modal-backdrop:has(.printable-document),
+  .onboarding-page:has(.printable-document) {
+    position: static !important;
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    transform: none !important;
+  }
   .printable-document {
-    position: fixed;
-    inset: 0;
-    width: 100%;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f8fafc;
+    --text-primary: #0f172a;
+    --text-secondary: #334155;
+    --text-muted: #64748b;
+    --border-subtle: #cbd5e1;
+    --border-strong: #94a3b8;
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 4mm !important;
+    overflow: visible !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
-    padding: 16mm !important;
     background: #ffffff !important;
     color: #0f172a !important;
+  }
+  .printable-document * {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .printable-document .pro-rule-card-view,
+  .printable-document .pro-privacy-shield,
+  .printable-document .pro-declined-banner,
+  .printable-document img {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .no-print,
+  .printable-document .no-print,
+  .printable-document .no-print * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+  .print-only,
+  .printable-document .print-only {
+    display: block !important;
+    visibility: visible !important;
   }
 }
 

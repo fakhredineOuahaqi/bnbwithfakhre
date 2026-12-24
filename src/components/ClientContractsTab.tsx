@@ -364,7 +364,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       {active && (
         <div className="auth-modal-backdrop" onClick={() => setActive(null)}>
           <div
-            className="mk-modal-card"
+            className="mk-modal-card printable-document"
             style={{ padding: 24, maxWidth: 680, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -375,7 +375,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   {active.propertyName} · {formatMoney(active.rentMad, currency, language)}
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div className="no-print" style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
                   <Printer size={13} />
                 </button>
@@ -421,7 +421,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
               <a
                 href={active.documentDataUrl}
                 download={active.documentName || 'contract'}
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary btn-sm no-print"
                 style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
               >
                 <Download size={14} />

@@ -345,7 +345,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         </div>
       )}
 
-      <div className="onboarding-card" style={{ maxWidth: 680 }}>
+      <div className="onboarding-card printable-document" style={{ maxWidth: 680 }}>
         {/* Header */}
         <div className="onboarding-header">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
@@ -898,6 +898,37 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 {fr
                   ? `Votre contrat pour « ${contract.propertyName || contract.title} » est signé. Votre CIN/Passeport (${contract.guestIdNumberMasked || '••••'}) est stocké en toute sécurité et masqué sur ce lien.`
                   : `Your contract for "${contract.propertyName || contract.title}" is officially signed. Your ID (${contract.guestIdNumberMasked || '••••'}) is securely encrypted and masked on this link.`}
+              </div>
+
+              <div className="print-only" style={{ width: '100%' }}>
+                <div style={{ width: '100%', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 10, marginTop: 6 }}>
+                  {contract.termsText && (
+                    <div style={{ whiteSpace: 'pre-wrap', padding: 12, borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 12, lineHeight: 1.5 }}>
+                      {contract.termsText}
+                    </div>
+                  )}
+                  {rules.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <strong style={{ fontSize: 12.5 }}>
+                        {fr ? 'Règlement intérieur accepté' : 'Accepted House Rules'}
+                      </strong>
+                      <div className="pro-rules-display-list">
+                        {rules.map((rule) => (
+                          <div key={rule.id} className="pro-rule-card-view">
+                            <strong style={{ fontSize: 11.5 }}>{fr ? rule.titleFr : rule.titleEn}</strong>
+                            <span style={{ fontSize: 11, lineHeight: 1.35 }}>{fr ? rule.textFr : rule.textEn}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {contract.customHouseRules?.trim() && (
+                    <div className="pro-rule-card-view">
+                      <strong style={{ fontSize: 11.5 }}>{fr ? 'Consignes particulières' : 'Custom Rules'}</strong>
+                      <span style={{ fontSize: 11.5, whiteSpace: 'pre-wrap' }}>{contract.customHouseRules}</span>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {contract.signatureDataUrl && (
