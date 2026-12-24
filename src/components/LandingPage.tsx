@@ -21,11 +21,11 @@ import { MenzilLogo } from './MenzilLogo';
 import { AuthCard } from './AuthCard';
 
 // 5 curated architectural gallery photos named photo1 .. photo5
-import photo1 from '../assets/gallery/photo1.jpg?inline';
-import photo2 from '../assets/gallery/photo2.jpg?inline';
-import photo3 from '../assets/gallery/photo3.jpg?inline';
-import photo4 from '../assets/gallery/photo4.jpg?inline';
-import photo5 from '../assets/gallery/photo5.jpg?inline';
+import photo1 from '../assets/gallery/photo1.jpg';
+import photo2 from '../assets/gallery/photo2.jpg';
+import photo3 from '../assets/gallery/photo3.jpg';
+import photo4 from '../assets/gallery/photo4.jpg';
+import photo5 from '../assets/gallery/photo5.jpg';
 
 const GALLERY_PHOTOS = [
   {
