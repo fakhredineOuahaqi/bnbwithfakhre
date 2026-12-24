@@ -167,6 +167,10 @@ export async function ensureSchema(): Promise<void> {
           owner_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
           name TEXT NOT NULL DEFAULT '',
           company TEXT NOT NULL DEFAULT '',
+          legal_name TEXT NOT NULL DEFAULT '',
+          ae_number TEXT NOT NULL DEFAULT '',
+          tax_id TEXT NOT NULL DEFAULT '',
+          business_tax TEXT NOT NULL DEFAULT '',
           city TEXT NOT NULL DEFAULT 'Casablanca',
           address TEXT NOT NULL DEFAULT '',
           phone TEXT NOT NULL DEFAULT '',
@@ -182,6 +186,10 @@ export async function ensureSchema(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      await sql`ALTER TABLE landlord_settings ADD COLUMN IF NOT EXISTS legal_name TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE landlord_settings ADD COLUMN IF NOT EXISTS ae_number TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE landlord_settings ADD COLUMN IF NOT EXISTS tax_id TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE landlord_settings ADD COLUMN IF NOT EXISTS business_tax TEXT NOT NULL DEFAULT ''`;
 
       await sql`
         CREATE TABLE IF NOT EXISTS properties (

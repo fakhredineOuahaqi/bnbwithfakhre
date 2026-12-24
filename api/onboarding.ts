@@ -99,7 +99,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           SELECT c.*,
                  p.city AS prop_city, p.neighborhood AS prop_neighborhood,
                  p.address AS prop_address, p.image_url AS prop_image,
-                 ls.company AS host_company, ls.city AS host_city,
+                 ls.company AS host_company, ls.legal_name AS host_legal_name,
+                 ls.ae_number AS host_ae_number, ls.tax_id AS host_tax_id,
+                 ls.business_tax AS host_business_tax, ls.city AS host_city,
                  ls.address AS host_address, ls.ice AS host_ice,
                  ls.phone AS host_phone, ls.email AS host_email
           FROM client_contracts c
@@ -143,6 +145,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           },
           platform: {
             name: String(row.host_company || 'Menzil'),
+            legalName: String(row.host_legal_name || ''),
+            aeNumber: String(row.host_ae_number || ''),
+            taxId: String(row.host_tax_id || ''),
+            businessTax: String(row.host_business_tax || ''),
             city: String(row.host_city || 'Marrakech'),
             address: String(row.host_address || ''),
             ice: String(row.host_ice || ''),

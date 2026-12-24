@@ -218,6 +218,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           phone: data.host.phone || PUBLIC_HOST.phone,
           email: data.host.email || PUBLIC_HOST.email,
           ice: data.host.ice || '',
+          legalName: data.host.legalName || '',
+          aeNumber: data.host.aeNumber || '',
+          taxId: data.host.taxId || '',
+          businessTax: data.host.businessTax || '',
         });
       }
     } catch {

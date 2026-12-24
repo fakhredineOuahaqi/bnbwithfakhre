@@ -275,6 +275,10 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     landlord: {
       name: String(s.name ?? ownerName),
       company: String(s.company ?? ''),
+      legalName: String(s.legal_name ?? ''),
+      aeNumber: String(s.ae_number ?? ''),
+      taxId: String(s.tax_id ?? ''),
+      businessTax: String(s.business_tax ?? ''),
       city: String(s.city ?? 'Casablanca'),
       address: String(s.address ?? ''),
       phone: String(s.phone ?? ''),
@@ -328,6 +332,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
       const name = landlordPatch ? sanitizeText(landlordPatch.name, 140) || String(cur.name) : String(cur.name);
       const company = landlordPatch ? sanitizeText(landlordPatch.company, 160) : String(cur.company);
+      const legalName = landlordPatch && landlordPatch.legalName !== undefined ? sanitizeText(landlordPatch.legalName, 160) : String(cur.legal_name ?? '');
+      const aeNumber = landlordPatch && landlordPatch.aeNumber !== undefined ? sanitizeText(landlordPatch.aeNumber, 60) : String(cur.ae_number ?? '');
+      const taxId = landlordPatch && landlordPatch.taxId !== undefined ? sanitizeText(landlordPatch.taxId, 40) : String(cur.tax_id ?? '');
+      const businessTax = landlordPatch && landlordPatch.businessTax !== undefined ? sanitizeText(landlordPatch.businessTax, 40) : String(cur.business_tax ?? '');
       const city = landlordPatch ? sanitizeText(landlordPatch.city, 80) : String(cur.city);
       const address = landlordPatch ? sanitizeText(landlordPatch.address, 260) : String(cur.address);
       const phone = landlordPatch ? sanitizeText(landlordPatch.phone, 40) : String(cur.phone);
@@ -360,6 +368,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         UPDATE landlord_settings
         SET name = ${name},
             company = ${company},
+            legal_name = ${legalName},
+            ae_number = ${aeNumber},
+            tax_id = ${taxId},
+            business_tax = ${businessTax},
             city = ${city},
             address = ${address},
             phone = ${phone},

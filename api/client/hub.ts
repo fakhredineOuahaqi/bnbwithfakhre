@@ -307,7 +307,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           LIMIT 50
         `,
         sql`
-          SELECT name, company, city, address, phone, email, ice
+          SELECT name, company, legal_name, ae_number, tax_id, business_tax, city, address, phone, email, ice
           FROM landlord_settings
           ORDER BY updated_at DESC
           LIMIT 1
@@ -358,6 +358,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           ? {
               name: String(hostRows[0].name),
               company: String(hostRows[0].company),
+              legalName: String(hostRows[0].legal_name ?? ''),
+              aeNumber: String(hostRows[0].ae_number ?? ''),
+              taxId: String(hostRows[0].tax_id ?? ''),
+              businessTax: String(hostRows[0].business_tax ?? ''),
               city: String(hostRows[0].city),
               address: String(hostRows[0].address),
               phone: String(hostRows[0].phone),

@@ -37,6 +37,10 @@ interface PublicProperty {
 
 interface PublicPlatform {
   name: string;
+  legalName?: string;
+  aeNumber?: string;
+  taxId?: string;
+  businessTax?: string;
   city: string;
   address?: string;
   ice?: string;
@@ -465,10 +469,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 <span>
                   <strong className="num">{formatMoney(contract.rentMad, 'MAD', lang)}</strong>
                 </span>
-                <span style={{ color: 'var(--text-muted)' }}>
-                  {fr ? 'Caution :' : 'Deposit:'}{' '}
-                  <strong className="num">{formatMoney(contract.depositMad, 'MAD', lang)}</strong>
-                </span>
+                {contract.depositMad > 0 && (
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {fr ? 'Caution :' : 'Deposit:'}{' '}
+                    <strong className="num">{formatMoney(contract.depositMad, 'MAD', lang)}</strong>
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -901,6 +907,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 contract={contract}
                 platform={{
                   company: platform?.name || 'Menzil',
+                  legalName: platform?.legalName || '',
+                  aeNumber: platform?.aeNumber || '',
+                  taxId: platform?.taxId || '',
+                  businessTax: platform?.businessTax || '',
                   city: platform?.city || 'Marrakech',
                   address: platform?.address || '',
                   phone: platform?.phone || '',

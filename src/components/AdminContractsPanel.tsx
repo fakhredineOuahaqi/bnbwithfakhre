@@ -73,14 +73,14 @@ const DEFAULT_TERMS_FR = `Conditions générales du séjour :
 1. Le présent contrat confirme la mise à disposition privée du logement aux dates convenues.
 2. Une pièce d’identité valide (CIN ou Passeport) doit être déposée lors de la signature électronique.
 3. Vos documents d’identité sont des données strictement protégées (Loi 09-08) et ne sont jamais partagés publiquement.
-4. La caution est restituée après état des lieux de sortie conforme et respect du règlement intérieur.
+4. Si une caution est prévue au contrat, elle est restituée après état des lieux de sortie conforme et respect du règlement intérieur.
 5. L’acceptation du règlement intérieur est obligatoire pour confirmer l’accès au logement.`;
 
 const DEFAULT_TERMS_EN = `General Stay Agreement Terms:
 1. This contract confirms private use of the property for the agreed stay dates.
 2. A valid national ID (CIN) or Passport must be submitted during electronic signing.
 3. Your ID document is protected personal data (aligned with Moroccan Law 09-08) and is never exposed publicly.
-4. The security deposit is returned upon satisfactory check-out inspection and compliance with house rules.
+4. If a security deposit applies, it is returned upon satisfactory check-out inspection and compliance with house rules.
 5. Acceptance of the house rules is mandatory before Menzil can confirm and host your stay.`;
 
 const CATEGORY_ORDER: HouseRuleCategory[] = [
@@ -163,6 +163,10 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const fr = language === 'fr';
   const platformLegal = {
     company: state.landlord.company || 'Menzil',
+    legalName: state.landlord.legalName || '',
+    aeNumber: state.landlord.aeNumber || '',
+    taxId: state.landlord.taxId || '',
+    businessTax: state.landlord.businessTax || '',
     city: state.landlord.city || 'Marrakech',
     address: state.landlord.address || '',
     phone: state.landlord.phone || '',
@@ -189,7 +193,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [rentMad, setRentMad] = useState<number>(
     properties[0]?.nightlyRateMad ? properties[0].nightlyRateMad * 7 : properties[0]?.baseRentMad ?? 14000
   );
-  const [depositMad, setDepositMad] = useState<number>(properties[0]?.depositMad ?? 10000);
+  const [requireDeposit, setRequireDeposit] = useState<boolean>(false);
+  const [depositMad, setDepositMad] = useState<number>(properties[0]?.depositMad ?? 0);
   const [expiryDays, setExpiryDays] = useState<number>(30);
   const [termsText, setTermsText] = useState(fr ? DEFAULT_TERMS_FR : DEFAULT_TERMS_EN);
   const [selectedRuleIds, setSelectedRuleIds] = useState<string[]>(DEFAULT_HOUSE_RULE_IDS);
@@ -243,6 +248,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       setRentMad(p.nightlyRateMad > 0 ? p.nightlyRateMad * 7 : p.baseRentMad);
       setDepositMad(p.depositMad);
     }
+    setRequireDeposit(false);
     setTermsText(fr ? DEFAULT_TERMS_FR : DEFAULT_TERMS_EN);
     setSelectedRuleIds(HOUSE_RULE_PRESETS[0].ruleIds);
     setActivePreset(HOUSE_RULE_PRESETS[0].id);
@@ -381,7 +387,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
           startDate,
           endDate,
           rentMad: Number(rentMad) || 0,
-          depositMad: Number(depositMad) || 0,
+          depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
           expiryDays,
           termsText: termsText.trim(),
           houseRuleIds: selectedRuleIds,
@@ -595,8 +601,12 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
                       {fr ? 'Caution' : 'Deposit'}
                     </div>
-                    <div className="num" style={{ fontWeight: 700 }}>
-                      {formatMoney(c.depositMad, 'MAD', language)}
+                    <div className="num" style={{ fontWeight: 700, color: c.depositMad > 0 ? undefined : 'var(--text-muted)' }}>
+                      {c.depositMad > 0
+                        ? formatMoney(c.depositMad, 'MAD', language)
+                        : fr
+                          ? 'Aucune'
+                          : 'None'}
                     </div>
                   </div>
                 </div>
@@ -846,10 +856,32 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 <span className="label">{fr ? 'Montant (MAD)' : 'Amount (MAD)'}</span>
                 <input type="number" min={0} className="input" value={rentMad} onChange={(e) => setRentMad(Number(e.target.value))} />
               </label>
-              <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Caution (MAD)' : 'Deposit (MAD)'}</span>
-                <input type="number" min={0} className="input" value={depositMad} onChange={(e) => setDepositMad(Number(e.target.value))} />
-              </label>
+              <div className="form-group" style={{ margin: 0 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, cursor: 'pointer', marginBottom: 4, color: 'var(--text-secondary)' }}>
+                  <input
+                    type="checkbox"
+                    checked={requireDeposit}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setRequireDeposit(next);
+                      if (next && depositMad === 0) {
+                        const prop = properties.find((p) => p.id === propertyId);
+                        setDepositMad(prop?.depositMad || 3000);
+                      }
+                    }}
+                  />
+                  <span>{fr ? 'Caution (optionnel)' : 'Deposit (optional)'}</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  className="input"
+                  disabled={!requireDeposit}
+                  placeholder={fr ? 'Aucune' : 'None'}
+                  value={requireDeposit ? depositMad : ''}
+                  onChange={(e) => setDepositMad(Number(e.target.value))}
+                />
+              </div>
               <label className="form-group" style={{ margin: 0 }}>
                 <span className="label">{fr ? 'Validité lien' : 'Link expiry'}</span>
                 <select className="select" value={expiryDays} onChange={(e) => setExpiryDays(Number(e.target.value))}>

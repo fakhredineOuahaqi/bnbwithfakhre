@@ -31,6 +31,10 @@ export const PUBLIC_HOST = {
   phone: '+212 6 61 42 88 15',
   email: 'concierge@menzil.ma',
   ice: '',
+  legalName: '',
+  aeNumber: '',
+  taxId: '',
+  businessTax: '',
 };
 
 export const PUBLIC_LISTINGS: PublicListing[] = [

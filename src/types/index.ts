@@ -380,6 +380,10 @@ export interface OnboardingInvite {
 export interface LandlordProfile {
   name: string;
   company: string;
+  legalName?: string;
+  aeNumber?: string;
+  taxId?: string;
+  businessTax?: string;
   city: string;
   address: string;
   phone: string;

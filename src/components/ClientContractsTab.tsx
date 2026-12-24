@@ -325,9 +325,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
 
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, alignItems: 'center' }}>
               <span><strong>{formatMoney(c.rentMad, currency, language)}</strong></span>
-              <span style={{ color: 'var(--text-muted)' }}>
-                {fr ? 'Caution :' : 'Deposit:'} {formatMoney(c.depositMad, currency, language)}
-              </span>
+              {c.depositMad > 0 && (
+                <span style={{ color: 'var(--text-muted)' }}>
+                  {fr ? 'Caution :' : 'Deposit:'} {formatMoney(c.depositMad, currency, language)}
+                </span>
+              )}
               {ruleCount > 0 && (
                 <span className="badge badge-neutral">
                   <ShieldCheck size={11} />

@@ -5,6 +5,10 @@ import { formatDate, formatMoney } from '../utils/currency';
 
 export interface PlatformLegalInfo {
   company: string;
+  legalName?: string;
+  aeNumber?: string;
+  taxId?: string;
+  businessTax?: string;
   city: string;
   address?: string;
   phone?: string;
@@ -51,11 +55,16 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
 }) => {
   const fr = language === 'fr';
   const company = platform.company?.trim() || 'Menzil';
+  const legalName = platform.legalName?.trim() || '';
+  const aeNumber = platform.aeNumber?.trim() || '';
+  const taxId = platform.taxId?.trim() || '';
+  const businessTax = platform.businessTax?.trim() || '';
   const city = platform.city?.trim() || 'Marrakech';
   const ice = platform.ice?.trim() || '';
   const ref = getRefCode(contract.id);
   const rules = contract.houseRules ?? [];
   const hasRules = rules.length > 0 || Boolean(contract.customHouseRules?.trim());
+  const hasDeposit = (contract.depositMad ?? 0) > 0;
   const idDisplay = maskGuestId
     ? contract.guestIdNumberMasked || (contract.guestIdNumber ? `••••${contract.guestIdNumber.slice(-3)}` : '—')
     : contract.guestIdNumber || contract.guestIdNumberMasked || '—';
@@ -102,16 +111,24 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
           <div>
             <div className="legal-brand-name">{company}</div>
             <div className="legal-brand-sub">
+              {legalName ? `${legalName} · ` : ''}
               {fr
-                ? 'Statut : Auto-Entrepreneur · Royaume du Maroc'
-                : 'Legal Status: Auto-Entrepreneur · Kingdom of Morocco'}
+                ? 'Auto-Entrepreneur · Royaume du Maroc'
+                : 'Auto-Entrepreneur · Kingdom of Morocco'}
             </div>
             <div className="legal-brand-meta">
               <span>
-                <strong>ICE :</strong> {ice || (fr ? 'À renseigner' : 'Pending in Settings')}
+                <strong>ICE :</strong> {ice || (fr ? 'À renseigner' : 'Pending')}
               </span>
-              {platform.city && <span> · {city}</span>}
-              {platform.phone && <span> · {platform.phone}</span>}
+              {aeNumber && (
+                <span> · <strong>N° AE :</strong> {aeNumber}</span>
+              )}
+              {taxId && (
+                <span> · <strong>IF :</strong> {taxId}</span>
+              )}
+              {businessTax && (
+                <span> · <strong>TP :</strong> {businessTax}</span>
+              )}
             </div>
           </div>
         </div>
@@ -143,14 +160,28 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
               {fr ? 'La Plateforme / Le Bailleur' : 'Platform / Host'}
             </div>
             <div className="legal-party-name">{company}</div>
+            {legalName && (
+              <div className="legal-kv">
+                <span>{fr ? 'Titulaire AE' : 'Legal Holder'}</span>
+                <strong>{legalName}</strong>
+              </div>
+            )}
             <div className="legal-kv">
               <span>{fr ? 'Statut juridique' : 'Legal status'}</span>
-              <strong>Auto-Entrepreneur</strong>
+              <strong>Auto-Entrepreneur{aeNumber ? ` (${aeNumber})` : ''}</strong>
             </div>
             <div className="legal-kv">
               <span>ICE</span>
               <strong className="mono">{ice || '—'}</strong>
             </div>
+            {(taxId || businessTax) && (
+              <div className="legal-kv">
+                <span>IF / TP</span>
+                <strong className="mono">
+                  {[taxId && `IF ${taxId}`, businessTax && `TP ${businessTax}`].filter(Boolean).join(' · ')}
+                </strong>
+              </div>
+            )}
             {platform.address && (
               <div className="legal-kv">
                 <span>{fr ? 'Adresse' : 'Address'}</span>
@@ -221,13 +252,19 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
               {nightsCount ? ` (${nightsCount}n)` : ''}
             </strong>
           </div>
-          <div className="legal-recap-cell">
+          <div className={hasDeposit ? 'legal-recap-cell span-2' : 'legal-recap-cell span-2'}>
             <span>{fr ? 'Montant du séjour' : 'Stay Amount'}</span>
             <strong className="num">{formatMoney(contract.rentMad, 'MAD', language)}</strong>
           </div>
-          <div className="legal-recap-cell">
-            <span>{fr ? 'Caution (remboursable)' : 'Security Deposit'}</span>
-            <strong className="num">{formatMoney(contract.depositMad, 'MAD', language)}</strong>
+          <div className="legal-recap-cell span-2">
+            <span>{fr ? 'Caution (optionnelle)' : 'Security Deposit (optional)'}</span>
+            <strong className="num">
+              {hasDeposit
+                ? `${formatMoney(contract.depositMad, 'MAD', language)} (${fr ? 'remboursable' : 'refundable'})`
+                : fr
+                  ? 'Aucune caution demandée'
+                  : 'No deposit required'}
+            </strong>
           </div>
         </div>
       </section>
@@ -399,7 +436,11 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
               <span>{company}</span>
             </div>
             <div className="legal-sig-meta">
-              Auto-Entrepreneur · ICE : <span className="mono">{ice || '—'}</span>
+              {legalName ? `${legalName} · ` : ''}Auto-Entrepreneur{aeNumber ? ` (${aeNumber})` : ''}
+              <br />
+              ICE : <span className="mono">{ice || '—'}</span>
+              {taxId ? <> · IF : <span className="mono">{taxId}</span></> : null}
+              {businessTax ? <> · TP : <span className="mono">{businessTax}</span></> : null}
               <br />
               {fr ? 'Émis à' : 'Issued in'} {city},{' '}
               {formatDate(contract.sentAt.slice(0, 10), language)}
@@ -489,7 +530,11 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
       {/* Legal Footer */}
       <footer className="legal-footer">
         <span>
-          {company} · Auto-Entrepreneur{ice ? ` · ICE : ${ice}` : ''} · {city}
+          {company}{legalName ? ` · ${legalName}` : ''} · Auto-Entrepreneur
+          {aeNumber ? ` (${aeNumber})` : ''}
+          {ice ? ` · ICE : ${ice}` : ''}
+          {taxId ? ` · IF : ${taxId}` : ''}
+          {businessTax ? ` · TP : ${businessTax}` : ''} · {city}
         </span>
         <span>
           {fr ? 'Réf.' : 'Ref.'} {ref} ·{' '}

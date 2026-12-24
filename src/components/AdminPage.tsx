@@ -1306,11 +1306,43 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 />
               </div>
               <div className="form-field">
+                <label>{fr ? 'Nom légal (Auto-Entrepreneur)' : 'Legal Name (Auto-Entrepreneur)'}</label>
+                <input
+                  className="input"
+                  value={landlordDraft.legalName || ''}
+                  onChange={(e) => setLandlordDraft({ ...landlordDraft, legalName: e.target.value })}
+                />
+              </div>
+              <div className="form-field">
+                <label>{fr ? 'N° Auto-Entrepreneur (Demande)' : 'Auto-Entrepreneur No.'}</label>
+                <input
+                  className="input mono"
+                  value={landlordDraft.aeNumber || ''}
+                  onChange={(e) => setLandlordDraft({ ...landlordDraft, aeNumber: e.target.value })}
+                />
+              </div>
+              <div className="form-field">
                 <label>ICE</label>
                 <input
                   className="input mono"
                   value={landlordDraft.ice}
                   onChange={(e) => setLandlordDraft({ ...landlordDraft, ice: e.target.value })}
+                />
+              </div>
+              <div className="form-field">
+                <label>{fr ? 'Identifiant Fiscal (IF)' : 'Tax ID (IF)'}</label>
+                <input
+                  className="input mono"
+                  value={landlordDraft.taxId || ''}
+                  onChange={(e) => setLandlordDraft({ ...landlordDraft, taxId: e.target.value })}
+                />
+              </div>
+              <div className="form-field">
+                <label>{fr ? 'Taxe Professionnelle (TP)' : 'Business Tax (TP)'}</label>
+                <input
+                  className="input mono"
+                  value={landlordDraft.businessTax || ''}
+                  onChange={(e) => setLandlordDraft({ ...landlordDraft, businessTax: e.target.value })}
                 />
               </div>
               <div className="form-field">
