@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { AuthUser, NavTab } from './types';
+import type { AuthConfig, AuthUser, NavTab } from './types';
 import { AppProvider, useApp } from './context/AppContext';
 import { Layout } from './components/Layout';
 import { LandingPage } from './components/LandingPage';
@@ -9,6 +9,8 @@ import { TenantsPage } from './components/TenantsPage';
 import { FinancialsPage } from './components/FinancialsPage';
 import { MaintenancePage } from './components/MaintenancePage';
 import { AssistantPage } from './components/AssistantPage';
+import { AdminPage } from './components/AdminPage';
+import { CommandPalette } from './components/CommandPalette';
 import { OnboardingPortal } from './components/OnboardingPortal';
 
 function getInitialOnboardingToken(): string | null {
@@ -16,11 +18,19 @@ function getInitialOnboardingToken(): string | null {
   return params.get('onboarding');
 }
 
+function getInitialAuthError(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('auth_error');
+}
+
 const AppShell: React.FC = () => {
   const { state, setLanguage } = useApp();
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
+  const [authError, setAuthError] = useState<string | null>(() => getInitialAuthError());
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [onboardingToken, setOnboardingToken] = useState<string | null>(() =>
     getInitialOnboardingToken()
   );
@@ -32,6 +42,15 @@ const AppShell: React.FC = () => {
     null
   );
 
+  // Clean ?auth_error=... from URL bar after reading it
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('auth_error')) {
+      url.searchParams.delete('auth_error');
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
+
   useEffect(() => {
     const onPop = () => {
       setOnboardingToken(getInitialOnboardingToken());
@@ -41,18 +60,38 @@ const AppShell: React.FC = () => {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Check active PostgreSQL session on mount
+  // Global Ctrl+K / Cmd+K shortcut for Super Admin Quick Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (authUser) {
+          setCommandOpen((prev) => !prev);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authUser]);
+
+  // Check active PostgreSQL session + Google OAuth config on mount
   useEffect(() => {
     let cancelled = false;
     fetch('/api/auth/me', { credentials: 'same-origin' })
       .then(async (res) => {
-        if (!res.ok) return null;
         const data = await res.json().catch(() => null);
-        return data?.user ?? null;
+        if (!res.ok) {
+          return { user: null, authConfig: data?.authConfig ?? null };
+        }
+        return {
+          user: (data?.user ?? null) as AuthUser | null,
+          authConfig: (data?.authConfig ?? null) as AuthConfig | null,
+        };
       })
-      .then((user: AuthUser | null) => {
+      .then(({ user, authConfig: cfg }) => {
         if (!cancelled) {
           setAuthUser(user);
+          setAuthConfig(cfg);
           setAuthLoading(false);
         }
       })
@@ -78,6 +117,7 @@ const AppShell: React.FC = () => {
     }
     setAuthUser(null);
     setActiveTab('overview');
+    setCommandOpen(false);
     window.scrollTo({ top: 0 });
   };
 
@@ -124,7 +164,11 @@ const AppShell: React.FC = () => {
       <LandingPage
         language={state.language}
         onChangeLanguage={setLanguage}
+        authConfig={authConfig}
+        authError={authError}
+        onClearAuthError={() => setAuthError(null)}
         onAuthenticated={(user) => {
+          setAuthError(null);
           setAuthUser(user);
           window.scrollTo({ top: 0 });
         }}
@@ -133,57 +177,74 @@ const AppShell: React.FC = () => {
   }
 
   return (
-    <Layout
-      activeTab={activeTab}
-      onSelectTab={setActiveTab}
-      authUser={authUser}
-      onLogout={handleLogout}
-    >
-      {activeTab === 'overview' && (
-        <OverviewPage
-          onNavigate={setActiveTab}
-          onStartOnboardingForProperty={(propId) => {
-            setOnboardingPropertyId(propId);
-            setActiveTab('tenants');
-          }}
-        />
-      )}
+    <>
+      <Layout
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        authUser={authUser}
+        onLogout={handleLogout}
+        onOpenCommandPalette={() => setCommandOpen(true)}
+      >
+        {activeTab === 'overview' && (
+          <OverviewPage
+            onNavigate={setActiveTab}
+            onStartOnboardingForProperty={(propId) => {
+              setOnboardingPropertyId(propId);
+              setActiveTab('tenants');
+            }}
+          />
+        )}
 
-      {activeTab === 'properties' && (
-        <PropertiesPage
-          onStartOnboarding={(propId) => {
-            setOnboardingPropertyId(propId);
-            setActiveTab('tenants');
-          }}
-          onLogMaintenance={(propId) => {
-            setMaintenancePropertyId(propId);
-            setActiveTab('maintenance');
-          }}
-        />
-      )}
+        {activeTab === 'properties' && (
+          <PropertiesPage
+            onStartOnboarding={(propId) => {
+              setOnboardingPropertyId(propId);
+              setActiveTab('tenants');
+            }}
+            onLogMaintenance={(propId) => {
+              setMaintenancePropertyId(propId);
+              setActiveTab('maintenance');
+            }}
+          />
+        )}
 
-      {activeTab === 'tenants' && (
-        <TenantsPage
-          preselectedPropertyId={onboardingPropertyId}
-          onClearPreselectedProperty={() => setOnboardingPropertyId(null)}
-          onPreviewOnboarding={(token) => {
-            setIsOnboardingPreview(true);
-            setOnboardingToken(token);
-          }}
-        />
-      )}
+        {activeTab === 'tenants' && (
+          <TenantsPage
+            preselectedPropertyId={onboardingPropertyId}
+            onClearPreselectedProperty={() => setOnboardingPropertyId(null)}
+            onPreviewOnboarding={(token) => {
+              setIsOnboardingPreview(true);
+              setOnboardingToken(token);
+            }}
+          />
+        )}
 
-      {activeTab === 'financials' && <FinancialsPage />}
+        {activeTab === 'financials' && <FinancialsPage />}
 
-      {activeTab === 'maintenance' && (
-        <MaintenancePage
-          preselectedPropertyId={maintenancePropertyId}
-          onClearPreselectedProperty={() => setMaintenancePropertyId(null)}
-        />
-      )}
+        {activeTab === 'maintenance' && (
+          <MaintenancePage
+            preselectedPropertyId={maintenancePropertyId}
+            onClearPreselectedProperty={() => setMaintenancePropertyId(null)}
+          />
+        )}
 
-      {activeTab === 'assistant' && <AssistantPage onNavigate={setActiveTab} />}
-    </Layout>
+        {activeTab === 'assistant' && <AssistantPage onNavigate={setActiveTab} />}
+
+        {activeTab === 'admin' && (
+          <AdminPage
+            authUser={authUser}
+            authConfig={authConfig}
+            onNavigate={setActiveTab}
+          />
+        )}
+      </Layout>
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={setActiveTab}
+      />
+    </>
   );
 };
 

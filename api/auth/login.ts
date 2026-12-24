@@ -5,6 +5,9 @@ import {
   generateSessionToken,
   getSql,
   hashSessionToken,
+  InvalidJsonError,
+  isAdminEmail,
+  logAudit,
   readJsonBody,
   sendJson,
   sessionExpiryDate,
@@ -39,7 +42,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const sql = getSql();
 
     const rows = await sql`
-      SELECT id, full_name, email, phone, country_code, password_hash, created_at
+      SELECT id, full_name, email, phone, country_code, password_hash,
+             google_id, avatar_url, role, is_active, created_at, last_login_at
       FROM users
       WHERE LOWER(email) = ${email}
       LIMIT 1
@@ -52,18 +56,51 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       });
     }
 
+    if (userRow.is_active === false) {
+      return sendJson(res, 403, {
+        error: 'account_disabled',
+        message: 'This account has been suspended by an administrator.',
+      });
+    }
+
+    const nextRole =
+      userRow.role === 'admin' || isAdminEmail(email) ? 'admin' : 'user';
+
+    const updated = await sql`
+      UPDATE users
+      SET role = ${nextRole}, last_login_at = NOW()
+      WHERE id = ${userRow.id}
+      RETURNING id, full_name, email, phone, country_code, password_hash,
+                google_id, avatar_url, role, is_active, created_at, last_login_at
+    `;
+    const finalRow = updated[0] ?? userRow;
+
     const rawToken = generateSessionToken();
     const tokenHash = hashSessionToken(rawToken);
     const expiresAt = sessionExpiryDate();
 
     await sql`
       INSERT INTO sessions (user_id, token_hash, expires_at)
-      VALUES (${userRow.id}, ${tokenHash}, ${expiresAt.toISOString()})
+      VALUES (${finalRow.id}, ${tokenHash}, ${expiresAt.toISOString()})
     `;
 
+    await logAudit(
+      { id: String(finalRow.id), email: String(finalRow.email) },
+      'user.login',
+      'user',
+      String(finalRow.id),
+      'Signed in with email & password'
+    );
+
     setSessionCookie(req, res, rawToken);
-    return sendJson(res, 200, { user: toSafeUser(userRow) });
+    return sendJson(res, 200, { user: toSafeUser(finalRow) });
   } catch (err) {
+    if (err instanceof InvalidJsonError) {
+      return sendJson(res, 400, {
+        error: 'invalid_json',
+        message: 'Malformed JSON request body.',
+      });
+    }
     console.error('Login error:', err);
     return sendJson(res, 500, {
       error: 'server_error',

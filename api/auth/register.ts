@@ -6,6 +6,10 @@ import {
   getSql,
   hashPassword,
   hashSessionToken,
+  InvalidJsonError,
+  isAdminEmail,
+  isPgUniqueViolation,
+  logAudit,
   readJsonBody,
   sendJson,
   sessionExpiryDate,
@@ -72,10 +76,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     const passwordHash = hashPassword(password);
+    const role = isAdminEmail(email) ? 'admin' : 'user';
     const inserted = await sql`
-      INSERT INTO users (full_name, email, phone, country_code, password_hash)
-      VALUES (${fullName}, ${email}, ${phone}, ${countryCode}, ${passwordHash})
-      RETURNING id, full_name, email, phone, country_code, created_at
+      INSERT INTO users (full_name, email, phone, country_code, password_hash, role, last_login_at)
+      VALUES (${fullName}, ${email}, ${phone}, ${countryCode}, ${passwordHash}, ${role}, NOW())
+      RETURNING id, full_name, email, phone, country_code, password_hash,
+                google_id, avatar_url, role, is_active, created_at, last_login_at
     `;
     const userRow = inserted[0];
     if (!userRow) {
@@ -91,9 +97,29 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       VALUES (${userRow.id}, ${tokenHash}, ${expiresAt.toISOString()})
     `;
 
+    await logAudit(
+      { id: String(userRow.id), email: String(userRow.email) },
+      'user.register',
+      'user',
+      String(userRow.id),
+      `Registered new ${role} account`
+    );
+
     setSessionCookie(req, res, rawToken);
     return sendJson(res, 201, { user: toSafeUser(userRow) });
   } catch (err) {
+    if (err instanceof InvalidJsonError) {
+      return sendJson(res, 400, {
+        error: 'invalid_json',
+        message: 'Malformed JSON request body.',
+      });
+    }
+    if (isPgUniqueViolation(err)) {
+      return sendJson(res, 409, {
+        error: 'email_exists',
+        message: 'An account with this email already exists.',
+      });
+    }
     console.error('Register error:', err);
     return sendJson(res, 500, {
       error: 'server_error',

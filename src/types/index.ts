@@ -2,13 +2,33 @@ export type Language = 'fr' | 'en';
 export type Currency = 'MAD' | 'EUR' | 'USD' | 'GBP';
 export type Theme = 'light' | 'dark';
 
+export type UserRole = 'user' | 'admin';
+
 export interface AuthUser {
   id: string;
   fullName: string;
   email: string;
   phone: string;
   countryCode: string;
+  role?: UserRole;
+  avatarUrl?: string;
+  isActive?: boolean;
+  authProvider?: 'google' | 'password' | 'both';
   createdAt: string;
+  lastLoginAt?: string | null;
+}
+
+export interface AuthConfig {
+  googleEnabled: boolean;
+  dbConfigured: boolean;
+}
+
+export interface LocalAuditEntry {
+  id: string;
+  timestamp: string;
+  action: string;
+  entity: string;
+  summary: string;
 }
 
 export type NavTab =
@@ -17,7 +37,8 @@ export type NavTab =
   | 'tenants'
   | 'financials'
   | 'maintenance'
-  | 'assistant';
+  | 'assistant'
+  | 'admin';
 
 export type PropertyType =
   | 'apartment'
@@ -202,4 +223,7 @@ export interface AppState {
   expenses: Expense[];
   maintenance: MaintenanceTicket[];
   onboardingInvites: OnboardingInvite[];
+  customMonths?: string[];
+  exchangeRates?: Record<Currency, number>;
+  auditLog?: LocalAuditEntry[];
 }

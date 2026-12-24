@@ -16,7 +16,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { AuthUser, Language } from '../types';
+import type { AuthConfig, AuthUser, Language } from '../types';
 import { MenzilLogo } from './MenzilLogo';
 import { AuthCard } from './AuthCard';
 
@@ -81,18 +81,24 @@ interface LandingPageProps {
   language: Language;
   onChangeLanguage: (lang: Language) => void;
   onAuthenticated: (user: AuthUser) => void;
+  authConfig?: AuthConfig | null;
+  authError?: string | null;
+  onClearAuthError?: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   language,
   onChangeLanguage,
   onAuthenticated,
+  authConfig,
+  authError,
+  onClearAuthError,
 }) => {
   const fr = language === 'fr';
   const [slideIdx, setSlideIdx] = useState(0);
   const [paused, setPaused] = useState(false);
   const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
-  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(Boolean(authError));
 
   // Automatic 5-second gallery rotation: photo 1 -> 2 -> 3 -> 4 -> 5
   useEffect(() => {
@@ -443,12 +449,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           <AuthCard
+            key={`inline-${authMode}`}
             language={language}
             initialMode={authMode}
             onModeChange={setAuthMode}
             onAuthenticated={onAuthenticated}
             embedded
             idPrefix="inline"
+            authConfig={authConfig}
+            externalError={authError}
           />
         </div>
       </section>
@@ -653,7 +662,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {authModalOpen && (
         <div
           className="auth-modal-backdrop"
-          onClick={() => setAuthModalOpen(false)}
+          onClick={() => {
+            setAuthModalOpen(false);
+            onClearAuthError?.();
+          }}
         >
           <div
             className="auth-modal-shell"
@@ -662,21 +674,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               className="auth-modal-close"
-              onClick={() => setAuthModalOpen(false)}
+              onClick={() => {
+                setAuthModalOpen(false);
+                onClearAuthError?.();
+              }}
               aria-label={fr ? 'Fermer' : 'Close'}
             >
               <X size={18} />
             </button>
             <AuthCard
+              key={`modal-${authMode}`}
               language={language}
               initialMode={authMode}
               onModeChange={setAuthMode}
               onAuthenticated={(user) => {
                 setAuthModalOpen(false);
+                onClearAuthError?.();
                 onAuthenticated(user);
               }}
-              onBack={() => setAuthModalOpen(false)}
+              onBack={() => {
+                setAuthModalOpen(false);
+                onClearAuthError?.();
+              }}
               idPrefix="modal"
+              authConfig={authConfig}
+              externalError={authError}
             />
           </div>
         </div>

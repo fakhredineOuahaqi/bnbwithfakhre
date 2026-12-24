@@ -107,8 +107,13 @@ export function computeMonthSummary(state: AppState, month: string): MonthFinanc
   };
 }
 
+export function getAllMonths(state: AppState): string[] {
+  const set = new Set<string>([...AVAILABLE_MONTHS, ...(state.customMonths ?? [])]);
+  return Array.from(set).sort();
+}
+
 export function computeCashflowSeries(state: AppState): CashflowPoint[] {
-  return AVAILABLE_MONTHS.map((month) => {
+  return getAllMonths(state).slice(-6).map((month) => {
     const mPayments = state.payments.filter((p) => p.month === month);
     const mExpenses = state.expenses.filter((e) => e.month === month);
     const expectedMad = mPayments.reduce(

@@ -6,6 +6,8 @@ import {
   LogOut,
   Moon,
   RotateCcw,
+  Search,
+  ShieldAlert,
   Sparkles,
   Sun,
   Users,
@@ -14,7 +16,6 @@ import {
 import type { AuthUser, Currency, NavTab } from '../types';
 import { useApp } from '../context/AppContext';
 import { getTranslations } from '../utils/i18n';
-import { AVAILABLE_MONTHS } from '../data/seedData';
 import { CURRENCY_META, formatMonthLabel } from '../utils/currency';
 import { MenzilLogo } from './MenzilLogo';
 
@@ -23,6 +24,7 @@ interface LayoutProps {
   onSelectTab: (tab: NavTab) => void;
   authUser: AuthUser;
   onLogout: () => void;
+  onOpenCommandPalette: () => void;
   children: React.ReactNode;
 }
 
@@ -31,10 +33,12 @@ export const Layout: React.FC<LayoutProps> = ({
   onSelectTab,
   authUser,
   onLogout,
+  onOpenCommandPalette,
   children,
 }) => {
   const {
     state,
+    availableMonths,
     setLanguage,
     setCurrency,
     toggleTheme,
@@ -58,6 +62,7 @@ export const Layout: React.FC<LayoutProps> = ({
     icon: React.ReactNode;
     badge?: number;
     badgeNeutral?: boolean;
+    isAdmin?: boolean;
   }[] = [
     {
       id: 'overview',
@@ -94,11 +99,18 @@ export const Layout: React.FC<LayoutProps> = ({
       label: t.nav.assistant,
       icon: <Sparkles size={17} />,
     },
+    {
+      id: 'admin',
+      label: t.nav.admin,
+      icon: <ShieldAlert size={17} />,
+      isAdmin: true,
+    },
   ];
 
   const displayName = authUser.fullName || state.landlord.name;
   const initials = displayName
-    .split(' ')
+    .split(/\s+/)
+    .filter(Boolean)
     .map((s) => s[0])
     .join('')
     .slice(0, 2)
@@ -121,17 +133,23 @@ export const Layout: React.FC<LayoutProps> = ({
               key={item.id}
               id={`nav-${item.id}`}
               type="button"
-              className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+              className={`nav-item ${activeTab === item.id ? 'active' : ''} ${item.isAdmin ? 'nav-item-admin' : ''}`}
               onClick={() => onSelectTab(item.id)}
             >
               <span className="nav-item-left">
                 {item.icon}
                 <span>{item.label}</span>
               </span>
-              {item.badge !== undefined && (
-                <span className={`nav-badge ${item.badgeNeutral ? 'neutral' : ''}`}>
-                  {item.badge}
+              {item.isAdmin ? (
+                <span className="nav-admin-tag">
+                  {authUser.role === 'admin' ? 'ROOT' : 'PRO'}
                 </span>
+              ) : (
+                item.badge !== undefined && (
+                  <span className={`nav-badge ${item.badgeNeutral ? 'neutral' : ''}`}>
+                    {item.badge}
+                  </span>
+                )
               )}
             </button>
           ))}
@@ -139,12 +157,38 @@ export const Layout: React.FC<LayoutProps> = ({
 
         <div className="sidebar-footer">
           <div className="landlord-card">
-            <div className="landlord-avatar">{initials}</div>
-            <div style={{ minWidth: 0 }}>
-              <div className="landlord-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {displayName}
+            {authUser.avatarUrl ? (
+              <img
+                src={authUser.avatarUrl}
+                alt={displayName}
+                className="landlord-avatar"
+                style={{ objectFit: 'cover' }}
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="landlord-avatar">{initials}</div>
+            )}
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div
+                className="landlord-name"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  overflow: 'hidden',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {displayName}
+                </span>
+                {authUser.role === 'admin' && (
+                  <span className="mini-role-pill">ADMIN</span>
+                )}
               </div>
-              <div className="landlord-city" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div
+                className="landlord-city"
+                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              >
                 {authUser.email}
               </div>
             </div>
@@ -189,12 +233,24 @@ export const Layout: React.FC<LayoutProps> = ({
               value={state.selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
             >
-              {[...AVAILABLE_MONTHS].reverse().map((m) => (
+              {[...availableMonths].reverse().map((m) => (
                 <option key={m} value={m}>
                   {formatMonthLabel(m, state.language)}
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              id="btn-command-palette"
+              className="cmd-trigger-btn"
+              onClick={onOpenCommandPalette}
+              title="Quick Actions (Ctrl+K)"
+            >
+              <Search size={14} />
+              <span>{state.language === 'fr' ? 'Actions rapides...' : 'Quick actions...'}</span>
+              <kbd>Ctrl K</kbd>
+            </button>
           </div>
 
           <div className="topbar-controls">
@@ -260,7 +316,7 @@ export const Layout: React.FC<LayoutProps> = ({
             onClick={() => onSelectTab(item.id)}
           >
             {item.icon}
-            <span>{item.label.split(' ')[0]}</span>
+            <span>{item.id === 'admin' ? 'Admin' : item.label.split(' ')[0]}</span>
           </button>
         ))}
       </nav>

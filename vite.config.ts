@@ -3,7 +3,7 @@ import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
-// Dev-only middleware so /api/auth/* works locally against the real Neon Postgres DB in .env.local
+// Dev-only middleware so /api/* (auth, google oauth, admin) works locally against Neon Postgres in .env.local
 function localApiPlugin(): Plugin {
   return {
     name: 'menzil-local-api',
@@ -11,7 +11,7 @@ function localApiPlugin(): Plugin {
       // Load .env.local into process.env if present (never overwriting existing env vars)
       const envPath = path.resolve(process.cwd(), '.env.local');
       if (fs.existsSync(envPath)) {
-        const lines = fs.readFileSync(envPath, 'utf8').split('\n');
+        const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed || trimmed.startsWith('#')) continue;
@@ -31,27 +31,44 @@ function localApiPlugin(): Plugin {
         }
       }
 
+      const apiRoot = path.resolve(process.cwd(), 'api');
+
       server.middlewares.use(async (req, res, next) => {
         const rawUrl = req.url || '';
-        const pathname = rawUrl.split('?')[0];
-        if (!pathname.startsWith('/api/auth/')) {
+        const pathname = rawUrl.split('?')[0].replace(/\/+$/, '');
+        if (!pathname.startsWith('/api/')) {
           return next();
         }
         try {
-          const routeName = pathname.replace('/api/auth/', '').replace(/[^a-z]/gi, '');
-          const modPath = path.resolve(process.cwd(), `api/auth/${routeName}.ts`);
-          if (!fs.existsSync(modPath)) {
+          const relative = pathname.slice('/api/'.length);
+          const segments = relative.split('/').filter(Boolean);
+          if (
+            segments.length === 0 ||
+            segments.some((s) => !/^[a-z0-9-]+$/i.test(s) || s.startsWith('_'))
+          ) {
             res.statusCode = 404;
+            res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ error: 'not_found' }));
             return;
           }
-          const mod = await server.ssrLoadModule(modPath);
+
+          const candidate = path.resolve(apiRoot, `${segments.join('/')}.ts`);
+          if (!candidate.startsWith(apiRoot + path.sep) || !fs.existsSync(candidate)) {
+            res.statusCode = 404;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'not_found' }));
+            return;
+          }
+
+          const mod = await server.ssrLoadModule(candidate);
           await mod.default(req, res);
         } catch (err) {
           console.error('Local API error:', err);
-          res.statusCode = 500;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ error: 'server_error' }));
+          if (!res.headersSent) {
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ error: 'server_error' }));
+          }
         }
       });
     },

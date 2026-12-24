@@ -1,12 +1,32 @@
 import type { Currency, Language } from '../types';
 
 // Reference exchange rates relative to 1 MAD
-export const MAD_TO_CURRENCY: Record<Currency, number> = {
+export const DEFAULT_MAD_TO_CURRENCY: Record<Currency, number> = {
   MAD: 1,
   EUR: 1 / 10.85,
   USD: 1 / 10.0,
   GBP: 1 / 12.75,
 };
+
+export const MAD_TO_CURRENCY: Record<Currency, number> = {
+  ...DEFAULT_MAD_TO_CURRENCY,
+};
+
+export function applyExchangeRates(rates?: Partial<Record<Currency, number>>): void {
+  MAD_TO_CURRENCY.MAD = 1;
+  if (!rates) {
+    MAD_TO_CURRENCY.EUR = DEFAULT_MAD_TO_CURRENCY.EUR;
+    MAD_TO_CURRENCY.USD = DEFAULT_MAD_TO_CURRENCY.USD;
+    MAD_TO_CURRENCY.GBP = DEFAULT_MAD_TO_CURRENCY.GBP;
+    return;
+  }
+  MAD_TO_CURRENCY.EUR =
+    rates.EUR && rates.EUR > 0 ? rates.EUR : DEFAULT_MAD_TO_CURRENCY.EUR;
+  MAD_TO_CURRENCY.USD =
+    rates.USD && rates.USD > 0 ? rates.USD : DEFAULT_MAD_TO_CURRENCY.USD;
+  MAD_TO_CURRENCY.GBP =
+    rates.GBP && rates.GBP > 0 ? rates.GBP : DEFAULT_MAD_TO_CURRENCY.GBP;
+}
 
 export const CURRENCY_META: Record<
   Currency,

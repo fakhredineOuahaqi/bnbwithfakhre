@@ -20,6 +20,7 @@ export const TRANSLATIONS = {
       financials: 'Loyers & Finances',
       maintenance: 'Maintenance',
       assistant: 'Assistant IA',
+      admin: 'Super Admin',
     },
     common: {
       search: 'Rechercher...',
@@ -298,6 +299,7 @@ export const TRANSLATIONS = {
       financials: 'Rent & Financials',
       maintenance: 'Maintenance',
       assistant: 'Smart Assistant',
+      admin: 'Super Admin',
     },
     common: {
       search: 'Search...',
