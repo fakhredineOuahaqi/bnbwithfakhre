@@ -1,15 +1,19 @@
 import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Ban,
   CheckCircle2,
   Download,
   Eraser,
   FileSignature,
   FileText,
   Printer,
+  ShieldCheck,
   UploadCloud,
   X,
 } from 'lucide-react';
 import type { ClientContract, Currency, Language } from '../types';
+import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
 
 interface ClientContractsTabProps {
@@ -41,6 +45,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   const [idNumber, setIdNumber] = useState('');
   const [idDocName, setIdDocName] = useState('');
   const [idDocDataUrl, setIdDocDataUrl] = useState('');
+  const [rulesAccepted, setRulesAccepted] = useState(false);
+  const [privacyConsent, setPrivacyConsent] = useState(false);
+  const [showDeclineBox, setShowDeclineBox] = useState(false);
+  const [declineReason, setDeclineReason] = useState('');
+  const [declining, setDeclining] = useState(false);
   const [hasStroke, setHasStroke] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -52,6 +61,10 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     setIdNumber(c.guestIdNumber || '');
     setIdDocName('');
     setIdDocDataUrl('');
+    setRulesAccepted(Boolean(c.houseRulesAccepted));
+    setPrivacyConsent(Boolean(c.privacyConsentAccepted));
+    setShowDeclineBox(false);
+    setDeclineReason('');
     setHasStroke(false);
 
     if (c.status === 'sent') {
@@ -132,9 +145,63 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const handleDecline = async () => {
+    if (!active || declining) return;
+    setDeclining(true);
+    try {
+      const res = await fetch('/api/client/hub', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'decline_contract',
+          id: active.id,
+          reason: declineReason.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.contract) {
+        onNotify('err', data.message || (fr ? 'Refus impossible.' : 'Could not record refusal.'));
+        return;
+      }
+      const updated = data.contract as ClientContract;
+      onUpdated(updated);
+      setActive(updated);
+      setShowDeclineBox(false);
+      onNotify(
+        'err',
+        fr
+          ? 'Règlement refusé. Sans acceptation, Menzil ne peut pas héberger ce séjour.'
+          : 'House rules declined. Menzil cannot host this stay without acceptance.'
+      );
+    } finally {
+      setDeclining(false);
+    }
+  };
+
   const handleSign = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!active || !canvasRef.current) return;
+    const hasRules =
+      (active.houseRules?.length ?? 0) > 0 || Boolean(active.customHouseRules?.trim());
+    if (hasRules && !rulesAccepted) {
+      onNotify(
+        'err',
+        fr
+          ? 'Vous devez accepter le règlement intérieur pour pouvoir séjourner.'
+          : 'You must accept the house rules before signing.'
+      );
+      return;
+    }
+    if (!privacyConsent) {
+      onNotify(
+        'err',
+        fr
+          ? 'Veuillez confirmer la notice de protection des données CIN / Passeport.'
+          : 'Please acknowledge the CIN / Passport data protection notice.'
+      );
+      return;
+    }
     if (!hasStroke) {
       onNotify('err', fr ? 'Veuillez signer dans la zone prévue.' : 'Please draw your signature first.');
       return;
@@ -158,6 +225,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
           guestIdNumber: idNumber.trim(),
           guestIdDocDataUrl: idDocDataUrl || undefined,
           guestIdDocName: idDocName || undefined,
+          houseRulesAccepted: rulesAccepted,
+          privacyConsentAccepted: privacyConsent,
           signatureDataUrl,
         }),
       });
@@ -169,7 +238,12 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       const updated = data.contract as ClientContract;
       onUpdated(updated);
       setActive(updated);
-      onNotify('ok', fr ? 'Contrat signé ! L’équipe Menzil a été notifiée.' : 'Contract signed! The Menzil team has been notified.');
+      onNotify(
+        'ok',
+        fr
+          ? 'Contrat signé ! Règlement validé et équipe Menzil notifiée.'
+          : 'Contract signed! House rules confirmed and Menzil notified.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -193,79 +267,111 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {contracts.map((c) => (
-        <div key={c.id} className="pro-contract-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <div style={{ fontSize: 16.5, fontWeight: 800 }}>{c.title}</div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                {c.propertyName || 'Marrakech'} · {c.startDate ? formatDate(c.startDate, language) : ''}
-                {c.endDate ? ` → ${formatDate(c.endDate, language)}` : ''}
+      {contracts.map((c) => {
+        const ruleCount = (c.houseRules?.length ?? 0) + (c.customHouseRules?.trim() ? 1 : 0);
+        return (
+          <div key={c.id} className="pro-contract-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: 16.5, fontWeight: 800 }}>{c.title}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {c.propertyName || 'Marrakech'} · {c.startDate ? formatDate(c.startDate, language) : ''}
+                  {c.endDate ? ` → ${formatDate(c.endDate, language)}` : ''}
+                </div>
               </div>
-            </div>
-            <span className={`badge ${c.status === 'signed' ? 'badge-success' : c.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
-              <span className="status-dot" />
-              {c.status === 'signed'
-                ? fr ? 'Signé' : 'Signed'
-                : c.status === 'cancelled'
-                  ? fr ? 'Annulé' : 'Cancelled'
-                  : fr ? 'À signer' : 'Action Needed'}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
-            <span><strong>{formatMoney(c.rentMad, currency, language)}</strong></span>
-            <span style={{ color: 'var(--text-muted)' }}>
-              {fr ? 'Caution :' : 'Deposit:'} {formatMoney(c.depositMad, currency, language)}
-            </span>
-            {c.documentName && (
-              <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
-                <FileText size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                {c.documentName}
-              </span>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className={c.status === 'signed' ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}
-              onClick={() => openContract(c)}
-            >
-              <FileSignature size={14} />
-              <span>
-                {c.status === 'signed'
-                  ? fr ? 'Consulter / Télécharger' : 'View / Download'
-                  : fr ? 'Ouvrir & Signer' : 'Review & Sign'}
-              </span>
-            </button>
-            {c.documentDataUrl && (
-              <a
-                href={c.documentDataUrl}
-                download={c.documentName || 'contract'}
-                className="btn btn-secondary btn-sm"
-                style={{ textDecoration: 'none' }}
+              <span
+                className={`badge ${
+                  c.status === 'signed'
+                    ? 'badge-success'
+                    : c.status === 'cancelled' || c.status === 'declined'
+                      ? 'badge-danger'
+                      : 'badge-warning'
+                }`}
               >
-                <Download size={14} />
-                <span>{fr ? 'Télécharger PDF' : 'Download File'}</span>
-              </a>
+                <span className="status-dot" />
+                {c.status === 'signed'
+                  ? fr ? 'Signé' : 'Signed'
+                  : c.status === 'declined'
+                    ? fr ? 'Refusé' : 'Declined'
+                    : c.status === 'cancelled'
+                      ? fr ? 'Annulé' : 'Cancelled'
+                      : fr ? 'À signer' : 'Action Needed'}
+              </span>
+            </div>
+
+            {c.status === 'declined' && (
+              <div className="pro-declined-banner">
+                <Ban size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>
+                  {fr
+                    ? 'Règlement refusé — Sans acceptation, Menzil ne peut pas héberger ce séjour.'
+                    : 'House rules declined — Menzil cannot host this stay without acceptance.'}
+                </span>
+              </div>
             )}
+
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, alignItems: 'center' }}>
+              <span><strong>{formatMoney(c.rentMad, currency, language)}</strong></span>
+              <span style={{ color: 'var(--text-muted)' }}>
+                {fr ? 'Caution :' : 'Deposit:'} {formatMoney(c.depositMad, currency, language)}
+              </span>
+              {ruleCount > 0 && (
+                <span className="badge badge-neutral">
+                  <ShieldCheck size={11} />
+                  {ruleCount} {fr ? 'règle(s)' : 'rule(s)'}
+                </span>
+              )}
+              {c.documentName && (
+                <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                  <FileText size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                  {c.documentName}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={c.status === 'signed' || c.status === 'declined' ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}
+                onClick={() => openContract(c)}
+              >
+                <FileSignature size={14} />
+                <span>
+                  {c.status === 'signed'
+                    ? fr ? 'Consulter / Télécharger' : 'View / Download'
+                    : c.status === 'declined'
+                      ? fr ? 'Voir le détail' : 'View Details'
+                      : fr ? 'Lire règles & Signer' : 'Review Rules & Sign'}
+                </span>
+              </button>
+              {c.documentDataUrl && (
+                <a
+                  href={c.documentDataUrl}
+                  download={c.documentName || 'contract'}
+                  className="btn btn-secondary btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Download size={14} />
+                  <span>{fr ? 'Télécharger PDF' : 'Download File'}</span>
+                </a>
+              )}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
 
       {/* Review & e-Sign Modal */}
       {active && (
         <div className="auth-modal-backdrop" onClick={() => setActive(null)}>
           <div
             className="mk-modal-card"
-            style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 14 }}
+            style={{ padding: 24, maxWidth: 680, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{active.title}</h2>
-                <div style={{ fontSize: 12.5, color: '#6e635c' }}>
+                <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                   {active.propertyName} · {formatMoney(active.rentMad, currency, language)}
                 </div>
               </div>
@@ -280,8 +386,34 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
             </div>
 
             {active.termsText && (
-              <div style={{ whiteSpace: 'pre-wrap', padding: 14, borderRadius: 14, background: '#faf7f2', fontSize: 13, lineHeight: 1.55, maxHeight: 210, overflowY: 'auto' }}>
+              <div style={{ whiteSpace: 'pre-wrap', padding: 14, borderRadius: 14, background: 'var(--bg-subtle)', fontSize: 13, lineHeight: 1.55, maxHeight: 180, overflowY: 'auto' }}>
                 {active.termsText}
+              </div>
+            )}
+
+            {/* Attached House Rules */}
+            {((active.houseRules?.length ?? 0) > 0 || active.customHouseRules?.trim()) && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 14, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <ShieldCheck size={16} color="#FF385C" />
+                  <span>{fr ? 'Règlement intérieur du séjour' : 'Stay House Rules'}</span>
+                </div>
+                <div className="pro-rules-display-list">
+                  {active.houseRules?.map((rule) => (
+                    <div key={rule.id} className={`pro-rule-card-view ${rule.critical ? 'critical' : ''}`}>
+                      <strong style={{ fontSize: 12.5 }}>{fr ? rule.titleFr : rule.titleEn}</strong>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                        {fr ? rule.textFr : rule.textEn}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {active.customHouseRules?.trim() && (
+                  <div className="pro-rule-card-view critical">
+                    <strong style={{ fontSize: 12.5 }}>{fr ? 'Consignes particulières' : 'Custom Rules'}</strong>
+                    <span style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}>{active.customHouseRules}</span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -305,12 +437,74 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     {fr ? 'Signé le' : 'Signed on'} {active.signedAt ? new Date(active.signedAt).toLocaleString() : ''}
                   </span>
                 </div>
+                {active.houseRulesAccepted && (
+                  <div style={{ fontSize: 12, color: '#065f46' }}>
+                    ✓ {fr ? 'Règlement intérieur accepté & données CIN protégées.' : 'House rules accepted & ID data protection acknowledged.'}
+                  </div>
+                )}
                 {active.signatureDataUrl && (
                   <img src={active.signatureDataUrl} alt="Your signature" style={{ maxHeight: 90, background: '#fff', borderRadius: 8, padding: 6, alignSelf: 'flex-start' }} />
                 )}
               </div>
+            ) : active.status === 'declined' ? (
+              <div className="pro-declined-banner">
+                <Ban size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                <div>
+                  <strong>
+                    {fr
+                      ? 'Vous avez refusé le règlement intérieur.'
+                      : 'You declined the house rules.'}
+                  </strong>
+                  <div>
+                    {fr
+                      ? 'Sans acceptation, Menzil ne peut malheureusement pas héberger ce séjour.'
+                      : 'Without acceptance, Menzil cannot host this stay.'}
+                  </div>
+                </div>
+              </div>
             ) : active.status !== 'cancelled' ? (
               <form onSubmit={(e) => void handleSign(e)} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {((active.houseRules?.length ?? 0) > 0 || Boolean(active.customHouseRules?.trim())) && (
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      padding: '11px 13px',
+                      borderRadius: 12,
+                      border: `1.5px solid ${rulesAccepted ? '#16a34a' : 'rgba(255,56,92,0.4)'}`,
+                      background: rulesAccepted ? 'rgba(22,163,74,0.08)' : 'rgba(255,56,92,0.045)',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={rulesAccepted}
+                      onChange={(e) => setRulesAccepted(e.target.checked)}
+                      style={{ marginTop: 3 }}
+                    />
+                    <span>
+                      {fr
+                        ? 'J’accepte l’intégralité du règlement intérieur (sans acceptation, Menzil ne pourra pas m’héberger).'
+                        : 'I accept all house rules above (without acceptance, Menzil cannot host this stay).'}
+                    </span>
+                  </label>
+                )}
+
+                <div className="pro-privacy-shield" style={{ padding: '12px 14px' }}>
+                  <div className="pro-privacy-shield-icon">
+                    <ShieldCheck size={17} />
+                  </div>
+                  <div style={{ fontSize: 12, lineHeight: 1.45 }}>
+                    <strong>{fr ? DATA_PROTECTION_NOTICE.titleFr : DATA_PROTECTION_NOTICE.titleEn}</strong>
+                    <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
+                      {fr ? DATA_PROTECTION_NOTICE.bodyFr : DATA_PROTECTION_NOTICE.bodyEn}
+                    </div>
+                  </div>
+                </div>
+
                 <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 10 }}>
                   <label className="form-group" style={{ margin: 0 }}>
                     <span className="label">{fr ? 'Type pièce' : 'ID Type'}</span>
@@ -334,7 +528,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     padding: '10px 12px',
                     borderRadius: 12,
                     border: '1px dashed rgba(20,17,15,0.22)',
-                    background: '#faf7f2',
+                    background: 'var(--bg-subtle)',
                     cursor: 'pointer',
                     fontSize: 12.5,
                     fontWeight: 600,
@@ -345,6 +539,16 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     {idDocName || (fr ? 'Déposer photo CIN / Passeport (PNG, JPG, PDF · max 4 Mo)' : 'Upload ID photo / PDF (max 4 MB)')}
                   </span>
                   <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style={{ display: 'none' }} onChange={handleIdUpload} />
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 9, fontSize: 12.2, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={privacyConsent}
+                    onChange={(e) => setPrivacyConsent(e.target.checked)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span>{fr ? DATA_PROTECTION_NOTICE.consentFr : DATA_PROTECTION_NOTICE.consentEn}</span>
                 </label>
 
                 <div>
@@ -381,6 +585,41 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   <FileSignature size={15} />
                   <span>{submitting ? '...' : fr ? 'Valider & Signer le contrat' : 'Submit & Sign Contract'}</span>
                 </button>
+
+                {((active.houseRules?.length ?? 0) > 0 || Boolean(active.customHouseRules?.trim())) && (
+                  !showDeclineBox ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ alignSelf: 'flex-start', color: '#dc2626' }}
+                      onClick={() => setShowDeclineBox(true)}
+                    >
+                      <Ban size={13} />
+                      <span>{fr ? 'Je refuse ce règlement intérieur' : 'Decline house rules'}</span>
+                    </button>
+                  ) : (
+                    <div style={{ padding: 12, borderRadius: 12, background: 'rgba(220,38,38,0.06)', border: '1px solid rgba(220,38,38,0.28)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: '#991b1b', display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <AlertTriangle size={14} />
+                        <span>{fr ? 'Sans acceptation, Menzil ne pourra pas vous héberger.' : 'Without acceptance, Menzil cannot host this stay.'}</span>
+                      </div>
+                      <input
+                        className="input"
+                        placeholder={fr ? 'Motif optionnel...' : 'Optional reason...'}
+                        value={declineReason}
+                        onChange={(e) => setDeclineReason(e.target.value)}
+                      />
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="btn btn-danger-soft btn-sm" disabled={declining} onClick={() => void handleDecline()}>
+                          {declining ? '...' : fr ? 'Confirmer le refus' : 'Confirm refusal'}
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowDeclineBox(false)}>
+                          {fr ? 'Annuler' : 'Cancel'}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                )}
               </form>
             ) : null}
           </div>

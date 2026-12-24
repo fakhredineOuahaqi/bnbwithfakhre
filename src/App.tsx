@@ -9,9 +9,16 @@ const AdminWorkspace = lazy(() => import('./components/AdminWorkspace'));
 const OnboardingPortalLazy = lazy(() =>
   import('./components/OnboardingPortal').then((m) => ({ default: m.OnboardingPortal }))
 );
+const ContractPortalLazy = lazy(() =>
+  import('./components/ContractPortal').then((m) => ({ default: m.ContractPortal }))
+);
 
 function getInitialOnboardingToken(): string | null {
   return new URLSearchParams(window.location.search).get('onboarding');
+}
+
+function getInitialContractToken(): string | null {
+  return new URLSearchParams(window.location.search).get('contract');
 }
 
 function getInitialAuthError(): string | null {
@@ -48,6 +55,9 @@ export function App() {
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [onboardingToken, setOnboardingToken] = useState<string | null>(() =>
     getInitialOnboardingToken()
+  );
+  const [contractToken, setContractToken] = useState<string | null>(() =>
+    getInitialContractToken()
   );
 
   const isAdmin = authUser?.role === 'admin';
@@ -111,6 +121,7 @@ export function App() {
     const onPop = () => {
       setPathname(normalizePath(window.location.pathname));
       setOnboardingToken(getInitialOnboardingToken());
+      setContractToken(getInitialContractToken());
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -160,6 +171,26 @@ export function App() {
     setAuthError(null);
     navigatePath(redirectTo, true);
   };
+
+  // Standalone guest contract signing link (sent via WhatsApp or Email — no account required!)
+  if (contractToken) {
+    return (
+      <Suspense fallback={<div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>Menzil...</div>}>
+        <ContractPortalLazy
+          token={contractToken}
+          initialLanguage={language}
+          onExit={() => {
+            setContractToken(null);
+            const url = new URL(window.location.href);
+            if (url.searchParams.has('contract')) {
+              url.searchParams.delete('contract');
+              window.history.replaceState({}, '', url.toString());
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   // Standalone tenant WhatsApp onboarding link
   if (onboardingToken) {

@@ -408,14 +408,15 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS summary_fr TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS summary_en TEXT NOT NULL DEFAULT ''`;
 
-      // Host-to-Client direct Contracts table (host sends, guest downloads/reads/uploads CIN & e-signs!)
+      // Host-to-Client direct Contracts table (host sends via portal, WhatsApp, or Email link; guest reviews rules, uploads CIN & e-signs!)
       await sql`
         CREATE TABLE IF NOT EXISTS client_contracts (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           owner_id UUID REFERENCES users(id) ON DELETE SET NULL,
-          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-          user_email TEXT NOT NULL,
-          user_name TEXT NOT NULL,
+          user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+          user_email TEXT NOT NULL DEFAULT '',
+          user_name TEXT NOT NULL DEFAULT '',
+          user_phone TEXT NOT NULL DEFAULT '',
           property_id TEXT NOT NULL DEFAULT '',
           property_name TEXT NOT NULL DEFAULT '',
           contract_type TEXT NOT NULL DEFAULT 'villa_rental',
@@ -425,6 +426,17 @@ export async function ensureSchema(): Promise<void> {
           rent_mad INT NOT NULL DEFAULT 0,
           deposit_mad INT NOT NULL DEFAULT 0,
           terms_text TEXT NOT NULL DEFAULT '',
+          house_rules JSONB NOT NULL DEFAULT '[]'::jsonb,
+          custom_house_rules TEXT NOT NULL DEFAULT '',
+          house_rules_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+          house_rules_accepted_at TIMESTAMPTZ,
+          house_rules_declined_at TIMESTAMPTZ,
+          decline_reason TEXT NOT NULL DEFAULT '',
+          privacy_consent_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+          privacy_consent_at TIMESTAMPTZ,
+          share_token TEXT UNIQUE,
+          token_expires_at TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '30 days'),
+          viewed_at TIMESTAMPTZ,
           document_data_url TEXT,
           document_name TEXT,
           status TEXT NOT NULL DEFAULT 'sent',
@@ -438,6 +450,21 @@ export async function ensureSchema(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+
+      // Idempotent upgrades for existing client_contracts table
+      await sql`ALTER TABLE client_contracts ALTER COLUMN user_id DROP NOT NULL`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS user_phone TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS house_rules JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS custom_house_rules TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS house_rules_accepted BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS house_rules_accepted_at TIMESTAMPTZ`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS house_rules_declined_at TIMESTAMPTZ`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS decline_reason TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS privacy_consent_accepted BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS privacy_consent_at TIMESTAMPTZ`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS share_token TEXT`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '30 days')`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS viewed_at TIMESTAMPTZ`;
 
       // Indexes
       await sql`CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`;
@@ -459,6 +486,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_restaurants_active ON restaurants(is_active, is_featured)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_exp_bookings_user ON experience_bookings(user_id, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_client_contracts_user ON client_contracts(user_id, sent_at DESC)`;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_client_contracts_share_token ON client_contracts(share_token) WHERE share_token IS NOT NULL`;
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;

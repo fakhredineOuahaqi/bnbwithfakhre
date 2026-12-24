@@ -146,11 +146,25 @@ export interface ExperienceBooking {
   createdAt: string;
 }
 
+export type HouseRuleCategory = 'access' | 'energy' | 'interior' | 'outdoor' | 'checkout';
+
+export interface HouseRuleItem {
+  id: string;
+  category: HouseRuleCategory;
+  titleFr: string;
+  titleEn: string;
+  textFr: string;
+  textEn: string;
+  critical: boolean;
+  defaultSelected: boolean;
+}
+
 export interface ClientContract {
   id: string;
-  userId: string;
+  userId: string | null;
   userEmail: string;
   userName: string;
+  userPhone?: string;
   propertyId: string;
   propertyName: string;
   contractType: 'short_stay' | 'villa_rental' | 'long_term' | 'commercial' | 'custom';
@@ -160,12 +174,24 @@ export interface ClientContract {
   rentMad: number;
   depositMad: number;
   termsText: string;
+  houseRules?: HouseRuleItem[];
+  customHouseRules?: string;
+  houseRulesAccepted?: boolean;
+  houseRulesAcceptedAt?: string | null;
+  houseRulesDeclinedAt?: string | null;
+  declineReason?: string;
+  privacyConsentAccepted?: boolean;
+  privacyConsentAt?: string | null;
+  shareToken?: string | null;
+  tokenExpiresAt?: string | null;
+  viewedAt?: string | null;
   documentDataUrl?: string;
   documentName?: string;
   hasDocument?: boolean;
-  status: 'sent' | 'viewed' | 'signed' | 'cancelled';
+  status: 'sent' | 'viewed' | 'signed' | 'declined' | 'cancelled';
   guestIdType?: string;
   guestIdNumber?: string;
+  guestIdNumberMasked?: string;
   guestIdDocDataUrl?: string;
   guestIdDocName?: string;
   hasGuestIdDoc?: boolean;

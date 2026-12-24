@@ -26,6 +26,7 @@ import { AdminMarrakechPanel } from './AdminMarrakechPanel';
 import { AdminContractsPanel } from './AdminContractsPanel';
 import { CommandPalette } from './CommandPalette';
 import { OnboardingPortal } from './OnboardingPortal';
+import { ContractPortal } from './ContractPortal';
 import { formatDate } from '../utils/currency';
 
 interface AdminWorkspaceProps {
@@ -44,7 +45,7 @@ interface HubState {
   restaurants: MarrakechRestaurant[];
   experienceBookings: ExperienceBooking[];
   contracts: ClientContract[];
-  clients: { id: string; fullName: string; email: string }[];
+  clients: { id: string; fullName: string; email: string; phone?: string }[];
   propertiesList: {
     id: string;
     name: string;
@@ -83,6 +84,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   const [commandOpen, setCommandOpen] = useState(false);
   const [onboardingToken, setOnboardingToken] = useState<string | null>(null);
   const [isOnboardingPreview, setIsOnboardingPreview] = useState(false);
+  const [previewContractToken, setPreviewContractToken] = useState<string | null>(null);
   const [onboardingPropertyId, setOnboardingPropertyId] = useState<string | null>(null);
   const [maintenancePropertyId, setMaintenancePropertyId] = useState<string | null>(null);
   const [expSubTab, setExpSubTab] = useState<'exp_bookings' | 'experiences'>('experiences');
@@ -168,6 +170,20 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
       notify('ok', `Tour booking → ${status}`);
     }
   };
+
+  if (previewContractToken) {
+    return (
+      <ContractPortal
+        token={previewContractToken}
+        initialLanguage={state.language}
+        isPreview
+        onExit={() => {
+          setPreviewContractToken(null);
+          void refreshHub();
+        }}
+      />
+    );
+  }
 
   if (onboardingToken) {
     return (
@@ -390,6 +406,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                 properties={hub.propertiesList}
                 onReload={refreshHub}
                 onNotify={notify}
+                onPreviewContract={(tok) => setPreviewContractToken(tok)}
               />
             )}
 

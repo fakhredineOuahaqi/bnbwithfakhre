@@ -19,6 +19,15 @@ import {
   SAFE_ID_REGEX,
   sanitizeText,
 } from './_security.js';
+import {
+  maskIdNumber,
+  normalizeStoredHouseRules,
+} from './_houseRules.js';
+
+function isoOrNull(val: unknown): string | null {
+  if (!val) return null;
+  return val instanceof Date ? val.toISOString() : String(val);
+}
 
 function addMonthsToDate(dateStr: string, months: number): string {
   const parts = dateStr.split('-').map(Number);
@@ -29,17 +38,118 @@ function addMonthsToDate(dateStr: string, months: number): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+function mapPublicContract(c: Record<string, unknown>) {
+  // Privacy guard: NEVER expose raw CIN/Passport document scan or unmasked ID number via share link!
+  return {
+    id: String(c.id),
+    userName: String(c.user_name ?? ''),
+    userEmail: String(c.user_email ?? ''),
+    userPhone: String(c.user_phone ?? ''),
+    propertyId: String(c.property_id ?? ''),
+    propertyName: String(c.property_name ?? ''),
+    contractType: String(c.contract_type ?? 'villa_rental'),
+    title: String(c.title ?? ''),
+    startDate: String(c.start_date ?? ''),
+    endDate: String(c.end_date ?? ''),
+    rentMad: Number(c.rent_mad ?? 0),
+    depositMad: Number(c.deposit_mad ?? 0),
+    termsText: String(c.terms_text ?? ''),
+    houseRules: normalizeStoredHouseRules(c.house_rules),
+    customHouseRules: String(c.custom_house_rules ?? ''),
+    houseRulesAccepted: Boolean(c.house_rules_accepted),
+    houseRulesAcceptedAt: isoOrNull(c.house_rules_accepted_at),
+    houseRulesDeclinedAt: isoOrNull(c.house_rules_declined_at),
+    declineReason: String(c.decline_reason ?? ''),
+    privacyConsentAccepted: Boolean(c.privacy_consent_accepted),
+    privacyConsentAt: isoOrNull(c.privacy_consent_at),
+    documentName: c.document_name ? String(c.document_name) : undefined,
+    documentDataUrl: c.document_data_url ? String(c.document_data_url) : undefined,
+    hasDocument: Boolean(c.document_data_url),
+    status: String(c.status ?? 'sent'),
+    guestIdType: c.guest_id_type ? String(c.guest_id_type) : undefined,
+    guestIdNumberMasked: maskIdNumber(c.guest_id_number ? String(c.guest_id_number) : ''),
+    hasGuestIdDoc: Boolean(c.guest_id_doc_data_url),
+    signatureDataUrl: c.status === 'signed' && c.signature_data_url ? String(c.signature_data_url) : undefined,
+    sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
+    signedAt: isoOrNull(c.signed_at),
+    tokenExpiresAt: isoOrNull(c.token_expires_at),
+  };
+}
+
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     await ensureSchema();
     const sql = getSql();
     const ip = getClientIp(req);
 
-    // Public read of a single invite by high-entropy token (never lists invites!)
+    // Public read of a single contract OR onboarding invite by high-entropy token (never lists records!)
     if (req.method === 'GET') {
-      if (!(await enforceRateLimit(req, res, 'onboarding:get:ip', ip, 30, 900))) return;
+      if (!(await enforceRateLimit(req, res, 'onboarding:get:ip', ip, 40, 900))) return;
 
       const url = new URL(req.url || '/', getRequestOrigin(req));
+      const contractToken = url.searchParams.get('contract')?.trim() || '';
+
+      // ---- Branch A: Guest Stay Contract Share Link (?contract=<token>) ----
+      if (contractToken) {
+        if (!SAFE_ID_REGEX.test(contractToken) || contractToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found', message: 'Contract link not found.' });
+        }
+
+        const rows = await sql`
+          SELECT c.*,
+                 p.city AS prop_city, p.neighborhood AS prop_neighborhood,
+                 p.address AS prop_address, p.image_url AS prop_image,
+                 ls.company AS host_company, ls.city AS host_city,
+                 ls.phone AS host_phone, ls.email AS host_email
+          FROM client_contracts c
+          LEFT JOIN properties p ON p.id = c.property_id
+          LEFT JOIN landlord_settings ls ON ls.owner_id = c.owner_id
+          WHERE c.share_token = ${contractToken}
+          LIMIT 1
+        `;
+        const row = rows[0];
+        if (!row) {
+          return sendJson(res, 404, { error: 'not_found', message: 'Contract link not found or revoked.' });
+        }
+
+        const isFinal = row.status === 'signed' || row.status === 'declined' || row.status === 'cancelled';
+        const isExpired =
+          !isFinal &&
+          row.token_expires_at &&
+          new Date(String(row.token_expires_at)).getTime() <= Date.now();
+        if (isExpired) {
+          return sendJson(res, 410, { error: 'expired', message: 'This contract link has expired.' });
+        }
+
+        if (row.status === 'sent') {
+          await sql`
+            UPDATE client_contracts
+            SET status = 'viewed', viewed_at = NOW(), updated_at = NOW()
+            WHERE id = ${String(row.id)} AND status = 'sent'
+          `;
+          row.status = 'viewed';
+        }
+
+        return sendJson(res, 200, {
+          contract: mapPublicContract(row),
+          property: {
+            id: String(row.property_id ?? ''),
+            name: String(row.property_name ?? 'Menzil Stay'),
+            city: String(row.prop_city ?? 'Marrakech'),
+            neighborhood: String(row.prop_neighborhood ?? ''),
+            address: String(row.prop_address ?? ''),
+            imageUrl: row.prop_image ? String(row.prop_image) : undefined,
+          },
+          platform: {
+            name: String(row.host_company || 'Menzil Concierge'),
+            city: String(row.host_city || 'Marrakech'),
+            phone: String(row.host_phone || ''),
+            email: String(row.host_email || ''),
+          },
+        });
+      }
+
+      // ---- Branch B: Tenant Mobile Onboarding Invite (?token=<token>) ----
       const token = url.searchParams.get('token')?.trim() || '';
       if (!SAFE_ID_REGEX.test(token) || token.length < 16) {
         return sendJson(res, 404, { error: 'not_found', message: 'Onboarding link not found.' });
@@ -103,9 +213,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           imageUrl: row.property_image ? String(row.property_image) : undefined,
         },
         landlord: {
-          name: String(row.landlord_name ?? 'Menzil Landlord'),
+          name: String(row.landlord_name ?? 'Menzil Concierge'),
           company: String(row.landlord_company ?? 'Menzil'),
-          city: String(row.landlord_city ?? 'Casablanca'),
+          city: String(row.landlord_city ?? 'Marrakech'),
           address: String(row.landlord_address ?? ''),
           phone: String(row.landlord_phone ?? ''),
           email: String(row.landlord_email ?? ''),
@@ -114,12 +224,184 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       });
     }
 
-    // Complete tenant onboarding (single-use token, strict MIME validation banning SVG XSS!)
+    // Complete guest contract signing/declining OR tenant onboarding (strict CSRF + rate limit + non-SVG MIME!)
     if (req.method === 'POST') {
       if (!enforceCsrf(req, res)) return;
-      if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 10, 900))) return;
+      if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 15, 900))) return;
 
       const body = await readJsonBody<Record<string, unknown>>(req, 7 * 1024 * 1024);
+      const kind = String(body.kind ?? '');
+
+      // ---- Branch A1: Guest declines house rules via share link ----
+      if (kind === 'contract.decline') {
+        const shareToken = sanitizeText(body.token, 120);
+        const reason = sanitizeText(body.reason, 600);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+
+        const updated = await sql`
+          UPDATE client_contracts
+          SET status = 'declined',
+              house_rules_accepted = FALSE,
+              house_rules_declined_at = NOW(),
+              decline_reason = ${reason},
+              updated_at = NOW()
+          WHERE share_token = ${shareToken}
+            AND status IN ('sent', 'viewed')
+          RETURNING *
+        `;
+        if (!updated[0]) {
+          return sendJson(res, 409, {
+            error: 'cannot_decline',
+            message: 'Contract not found, already signed, or closed.',
+          });
+        }
+
+        const c = updated[0];
+        if (c.user_id) {
+          await sql`
+            INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+            VALUES (
+              ${String(c.user_id)}, 'client', ${String(c.user_name || 'Guest')}, 'contract',
+              ${`⚠️ House rules declined for "${String(c.title)}".${reason ? ` Reason: ${reason}` : ''} Menzil cannot host this stay without house rule acceptance.`}
+            )
+          `;
+        }
+
+        await logAudit(
+          { id: c.owner_id ? String(c.owner_id) : null, email: `contract-link:${String(c.user_email || c.user_phone || 'guest')}` },
+          'contract.rules_declined',
+          'client_contract',
+          String(c.id),
+          `Guest declined house rules for "${String(c.title)}"${reason ? `: ${reason}` : ''}`
+        );
+
+        return sendJson(res, 200, { ok: true, contract: mapPublicContract(c) });
+      }
+
+      // ---- Branch A2: Guest accepts house rules, acknowledges CIN protection, uploads ID & e-signs ----
+      if (kind === 'contract.sign') {
+        const shareToken = sanitizeText(body.token, 120);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+
+        const existingRows = await sql`
+          SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1
+        `;
+        const cur = existingRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (cur.status === 'signed') {
+          return sendJson(res, 409, { error: 'already_signed', message: 'This contract has already been signed.' });
+        }
+        if (cur.status === 'declined' || cur.status === 'cancelled') {
+          return sendJson(res, 409, { error: 'contract_closed', message: 'This contract is closed and cannot be signed.' });
+        }
+        if (cur.token_expires_at && new Date(String(cur.token_expires_at)).getTime() <= Date.now()) {
+          return sendJson(res, 410, { error: 'expired', message: 'This contract link has expired.' });
+        }
+
+        const rules = normalizeStoredHouseRules(cur.house_rules);
+        const hasRules = rules.length > 0 || Boolean(String(cur.custom_house_rules ?? '').trim());
+        const houseRulesAccepted = body.houseRulesAccepted === true;
+        const privacyConsentAccepted = body.privacyConsentAccepted === true;
+
+        if (hasRules && !houseRulesAccepted) {
+          return sendJson(res, 400, {
+            error: 'house_rules_required',
+            message: 'You must accept all house rules to sign. Without acceptance, Menzil cannot host this stay.',
+          });
+        }
+        if (!privacyConsentAccepted) {
+          return sendJson(res, 400, {
+            error: 'privacy_consent_required',
+            message: 'Please acknowledge the CIN / Passport data protection notice before signing.',
+          });
+        }
+
+        const fullName = sanitizeText(body.fullName || cur.user_name, 160);
+        const phone = sanitizeText(body.phone || cur.user_phone, 40);
+        const email = sanitizeText(body.email || cur.user_email, 254).toLowerCase();
+        const guestIdTypeRaw = sanitizeText(body.guestIdType, 20);
+        const guestIdType = guestIdTypeRaw === 'passport' || guestIdTypeRaw === 'rc' ? guestIdTypeRaw : 'cin';
+        const guestIdNumber = sanitizeText(body.guestIdNumber, 60).toUpperCase();
+        const guestIdDocName = sanitizeText(body.guestIdDocName, 180) || null;
+        const guestIdDocDataUrl = typeof body.guestIdDocDataUrl === 'string' ? body.guestIdDocDataUrl.trim() : '';
+        const signatureDataUrl = typeof body.signatureDataUrl === 'string' ? body.signatureDataUrl.trim() : '';
+
+        if (fullName.length < 2 || guestIdNumber.length < 3) {
+          return sendJson(res, 400, {
+            error: 'invalid_identity',
+            message: 'Full name and CIN / Passport number are required.',
+          });
+        }
+        if (!guestIdDocDataUrl && !cur.guest_id_doc_data_url) {
+          return sendJson(res, 400, {
+            error: 'id_doc_required',
+            message: 'Please upload a photo or PDF of your CIN or Passport.',
+          });
+        }
+        if (guestIdDocDataUrl && !isValidDocumentDataUrl(guestIdDocDataUrl, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document',
+            message: 'ID document must be PNG, JPG, WEBP, or PDF up to 4 MB.',
+          });
+        }
+        if (!signatureDataUrl || !isValidDocumentDataUrl(signatureDataUrl, 512 * 1024, true)) {
+          return sendJson(res, 400, {
+            error: 'invalid_signature',
+            message: 'Valid drawn signature (PNG/JPG/WEBP) is required.',
+          });
+        }
+
+        const updated = await sql`
+          UPDATE client_contracts
+          SET status = 'signed',
+              user_name = ${fullName},
+              user_phone = ${phone},
+              user_email = ${email},
+              house_rules_accepted = ${houseRulesAccepted || !hasRules},
+              house_rules_accepted_at = NOW(),
+              privacy_consent_accepted = TRUE,
+              privacy_consent_at = NOW(),
+              guest_id_type = ${guestIdType},
+              guest_id_number = ${guestIdNumber},
+              guest_id_doc_data_url = COALESCE(NULLIF(${guestIdDocDataUrl}, ''), guest_id_doc_data_url),
+              guest_id_doc_name = COALESCE(${guestIdDocName}, guest_id_doc_name),
+              signature_data_url = ${signatureDataUrl},
+              signed_at = NOW(),
+              updated_at = NOW()
+          WHERE id = ${String(cur.id)}
+            AND status IN ('sent', 'viewed')
+          RETURNING *
+        `;
+        if (!updated[0]) {
+          return sendJson(res, 409, { error: 'cannot_sign' });
+        }
+
+        if (cur.user_id) {
+          await sql`
+            INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+            VALUES (
+              ${String(cur.user_id)}, 'client', ${fullName}, 'contract',
+              ${`✅ Signed contract: "${String(cur.title)}" — House rules accepted & protected ID submitted (${maskIdNumber(guestIdNumber)}). Ready for check-in!`}
+            )
+          `;
+        }
+
+        await logAudit(
+          { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${email || phone || 'guest'}` },
+          'contract.signed',
+          'client_contract',
+          String(cur.id),
+          `Guest "${fullName}" accepted ${rules.length} house rule(s), acknowledged ID privacy & signed "${String(cur.title)}"`
+        );
+
+        return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
+      }
+
+      // ---- Branch B: Tenant Mobile Onboarding Invite ----
       const token = sanitizeText(body.token, 120);
       if (!SAFE_ID_REGEX.test(token) || token.length < 16) {
         return sendJson(res, 404, { error: 'not_found' });

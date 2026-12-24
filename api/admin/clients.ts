@@ -15,6 +15,7 @@ import {
 } from '../_db.js';
 import { ensureMarrakechCatalog } from '../_seedMarrakech.js';
 import {
+  generateOpaqueToken,
   isValidDocumentDataUrl,
   isValidSafeHttpsUrl,
   SAFE_ID_REGEX,
@@ -23,12 +24,21 @@ import {
   sanitizeText,
   UUID_REGEX,
 } from '../_security.js';
+import {
+  normalizeStoredHouseRules,
+  resolveHouseRulesByIds,
+} from '../_houseRules.js';
 
 const TICKET_STATUSES = ['submitted', 'assigned', 'scheduled', 'in_progress', 'resolved'];
 const RESERVATION_STATUSES = ['pending', 'confirmed', 'cancelled'];
 const EXP_CATEGORIES = ['desert', 'atlas', 'medina', 'air', 'wellness', 'event'];
 const PRICE_TIERS = ['$', '$$', '$$$'];
 const CONTRACT_TYPES = ['short_stay', 'villa_rental', 'long_term', 'commercial', 'custom'];
+
+function isoOrNull(val: unknown): string | null {
+  if (!val) return null;
+  return val instanceof Date ? val.toISOString() : String(val);
+}
 
 function safeMediaOrAsset(raw: unknown): string {
   const val = sanitizeText(raw, 500);
@@ -98,9 +108,10 @@ function mapRestaurant(r: Record<string, unknown>) {
 function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
   return {
     id: String(c.id),
-    userId: String(c.user_id),
+    userId: c.user_id ? String(c.user_id) : null,
     userEmail: String(c.user_email ?? ''),
     userName: String(c.user_name ?? ''),
+    userPhone: String(c.user_phone ?? ''),
     propertyId: String(c.property_id ?? ''),
     propertyName: String(c.property_name ?? ''),
     contractType: String(c.contract_type ?? 'villa_rental'),
@@ -110,6 +121,17 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
     rentMad: Number(c.rent_mad ?? 0),
     depositMad: Number(c.deposit_mad ?? 0),
     termsText: String(c.terms_text ?? ''),
+    houseRules: normalizeStoredHouseRules(c.house_rules),
+    customHouseRules: String(c.custom_house_rules ?? ''),
+    houseRulesAccepted: Boolean(c.house_rules_accepted),
+    houseRulesAcceptedAt: isoOrNull(c.house_rules_accepted_at),
+    houseRulesDeclinedAt: isoOrNull(c.house_rules_declined_at),
+    declineReason: String(c.decline_reason ?? ''),
+    privacyConsentAccepted: Boolean(c.privacy_consent_accepted),
+    privacyConsentAt: isoOrNull(c.privacy_consent_at),
+    shareToken: c.share_token ? String(c.share_token) : null,
+    tokenExpiresAt: isoOrNull(c.token_expires_at),
+    viewedAt: isoOrNull(c.viewed_at),
     documentName: c.document_name ? String(c.document_name) : undefined,
     hasDocument: Boolean(c.has_document ?? c.document_data_url),
     ...(includeBlobs
@@ -126,7 +148,7 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
     hasGuestIdDoc: Boolean(c.has_guest_id_doc ?? c.guest_id_doc_data_url),
     hasSignature: Boolean(c.has_signature ?? c.signature_data_url),
     sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
-    signedAt: c.signed_at ? (c.signed_at instanceof Date ? c.signed_at.toISOString() : String(c.signed_at)) : null,
+    signedAt: isoOrNull(c.signed_at),
   };
 }
 
@@ -149,10 +171,39 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
         const rows = await sql`SELECT * FROM client_contracts WHERE id = ${contractId} LIMIT 1`;
         if (!rows[0]) return sendJson(res, 404, { error: 'not_found' });
-        return sendJson(res, 200, { contract: mapContractSummary(rows[0], true) });
+        let row = rows[0];
+        if (!row.share_token) {
+          const freshToken = generateOpaqueToken(24);
+          const updated = await sql`
+            UPDATE client_contracts
+            SET share_token = ${freshToken},
+                token_expires_at = COALESCE(token_expires_at, NOW() + INTERVAL '30 days')
+            WHERE id = ${contractId}
+            RETURNING *
+          `;
+          if (updated[0]) row = updated[0];
+        }
+        return sendJson(res, 200, { contract: mapContractSummary(row, true) });
       }
 
       await ensureMarrakechCatalog(sql);
+      // Ensure any legacy contracts created prior to share_token migration receive a secure link token
+      const missingTokens = await sql`
+        SELECT id FROM client_contracts WHERE share_token IS NULL LIMIT 50
+      `;
+      if (missingTokens.length > 0) {
+        await Promise.all(
+          missingTokens.map((m) =>
+            sql`
+              UPDATE client_contracts
+              SET share_token = ${generateOpaqueToken(24)},
+                  token_expires_at = COALESCE(token_expires_at, NOW() + INTERVAL '30 days')
+              WHERE id = ${String(m.id)} AND share_token IS NULL
+            `
+          )
+        );
+      }
+
       const [
         resRows,
         tktRows,
@@ -177,15 +228,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         sql`SELECT * FROM restaurants ORDER BY is_featured DESC, name ASC LIMIT 100`,
         sql`SELECT * FROM experience_bookings ORDER BY created_at DESC LIMIT 200`,
         sql`
-          SELECT id, full_name, email FROM users
+          SELECT id, full_name, email, phone, country_code FROM users
           WHERE is_active = TRUE
           ORDER BY created_at DESC
           LIMIT 100
         `,
         sql`
-          SELECT id, user_id, user_email, user_name, property_id, property_name,
+          SELECT id, user_id, user_email, user_name, user_phone, property_id, property_name,
                  contract_type, title, start_date, end_date, rent_mad, deposit_mad,
-                 terms_text, document_name, status, guest_id_type, guest_id_number,
+                 terms_text, house_rules, custom_house_rules,
+                 house_rules_accepted, house_rules_accepted_at, house_rules_declined_at,
+                 decline_reason, privacy_consent_accepted, privacy_consent_at,
+                 share_token, token_expires_at, viewed_at,
+                 document_name, status, guest_id_type, guest_id_number,
                  guest_id_doc_name, sent_at, signed_at,
                  (document_data_url IS NOT NULL) AS has_document,
                  (guest_id_doc_data_url IS NOT NULL) AS has_guest_id_doc,
@@ -267,6 +322,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           id: String(u.id),
           fullName: String(u.full_name ?? ''),
           email: String(u.email ?? ''),
+          phone: `${String(u.country_code ?? '+212')} ${String(u.phone ?? '')}`.trim(),
         })),
         contracts: contractRows.map((c) => mapContractSummary(c, false)),
         propertiesList: propRows.map((p) => ({
@@ -319,13 +375,27 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (rawStatus !== 'sent' && rawStatus !== 'cancelled') {
           return sendJson(res, 400, { error: 'invalid_status' });
         }
-        const updated = await sql`
-          UPDATE client_contracts SET status = ${rawStatus}, updated_at = NOW()
-          WHERE id = ${id} RETURNING id, status
-        `;
-        if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+        const updated =
+          rawStatus === 'sent'
+            ? await sql`
+                UPDATE client_contracts
+                SET status = 'sent',
+                    house_rules_declined_at = NULL,
+                    decline_reason = '',
+                    token_expires_at = NOW() + INTERVAL '30 days',
+                    share_token = COALESCE(share_token, ${generateOpaqueToken(24)}),
+                    updated_at = NOW()
+                WHERE id = ${id} AND status <> 'signed'
+                RETURNING id, status, share_token
+              `
+            : await sql`
+                UPDATE client_contracts SET status = 'cancelled', updated_at = NOW()
+                WHERE id = ${id} AND status <> 'signed'
+                RETURNING id, status, share_token
+              `;
+        if (!updated[0]) return sendJson(res, 404, { error: 'not_found_or_signed' });
         await logAudit({ id: admin.id, email: admin.email }, 'admin.contract_status', 'client_contract', id, `Set contract status to ${rawStatus}`);
-        return sendJson(res, 200, { ok: true, id, status: rawStatus });
+        return sendJson(res, 200, { ok: true, id, status: rawStatus, shareToken: updated[0].share_token ? String(updated[0].share_token) : null });
       }
 
       if (kind === 'ticket') {
@@ -350,9 +420,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const body = await readJsonBody<Record<string, unknown>>(req, 6 * 1024 * 1024);
       const kind = String(body.kind ?? 'message');
 
-      // ---- 0. Host sends a contract directly to a guest's portal ----
+      // ---- 0. Host sends a contract via guest portal, WhatsApp link, or Email link ----
       if (kind === 'contract.send') {
-        const userId = String(body.userId ?? '').trim();
+        const rawUserId = String(body.userId ?? '').trim();
+        const hasRegisteredUser = UUID_REGEX.test(rawUserId);
+        const guestNameInput = sanitizeText(body.guestName, 160);
+        const guestEmailInput = sanitizeText(body.guestEmail, 254).toLowerCase();
+        const guestPhoneInput = sanitizeText(body.guestPhone, 40);
         const propertyId = sanitizeText(body.propertyId, 120);
         const propertyName = sanitizeText(body.propertyName, 160);
         const title = sanitizeText(body.title, 180);
@@ -363,13 +437,28 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const rentMad = safeInt(body.rentMad, 0, 0, 50_000_000);
         const depositMad = safeInt(body.depositMad, 0, 0, 100_000_000);
         const termsText = sanitizeText(body.termsText, 8000);
+        const customHouseRules = sanitizeText(body.customHouseRules, 2000);
+        const houseRules = resolveHouseRulesByIds(body.houseRuleIds);
+        const expiryDays = safeInt(body.expiryDays, 30, 1, 90);
         const documentName = sanitizeText(body.documentName, 180) || null;
         const documentDataUrl = typeof body.documentDataUrl === 'string' ? body.documentDataUrl.trim() : '';
 
-        if (!UUID_REGEX.test(userId) || title.length < 3) {
+        if (title.length < 3) {
           return sendJson(res, 400, {
             error: 'invalid_contract',
-            message: 'Select a guest and provide a contract title.',
+            message: 'Please provide a contract title.',
+          });
+        }
+        if (!hasRegisteredUser && guestNameInput.length < 2) {
+          return sendJson(res, 400, {
+            error: 'invalid_guest',
+            message: 'Select a registered guest or enter the guest full name.',
+          });
+        }
+        if (!hasRegisteredUser && !guestPhoneInput && !guestEmailInput) {
+          return sendJson(res, 400, {
+            error: 'missing_contact',
+            message: 'Provide a WhatsApp phone number or email address for the guest.',
           });
         }
         if (documentDataUrl && !isValidDocumentDataUrl(documentDataUrl, 4 * 1024 * 1024, false)) {
@@ -379,40 +468,64 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const userRows = await sql`SELECT id, full_name, email FROM users WHERE id = ${userId} LIMIT 1`;
-        const guest = userRows[0];
-        if (!guest) return sendJson(res, 404, { error: 'client_not_found' });
+        let targetUserId: string | null = null;
+        let finalGuestName = guestNameInput;
+        let finalGuestEmail = guestEmailInput;
+        let finalGuestPhone = guestPhoneInput;
+
+        if (hasRegisteredUser) {
+          const userRows = await sql`
+            SELECT id, full_name, email, phone, country_code
+            FROM users WHERE id = ${rawUserId} LIMIT 1
+          `;
+          const guest = userRows[0];
+          if (!guest) return sendJson(res, 404, { error: 'client_not_found' });
+          targetUserId = String(guest.id);
+          finalGuestName = guestNameInput || String(guest.full_name);
+          finalGuestEmail = guestEmailInput || String(guest.email);
+          finalGuestPhone =
+            guestPhoneInput ||
+            `${String(guest.country_code ?? '+212')} ${String(guest.phone ?? '')}`.trim();
+        }
+
+        const shareToken = generateOpaqueToken(24);
 
         const inserted = await sql`
           INSERT INTO client_contracts (
-            owner_id, user_id, user_email, user_name, property_id, property_name,
+            owner_id, user_id, user_email, user_name, user_phone, property_id, property_name,
             contract_type, title, start_date, end_date, rent_mad, deposit_mad,
-            terms_text, document_data_url, document_name, status
+            terms_text, house_rules, custom_house_rules,
+            share_token, token_expires_at,
+            document_data_url, document_name, status
           )
           VALUES (
-            ${admin.id}, ${userId}, ${String(guest.email)}, ${String(guest.full_name)},
+            ${admin.id}, ${targetUserId}, ${finalGuestEmail}, ${finalGuestName}, ${finalGuestPhone},
             ${propertyId}, ${propertyName}, ${contractType}, ${title},
             ${startDate}, ${endDate}, ${rentMad}, ${depositMad},
-            ${termsText}, ${documentDataUrl || null}, ${documentName}, 'sent'
+            ${termsText}, ${JSON.stringify(houseRules)}::jsonb, ${customHouseRules},
+            ${shareToken}, NOW() + make_interval(days => ${expiryDays}),
+            ${documentDataUrl || null}, ${documentName}, 'sent'
           )
           RETURNING *
         `;
 
-        // Notify guest in their inbox immediately
-        await sql`
-          INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
-          VALUES (
-            ${userId}, 'admin', ${admin.fullName || 'Menzil Concierge'}, 'contract',
-            ${`📄 New contract ready for your review & signature: "${title}"${propertyName ? ` — ${propertyName}` : ''}. Open "My Contract" to read, download, upload your ID, and e-sign.`}
-          )
-        `;
+        // If recipient already has a portal account, notify them in their inbox immediately
+        if (targetUserId) {
+          await sql`
+            INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+            VALUES (
+              ${targetUserId}, 'admin', ${admin.fullName || 'Menzil Concierge'}, 'contract',
+              ${`📄 New contract ready for your review & signature: "${title}"${propertyName ? ` — ${propertyName}` : ''}. Review the ${houseRules.length} house rule(s), upload your protected CIN/Passport, and e-sign inside "My Contract".`}
+            )
+          `;
+        }
 
         await logAudit(
           { id: admin.id, email: admin.email },
           'admin.contract_send',
           'client_contract',
           String(inserted[0].id),
-          `Sent contract "${title}" to ${String(guest.email)}`
+          `Prepared contract "${title}" for ${finalGuestEmail || finalGuestPhone || finalGuestName} (${houseRules.length} rules)`
         );
 
         return sendJson(res, 201, { contract: mapContractSummary(inserted[0], false) });

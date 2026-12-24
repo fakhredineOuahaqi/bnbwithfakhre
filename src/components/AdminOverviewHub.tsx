@@ -58,6 +58,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
   const pendingStays = reservations.filter((r) => r.status === 'pending');
   const pendingTours = expBookings.filter((b) => b.status === 'pending');
   const awaitingContracts = contracts.filter((c) => c.status === 'sent' || c.status === 'viewed');
+  const declinedContracts = contracts.filter((c) => c.status === 'declined');
   const signedContracts = contracts.filter((c) => c.status === 'signed');
   const publicStaysCount = state.properties.filter((p) => p.isPublic !== false).length;
 
@@ -77,8 +78,8 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
           </h1>
           <p>
             {fr
-              ? `${pendingStays.length + pendingTours.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer · ${publicStaysCount} logement(s) en ligne sur Menzil.`
-              : `${pendingStays.length + pendingTours.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature · ${publicStaysCount} live stay(s) on Menzil.`}
+              ? `${pendingStays.length + pendingTours.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur Menzil.`
+              : `${pendingStays.length + pendingTours.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on Menzil.`}
           </p>
         </div>
 
@@ -140,7 +141,11 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
             </span>
           </div>
           <div className="pro-kpi-foot">
-            {awaitingContracts.length} {fr ? 'en attente de signature' : 'awaiting signature'}
+            {declinedContracts.length > 0
+              ? fr
+                ? `${awaitingContracts.length} en attente · ${declinedContracts.length} refusé(s)`
+                : `${awaitingContracts.length} pending · ${declinedContracts.length} declined`
+              : `${awaitingContracts.length} ${fr ? 'en attente de signature' : 'awaiting signature'}`}
           </div>
         </button>
 

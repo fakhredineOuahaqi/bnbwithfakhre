@@ -24,6 +24,12 @@ import {
   sanitizeText,
   UUID_REGEX,
 } from '../_security.js';
+import { normalizeStoredHouseRules } from '../_houseRules.js';
+
+function isoOrNull(val: unknown): string | null {
+  if (!val) return null;
+  return val instanceof Date ? val.toISOString() : String(val);
+}
 
 function mapReservation(r: Record<string, unknown>) {
   return {
@@ -147,9 +153,10 @@ function mapExperienceBooking(r: Record<string, unknown>) {
 function mapClientContract(c: Record<string, unknown>) {
   return {
     id: String(c.id),
-    userId: String(c.user_id),
+    userId: c.user_id ? String(c.user_id) : null,
     userEmail: String(c.user_email ?? ''),
     userName: String(c.user_name ?? ''),
+    userPhone: String(c.user_phone ?? ''),
     propertyId: String(c.property_id ?? ''),
     propertyName: String(c.property_name ?? ''),
     contractType: String(c.contract_type ?? 'villa_rental'),
@@ -159,6 +166,15 @@ function mapClientContract(c: Record<string, unknown>) {
     rentMad: Number(c.rent_mad ?? 0),
     depositMad: Number(c.deposit_mad ?? 0),
     termsText: String(c.terms_text ?? ''),
+    houseRules: normalizeStoredHouseRules(c.house_rules),
+    customHouseRules: String(c.custom_house_rules ?? ''),
+    houseRulesAccepted: Boolean(c.house_rules_accepted),
+    houseRulesAcceptedAt: isoOrNull(c.house_rules_accepted_at),
+    houseRulesDeclinedAt: isoOrNull(c.house_rules_declined_at),
+    declineReason: String(c.decline_reason ?? ''),
+    privacyConsentAccepted: Boolean(c.privacy_consent_accepted),
+    privacyConsentAt: isoOrNull(c.privacy_consent_at),
+    shareToken: c.share_token ? String(c.share_token) : null,
     documentDataUrl: c.document_data_url ? String(c.document_data_url) : undefined,
     documentName: c.document_name ? String(c.document_name) : undefined,
     hasDocument: Boolean(c.document_data_url),
@@ -171,7 +187,7 @@ function mapClientContract(c: Record<string, unknown>) {
     signatureDataUrl: c.signature_data_url ? String(c.signature_data_url) : undefined,
     hasSignature: Boolean(c.signature_data_url),
     sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
-    signedAt: c.signed_at ? (c.signed_at instanceof Date ? c.signed_at.toISOString() : String(c.signed_at)) : null,
+    signedAt: isoOrNull(c.signed_at),
   };
 }
 
@@ -398,11 +414,90 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 201, { reservation: mapReservation(inserted[0]) });
       }
 
+      if (kind === 'decline_contract') {
+        const contractId = String(body.id ?? '').trim();
+        const reason = sanitizeText(body.reason, 600);
+        if (!UUID_REGEX.test(contractId)) {
+          return sendJson(res, 400, { error: 'invalid_id' });
+        }
+
+        const updated = await sql`
+          UPDATE client_contracts
+          SET status = 'declined',
+              house_rules_accepted = FALSE,
+              house_rules_declined_at = NOW(),
+              decline_reason = ${reason},
+              updated_at = NOW()
+          WHERE id = ${contractId}
+            AND user_id = ${user.id}
+            AND status IN ('sent', 'viewed')
+          RETURNING *
+        `;
+        if (!updated[0]) {
+          return sendJson(res, 409, {
+            error: 'cannot_decline',
+            message: 'Contract not found or already closed.',
+          });
+        }
+
+        await sql`
+          INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+          VALUES (
+            ${user.id}, 'client', ${user.fullName}, 'contract',
+            ${`⚠️ House rules declined for "${String(updated[0].title)}".${reason ? ` Reason: ${reason}` : ''} Menzil cannot host this stay without house rules acceptance.`}
+          )
+        `;
+
+        await logAudit(
+          { id: user.id, email: user.email },
+          'client.contract_decline',
+          'client_contract',
+          contractId,
+          `Guest declined house rules for "${String(updated[0].title)}"`
+        );
+
+        return sendJson(res, 200, { contract: mapClientContract(updated[0]) });
+      }
+
       if (kind === 'sign_contract') {
         const contractId = String(body.id ?? '').trim();
         if (!UUID_REGEX.test(contractId)) {
           return sendJson(res, 400, { error: 'invalid_id' });
         }
+        const curRows = await sql`
+          SELECT * FROM client_contracts
+          WHERE id = ${contractId} AND user_id = ${user.id}
+          LIMIT 1
+        `;
+        const cur = curRows[0];
+        if (!cur) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+        if (cur.status !== 'sent' && cur.status !== 'viewed') {
+          return sendJson(res, 409, {
+            error: 'cannot_sign',
+            message: 'Contract is already signed, declined, or cancelled.',
+          });
+        }
+
+        const rules = normalizeStoredHouseRules(cur.house_rules);
+        const hasRules = rules.length > 0 || Boolean(String(cur.custom_house_rules ?? '').trim());
+        const houseRulesAccepted = body.houseRulesAccepted === true;
+        const privacyConsentAccepted = body.privacyConsentAccepted === true;
+
+        if (hasRules && !houseRulesAccepted) {
+          return sendJson(res, 400, {
+            error: 'house_rules_required',
+            message: 'You must accept all house rules before signing. Without acceptance, Menzil cannot host this stay.',
+          });
+        }
+        if (!privacyConsentAccepted) {
+          return sendJson(res, 400, {
+            error: 'privacy_consent_required',
+            message: 'Please acknowledge the CIN / Passport data protection notice.',
+          });
+        }
+
         const guestIdType = sanitizeText(body.guestIdType, 20) || 'cin';
         const guestIdNumber = sanitizeText(body.guestIdNumber, 60).toUpperCase();
         const guestIdDocName = sanitizeText(body.guestIdDocName, 180) || null;
@@ -428,10 +523,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        // Atomic conditional update ensuring guest owns contract and cannot re-sign cancelled/signed contract
+        // Atomic conditional update ensuring guest owns contract and cannot re-sign cancelled/declined/signed contract
         const updated = await sql`
           UPDATE client_contracts
           SET status = 'signed',
+              house_rules_accepted = ${houseRulesAccepted || !hasRules},
+              house_rules_accepted_at = NOW(),
+              privacy_consent_accepted = TRUE,
+              privacy_consent_at = NOW(),
               guest_id_type = ${guestIdType === 'passport' || guestIdType === 'rc' ? guestIdType : 'cin'},
               guest_id_number = ${guestIdNumber},
               guest_id_doc_data_url = COALESCE(NULLIF(${guestIdDocDataUrl}, ''), guest_id_doc_data_url),
@@ -455,7 +554,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
           VALUES (
             ${user.id}, 'client', ${user.fullName}, 'contract',
-            ${`Signed contract: "${String(updated[0].title)}" (ID: ${guestIdNumber}). Ready for check-in!`}
+            ${`✅ Signed contract: "${String(updated[0].title)}" — House rules accepted & protected ID verified. Ready for check-in!`}
           )
         `;
 
@@ -464,7 +563,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'client.contract_sign',
           'client_contract',
           contractId,
-          `Guest signed contract "${String(updated[0].title)}"`
+          `Guest signed contract "${String(updated[0].title)}" (${rules.length} rules accepted)`
         );
 
         return sendJson(res, 200, { contract: mapClientContract(updated[0]) });
