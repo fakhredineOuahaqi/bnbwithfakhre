@@ -401,6 +401,44 @@ export async function ensureSchema(): Promise<void> {
         )
       `;
 
+      // Personal Stays metadata on properties (safe idempotent migrations)
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS nightly_rate_mad INT NOT NULL DEFAULT 0`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS max_guests INT NOT NULL DEFAULT 4`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS summary_fr TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS summary_en TEXT NOT NULL DEFAULT ''`;
+
+      // Host-to-Client direct Contracts table (host sends, guest downloads/reads/uploads CIN & e-signs!)
+      await sql`
+        CREATE TABLE IF NOT EXISTS client_contracts (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          owner_id UUID REFERENCES users(id) ON DELETE SET NULL,
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          user_email TEXT NOT NULL,
+          user_name TEXT NOT NULL,
+          property_id TEXT NOT NULL DEFAULT '',
+          property_name TEXT NOT NULL DEFAULT '',
+          contract_type TEXT NOT NULL DEFAULT 'villa_rental',
+          title TEXT NOT NULL,
+          start_date TEXT NOT NULL DEFAULT '',
+          end_date TEXT NOT NULL DEFAULT '',
+          rent_mad INT NOT NULL DEFAULT 0,
+          deposit_mad INT NOT NULL DEFAULT 0,
+          terms_text TEXT NOT NULL DEFAULT '',
+          document_data_url TEXT,
+          document_name TEXT,
+          status TEXT NOT NULL DEFAULT 'sent',
+          guest_id_type TEXT,
+          guest_id_number TEXT,
+          guest_id_doc_data_url TEXT,
+          guest_id_doc_name TEXT,
+          signature_data_url TEXT,
+          sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          signed_at TIMESTAMPTZ,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
       // Indexes
       await sql`CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email))`;
@@ -409,6 +447,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_client_tkt_user ON client_tickets(user_id, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_client_msg_user ON client_messages(user_id, created_at ASC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_properties_owner ON properties(owner_id, created_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_properties_public ON properties(is_public, status)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_tenants_owner ON tenants(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_leases_owner ON leases(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_payments_owner_month ON rent_payments(owner_id, month)`;
@@ -419,6 +458,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_experiences_active ON experiences(is_active, is_featured)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_restaurants_active ON restaurants(is_active, is_featured)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_exp_bookings_user ON experience_bookings(user_id, created_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_client_contracts_user ON client_contracts(user_id, sent_at DESC)`;
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;

@@ -112,6 +112,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     baseRentMad: 10000,
     syndicMad: 500,
     depositMad: 20000,
+    nightlyRateMad: 1450,
+    maxGuests: 4,
+    isPublic: true,
     amenitiesText: 'Parking, Ascenseur, Climatisation, Fibre optique',
     notes: '',
   });
@@ -122,8 +125,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       name: '',
       type: 'apartment',
       status: 'vacant',
-      city: 'Casablanca',
-      neighborhood: '',
+      city: 'Marrakech',
+      neighborhood: 'Guéliz',
       address: '',
       surfaceSqm: 95,
       rooms: 3,
@@ -131,6 +134,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       baseRentMad: 11000,
       syndicMad: 550,
       depositMad: 22000,
+      nightlyRateMad: 1450,
+      maxGuests: 4,
+      isPublic: true,
       amenitiesText: 'Parking, Ascenseur, Climatisation, Fibre optique',
       notes: '',
     });
@@ -152,6 +158,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       baseRentMad: prop.baseRentMad,
       syndicMad: prop.syndicMad,
       depositMad: prop.depositMad,
+      nightlyRateMad: prop.nightlyRateMad ?? 0,
+      maxGuests: prop.maxGuests ?? 4,
+      isPublic: prop.isPublic !== false,
       amenitiesText: prop.amenities.join(', '),
       notes: prop.notes,
     });
@@ -165,7 +174,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       name: form.name.trim(),
       type: form.type,
       status: form.status,
-      city: form.city.trim() || 'Casablanca',
+      city: form.city.trim() || 'Marrakech',
       neighborhood: form.neighborhood.trim() || form.city.trim(),
       address: form.address.trim() || `${form.neighborhood}, ${form.city}`,
       surfaceSqm: Number(form.surfaceSqm) || 50,
@@ -174,6 +183,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       baseRentMad: Number(form.baseRentMad) || 0,
       syndicMad: Number(form.syndicMad) || 0,
       depositMad: Number(form.depositMad) || 0,
+      nightlyRateMad: Number(form.nightlyRateMad) || 0,
+      maxGuests: Number(form.maxGuests) || 4,
+      isPublic: form.isPublic,
       amenities: form.amenitiesText
         .split(',')
         .map((s) => s.trim())
@@ -803,6 +815,48 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         setForm({ ...form, surfaceSqm: Number(e.target.value) })
                       }
                     />
+                  </div>
+
+                  <div className="form-field">
+                    <label>{lang === 'fr' ? 'Tarif / nuit (MAD)' : 'Nightly Rate (MAD)'}</label>
+                    <input
+                      type="number"
+                      className="input"
+                      min={0}
+                      value={form.nightlyRateMad}
+                      onChange={(e) =>
+                        setForm({ ...form, nightlyRateMad: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label>{lang === 'fr' ? 'Capacité (invités)' : 'Max Guests'}</label>
+                    <input
+                      type="number"
+                      className="input"
+                      min={1}
+                      max={50}
+                      value={form.maxGuests}
+                      onChange={(e) =>
+                        setForm({ ...form, maxGuests: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+
+                  <div className="form-field full">
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 700 }}>
+                      <input
+                        type="checkbox"
+                        checked={form.isPublic}
+                        onChange={(e) => setForm({ ...form, isPublic: e.target.checked })}
+                      />
+                      <span>
+                        {lang === 'fr'
+                          ? 'Afficher ce logement sur le site public (réservable en ligne)'
+                          : 'Publish this stay on the public website (open for reservations)'}
+                      </span>
+                    </label>
                   </div>
 
                   <div className="form-field full">

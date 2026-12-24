@@ -146,9 +146,43 @@ export interface ExperienceBooking {
   createdAt: string;
 }
 
+export interface ClientContract {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  propertyId: string;
+  propertyName: string;
+  contractType: 'short_stay' | 'villa_rental' | 'long_term' | 'commercial' | 'custom';
+  title: string;
+  startDate: string;
+  endDate: string;
+  rentMad: number;
+  depositMad: number;
+  termsText: string;
+  documentDataUrl?: string;
+  documentName?: string;
+  hasDocument?: boolean;
+  status: 'sent' | 'viewed' | 'signed' | 'cancelled';
+  guestIdType?: string;
+  guestIdNumber?: string;
+  guestIdDocDataUrl?: string;
+  guestIdDocName?: string;
+  hasGuestIdDoc?: boolean;
+  signatureDataUrl?: string;
+  hasSignature?: boolean;
+  sentAt: string;
+  signedAt?: string | null;
+}
+
 export type NavTab =
   | 'overview'
   | 'properties'
+  | 'reservations'
+  | 'experiences'
+  | 'dining'
+  | 'contracts'
+  | 'clients'
   | 'tenants'
   | 'financials'
   | 'maintenance'
@@ -179,6 +213,11 @@ export interface Property {
   baseRentMad: number; // Loyer hors charges
   syndicMad: number; // Charges de syndic
   depositMad: number; // Caution
+  nightlyRateMad?: number; // Short-stay rate per night
+  maxGuests?: number;
+  isPublic?: boolean; // Visible on public website for reservations
+  summaryFr?: string;
+  summaryEn?: string;
   amenities: string[];
   notes: string;
   imageUrl?: string;

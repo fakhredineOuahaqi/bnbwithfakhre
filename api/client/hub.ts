@@ -17,6 +17,7 @@ import {
 import { ensureMarrakechCatalog } from '../_seedMarrakech.js';
 import {
   getClientIp,
+  isValidDocumentDataUrl,
   isValidIsoDate,
   SAFE_ID_REGEX,
   safeInt,
@@ -143,6 +144,59 @@ function mapExperienceBooking(r: Record<string, unknown>) {
   };
 }
 
+function mapClientContract(c: Record<string, unknown>) {
+  return {
+    id: String(c.id),
+    userId: String(c.user_id),
+    userEmail: String(c.user_email ?? ''),
+    userName: String(c.user_name ?? ''),
+    propertyId: String(c.property_id ?? ''),
+    propertyName: String(c.property_name ?? ''),
+    contractType: String(c.contract_type ?? 'villa_rental'),
+    title: String(c.title ?? ''),
+    startDate: String(c.start_date ?? ''),
+    endDate: String(c.end_date ?? ''),
+    rentMad: Number(c.rent_mad ?? 0),
+    depositMad: Number(c.deposit_mad ?? 0),
+    termsText: String(c.terms_text ?? ''),
+    documentDataUrl: c.document_data_url ? String(c.document_data_url) : undefined,
+    documentName: c.document_name ? String(c.document_name) : undefined,
+    hasDocument: Boolean(c.document_data_url),
+    status: String(c.status ?? 'sent'),
+    guestIdType: c.guest_id_type ? String(c.guest_id_type) : undefined,
+    guestIdNumber: c.guest_id_number ? String(c.guest_id_number) : undefined,
+    guestIdDocDataUrl: c.guest_id_doc_data_url ? String(c.guest_id_doc_data_url) : undefined,
+    guestIdDocName: c.guest_id_doc_name ? String(c.guest_id_doc_name) : undefined,
+    hasGuestIdDoc: Boolean(c.guest_id_doc_data_url),
+    signatureDataUrl: c.signature_data_url ? String(c.signature_data_url) : undefined,
+    hasSignature: Boolean(c.signature_data_url),
+    sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
+    signedAt: c.signed_at ? (c.signed_at instanceof Date ? c.signed_at.toISOString() : String(c.signed_at)) : null,
+  };
+}
+
+function mapPublicStay(p: Record<string, unknown>) {
+  return {
+    id: String(p.id),
+    name: String(p.name),
+    type: String(p.type),
+    city: String(p.city),
+    neighborhood: String(p.neighborhood ?? ''),
+    surfaceSqm: Number(p.surface_sqm ?? 0),
+    rooms: Number(p.rooms ?? 1),
+    baseRentMad: Number(p.base_rent_mad ?? 0),
+    syndicMad: Number(p.syndic_mad ?? 0),
+    depositMad: Number(p.deposit_mad ?? 0),
+    nightlyRateMad: Number(p.nightly_rate_mad ?? 0),
+    maxGuests: Number(p.max_guests ?? 4),
+    summaryFr: String(p.summary_fr ?? ''),
+    summaryEn: String(p.summary_en ?? ''),
+    available: p.status === 'vacant',
+    amenities: Array.isArray(p.amenities) ? p.amenities.map(String) : [],
+    imageUrl: String(p.image_url ?? ''),
+  };
+}
+
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     await ensureSchema();
@@ -150,13 +204,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const url = new URL(req.url || '/', getRequestOrigin(req));
     const scope = url.searchParams.get('scope');
 
-    // Public read-only Marrakech discover feed for Landing Page (zero PII, VIP pins masked)
+    // Public read-only Marrakech discover feed for Landing Page (stays, tours, restaurants — zero PII)
     if (req.method === 'GET' && scope === 'discover') {
       const ip = getClientIp(req);
       if (!(await enforceRateLimit(req, res, 'discover:get:ip', ip, 60, 300))) return;
       await ensureMarrakechCatalog(sql);
 
-      const [expRows, restRows] = await Promise.all([
+      const [expRows, restRows, stayRows] = await Promise.all([
         sql`
           SELECT * FROM experiences
           WHERE is_active = TRUE
@@ -169,9 +223,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           ORDER BY is_featured DESC, name ASC
           LIMIT 30
         `,
+        sql`
+          SELECT id, name, type, status, city, neighborhood, surface_sqm, rooms,
+                 base_rent_mad, syndic_mad, deposit_mad, nightly_rate_mad, max_guests,
+                 summary_fr, summary_en, amenities, image_url
+          FROM properties
+          WHERE is_public = TRUE
+          ORDER BY (status = 'vacant') DESC, created_at DESC
+          LIMIT 24
+        `,
       ]);
 
       return sendJson(res, 200, {
+        stays: stayRows.map(mapPublicStay),
         experiences: expRows.map(mapExperience),
         restaurants: restRows.map((r) => mapRestaurant(r, false)),
       });
@@ -188,87 +252,92 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     if (req.method === 'GET') {
       await ensureMarrakechCatalog(sql);
-      const [resRows, tktRows, msgRows, propRows, hostRows, expRows, restRows, expBookRows] =
-        await Promise.all([
-          sql`
-            SELECT * FROM client_reservations
-            WHERE user_id = ${user.id}
-            ORDER BY created_at DESC
-            LIMIT 100
-          `,
-          sql`
-            SELECT * FROM client_tickets
-            WHERE user_id = ${user.id}
-            ORDER BY created_at DESC
-            LIMIT 100
-          `,
-          sql`
-            SELECT * FROM client_messages
-            WHERE user_id = ${user.id}
-            ORDER BY created_at ASC
-            LIMIT 200
-          `,
-          sql`
-            SELECT id, name, type, status, city, neighborhood, surface_sqm, rooms,
-                   base_rent_mad, syndic_mad, deposit_mad, amenities, image_url
-            FROM properties
-            ORDER BY (status = 'vacant') DESC, created_at DESC
-            LIMIT 50
-          `,
-          sql`
-            SELECT name, company, city, address, phone, email
-            FROM landlord_settings
-            ORDER BY updated_at DESC
-            LIMIT 1
-          `,
-          sql`
-            SELECT * FROM experiences
-            WHERE is_active = TRUE
-            ORDER BY is_featured DESC, rating DESC, review_count DESC
-            LIMIT 40
-          `,
-          sql`
-            SELECT * FROM restaurants
-            WHERE is_active = TRUE
-            ORDER BY is_featured DESC, name ASC
-            LIMIT 40
-          `,
-          sql`
-            SELECT * FROM experience_bookings
-            WHERE user_id = ${user.id}
-            ORDER BY created_at DESC
-            LIMIT 100
-          `,
-        ]);
+      const [
+        resRows,
+        tktRows,
+        msgRows,
+        propRows,
+        hostRows,
+        expRows,
+        restRows,
+        expBookRows,
+        contractRows,
+      ] = await Promise.all([
+        sql`
+          SELECT * FROM client_reservations
+          WHERE user_id = ${user.id}
+          ORDER BY created_at DESC
+          LIMIT 100
+        `,
+        sql`
+          SELECT * FROM client_tickets
+          WHERE user_id = ${user.id}
+          ORDER BY created_at DESC
+          LIMIT 100
+        `,
+        sql`
+          SELECT * FROM client_messages
+          WHERE user_id = ${user.id}
+          ORDER BY created_at ASC
+          LIMIT 200
+        `,
+        sql`
+          SELECT id, name, type, status, city, neighborhood, surface_sqm, rooms,
+                 base_rent_mad, syndic_mad, deposit_mad, nightly_rate_mad, max_guests,
+                 summary_fr, summary_en, amenities, image_url
+          FROM properties
+          WHERE is_public = TRUE
+          ORDER BY (status = 'vacant') DESC, created_at DESC
+          LIMIT 50
+        `,
+        sql`
+          SELECT name, company, city, address, phone, email
+          FROM landlord_settings
+          ORDER BY updated_at DESC
+          LIMIT 1
+        `,
+        sql`
+          SELECT * FROM experiences
+          WHERE is_active = TRUE
+          ORDER BY is_featured DESC, rating DESC, review_count DESC
+          LIMIT 40
+        `,
+        sql`
+          SELECT * FROM restaurants
+          WHERE is_active = TRUE
+          ORDER BY is_featured DESC, name ASC
+          LIMIT 40
+        `,
+        sql`
+          SELECT * FROM experience_bookings
+          WHERE user_id = ${user.id}
+          ORDER BY created_at DESC
+          LIMIT 100
+        `,
+        sql`
+          SELECT * FROM client_contracts
+          WHERE user_id = ${user.id}
+          ORDER BY sent_at DESC
+          LIMIT 50
+        `,
+      ]);
 
       const hasActiveReservation =
         resRows.some((r) => r.status === 'confirmed' || r.status === 'pending') ||
         expBookRows.some((b) => b.status === 'confirmed' || b.status === 'pending') ||
+        contractRows.some((c) => c.status === 'signed' || c.status === 'sent' || c.status === 'viewed') ||
         user.role === 'admin';
 
       return sendJson(res, 200, {
         reservations: resRows.map(mapReservation),
         tickets: tktRows.map(mapTicket),
         messages: msgRows.map(mapMessage),
+        contracts: contractRows.map(mapClientContract),
         hasActiveReservation,
         experiences: expRows.map(mapExperience),
         restaurants: restRows.map((r) => mapRestaurant(r, hasActiveReservation)),
         experienceBookings: expBookRows.map(mapExperienceBooking),
-        listings: propRows.map((p) => ({
-          id: String(p.id),
-          name: String(p.name),
-          type: String(p.type),
-          city: String(p.city),
-          neighborhood: String(p.neighborhood ?? ''),
-          surfaceSqm: Number(p.surface_sqm ?? 0),
-          rooms: Number(p.rooms ?? 1),
-          baseRentMad: Number(p.base_rent_mad ?? 0),
-          syndicMad: Number(p.syndic_mad ?? 0),
-          depositMad: Number(p.deposit_mad ?? 0),
-          available: p.status === 'vacant',
-          amenities: Array.isArray(p.amenities) ? p.amenities.map(String) : [],
-          imageUrl: String(p.image_url ?? ''),
-        })),
+        listings: propRows.map(mapPublicStay),
         host: hostRows[0]
           ? {
               name: String(hostRows[0].name),
@@ -284,7 +353,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     if (req.method === 'POST') {
       if (!(await enforceRateLimit(req, res, 'client:hub:post', user.id, 30, 300))) return;
-      const body = await readJsonBody<Record<string, unknown>>(req, 64 * 1024);
+      const body = await readJsonBody<Record<string, unknown>>(req, 7 * 1024 * 1024);
       const kind = String(body.kind ?? '');
 
       if (kind === 'reservation') {
@@ -329,6 +398,78 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 201, { reservation: mapReservation(inserted[0]) });
       }
 
+      if (kind === 'sign_contract') {
+        const contractId = String(body.id ?? '').trim();
+        if (!UUID_REGEX.test(contractId)) {
+          return sendJson(res, 400, { error: 'invalid_id' });
+        }
+        const guestIdType = sanitizeText(body.guestIdType, 20) || 'cin';
+        const guestIdNumber = sanitizeText(body.guestIdNumber, 60).toUpperCase();
+        const guestIdDocName = sanitizeText(body.guestIdDocName, 180) || null;
+        const guestIdDocDataUrl = typeof body.guestIdDocDataUrl === 'string' ? body.guestIdDocDataUrl.trim() : '';
+        const signatureDataUrl = typeof body.signatureDataUrl === 'string' ? body.signatureDataUrl.trim() : '';
+
+        if (!signatureDataUrl || !isValidDocumentDataUrl(signatureDataUrl, 512 * 1024, true)) {
+          return sendJson(res, 400, {
+            error: 'invalid_signature',
+            message: 'Valid drawn signature (PNG/JPG/WEBP) is required.',
+          });
+        }
+        if (guestIdDocDataUrl && !isValidDocumentDataUrl(guestIdDocDataUrl, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document',
+            message: 'ID document must be PNG, JPG, WEBP, or PDF up to 4 MB.',
+          });
+        }
+        if (guestIdNumber.length < 3) {
+          return sendJson(res, 400, {
+            error: 'invalid_id_number',
+            message: 'Please enter your CIN or Passport number.',
+          });
+        }
+
+        // Atomic conditional update ensuring guest owns contract and cannot re-sign cancelled/signed contract
+        const updated = await sql`
+          UPDATE client_contracts
+          SET status = 'signed',
+              guest_id_type = ${guestIdType === 'passport' || guestIdType === 'rc' ? guestIdType : 'cin'},
+              guest_id_number = ${guestIdNumber},
+              guest_id_doc_data_url = COALESCE(NULLIF(${guestIdDocDataUrl}, ''), guest_id_doc_data_url),
+              guest_id_doc_name = COALESCE(${guestIdDocName}, guest_id_doc_name),
+              signature_data_url = ${signatureDataUrl},
+              signed_at = NOW(),
+              updated_at = NOW()
+          WHERE id = ${contractId}
+            AND user_id = ${user.id}
+            AND status IN ('sent', 'viewed')
+          RETURNING *
+        `;
+        if (!updated[0]) {
+          return sendJson(res, 409, {
+            error: 'cannot_sign',
+            message: 'Contract not found, cancelled, or already signed.',
+          });
+        }
+
+        await sql`
+          INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+          VALUES (
+            ${user.id}, 'client', ${user.fullName}, 'contract',
+            ${`Signed contract: "${String(updated[0].title)}" (ID: ${guestIdNumber}). Ready for check-in!`}
+          )
+        `;
+
+        await logAudit(
+          { id: user.id, email: user.email },
+          'client.contract_sign',
+          'client_contract',
+          contractId,
+          `Guest signed contract "${String(updated[0].title)}"`
+        );
+
+        return sendJson(res, 200, { contract: mapClientContract(updated[0]) });
+      }
+
       if (kind === 'experience_booking') {
         const experienceId = sanitizeText(body.experienceId, 120);
         const bookingDate = sanitizeText(body.bookingDate, 20);
@@ -355,7 +496,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
         const maxGuests = Math.max(1, Number(exp.max_guests ?? 12));
         const guests = safeInt(body.guests, 2, 1, maxGuests);
-        // Compute price strictly server-side — never trust client totalMad!
         const unitPriceMad = Math.max(0, Number(exp.price_mad ?? 0));
         const totalMad = unitPriceMad * guests;
 
@@ -450,11 +590,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const body = await readJsonBody<Record<string, unknown>>(req, 32 * 1024);
       const kind = String(body.kind ?? '');
 
+      if (kind === 'mark_contract_viewed') {
+        const id = String(body.id ?? '').trim();
+        if (!UUID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
+        await sql`
+          UPDATE client_contracts
+          SET status = 'viewed', updated_at = NOW()
+          WHERE id = ${id} AND user_id = ${user.id} AND status = 'sent'
+        `;
+        return sendJson(res, 200, { ok: true });
+      }
+
       if (kind === 'cancel_reservation') {
         const id = String(body.id ?? '').trim();
-        if (!UUID_REGEX.test(id)) {
-          return sendJson(res, 400, { error: 'invalid_id' });
-        }
+        if (!UUID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
         const updated = await sql`
           UPDATE client_reservations
           SET status = 'cancelled'
@@ -467,9 +616,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
       if (kind === 'cancel_experience_booking') {
         const id = String(body.id ?? '').trim();
-        if (!UUID_REGEX.test(id)) {
-          return sendJson(res, 400, { error: 'invalid_id' });
-        }
+        if (!UUID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
         const updated = await sql`
           UPDATE experience_bookings
           SET status = 'cancelled'
@@ -483,9 +630,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (kind === 'rate_ticket') {
         const id = String(body.id ?? '').trim();
         const rating = safeInt(body.rating, 5, 1, 5);
-        if (!UUID_REGEX.test(id)) {
-          return sendJson(res, 400, { error: 'invalid_id' });
-        }
+        if (!UUID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
         const updated = await sql`
           UPDATE client_tickets
           SET rating = ${rating}

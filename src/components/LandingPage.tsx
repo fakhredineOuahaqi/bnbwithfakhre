@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BedDouble,
+  Building2,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -10,7 +12,9 @@ import {
   FileCheck2,
   Flame,
   Globe,
+  Home,
   MapPin,
+  Maximize2,
   MessageCircle,
   Mountain,
   Music,
@@ -38,6 +42,11 @@ import {
   FALLBACK_EXPERIENCES,
   FALLBACK_RESTAURANTS,
 } from '../data/marrakechSeed';
+import {
+  PUBLIC_HOST,
+  PUBLIC_LISTINGS,
+  type PublicListing,
+} from '../data/publicListings';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 
 // 5 curated hero gallery photos auto-switching every 5s
@@ -55,25 +64,25 @@ const GALLERY_PHOTOS = [
     titleFr: 'Villa Les Palmiers · Piscine Chauffée',
     titleEn: 'Villa Les Palmiers · Heated Pool',
     loc: 'Hivernage, Marrakech',
-    rent: '26 000 MAD / mois',
+    price: '3 200 MAD / nuit',
   },
   {
     id: 2,
     fileLabel: 'photo 2',
     src: photo1,
-    titleFr: 'Villa Contemporaine avec Jardin',
-    titleEn: 'Contemporary Garden Pool Villa',
+    titleFr: 'Villa Contemporaine Palmeraie',
+    titleEn: 'Contemporary Palmeraie Villa',
     loc: 'Palmeraie, Marrakech',
-    rent: '32 000 MAD / mois',
+    price: '4 100 MAD / nuit',
   },
   {
     id: 3,
     fileLabel: 'photo 3',
     src: photo3,
     titleFr: 'Appartement Guéliz Prestige',
-    titleEn: 'Guéliz Signature Residence',
+    titleEn: 'Guéliz Signature Apartment',
     loc: 'Guéliz, Marrakech',
-    rent: '14 500 MAD / mois',
+    price: '1 450 MAD / nuit',
   },
   {
     id: 4,
@@ -82,16 +91,16 @@ const GALLERY_PHOTOS = [
     titleFr: 'Loft Moderne & Terrasse Ensoleillée',
     titleEn: 'Modern Sunlit Terrace Loft',
     loc: 'Médina, Marrakech',
-    rent: '11 800 MAD / mois',
+    price: '1 050 MAD / nuit',
   },
   {
     id: 5,
     fileLabel: 'photo 5',
     src: photo5,
-    titleFr: 'Bureau Privé Avenue Mohammed VI',
+    titleFr: 'Suite Executive Avenue Mohammed VI',
     titleEn: 'Executive Suite · Mohammed VI',
     loc: 'Hivernage, Marrakech',
-    rent: '13 500 MAD / mois',
+    price: '1 850 MAD / nuit',
   },
 ];
 
@@ -105,6 +114,13 @@ interface LandingPageProps {
   authError?: string | null;
   onClearAuthError?: () => void;
 }
+
+const STAY_FILTERS: { id: 'all' | 'villa' | 'apartment' | 'studio'; fr: string; en: string; icon: React.ReactNode }[] = [
+  { id: 'all', fr: 'Tous les biens', en: 'All Stays', icon: <Home size={14} /> },
+  { id: 'villa', fr: 'Villas', en: 'Villas', icon: <Sparkles size={14} /> },
+  { id: 'apartment', fr: 'Appartements', en: 'Apartments', icon: <Building2 size={14} /> },
+  { id: 'studio', fr: 'Lofts & Studios', en: 'Lofts & Studios', icon: <BedDouble size={14} /> },
+];
 
 const CATEGORY_META: {
   id: 'all' | ExperienceCategory;
@@ -135,13 +151,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
   const [authModalOpen, setAuthModalOpen] = useState(Boolean(authError));
 
-  // Live PostgreSQL Marrakech discover catalog (zero auth required, graceful instant fallback)
+  // Live PostgreSQL data (personal stays, tours & events, restaurants — zero PII)
+  const [stays, setStays] = useState<PublicListing[]>(PUBLIC_LISTINGS);
   const [experiences, setExperiences] = useState<MarrakechExperience[]>(FALLBACK_EXPERIENCES);
   const [restaurants, setRestaurants] = useState<MarrakechRestaurant[]>(FALLBACK_RESTAURANTS);
+
+  const [stayFilter, setStayFilter] = useState<'all' | 'villa' | 'apartment' | 'studio'>('all');
+  const [selectedStay, setSelectedStay] = useState<PublicListing | null>(null);
   const [expCategory, setExpCategory] = useState<'all' | ExperienceCategory>('all');
   const [selectedExp, setSelectedExp] = useState<MarrakechExperience | null>(null);
-  const [lifecycleStep, setLifecycleStep] = useState<0 | 1 | 2 | 3>(0);
-  const [docPreview, setDocPreview] = useState<'lease' | 'receipt'>('lease');
+  const [journeyStep, setJourneyStep] = useState<0 | 1 | 2 | 3>(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,6 +168,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       .then(async (res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data) return;
+        if (Array.isArray(data.stays) && data.stays.length > 0) {
+          setStays(
+            data.stays.map((item: PublicListing, idx: number) => ({
+              ...item,
+              imageUrl:
+                resolvePropertyImage(item.imageUrl) ||
+                PUBLIC_LISTINGS[idx % PUBLIC_LISTINGS.length].imageUrl,
+            }))
+          );
+        }
         if (Array.isArray(data.experiences) && data.experiences.length > 0) {
           setExperiences(
             data.experiences.map((item: MarrakechExperience, idx: number) => ({
@@ -178,7 +207,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     };
   }, []);
 
-  // Scroll-reveal observer for smooth entrance animations
+  // Scroll-reveal observer
   useEffect(() => {
     const els = document.querySelectorAll<HTMLElement>('.mk-reveal');
     if (typeof IntersectionObserver === 'undefined') {
@@ -194,7 +223,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           }
         });
       },
-      { threshold: 0.14 }
+      { threshold: 0.12 }
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
@@ -210,6 +239,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, [paused]);
 
   const currentPhoto = GALLERY_PHOTOS[slideIdx];
+  const filteredStays = useMemo(
+    () => (stayFilter === 'all' ? stays : stays.filter((s) => s.type === stayFilter)),
+    [stays, stayFilter]
+  );
   const filteredExperiences = useMemo(
     () =>
       expCategory === 'all'
@@ -230,102 +263,76 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const marqueeItems = fr
     ? [
+        'Mes Villas & Appartements à Marrakech',
+        'Réservation Directe Sans Frais Plateforme',
         'Agafay Sunset & Dîner Berbère',
-        'Montgolfière Palmeraie',
-        'Visite Privée Médina & Souks',
-        'Vallée de l’Ourika · Haut Atlas',
+        'Montgolfière Palmeraie à l’Aube',
         'Soirées Rooftop Hivernage',
         'Localisations Restaurants Partagées',
-        'Contrats & Signature Mobile CIN',
-        'Quittances de Loyer Automatiques',
+        'Contrat Envoyé Directement Dans Votre Espace',
+        'Conciergerie WhatsApp 7j/7',
       ]
     : [
+        'Private Villas & Apartments in Marrakech',
+        'Direct Booking With Your Host Fakhredine',
         'Agafay Desert Sunset Dinner',
-        'Palmeraie Hot Air Balloons',
-        'Private Medina & Souks Tours',
-        'Ourika Valley · High Atlas',
+        'Palmeraie Sunrise Hot Air Balloons',
         'Hivernage Rooftop DJ Events',
-        'Curated Dining Map Pins',
-        'Digital Leases & CIN e-Signature',
-        'Automated Moroccan Rent Receipts',
+        'Secret Dining Pins Unlocked On Booking',
+        'Contracts Sent Straight To Your Portal',
+        'Personal WhatsApp Concierge 7/7',
       ];
 
-  const lifecycleSteps = [
+  const journeySteps = [
     {
       num: '01',
-      title: fr ? 'Réservation & Bail Digital' : 'Instant Booking & Digital Lease',
+      title: fr ? 'Choisissez votre villa, appartement ou tour' : 'Pick your villa, apartment or tour',
       desc: fr
-        ? 'Centralisez chaque séjour, location longue durée ou visite avec loyer hors charges, charges de syndic et caution dans PostgreSQL.'
-        : 'Manage short stays, long-term rentals, viewings, base rent, syndic fees, and deposits inside one PostgreSQL workspace.',
+        ? 'Parcourez mes biens disponibles à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et envoyez votre demande de séjour ou de visite.'
+        : 'Browse my available stays in Marrakech (Hivernage, Palmeraie, Guéliz, Medina) and send a stay, viewing, or tour request in seconds.',
     },
     {
       num: '02',
-      title: fr ? 'Onboarding WhatsApp & Signature CIN' : 'WhatsApp Onboarding & e-Signature',
+      title: fr ? 'Je vous envoie votre contrat directement' : 'I send your contract straight to your portal',
       desc: fr
-        ? 'Envoyez un lien unique sécurisé. Le client dépose sa CIN/Passeport et signe son contrat sur son téléphone en 2 minutes.'
-        : 'Share a single-use encrypted mobile link. Guests upload CIN/Passport and sign their contract from their phone in 2 minutes.',
+        ? 'Une fois votre demande confirmée, je prépare et envoie votre contrat (PDF ou conditions détaillées) directement dans votre espace client.'
+        : 'Once confirmed, I prepare and send your personalized contract (attached PDF & stay terms) directly into your private account.',
     },
     {
       num: '03',
-      title: fr ? 'Pins Restaurants & Concierge Marrakech' : 'Restaurant Pins & Local Concierge',
+      title: fr ? 'Téléchargez, déposez votre CIN et signez' : 'Download, upload ID & e-sign from your phone',
       desc: fr
-        ? 'Partagez en 1 clic la localisation Google Maps de vos rooftops et tables secrètes dès que la réservation est confirmée.'
-        : 'Unlock secret rooftops and send exact Google Maps restaurant pins straight to your guest’s inbox or WhatsApp in 1 click.',
+        ? 'Consultez votre contrat à tout moment, ajoutez votre CIN ou passeport en toute sécurité et signez directement depuis votre mobile.'
+        : 'Review or print your contract anytime, securely upload your CIN/Passport, and sign directly inside your portal — no paperwork.',
     },
     {
       num: '04',
-      title: fr ? 'Tours, Events & Quittances Automatiques' : 'Tours, Events & Auto Receipts',
+      title: fr ? 'Vivez Marrakech comme un initié' : 'Experience Marrakech like an insider',
       desc: fr
-        ? 'Proposez Agafay, montgolfière, hammam et soirées façon GetYourGuide, tout en éditant vos quittances et dépenses automatiquement.'
-        : 'Sell Agafay trips, balloon rides, hammams, and rooftop events like GetYourGuide while generating official rent receipts automatically.',
-    },
-  ];
-
-  const plans = [
-    {
-      name: fr ? 'Propriétaire / Hôte' : 'Host / Owner',
-      price: '0 MAD',
-      period: fr ? '14 jours d’essai gratuit' : '14-day free trial',
-      desc: fr
-        ? 'Idéal pour lancer vos locations, vos quittances et partager vos adresses à Marrakech.'
-        : 'Perfect to organize Marrakech rentals, receipts, and curated dining pins.',
-      items: fr
-        ? ['Jusqu’à 3 biens actifs', 'Quittances de loyer illimitées', 'Carte restaurants à partager', 'Support WhatsApp direct']
-        : ['Up to 3 active units', 'Unlimited rent receipts', 'Shareable dining pin map', 'Direct WhatsApp concierge'],
-      featured: false,
-    },
-    {
-      name: fr ? 'Marrakech Pro' : 'Marrakech Pro',
-      price: '199 MAD',
-      period: fr ? '/ mois' : '/ month',
-      desc: fr
-        ? 'Tout-en-un pour bailleurs, conciergeries et hôtes multi-biens avec Tours & Events.'
-        : 'All-in-one OS for landlords, riads, and boutique hosts selling tours & events.',
-      items: fr
-        ? ['Biens, contrats & baux illimités', 'Onboarding CIN + e-signature mobile', 'Catalogue Tours & Events (type GetYourGuide)', 'Pins VIP débloqués après réservation', 'Multi-devises MAD / EUR / USD / GBP']
-        : ['Unlimited units & digital contracts', 'Mobile CIN + e-signature onboarding', 'GetYourGuide-style Tours & Events catalog', 'VIP restaurant pins unlocked on booking', 'MAD / EUR / USD / GBP live display'],
-      featured: true,
-    },
-    {
-      name: fr ? 'Agence & Conciergerie' : 'Agency & Concierge',
-      price: '490 MAD',
-      period: fr ? '/ mois' : '/ month',
-      desc: fr
-        ? 'Conçu pour les gestionnaires de villas, agences et organisateurs d’expériences.'
-        : 'Built for villa operators, agencies, and full-scale experience organizers.',
-      items: fr
-        ? ['Portefeuilles multi-propriétaires', 'Gestion réservations tours & événements', 'Maintenance auto-synchronisée au NOI', 'Accompagnement déploiement Marrakech']
-        : ['Multi-owner portfolios', 'Full tour & event booking management', 'Maintenance auto-synced to NOI', 'Dedicated Marrakech setup support'],
-      featured: false,
+        ? 'Vos réservations débloquent automatiquement mes adresses restaurants secrètes avec lien Google Maps exact et vos excursions préférées.'
+        : 'Your reservation unlocks my hidden restaurant map pins with exact Google Maps directions, plus priority access to curated tours & events.',
     },
   ];
 
   const expLeadPhoto =
     resolvePropertyImage(experiences[0]?.imageUrl) || FALLBACK_EXPERIENCES[0].imageUrl;
 
+  const formatStayPrice = (stay: PublicListing) => {
+    if (stay.nightlyRateMad && stay.nightlyRateMad > 0) {
+      return {
+        amount: `${stay.nightlyRateMad.toLocaleString()} MAD`,
+        unit: fr ? '/ nuit' : '/ night',
+      };
+    }
+    return {
+      amount: `${stay.baseRentMad.toLocaleString()} MAD`,
+      unit: fr ? '/ mois' : '/ month',
+    };
+  };
+
   return (
     <div className="landing-page">
-      {/* Floating Pill Navbar — 50% rounded pill sides with margin on all sides */}
+      {/* Floating Pill Navbar — High contrast, zero SaaS links */}
       <header className="pill-nav-shell">
         <nav className="pill-navbar" aria-label="Navigation principale">
           <button
@@ -337,8 +344,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </button>
 
           <div className="pill-nav-links">
-            <button type="button" onClick={() => scrollTo('hero')}>
-              {fr ? 'Séjours' : 'Stays'}
+            <button type="button" onClick={() => scrollTo('stays')}>
+              {fr ? 'Villas & Apparts' : 'Stays'}
             </button>
             <button type="button" onClick={() => scrollTo('experiences')}>
               {fr ? 'Tours & Events' : 'Tours & Events'}
@@ -346,11 +353,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button type="button" onClick={() => scrollTo('dining')}>
               {fr ? 'Restaurants' : 'Dining Map'}
             </button>
-            <button type="button" onClick={() => scrollTo('contracts')}>
-              {fr ? 'Contrats' : 'Contracts'}
+            <button type="button" onClick={() => scrollTo('journey')}>
+              {fr ? 'Votre Contrat' : 'How It Works'}
             </button>
-            <button type="button" onClick={() => scrollTo('pricing')}>
-              {fr ? 'Tarifs' : 'Pricing'}
+            <button type="button" onClick={() => scrollTo('auth-section')}>
+              {fr ? 'Réserver' : 'Reserve'}
             </button>
           </div>
 
@@ -382,39 +389,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => openAuthModal('register')}
             >
               <Sparkles size={14} />
-              <span>{fr ? 'Démarrer' : 'Get started'}</span>
+              <span>{fr ? 'Réserver' : 'Book now'}</span>
             </button>
           </div>
         </nav>
       </header>
 
-      {/* HERO SECTION — Marrakech Stays + Tours + Dining + Contracts with Floating Animated Chips */}
+      {/* HERO SECTION — Personal Marrakech Stays, Tours, Dining & Guest Portal */}
       <section id="hero" className="landing-hero mk-landing-hero">
         <div className="hero-inner">
           <div className="hero-copy">
             <span className="mk-hero-eyebrow">
               <MapPin size={13} />
               <span>
-                {fr ? 'Marrakech · Stays · Experiences · Dining · Contrats' : 'Marrakech · Stays · Experiences · Dining · Contracts'}
+                {fr ? 'Bnb With Fakhre · Marrakech' : 'Bnb With Fakhre · Marrakech'}
               </span>
             </span>
 
             <h1 className="mk-hero-title">
               {fr ? (
                 <>
-                  Séjours, <span className="mk-hero-highlight">Tours</span>, Restaurants &amp; Contrats à Marrakech
+                  Mes Villas, <span className="mk-hero-highlight">Tours</span> &amp; Adresses Secrètes à Marrakech
                 </>
               ) : (
                 <>
-                  Marrakech Stays, <span className="mk-hero-highlight">Tours</span>, Dining &amp; Contracts
+                  My Villas, <span className="mk-hero-highlight">Tours</span> &amp; Hidden Dining in Marrakech
                 </>
               )}
             </h1>
 
             <p className="hero-sub">
               {fr
-                ? 'La première plateforme tout-en-un pensée à Marrakech : réservez des villas, vendez vos excursions (Agafay, montgolfière, soirées), partagez vos adresses restaurants en 1 clic et signez chaque bail ou quittance en ligne.'
-                : 'The all-in-one Marrakech hospitality OS: book villas, sell curated tours & rooftop events like GetYourGuide, share secret restaurant pins with confirmed guests, and manage every contract effortlessly.'}
+                ? 'Réservez directement mes appartements et villas à Marrakech, vivez nos excursions privées (Agafay, montgolfière, soirées rooftop), recevez vos localisations restaurants et signez votre contrat en ligne — sans intermédiaire.'
+                : 'Book my personal apartments and villas directly in Marrakech, reserve curated tours & rooftop events, unlock exact restaurant map pins, and receive your contract straight in your private portal.'}
             </p>
 
             <div className="hero-cta-row">
@@ -422,9 +429,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 type="button"
                 id="hero-trial-btn"
                 className="btn-hero-primary"
-                onClick={() => openAuthModal('register')}
+                onClick={() => scrollTo('stays')}
               >
-                <span>{fr ? 'Créer un compte gratuit' : 'Start Free Account'}</span>
+                <span>{fr ? 'Voir mes appartements & villas' : 'Browse My Stays'}</span>
                 <ArrowRight size={17} />
               </button>
               <button
@@ -441,34 +448,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <ShieldCheck size={16} />
               <span>
                 {fr
-                  ? 'Base PostgreSQL sécurisée · MAD / EUR / USD / GBP · Signature CIN'
-                  : 'Secured PostgreSQL Backend · MAD / EUR / USD / GBP · e-Signed Leases'}
+                  ? 'Réservation directe avec Fakhredine · Contrats envoyés dans votre espace · Concierge WhatsApp'
+                  : 'Direct booking with Fakhredine · Personal contracts in your portal · WhatsApp concierge'}
               </span>
             </div>
 
             <div className="hero-stats-strip">
               <div>
+                <strong>{stays.length}</strong>
+                <span>{fr ? 'Villas & Apparts' : 'Private Stays'}</span>
+              </div>
+              <div>
                 <strong>{experiences.length}+</strong>
-                <span>{fr ? 'Tours & Events' : 'Curated Tours'}</span>
+                <span>{fr ? 'Tours & Events' : 'Tours & Events'}</span>
               </div>
               <div>
                 <strong>{restaurants.length}</strong>
-                <span>{fr ? 'Pins Restaurants' : 'Dining Map Pins'}</span>
-              </div>
-              <div>
-                <strong>2 min</strong>
-                <span>{fr ? 'Bail signé en ligne' : 'Digital Contract'}</span>
+                <span>{fr ? 'Pins Restaurants' : 'Dining Pins'}</span>
               </div>
             </div>
           </div>
 
-          {/* RIGHT SIDE — Auto-switching 5-photo gallery with orbiting animated cards */}
+          {/* RIGHT SIDE — Auto-switching 5-photo gallery with orbiting animated preview cards */}
           <div
             className="hero-gallery-col mk-gallery-stage"
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
           >
-            {/* Floating Experience Preview */}
             <button
               type="button"
               className="mk-float-card mk-float-exp"
@@ -476,7 +482,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             >
               <img src={expLeadPhoto} alt="Agafay Desert Sunset" />
               <div style={{ textAlign: 'left' }}>
-                <strong>{fr ? 'Agafay Sunset Dinner' : 'Agafay Sunset Dinner'}</strong>
+                <strong>Agafay Sunset Dinner</strong>
                 <small style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Star size={11} fill="#FF385C" color="#FF385C" />
                   4.9 · 650 MAD
@@ -484,7 +490,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </button>
 
-            {/* Floating Restaurant Pin Preview */}
             <button
               type="button"
               className="mk-float-card mk-float-pin"
@@ -494,23 +499,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <UtensilsCrossed size={16} />
               </span>
               <div style={{ textAlign: 'left' }}>
-                <strong>{fr ? 'Pin restaurant partagé' : 'Dining pin unlocked'}</strong>
+                <strong>{fr ? 'Pin restaurant envoyé' : 'Dining pin unlocked'}</strong>
                 <small>Dar Zellige · Google Maps</small>
               </div>
             </button>
 
-            {/* Floating Contract Signed Chip */}
             <button
               type="button"
               className="mk-float-card mk-float-contract"
-              onClick={() => scrollTo('contracts')}
+              onClick={() => scrollTo('journey')}
             >
               <span className="mk-float-icon emerald">
                 <FileCheck2 size={16} />
               </span>
               <div style={{ textAlign: 'left' }}>
-                <strong>{fr ? 'Contrat signé' : 'Lease e-signed'}</strong>
-                <small>{fr ? 'CIN vérifiée · PDF prêt' : 'ID verified · PDF ready'}</small>
+                <strong>{fr ? 'Contrat prêt' : 'Contract ready'}</strong>
+                <small>{fr ? 'Envoyé par Fakhredine' : 'Sent by Fakhredine'}</small>
               </div>
             </button>
 
@@ -560,7 +564,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     {fr ? currentPhoto.titleFr : currentPhoto.titleEn}
                   </div>
                   <div className="gallery-meta">
-                    {currentPhoto.loc} · <strong>{currentPhoto.rent}</strong>
+                    {currentPhoto.loc} · <strong>{currentPhoto.price}</strong>
                   </div>
                 </div>
 
@@ -603,6 +607,123 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </div>
 
+      {/* MY APARTMENTS & VILLAS SHOWCASE (DIRECT RESERVATIONS) */}
+      <section id="stays" className="mk-section-white">
+        <div className="section-container">
+          <div className="mk-section-head mk-reveal">
+            <div>
+              <span className="section-eyebrow">
+                {fr ? 'MES BIENS DISPONIBLES · MARRAKECH' : 'MY PRIVATE COLLECTION · MARRAKECH'}
+              </span>
+              <h2>
+                {fr
+                  ? 'Réservez mes appartements & villas en direct'
+                  : 'Book my personal apartments & villas directly'}
+              </h2>
+              <p>
+                {fr
+                  ? 'Des logements sélectionnés, entretenus personnellement et disponibles pour un séjour court, un bail longue durée ou une visite privée.'
+                  : 'Handpicked homes hosted personally by me — available for short stays, longer rentals, or private viewings across Marrakech.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-hero-secondary"
+              onClick={() => openAuthModal('register')}
+            >
+              <span>{fr ? 'Créer mon compte invité' : 'Create Guest Account'}</span>
+              <ArrowRight size={15} />
+            </button>
+          </div>
+
+          <div className="mk-filter-bar mk-reveal mk-reveal-d1">
+            {STAY_FILTERS.map((sf) => (
+              <button
+                key={sf.id}
+                type="button"
+                className={`mk-filter-pill ${stayFilter === sf.id ? 'active' : ''}`}
+                onClick={() => setStayFilter(sf.id)}
+              >
+                {sf.icon}
+                <span>{fr ? sf.fr : sf.en}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="mk-exp-grid">
+            {filteredStays.map((stay, idx) => {
+              const imgSrc = resolvePropertyImage(stay.imageUrl) || stay.imageUrl;
+              const price = formatStayPrice(stay);
+              return (
+                <article
+                  key={stay.id}
+                  className="mk-exp-card"
+                  style={{ animationDelay: `${idx * 0.06}s` }}
+                  onClick={() => setSelectedStay(stay)}
+                >
+                  <div className="mk-exp-media">
+                    <img src={imgSrc} alt={stay.name} loading="lazy" />
+                    <div className="mk-exp-badges">
+                      <span
+                        className="mk-glass-chip"
+                        style={{
+                          background: stay.available ? 'rgba(4,120,87,0.88)' : 'rgba(20,17,15,0.7)',
+                        }}
+                      >
+                        {stay.available
+                          ? fr ? 'Disponible' : 'Available'
+                          : fr ? 'Sur demande' : 'On request'}
+                      </span>
+                      <span className="mk-glass-chip light">
+                        <MapPin size={11} color="#FF385C" />
+                        <span>{stay.neighborhood || stay.city}</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mk-exp-body">
+                    <div className="mk-exp-meta">
+                      <span>
+                        <Maximize2 size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                        {stay.surfaceSqm} m² · {stay.rooms} {fr ? 'pièces' : 'rooms'}
+                      </span>
+                      <span>
+                        <Users size={12} style={{ verticalAlign: 'middle', marginRight: 3 }} />
+                        {stay.maxGuests || 4} {fr ? 'pers.' : 'guests'}
+                      </span>
+                    </div>
+
+                    <h3>{stay.name}</h3>
+                    <p>
+                      {(fr ? stay.summaryFr : stay.summaryEn) ||
+                        stay.amenities.slice(0, 4).join(' · ')}
+                    </p>
+
+                    <div className="mk-exp-footer">
+                      <div className="mk-price">
+                        <strong>{price.amount}</strong>
+                        <span>{price.unit}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="mk-book-mini"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedStay(stay);
+                        }}
+                      >
+                        <span>{fr ? 'Réserver' : 'Reserve'}</span>
+                        <ArrowRight size={13} />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
       {/* GETYOURGUIDE-STYLE TOURS & EVENTS IN MARRAKECH */}
       <section id="experiences" className="mk-section-sand">
         <div className="section-container">
@@ -619,7 +740,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <p>
                 {fr
                   ? 'Désert d’Agafay, montgolfière à l’aube, souks secrets, Ourika, hammam royal et rooftops privés — directement reliés à votre réservation.'
-                  : 'Agafay desert camps, sunrise balloons, private medina walks, Atlas valleys, hammam rituals, and weekend rooftop sessions — bookable straight inside Menzil.'}
+                  : 'Agafay desert camps, sunrise balloons, private medina walks, Atlas valleys, hammam rituals, and weekend rooftop sessions — bookable straight inside your portal.'}
               </p>
             </div>
             <button
@@ -627,12 +748,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="btn-hero-secondary"
               onClick={() => openAuthModal('register')}
             >
-              <span>{fr ? 'Voir mon espace voyageur' : 'Open Guest Portal'}</span>
+              <span>{fr ? 'Ouvrir mon espace invité' : 'Open Guest Portal'}</span>
               <ArrowRight size={15} />
             </button>
           </div>
 
-          {/* Animated Category Filter Pills */}
           <div className="mk-filter-bar mk-reveal mk-reveal-d1" role="tablist" aria-label="Experience categories">
             {CATEGORY_META.map((cat) => (
               <button
@@ -649,7 +769,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             ))}
           </div>
 
-          {/* Experience Card Grid */}
           <div className="mk-exp-grid">
             {filteredExperiences.map((exp, idx) => {
               const imgSrc = resolvePropertyImage(exp.imageUrl) || exp.imageUrl;
@@ -723,17 +842,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="mk-section-head mk-reveal">
             <div>
               <span className="section-eyebrow" style={{ color: '#FF385C' }}>
-                {fr ? 'CARTE SECRÈTE & LOCALISATIONS PARTAGÉES' : 'RESTAURANT PIN SHARING'}
+                {fr ? 'MES ADRESSES SECRÈTES · MARRAKECH' : 'MY CURATED DINING MAP'}
               </span>
               <h2 style={{ color: '#f9f5ef' }}>
                 {fr
-                  ? 'Partagez vos meilleures tables à chaque invité'
-                  : 'Drop exact restaurant pins for your guests'}
+                  ? 'Les meilleurs restaurants partagés avec mes invités'
+                  : 'Exact restaurant pins shared when you book with me'}
               </h2>
               <p style={{ color: 'rgba(249,245,239,0.72)' }}>
                 {fr
-                  ? 'Rooftops face à la Koutoubia, adresses secrètes à Guéliz ou dîners dans Agafay : envoyez le lien Google Maps exact dès que la réservation est validée.'
-                  : 'Koutoubia rooftops, Guéliz bistros, and hidden Agafay camps: share verified Google Maps pins directly into your guest’s inbox or unlock VIP spots automatically upon booking.'}
+                  ? 'Rooftops face à la Koutoubia, tables confidentielles à Guéliz ou dîners dans Agafay : dès votre réservation, je vous débloque mes liens Google Maps exacts.'
+                  : 'Koutoubia rooftops, Guéliz bistros, and hidden Agafay camps: reserve any stay or tour and unlock exact Google Maps directions sent directly from me.'}
               </p>
             </div>
           </div>
@@ -742,45 +861,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <MarrakechMapShowcase
               restaurants={restaurants}
               language={language}
+              hostPhone={PUBLIC_HOST.phone}
               onUnlockClick={() => openAuthModal('register')}
             />
           </div>
         </div>
       </section>
 
-      {/* CONTRACTS, ONBOARDING & FULL LIFECYCLE */}
-      <section id="contracts" className="mk-section-white">
+      {/* HOW IT WORKS — PERSONAL HOST-SENT CONTRACTS FLOW (NOT SAAS!) */}
+      <section id="journey" className="mk-section-white">
         <div className="section-container">
           <div className="mk-section-head mk-reveal">
             <div>
               <span className="section-eyebrow">
-                {fr ? 'CONTRATS, QUITTANCES & TOUT LE RESTE' : 'CONTRACTS & OPERATIONS OS'}
+                {fr ? 'SIMPLE, DIRECT & PERSONNALISÉ' : 'HOW YOUR STAY & CONTRACT WORK'}
               </span>
               <h2>
                 {fr
-                  ? 'De la réservation au bail signé, sans paperasse'
-                  : 'Every contract, receipt & guest detail in one place'}
+                  ? 'Je vous envoie votre contrat directement dans votre espace'
+                  : 'I handle your contract — you simply review & sign'}
               </h2>
               <p>
                 {fr
-                  ? 'Gardez le contrôle total sur vos baux résidentiels et commerciaux, dépôts CIN, quittances mensuelles, dépenses et maintenance depuis Marrakech.'
-                  : 'Run residential and commercial leases, mobile CIN onboarding, rent receipts, maintenance costs, and guest concierging from one unified PostgreSQL workspace.'}
+                  ? 'Aucun abonnement, aucun logiciel complexe : vous réservez votre logement ou excursion, et je m’occupe personnellement de vous envoyer votre contrat prêt à signer.'
+                  : 'No middlemen, no confusing tools: reserve your apartment, villa, or tour and I send your official contract straight to your portal to download and e-sign.'}
               </p>
             </div>
           </div>
 
           <div className="mk-lifecycle-grid mk-reveal mk-reveal-d1">
             <div className="mk-step-list">
-              {lifecycleSteps.map((step, idx) => (
+              {journeySteps.map((step, idx) => (
                 <button
                   key={step.num}
                   type="button"
-                  className={`mk-step-item ${lifecycleStep === idx ? 'active' : ''}`}
-                  onClick={() => {
-                    setLifecycleStep(idx as 0 | 1 | 2 | 3);
-                    if (idx === 3) setDocPreview('receipt');
-                    else if (idx === 1) setDocPreview('lease');
-                  }}
+                  className={`mk-step-item ${journeyStep === idx ? 'active' : ''}`}
+                  onClick={() => setJourneyStep(idx as 0 | 1 | 2 | 3)}
                 >
                   <span className="mk-step-num">{step.num}</span>
                   <div>
@@ -792,103 +908,60 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="mk-preview-stage">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div className="mk-doc-tabs">
-                  <button
-                    type="button"
-                    className={docPreview === 'lease' ? 'active' : ''}
-                    onClick={() => setDocPreview('lease')}
-                  >
-                    {fr ? 'Bail Digital + CIN' : 'Digital Lease + ID'}
-                  </button>
-                  <button
-                    type="button"
-                    className={docPreview === 'receipt' ? 'active' : ''}
-                    onClick={() => setDocPreview('receipt')}
-                  >
-                    {fr ? 'Quittance de Loyer' : 'Rent Receipt'}
-                  </button>
-                </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+                <span style={{ fontSize: 13, fontWeight: 800, color: '#14110f' }}>
+                  {fr ? 'Aperçu du contrat reçu dans votre espace' : 'Sample contract inside your guest portal'}
+                </span>
                 <span className="mk-glass-chip light" style={{ background: '#ecfdf5', color: '#047857' }}>
                   <CheckCircle2 size={12} />
-                  <span>PostgreSQL · Verified</span>
+                  <span>{fr ? 'Envoyé par Fakhredine' : 'Sent by Fakhredine'}</span>
                 </span>
               </div>
 
-              {docPreview === 'lease' ? (
-                <div className="quittance-preview-mini" style={{ boxShadow: 'none', border: '1px solid rgba(20,17,15,0.08)' }}>
-                  <div className="qpm-top">
-                    <div>
-                      <strong>{fr ? 'CONTRAT DE LOCATION' : 'DIGITAL LEASE AGREEMENT'}</strong>
-                      <span>Villa Les Palmiers · Hivernage, Marrakech</span>
-                    </div>
-                    <span className="qpm-num">N° MRK-2026-084</span>
+              <div className="quittance-preview-mini" style={{ boxShadow: 'none', border: '1px solid rgba(20,17,15,0.08)' }}>
+                <div className="qpm-top">
+                  <div>
+                    <strong>{fr ? 'CONTRAT DE SÉJOUR / LOCATION' : 'VILLA RENTAL AGREEMENT'}</strong>
+                    <span>Villa Les Palmiers · Hivernage, Marrakech</span>
                   </div>
-                  <div className="qpm-row">
-                    <span>{fr ? 'Loyer mensuel HC' : 'Monthly base rent'}</span>
-                    <strong>26 000 MAD</strong>
-                  </div>
-                  <div className="qpm-row">
-                    <span>{fr ? 'Charges de syndic' : 'Syndic fees'}</span>
-                    <strong>1 500 MAD</strong>
-                  </div>
-                  <div className="qpm-row">
-                    <span>{fr ? 'Caution / Dépôt' : 'Security deposit'}</span>
-                    <strong>52 000 MAD</strong>
-                  </div>
-                  <div className="qpm-row">
-                    <span>{fr ? 'Pièce d’identité' : 'Guest / Tenant ID'}</span>
-                    <strong style={{ color: '#047857' }}>
-                      {fr ? 'CIN déposée (non-SVG validé)' : 'CIN uploaded & verified'}
-                    </strong>
-                  </div>
-                  <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed rgba(20,17,15,0.14)' }}>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#6e635c', marginBottom: 4 }}>
-                      {fr ? 'SIGNATURE ÉLECTRONIQUE DU LOCATAIRE' : 'E-SIGNATURE CAPTURED ON MOBILE'}
-                    </div>
-                    <svg key={`sig-${lifecycleStep}-${docPreview}`} width="220" height="46" viewBox="0 0 220 46" aria-hidden="true">
-                      <path
-                        className="mk-sig-path"
-                        d="M12 34 C 28 8, 42 8, 44 28 C 46 38, 62 14, 72 22 C 80 28, 92 12, 108 24 C 122 34, 134 10, 148 26 C 160 36, 178 20, 206 24"
-                        fill="none"
-                        stroke="#14110f"
-                        strokeWidth="2.6"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  </div>
+                  <span className="qpm-num">N° BWF-2026-019</span>
                 </div>
-              ) : (
-                <div className="quittance-preview-mini" style={{ boxShadow: 'none', border: '1px solid rgba(20,17,15,0.08)' }}>
-                  <div className="qpm-top">
-                    <div>
-                      <strong>QUITTANCE DE LOYER</strong>
-                      <span>Décembre 2026 · Marrakech</span>
-                    </div>
-                    <span className="qpm-num">N° QL-202612-1071</span>
-                  </div>
-                  <div className="qpm-row">
-                    <span>{fr ? 'Loyer hors charges' : 'Base rent'}</span>
-                    <strong>14 500 MAD</strong>
-                  </div>
-                  <div className="qpm-row">
-                    <span>{fr ? 'Charges de syndic' : 'Syndic fees'}</span>
-                    <strong>850 MAD</strong>
-                  </div>
-                  <div className="qpm-row total">
-                    <span>{fr ? 'Total acquitté' : 'Total paid'}</span>
-                    <strong>15 350 MAD</strong>
-                  </div>
-                  <div className="qpm-badge">
-                    <CheckCircle2 size={14} />
-                    <span>{fr ? 'Virement vérifié · PDF prêt' : 'Transfer verified · Print-ready'}</span>
-                  </div>
+                <div className="qpm-row">
+                  <span>{fr ? 'Hôte / Bailleur' : 'Host'}</span>
+                  <strong>{PUBLIC_HOST.name}</strong>
                 </div>
-              )}
+                <div className="qpm-row">
+                  <span>{fr ? 'Document joint' : 'Attached file'}</span>
+                  <strong style={{ color: '#FF385C' }}>
+                    {fr ? 'Contrat PDF + conditions' : 'PDF Contract + Stay Terms'}
+                  </strong>
+                </div>
+                <div className="qpm-row">
+                  <span>{fr ? 'Vérification invité' : 'Guest verification'}</span>
+                  <strong style={{ color: '#047857' }}>
+                    {fr ? 'CIN / Passeport sécurisé' : 'CIN / Passport upload'}
+                  </strong>
+                </div>
+                <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed rgba(20,17,15,0.14)' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#6e635c', marginBottom: 4 }}>
+                    {fr ? 'VOTRE SIGNATURE ÉLECTRONIQUE' : 'YOUR E-SIGNATURE FROM MOBILE'}
+                  </div>
+                  <svg key={`sig-${journeyStep}`} width="220" height="46" viewBox="0 0 220 46" aria-hidden="true">
+                    <path
+                      className="mk-sig-path"
+                      d="M12 34 C 28 8, 42 8, 44 28 C 46 38, 62 14, 72 22 C 80 28, 92 12, 108 24 C 122 34, 134 10, 148 26 C 160 36, 178 20, 206 24"
+                      fill="none"
+                      stroke="#14110f"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </div>
+              </div>
 
               <div style={{ marginTop: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <span style={{ fontSize: 12.5, color: '#6e635c', fontWeight: 600 }}>
-                  {fr ? 'Synchronisé automatiquement avec le hub Marrakech.' : 'Auto-synced with your Marrakech Client Hub.'}
+                  {fr ? 'Disponible dans « Mon contrat » dès connexion.' : 'Ready inside "My Contract" once you sign in.'}
                 </span>
                 <button
                   type="button"
@@ -896,7 +969,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   style={{ padding: '10px 18px', fontSize: 13 }}
                   onClick={() => openAuthModal('register')}
                 >
-                  <span>{fr ? 'Créer mon premier contrat' : 'Start managing contracts'}</span>
+                  <span>{fr ? 'Accéder à mon espace' : 'Create guest account'}</span>
                   <ArrowRight size={14} />
                 </button>
               </div>
@@ -905,22 +978,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* REGISTER & LOGIN SPLIT SECTION — Live PostgreSQL Auth */}
+      {/* REGISTER & LOGIN SPLIT SECTION — Direct Guest Access */}
       <section id="auth-section" className="landing-auth-section">
         <div className="section-container">
           <div className="section-heading-center mk-reveal">
             <span className="section-eyebrow">
-              {fr ? 'ACCÈS SÉCURISÉ · BASE DE DONNÉES EN DIRECT' : 'SECURE ACCESS · LIVE DATABASE'}
+              {fr ? 'ESPACE INVITÉ PRIVÉ' : 'PRIVATE GUEST PORTAL'}
             </span>
             <h2>
               {fr
-                ? 'Rejoignez Menzil Marrakech en moins de 2 minutes'
-                : 'Join Menzil Marrakech in under 2 minutes'}
+                ? 'Créez votre compte pour réserver & recevoir votre contrat'
+                : 'Sign in or register to reserve stays, tours & get your contract'}
             </h2>
             <p>
               {fr
-                ? 'Réservez des excursions, débloquez les pins restaurants ou pilotez vos contrats — protégé par PostgreSQL.'
-                : 'Book tours, unlock secret dining pins, or manage every lease — secured with PostgreSQL.'}
+                ? 'Vos réservations, excursions, adresses restaurants débloquées et contrats signés au même endroit.'
+                : 'Your stay bookings, Marrakech tours, unlocked dining pins, and host-sent contracts — all in one private portal.'}
             </p>
           </div>
 
@@ -938,120 +1011,138 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* PRICING */}
-      <section id="pricing" className="landing-section">
-        <div className="section-container">
-          <div className="section-heading-center mk-reveal">
-            <span className="section-eyebrow">{fr ? 'TARIFS' : 'PRICING'}</span>
-            <h2>
-              {fr
-                ? 'Une tarification simple pour grandir étape par étape'
-                : 'Simple pricing built to scale with you'}
-            </h2>
-            <p>
-              {fr
-                ? 'Démarrez gratuitement pendant 14 jours à Marrakech. Sans engagement.'
-                : 'Start free for 14 days in Marrakech. Upgrade as your portfolio grows.'}
-            </p>
-          </div>
-
-          <div className="landing-pricing-grid">
-            {plans.map((plan) => (
-              <div
-                key={plan.name}
-                className={`landing-price-card mk-reveal ${plan.featured ? 'featured' : ''}`}
-              >
-                {plan.featured && (
-                  <span className="price-popular-badge">
-                    {fr ? 'Le plus populaire' : 'Most popular'}
-                  </span>
-                )}
-                <h3>{plan.name}</h3>
-                <div className="price-amount">
-                  <strong>{plan.price}</strong>
-                  <span>{plan.period}</span>
-                </div>
-                <p>{plan.desc}</p>
-                <ul>
-                  {plan.items.map((item) => (
-                    <li key={item}>
-                      <CheckCircle2 size={15} />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className={plan.featured ? 'btn-hero-primary full' : 'btn-hero-secondary full'}
-                  onClick={() => openAuthModal('register')}
-                >
-                  <span>{fr ? 'Démarrer' : 'Get started'}</span>
-                  <ArrowRight size={15} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* FOOTER */}
+      {/* FOOTER — Personal Marrakech Brand, Zero Pricing/SaaS */}
       <footer id="about" className="landing-footer">
         <div className="section-container footer-inner">
           <div className="footer-brand">
             <MenzilLogo size="md" />
             <p>
               {fr
-                ? 'Votre plateforme immobilière, excursions, adresses secrètes et contrats numériques basée à Marrakech.'
-                : 'Your Marrakech platform for stays, curated tours & events, restaurant map pins, and digital contracts.'}
+                ? 'Ma collection personnelle d’appartements, villas, excursions et adresses secrètes à Marrakech — réservation directe avec Fakhredine.'
+                : 'My personal collection of Marrakech apartments, villas, curated tours, and dining spots — hosted directly by Fakhredine.'}
             </p>
           </div>
 
           <div className="footer-cols">
             <div>
-              <h4>{fr ? 'Découvrir' : 'Explore'}</h4>
+              <h4>{fr ? 'Explorer' : 'Explore'}</h4>
+              <button type="button" onClick={() => scrollTo('stays')}>
+                {fr ? 'Villas & Appartements' : 'Stays & Villas'}
+              </button>
               <button type="button" onClick={() => scrollTo('experiences')}>
                 {fr ? 'Tours & Events' : 'Tours & Events'}
               </button>
               <button type="button" onClick={() => scrollTo('dining')}>
                 {fr ? 'Carte Restaurants' : 'Dining Map'}
               </button>
-              <button type="button" onClick={() => scrollTo('contracts')}>
-                {fr ? 'Contrats & Quittances' : 'Contracts & Receipts'}
+              <button type="button" onClick={() => scrollTo('journey')}>
+                {fr ? 'Contrats & Séjour' : 'How It Works'}
               </button>
             </div>
             <div>
-              <h4>{fr ? 'Compte' : 'Account'}</h4>
+              <h4>{fr ? 'Contact Direct' : 'Direct Host'}</h4>
               <button type="button" onClick={() => openAuthModal('login')}>
-                {fr ? 'Connexion' : 'Sign in'}
+                {fr ? 'Connexion invité' : 'Guest Sign in'}
               </button>
               <button type="button" onClick={() => openAuthModal('register')}>
                 {fr ? 'Créer un compte' : 'Register'}
               </button>
               <a
-                href="https://wa.me/212661428815"
+                href={`https://wa.me/${PUBLIC_HOST.phone.replace(/[^0-9]/g, '')}`}
                 target="_blank"
                 rel="noreferrer"
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
               >
                 <MessageCircle size={13} />
-                WhatsApp Marrakech
+                {PUBLIC_HOST.phone}
               </a>
             </div>
           </div>
         </div>
 
         <div className="section-container footer-bottom">
-          <span>© 2026 Menzil Marrakech. {fr ? 'Tous droits réservés.' : 'All rights reserved.'}</span>
+          <span>© 2026 Bnb With Fakhre · Marrakech. {fr ? 'Tous droits réservés.' : 'All rights reserved.'}</span>
           <span>Médina · Guéliz · Hivernage · Palmeraie · Agafay</span>
         </div>
       </footer>
 
+      {/* STAY DETAIL PREVIEW MODAL */}
+      {selectedStay && (
+        <div className="auth-modal-backdrop" onClick={() => setSelectedStay(null)}>
+          <div className="mk-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="mk-modal-hero">
+              <img
+                src={resolvePropertyImage(selectedStay.imageUrl) || selectedStay.imageUrl}
+                alt={selectedStay.name}
+              />
+              <button
+                type="button"
+                className="auth-modal-close"
+                style={{ top: 14, right: 14, background: 'rgba(20,17,15,0.72)', color: '#fff' }}
+                onClick={() => setSelectedStay(null)}
+                aria-label={fr ? 'Fermer' : 'Close'}
+              >
+                <X size={18} />
+              </button>
+              <div className="mk-exp-badges" style={{ top: 'auto', bottom: 14 }}>
+                <span className="mk-glass-chip">
+                  <MapPin size={12} />
+                  <span>{selectedStay.neighborhood || selectedStay.city}</span>
+                </span>
+                <span className="mk-glass-chip light">
+                  {selectedStay.surfaceSqm} m² · {selectedStay.rooms} {fr ? 'pièces' : 'rooms'}
+                </span>
+              </div>
+            </div>
+
+            <div className="mk-modal-body">
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#FF385C', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                {selectedStay.type} · {selectedStay.city}
+              </div>
+              <h2 style={{ margin: 0, fontSize: 23, fontWeight: 800, letterSpacing: '-0.025em' }}>
+                {selectedStay.name}
+              </h2>
+              <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.55, color: '#5c524c' }}>
+                {(fr ? selectedStay.summaryFr : selectedStay.summaryEn) ||
+                  (fr
+                    ? 'Disponible en réservation directe avec Fakhredine. Votre contrat vous sera envoyé directement dans votre espace client.'
+                    : 'Available to book directly with Fakhredine. Your contract will be sent straight to your private guest portal.')}
+              </p>
+
+              <div className="mk-highlights-grid">
+                {selectedStay.amenities.slice(0, 6).map((a) => (
+                  <div key={a} className="mk-highlight-item">
+                    <CheckCircle2 size={15} color="#047857" />
+                    <span>{a}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingTop: 6, flexWrap: 'wrap' }}>
+                <div className="mk-price">
+                  <strong style={{ fontSize: 24 }}>{formatStayPrice(selectedStay).amount}</strong>
+                  <span>{formatStayPrice(selectedStay).unit}</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn-hero-primary"
+                  onClick={() => {
+                    setSelectedStay(null);
+                    openAuthModal('register');
+                  }}
+                >
+                  <span>{fr ? 'Réserver ce logement' : 'Reserve this stay'}</span>
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* EXPERIENCE DETAIL PREVIEW MODAL */}
       {selectedExp && (
-        <div
-          className="auth-modal-backdrop"
-          onClick={() => setSelectedExp(null)}
-        >
+        <div className="auth-modal-backdrop" onClick={() => setSelectedExp(null)}>
           <div className="mk-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="mk-modal-hero">
               <img
@@ -1136,7 +1227,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     openAuthModal('register');
                   }}
                 >
-                  <span>{fr ? 'Créer un compte pour réserver' : 'Sign up to reserve'}</span>
+                  <span>{fr ? 'Réserver cette expérience' : 'Reserve this tour'}</span>
                   <ArrowRight size={16} />
                 </button>
               </div>

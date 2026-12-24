@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import type {
   AuthUser,
+  ClientContract,
   ClientMessage,
   ClientReservation,
   ClientTicket,
@@ -55,6 +56,7 @@ import { CURRENCY_META, formatDate, formatMoney } from '../utils/currency';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { MenzilLogo } from './MenzilLogo';
 import { ClientDiningTab, ClientExperiencesTab } from './ClientMarrakechSection';
+import { ClientContractsTab } from './ClientContractsTab';
 
 type ClientTab =
   | 'home'
@@ -113,6 +115,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [reservations, setReservations] = useState<ClientReservation[]>([]);
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
+  const [contracts, setContracts] = useState<ClientContract[]>([]);
   const [experiences, setExperiences] = useState<MarrakechExperience[]>(FALLBACK_EXPERIENCES);
   const [restaurants, setRestaurants] = useState<MarrakechRestaurant[]>(FALLBACK_RESTAURANTS);
   const [experienceBookings, setExperienceBookings] = useState<ExperienceBooking[]>([]);
@@ -172,6 +175,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       setReservations(Array.isArray(data.reservations) ? data.reservations : []);
       setTickets(Array.isArray(data.tickets) ? data.tickets : []);
       setMessages(Array.isArray(data.messages) ? data.messages : []);
+      setContracts(Array.isArray(data.contracts) ? data.contracts : []);
       setExperienceBookings(Array.isArray(data.experienceBookings) ? data.experienceBookings : []);
       setHasActiveReservation(Boolean(data.hasActiveReservation));
       if (Array.isArray(data.experiences) && data.experiences.length > 0) {
@@ -462,7 +466,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       id: 'contract',
       label: fr ? 'Mon contrat' : 'My Contract',
       icon: <FileText size={17} />,
-      badge: confirmedReservations.length || undefined,
+      badge: (contracts.length || confirmedReservations.length) || undefined,
     },
     {
       id: 'repairs',
@@ -1049,14 +1053,24 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
               <div className="page-header" style={{ marginBottom: 0 }}>
                 <div>
-                  <h1>{fr ? 'Mon contrat & confirmations' : 'My Contract & Confirmations'}</h1>
+                  <h1>{fr ? 'Mes contrats & confirmations' : 'My Contracts & Confirmations'}</h1>
                   <p>
                     {fr
-                      ? 'Retrouvez vos réservations confirmées et vos documents contractuels validés par Fakhredine.'
-                      : 'View your confirmed bookings and official contract summaries approved by Fakhredine.'}
+                      ? 'Téléchargez les contrats envoyés par Fakhredine, déposez votre CIN/Passeport et signez en ligne.'
+                      : 'Download contracts sent by Fakhredine, upload your CIN/Passport, and e-sign securely.'}
                   </p>
                 </div>
               </div>
+
+              <ClientContractsTab
+                language={language}
+                currency={currency}
+                contracts={contracts}
+                onUpdated={(updated) =>
+                  setContracts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))
+                }
+                onNotify={notify}
+              />
 
               {confirmedReservations.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1084,29 +1098,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     </div>
                   ))}
                 </div>
-              ) : (
-                <div className="card card-pad" style={{ textAlign: 'center', padding: '44px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-                  <div className="kpi-icon accent" style={{ width: 52, height: 52, borderRadius: 16 }}>
-                    <FileText size={24} />
-                  </div>
-                  <h2 style={{ margin: 0, fontSize: 20 }}>
-                    {fr ? 'Aucun contrat confirmé pour le moment' : 'No confirmed contract yet'}
-                  </h2>
-                  <p style={{ margin: 0, maxWidth: 480, color: 'var(--text-secondary)', fontSize: 14 }}>
-                    {fr
-                      ? `Dès que Fakhredine confirme votre réservation ou votre bail pour ${authUser.email}, votre document imprimable apparaîtra automatiquement ici.`
-                      : `As soon as Fakhredine confirms your reservation or lease for ${authUser.email}, your printable contract summary will appear here automatically.`}
-                  </p>
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
-                    <button type="button" className="btn btn-primary" onClick={() => setTab('reservations')}>
-                      {fr ? 'Réserver un bien' : 'Browse available properties'}
-                    </button>
-                    <button type="button" className="btn btn-secondary" onClick={() => setTab('messages')}>
-                      {fr ? 'Contacter Fakhredine' : 'Ask Fakhredine'}
-                    </button>
-                  </div>
-                </div>
-              )}
+              ) : null}
             </div>
           )}
 

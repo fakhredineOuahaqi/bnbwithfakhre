@@ -1,9 +1,13 @@
 import React from 'react';
 import {
   Building2,
+  CalendarCheck2,
+  Compass,
   CreditCard,
+  FileSignature,
   LayoutDashboard,
   LogOut,
+  MessageCircle,
   Moon,
   RotateCcw,
   Search,
@@ -11,6 +15,7 @@ import {
   Sparkles,
   Sun,
   Users,
+  UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
 import type { AuthUser, Currency, NavTab } from '../types';
@@ -58,59 +63,77 @@ export const Layout: React.FC<LayoutProps> = ({
 
   const isAdmin = authUser.role === 'admin';
 
-  const navItems: {
-    id: NavTab;
+  const fr = state.language === 'fr';
+
+  const navGroups: {
     label: string;
-    icon: React.ReactNode;
-    badge?: number;
-    badgeNeutral?: boolean;
-    isAdmin?: boolean;
+    items: {
+      id: NavTab;
+      label: string;
+      icon: React.ReactNode;
+      badge?: number;
+      badgeNeutral?: boolean;
+      isAdmin?: boolean;
+    }[];
   }[] = [
     {
-      id: 'overview',
-      label: t.nav.overview,
-      icon: <LayoutDashboard size={17} />,
+      label: 'MARRAKECH',
+      items: [
+        { id: 'overview', label: fr ? 'Tableau de bord' : 'Dashboard', icon: <LayoutDashboard size={17} /> },
+        {
+          id: 'properties',
+          label: fr ? 'Villas & Apparts' : 'Stays & Villas',
+          icon: <Building2 size={17} />,
+          badge: state.properties.length,
+          badgeNeutral: true,
+        },
+        { id: 'reservations', label: fr ? 'Réservations' : 'Reservations', icon: <CalendarCheck2 size={17} /> },
+        { id: 'experiences', label: fr ? 'Tours & Events' : 'Tours & Events', icon: <Compass size={17} /> },
+        { id: 'dining', label: fr ? 'Restaurants & Pins' : 'Dining Pins', icon: <UtensilsCrossed size={17} /> },
+      ],
     },
     {
-      id: 'properties',
-      label: t.nav.properties,
-      icon: <Building2 size={17} />,
-      badge: state.properties.length,
-      badgeNeutral: true,
+      label: fr ? 'CONTRATS & INVITÉS' : 'CONTRACTS & GUESTS',
+      items: [
+        { id: 'contracts', label: fr ? 'Contrats Clients' : 'Contracts', icon: <FileSignature size={17} /> },
+        { id: 'clients', label: fr ? 'Inbox & Tickets' : 'Inbox & Tickets', icon: <MessageCircle size={17} /> },
+        { id: 'tenants', label: fr ? 'Baux & Onboarding' : 'Leases & Onboarding', icon: <Users size={17} /> },
+      ],
     },
     {
-      id: 'tenants',
-      label: t.nav.tenants,
-      icon: <Users size={17} />,
+      label: fr ? 'FINANCES & OPS' : 'FINANCE & OPS',
+      items: [
+        {
+          id: 'financials',
+          label: fr ? 'Paiements & Quittances' : 'Receipts & Finance',
+          icon: <CreditCard size={17} />,
+          badge: overdueOrPendingCount > 0 ? overdueOrPendingCount : undefined,
+        },
+        {
+          id: 'maintenance',
+          label: t.nav.maintenance,
+          icon: <Wrench size={17} />,
+          badge: openMaintenanceCount > 0 ? openMaintenanceCount : undefined,
+          badgeNeutral: true,
+        },
+      ],
     },
     {
-      id: 'financials',
-      label: t.nav.financials,
-      icon: <CreditCard size={17} />,
-      badge: overdueOrPendingCount > 0 ? overdueOrPendingCount : undefined,
+      label: fr ? 'SYSTÈME' : 'SYSTEM',
+      items: [
+        { id: 'assistant', label: t.nav.assistant, icon: <Sparkles size={17} /> },
+        ...(isAdmin
+          ? [
+              {
+                id: 'admin' as NavTab,
+                label: fr ? 'Sécurité & Réglages' : 'Settings & Security',
+                icon: <ShieldAlert size={17} />,
+                isAdmin: true,
+              },
+            ]
+          : []),
+      ],
     },
-    {
-      id: 'maintenance',
-      label: t.nav.maintenance,
-      icon: <Wrench size={17} />,
-      badge: openMaintenanceCount > 0 ? openMaintenanceCount : undefined,
-      badgeNeutral: true,
-    },
-    {
-      id: 'assistant',
-      label: t.nav.assistant,
-      icon: <Sparkles size={17} />,
-    },
-    ...(isAdmin
-      ? [
-          {
-            id: 'admin' as NavTab,
-            label: t.nav.admin,
-            icon: <ShieldAlert size={17} />,
-            isAdmin: true,
-          },
-        ]
-      : []),
   ];
 
   const displayName = authUser.fullName || state.landlord.name;
@@ -126,36 +149,39 @@ export const Layout: React.FC<LayoutProps> = ({
     <div className="app-shell">
       {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Main navigation">
-        <div className="sidebar-brand" style={{ paddingBottom: 18 }}>
+        <div className="sidebar-brand" style={{ paddingBottom: 16 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <MenzilLogo size="md" />
-            <div className="brand-sub" style={{ paddingLeft: 2 }}>{t.brandSubtitle}</div>
+            <div className="brand-sub" style={{ paddingLeft: 2 }}>
+              {fr ? 'Host Console · Marrakech' : 'Host Console · Marrakech'}
+            </div>
           </div>
         </div>
 
-        <nav className="sidebar-nav">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              id={`nav-${item.id}`}
-              type="button"
-              className={`nav-item ${activeTab === item.id ? 'active' : ''} ${item.isAdmin ? 'nav-item-admin' : ''}`}
-              onClick={() => onSelectTab(item.id)}
-            >
-              <span className="nav-item-left">
-                {item.icon}
-                <span>{item.label}</span>
-              </span>
-              {item.isAdmin ? (
-                <span className="nav-admin-tag">ROOT</span>
-              ) : (
-                item.badge !== undefined && (
-                  <span className={`nav-badge ${item.badgeNeutral ? 'neutral' : ''}`}>
-                    {item.badge}
+        <nav className="sidebar-nav" style={{ overflowY: 'auto' }}>
+          {navGroups.map((group) => (
+            <div key={group.label} className="nav-group">
+              <div className="nav-group-label">{group.label}</div>
+              {group.items.map((item) => (
+                <button
+                  key={item.id}
+                  id={`nav-${item.id}`}
+                  type="button"
+                  className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+                  onClick={() => onSelectTab(item.id)}
+                >
+                  <span className="nav-item-left">
+                    {item.icon}
+                    <span>{item.label}</span>
                   </span>
-                )
-              )}
-            </button>
+                  {item.badge !== undefined && (
+                    <span className={`nav-badge ${item.badgeNeutral ? 'neutral' : ''}`}>
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
 
@@ -314,7 +340,13 @@ export const Layout: React.FC<LayoutProps> = ({
 
       {/* Mobile Bottom Navigation */}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
-        {navItems.map((item) => (
+        {[
+          { id: 'overview' as NavTab, label: fr ? 'Accueil' : 'Home', icon: <LayoutDashboard size={17} /> },
+          { id: 'properties' as NavTab, label: fr ? 'Biens' : 'Stays', icon: <Building2 size={17} /> },
+          { id: 'experiences' as NavTab, label: 'Tours', icon: <Compass size={17} /> },
+          { id: 'contracts' as NavTab, label: fr ? 'Contrats' : 'Contracts', icon: <FileSignature size={17} /> },
+          { id: 'dining' as NavTab, label: 'Dining', icon: <UtensilsCrossed size={17} /> },
+        ].map((item) => (
           <button
             key={item.id}
             type="button"
@@ -322,7 +354,7 @@ export const Layout: React.FC<LayoutProps> = ({
             onClick={() => onSelectTab(item.id)}
           >
             {item.icon}
-            <span>{item.id === 'admin' ? 'Admin' : item.label.split(' ')[0]}</span>
+            <span>{item.label}</span>
           </button>
         ))}
       </nav>

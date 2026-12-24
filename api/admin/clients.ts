@@ -4,6 +4,7 @@ import {
   type ApiResponse,
   enforceCsrf,
   ensureSchema,
+  getRequestOrigin,
   getSql,
   InvalidJsonError,
   logAudit,
@@ -14,6 +15,7 @@ import {
 } from '../_db.js';
 import { ensureMarrakechCatalog } from '../_seedMarrakech.js';
 import {
+  isValidDocumentDataUrl,
   isValidSafeHttpsUrl,
   SAFE_ID_REGEX,
   safeInt,
@@ -26,6 +28,7 @@ const TICKET_STATUSES = ['submitted', 'assigned', 'scheduled', 'in_progress', 'r
 const RESERVATION_STATUSES = ['pending', 'confirmed', 'cancelled'];
 const EXP_CATEGORIES = ['desert', 'atlas', 'medina', 'air', 'wellness', 'event'];
 const PRICE_TIERS = ['$', '$$', '$$$'];
+const CONTRACT_TYPES = ['short_stay', 'villa_rental', 'long_term', 'commercial', 'custom'];
 
 function safeMediaOrAsset(raw: unknown): string {
   const val = sanitizeText(raw, 500);
@@ -92,6 +95,41 @@ function mapRestaurant(r: Record<string, unknown>) {
   };
 }
 
+function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
+  return {
+    id: String(c.id),
+    userId: String(c.user_id),
+    userEmail: String(c.user_email ?? ''),
+    userName: String(c.user_name ?? ''),
+    propertyId: String(c.property_id ?? ''),
+    propertyName: String(c.property_name ?? ''),
+    contractType: String(c.contract_type ?? 'villa_rental'),
+    title: String(c.title ?? ''),
+    startDate: String(c.start_date ?? ''),
+    endDate: String(c.end_date ?? ''),
+    rentMad: Number(c.rent_mad ?? 0),
+    depositMad: Number(c.deposit_mad ?? 0),
+    termsText: String(c.terms_text ?? ''),
+    documentName: c.document_name ? String(c.document_name) : undefined,
+    hasDocument: Boolean(c.has_document ?? c.document_data_url),
+    ...(includeBlobs
+      ? {
+          documentDataUrl: c.document_data_url ? String(c.document_data_url) : undefined,
+          guestIdDocDataUrl: c.guest_id_doc_data_url ? String(c.guest_id_doc_data_url) : undefined,
+          signatureDataUrl: c.signature_data_url ? String(c.signature_data_url) : undefined,
+        }
+      : {}),
+    status: String(c.status ?? 'sent'),
+    guestIdType: c.guest_id_type ? String(c.guest_id_type) : undefined,
+    guestIdNumber: c.guest_id_number ? String(c.guest_id_number) : undefined,
+    guestIdDocName: c.guest_id_doc_name ? String(c.guest_id_doc_name) : undefined,
+    hasGuestIdDoc: Boolean(c.has_guest_id_doc ?? c.guest_id_doc_data_url),
+    hasSignature: Boolean(c.has_signature ?? c.signature_data_url),
+    sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
+    signedAt: c.signed_at ? (c.signed_at instanceof Date ? c.signed_at.toISOString() : String(c.signed_at)) : null,
+  };
+}
+
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const admin = await requireAdmin(req, res);
@@ -100,30 +138,69 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     await ensureSchema();
     const sql = getSql();
+    const url = new URL(req.url || '/', getRequestOrigin(req));
 
     if (req.method === 'GET') {
+      // Optional full contract fetch (includes PDF, guest ID doc & signature for inspection/printing)
+      const contractId = url.searchParams.get('contractId')?.trim();
+      if (contractId) {
+        if (!UUID_REGEX.test(contractId)) {
+          return sendJson(res, 400, { error: 'invalid_id' });
+        }
+        const rows = await sql`SELECT * FROM client_contracts WHERE id = ${contractId} LIMIT 1`;
+        if (!rows[0]) return sendJson(res, 404, { error: 'not_found' });
+        return sendJson(res, 200, { contract: mapContractSummary(rows[0], true) });
+      }
+
       await ensureMarrakechCatalog(sql);
-      const [resRows, tktRows, msgRows, expRows, restRows, expBookRows, clientRows] =
-        await Promise.all([
-          sql`SELECT * FROM client_reservations ORDER BY created_at DESC LIMIT 200`,
-          sql`SELECT * FROM client_tickets ORDER BY created_at DESC LIMIT 200`,
-          sql`
-            SELECT m.*, u.email AS client_email, u.full_name AS client_name
-            FROM client_messages m
-            LEFT JOIN users u ON u.id = m.user_id
-            ORDER BY m.created_at DESC
-            LIMIT 300
-          `,
-          sql`SELECT * FROM experiences ORDER BY is_featured DESC, created_at DESC LIMIT 100`,
-          sql`SELECT * FROM restaurants ORDER BY is_featured DESC, name ASC LIMIT 100`,
-          sql`SELECT * FROM experience_bookings ORDER BY created_at DESC LIMIT 200`,
-          sql`
-            SELECT id, full_name, email FROM users
-            WHERE is_active = TRUE
-            ORDER BY created_at DESC
-            LIMIT 100
-          `,
-        ]);
+      const [
+        resRows,
+        tktRows,
+        msgRows,
+        expRows,
+        restRows,
+        expBookRows,
+        clientRows,
+        contractRows,
+        propRows,
+      ] = await Promise.all([
+        sql`SELECT * FROM client_reservations ORDER BY created_at DESC LIMIT 200`,
+        sql`SELECT * FROM client_tickets ORDER BY created_at DESC LIMIT 200`,
+        sql`
+          SELECT m.*, u.email AS client_email, u.full_name AS client_name
+          FROM client_messages m
+          LEFT JOIN users u ON u.id = m.user_id
+          ORDER BY m.created_at DESC
+          LIMIT 300
+        `,
+        sql`SELECT * FROM experiences ORDER BY is_featured DESC, created_at DESC LIMIT 100`,
+        sql`SELECT * FROM restaurants ORDER BY is_featured DESC, name ASC LIMIT 100`,
+        sql`SELECT * FROM experience_bookings ORDER BY created_at DESC LIMIT 200`,
+        sql`
+          SELECT id, full_name, email FROM users
+          WHERE is_active = TRUE
+          ORDER BY created_at DESC
+          LIMIT 100
+        `,
+        sql`
+          SELECT id, user_id, user_email, user_name, property_id, property_name,
+                 contract_type, title, start_date, end_date, rent_mad, deposit_mad,
+                 terms_text, document_name, status, guest_id_type, guest_id_number,
+                 guest_id_doc_name, sent_at, signed_at,
+                 (document_data_url IS NOT NULL) AS has_document,
+                 (guest_id_doc_data_url IS NOT NULL) AS has_guest_id_doc,
+                 (signature_data_url IS NOT NULL) AS has_signature
+          FROM client_contracts
+          ORDER BY sent_at DESC
+          LIMIT 100
+        `,
+        sql`
+          SELECT id, name, city, neighborhood, status, base_rent_mad, deposit_mad, nightly_rate_mad, is_public
+          FROM properties
+          ORDER BY created_at DESC
+          LIMIT 100
+        `,
+      ]);
 
       return sendJson(res, 200, {
         reservations: resRows.map((r) => ({
@@ -191,6 +268,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           fullName: String(u.full_name ?? ''),
           email: String(u.email ?? ''),
         })),
+        contracts: contractRows.map((c) => mapContractSummary(c, false)),
+        propertiesList: propRows.map((p) => ({
+          id: String(p.id),
+          name: String(p.name),
+          city: String(p.city),
+          neighborhood: String(p.neighborhood ?? ''),
+          status: String(p.status),
+          baseRentMad: Number(p.base_rent_mad ?? 0),
+          depositMad: Number(p.deposit_mad ?? 0),
+          nightlyRateMad: Number(p.nightly_rate_mad ?? 0),
+          isPublic: Boolean(p.is_public),
+        })),
       });
     }
 
@@ -205,48 +294,44 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
       if (kind === 'reservation') {
         const status = String(body.status ?? '');
-        if (!RESERVATION_STATUSES.includes(status)) {
-          return sendJson(res, 400, { error: 'invalid_status' });
-        }
+        if (!RESERVATION_STATUSES.includes(status)) return sendJson(res, 400, { error: 'invalid_status' });
         const updated = await sql`
           UPDATE client_reservations SET status = ${status} WHERE id = ${id} RETURNING *
         `;
         if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
-        await logAudit(
-          { id: admin.id, email: admin.email },
-          'admin.reservation_status',
-          'reservation',
-          id,
-          `Set reservation status to ${status}`
-        );
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.reservation_status', 'reservation', id, `Set reservation status to ${status}`);
         return sendJson(res, 200, { ok: true, id, status });
       }
 
       if (kind === 'experience_booking') {
         const status = String(body.status ?? '');
-        if (!RESERVATION_STATUSES.includes(status)) {
-          return sendJson(res, 400, { error: 'invalid_status' });
-        }
+        if (!RESERVATION_STATUSES.includes(status)) return sendJson(res, 400, { error: 'invalid_status' });
         const updated = await sql`
           UPDATE experience_bookings SET status = ${status} WHERE id = ${id} RETURNING *
         `;
         if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
-        await logAudit(
-          { id: admin.id, email: admin.email },
-          'admin.experience_booking_status',
-          'experience_booking',
-          id,
-          `Set experience booking status to ${status}`
-        );
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.experience_booking_status', 'experience_booking', id, `Set experience booking status to ${status}`);
         return sendJson(res, 200, { ok: true, id, status });
+      }
+
+      if (kind === 'contract.status') {
+        const rawStatus = String(body.status ?? '');
+        if (rawStatus !== 'sent' && rawStatus !== 'cancelled') {
+          return sendJson(res, 400, { error: 'invalid_status' });
+        }
+        const updated = await sql`
+          UPDATE client_contracts SET status = ${rawStatus}, updated_at = NOW()
+          WHERE id = ${id} RETURNING id, status
+        `;
+        if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.contract_status', 'client_contract', id, `Set contract status to ${rawStatus}`);
+        return sendJson(res, 200, { ok: true, id, status: rawStatus });
       }
 
       if (kind === 'ticket') {
         const status = String(body.status ?? '');
         const adminNote = sanitizeText(body.adminNote, 1000);
-        if (!TICKET_STATUSES.includes(status)) {
-          return sendJson(res, 400, { error: 'invalid_status' });
-        }
+        if (!TICKET_STATUSES.includes(status)) return sendJson(res, 400, { error: 'invalid_status' });
         const updated = await sql`
           UPDATE client_tickets
           SET status = ${status}, admin_note = ${adminNote}
@@ -254,13 +339,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           RETURNING *
         `;
         if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
-        await logAudit(
-          { id: admin.id, email: admin.email },
-          'admin.ticket_status',
-          'ticket',
-          id,
-          `Updated client ticket to ${status}`
-        );
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.ticket_status', 'ticket', id, `Updated client ticket to ${status}`);
         return sendJson(res, 200, { ok: true, id, status, adminNote });
       }
 
@@ -268,8 +347,84 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     if (req.method === 'POST') {
-      const body = await readJsonBody<Record<string, unknown>>(req, 128 * 1024);
+      const body = await readJsonBody<Record<string, unknown>>(req, 6 * 1024 * 1024);
       const kind = String(body.kind ?? 'message');
+
+      // ---- 0. Host sends a contract directly to a guest's portal ----
+      if (kind === 'contract.send') {
+        const userId = String(body.userId ?? '').trim();
+        const propertyId = sanitizeText(body.propertyId, 120);
+        const propertyName = sanitizeText(body.propertyName, 160);
+        const title = sanitizeText(body.title, 180);
+        const contractTypeRaw = String(body.contractType ?? 'villa_rental');
+        const contractType = CONTRACT_TYPES.includes(contractTypeRaw) ? contractTypeRaw : 'villa_rental';
+        const startDate = sanitizeText(body.startDate, 20);
+        const endDate = sanitizeText(body.endDate, 20);
+        const rentMad = safeInt(body.rentMad, 0, 0, 50_000_000);
+        const depositMad = safeInt(body.depositMad, 0, 0, 100_000_000);
+        const termsText = sanitizeText(body.termsText, 8000);
+        const documentName = sanitizeText(body.documentName, 180) || null;
+        const documentDataUrl = typeof body.documentDataUrl === 'string' ? body.documentDataUrl.trim() : '';
+
+        if (!UUID_REGEX.test(userId) || title.length < 3) {
+          return sendJson(res, 400, {
+            error: 'invalid_contract',
+            message: 'Select a guest and provide a contract title.',
+          });
+        }
+        if (documentDataUrl && !isValidDocumentDataUrl(documentDataUrl, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document',
+            message: 'Attached contract must be PNG, JPG, WEBP, or PDF up to 4 MB.',
+          });
+        }
+
+        const userRows = await sql`SELECT id, full_name, email FROM users WHERE id = ${userId} LIMIT 1`;
+        const guest = userRows[0];
+        if (!guest) return sendJson(res, 404, { error: 'client_not_found' });
+
+        const inserted = await sql`
+          INSERT INTO client_contracts (
+            owner_id, user_id, user_email, user_name, property_id, property_name,
+            contract_type, title, start_date, end_date, rent_mad, deposit_mad,
+            terms_text, document_data_url, document_name, status
+          )
+          VALUES (
+            ${admin.id}, ${userId}, ${String(guest.email)}, ${String(guest.full_name)},
+            ${propertyId}, ${propertyName}, ${contractType}, ${title},
+            ${startDate}, ${endDate}, ${rentMad}, ${depositMad},
+            ${termsText}, ${documentDataUrl || null}, ${documentName}, 'sent'
+          )
+          RETURNING *
+        `;
+
+        // Notify guest in their inbox immediately
+        await sql`
+          INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+          VALUES (
+            ${userId}, 'admin', ${admin.fullName || 'Fakhredine (Menzil)'}, 'contract',
+            ${`📄 New contract ready for your review & signature: "${title}"${propertyName ? ` — ${propertyName}` : ''}. Open "My Contract" to read, download, upload your ID, and e-sign.`}
+          )
+        `;
+
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.contract_send',
+          'client_contract',
+          String(inserted[0].id),
+          `Sent contract "${title}" to ${String(guest.email)}`
+        );
+
+        return sendJson(res, 201, { contract: mapContractSummary(inserted[0], false) });
+      }
+
+      if (kind === 'contract.delete') {
+        const id = String(body.id ?? '').trim();
+        if (!UUID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
+        await sql`DELETE FROM client_contracts WHERE id = ${id}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.contract_delete', 'client_contract', id, `Deleted contract ${id}`);
+        return sendJson(res, 200, { ok: true, id });
+      }
 
       // ---- 1. One-click share restaurant Google Maps location to guest thread ----
       if (kind === 'share_restaurant') {
@@ -279,9 +434,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!UUID_REGEX.test(userId) || !SAFE_ID_REGEX.test(restaurantId)) {
           return sendJson(res, 400, { error: 'invalid_request' });
         }
-        const restRows = await sql`
-          SELECT * FROM restaurants WHERE id = ${restaurantId} LIMIT 1
-        `;
+        const restRows = await sql`SELECT * FROM restaurants WHERE id = ${restaurantId} LIMIT 1`;
         const rest = restRows[0];
         if (!rest) return sendJson(res, 404, { error: 'restaurant_not_found' });
 
@@ -300,13 +453,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           VALUES (${userId}, 'admin', ${admin.fullName || 'Fakhredine (Menzil)'}, 'dining_pin', ${lines.join('\n')})
           RETURNING *
         `;
-        await logAudit(
-          { id: admin.id, email: admin.email },
-          'admin.share_restaurant',
-          'restaurant',
-          restaurantId,
-          `Shared location of ${String(rest.name)} with client ${userId}`
-        );
+        await logAudit({ id: admin.id, email: admin.email }, 'admin.share_restaurant', 'restaurant', restaurantId, `Shared location of ${String(rest.name)} with client ${userId}`);
 
         return sendJson(res, 201, {
           message: {
@@ -316,10 +463,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             senderName: String(inserted[0].sender_name),
             topic: String(inserted[0].topic),
             body: String(inserted[0].body),
-            createdAt:
-              inserted[0].created_at instanceof Date
-                ? inserted[0].created_at.toISOString()
-                : String(inserted[0].created_at),
+            createdAt: inserted[0].created_at instanceof Date ? inserted[0].created_at.toISOString() : String(inserted[0].created_at),
           },
         });
       }
@@ -517,10 +661,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           senderName: String(inserted[0].sender_name),
           topic: String(inserted[0].topic),
           body: String(inserted[0].body),
-          createdAt:
-            inserted[0].created_at instanceof Date
-              ? inserted[0].created_at.toISOString()
-              : String(inserted[0].created_at),
+          createdAt: inserted[0].created_at instanceof Date ? inserted[0].created_at.toISOString() : String(inserted[0].created_at),
         },
       });
     }
