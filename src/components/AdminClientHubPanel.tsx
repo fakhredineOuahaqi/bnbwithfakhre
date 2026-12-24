@@ -1,0 +1,354 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CalendarCheck2,
+  CheckCircle2,
+  MessageCircle,
+  RefreshCw,
+  Send,
+  Wrench,
+} from 'lucide-react';
+import type {
+  ClientMessage,
+  ClientReservation,
+  ClientTicket,
+  Language,
+} from '../types';
+import { formatDate } from '../utils/currency';
+
+const TICKET_STATUSES: ClientTicket['status'][] = [
+  'submitted',
+  'assigned',
+  'scheduled',
+  'in_progress',
+  'resolved',
+];
+
+interface AdminClientHubPanelProps {
+  language: Language;
+}
+
+export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
+  language,
+}) => {
+  const fr = language === 'fr';
+  const [section, setSection] = useState<'reservations' | 'tickets' | 'messages'>('reservations');
+  const [reservations, setReservations] = useState<ClientReservation[]>([]);
+  const [tickets, setTickets] = useState<ClientTicket[]>([]);
+  const [messages, setMessages] = useState<ClientMessage[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [activeClientId, setActiveClientId] = useState<string>('');
+  const [replyText, setReplyText] = useState('');
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/admin/clients', { credentials: 'same-origin' });
+      if (!res.ok) {
+        setFeedback({ kind: 'err', text: `HTTP ${res.status}` });
+        setLoading(false);
+        return;
+      }
+      const data = await res.json();
+      setReservations(Array.isArray(data.reservations) ? data.reservations : []);
+      setTickets(Array.isArray(data.tickets) ? data.tickets : []);
+      const loadedMsgs: ClientMessage[] = Array.isArray(data.messages) ? data.messages : [];
+      setMessages(loadedMsgs);
+      if (loadedMsgs.length > 0 && !activeClientId) {
+        setActiveClientId(loadedMsgs[0].userId);
+      }
+    } catch {
+      setFeedback({ kind: 'err', text: fr ? 'Erreur chargement hub client.' : 'Failed to load client hub.' });
+    } finally {
+      setLoading(false);
+    }
+  }, [fr, activeClientId]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const threads = useMemo(() => {
+    const map = new Map<string, { userId: string; name: string; email: string; msgs: ClientMessage[] }>();
+    for (const m of [...messages].reverse()) {
+      const existing = map.get(m.userId) ?? {
+        userId: m.userId,
+        name: m.clientName || m.senderName || 'Client',
+        email: m.clientEmail || '',
+        msgs: [],
+      };
+      existing.msgs.push(m);
+      map.set(m.userId, existing);
+    }
+    return Array.from(map.values());
+  }, [messages]);
+
+  const updateResStatus = async (id: string, status: ClientReservation['status']) => {
+    const res = await fetch('/api/admin/clients', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ kind: 'reservation', id, status }),
+    });
+    if (res.ok) {
+      setReservations((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+      setFeedback({ kind: 'ok', text: `Reservation → ${status}` });
+    }
+  };
+
+  const updateTicket = async (id: string, status: ClientTicket['status'], adminNote: string) => {
+    const res = await fetch('/api/admin/clients', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ kind: 'ticket', id, status, adminNote }),
+    });
+    if (res.ok) {
+      setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, status, adminNote } : t)));
+      setFeedback({ kind: 'ok', text: `Ticket → ${status}` });
+    }
+  };
+
+  const sendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeClientId || !replyText.trim()) return;
+    const res = await fetch('/api/admin/clients', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ userId: activeClientId, body: replyText.trim() }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.message) {
+      setMessages((prev) => [data.message as ClientMessage, ...prev]);
+      setReplyText('');
+      setFeedback({ kind: 'ok', text: fr ? 'Réponse envoyée.' : 'Reply sent.' });
+    }
+  };
+
+  const selectedThread = threads.find((t) => t.userId === activeClientId) ?? threads[0] ?? null;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {feedback && (
+        <div className={`admin-banner ${feedback.kind}`}>
+          {feedback.kind === 'ok' && <CheckCircle2 size={15} />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      <div className="toolbar" style={{ marginBottom: 0 }}>
+        <div className="tabs-bar" style={{ marginBottom: 0 }}>
+          <button
+            type="button"
+            className={`tab-btn ${section === 'reservations' ? 'active' : ''}`}
+            onClick={() => setSection('reservations')}
+          >
+            <CalendarCheck2 size={14} />
+            <span>{fr ? 'Réservations' : 'Reservations'} ({reservations.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${section === 'tickets' ? 'active' : ''}`}
+            onClick={() => setSection('tickets')}
+          >
+            <Wrench size={14} />
+            <span>{fr ? 'Tickets clients' : 'Client Tickets'} ({tickets.length})</span>
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${section === 'messages' ? 'active' : ''}`}
+            onClick={() => setSection('messages')}
+          >
+            <MessageCircle size={14} />
+            <span>{fr ? 'Messages' : 'Inbox'} ({threads.length})</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => void loadData()}
+          disabled={loading}
+        >
+          <RefreshCw size={13} />
+          <span>{loading ? '...' : fr ? 'Actualiser' : 'Refresh'}</span>
+        </button>
+      </div>
+
+      {section === 'reservations' && (
+        <div className="card">
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Client</th>
+                  <th>{fr ? 'Bien' : 'Property'}</th>
+                  <th>Type</th>
+                  <th>Dates</th>
+                  <th>Statut</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reservations.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                      {fr ? 'Aucune réservation client reçue.' : 'No client reservations yet.'}
+                    </td>
+                  </tr>
+                ) : (
+                  reservations.map((r) => (
+                    <tr key={r.id}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{r.userName}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.userEmail}</div>
+                      </td>
+                      <td style={{ fontWeight: 600 }}>{r.propertyName}</td>
+                      <td><span className="badge badge-neutral">{r.reservationType}</span></td>
+                      <td style={{ fontSize: 12 }}>{formatDate(r.checkIn, language)}{r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}</td>
+                      <td>
+                        <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : r.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
+                          {r.status}
+                        </span>
+                      </td>
+                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ marginRight: 5 }}
+                          onClick={() => void updateResStatus(r.id, 'confirmed')}
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger-soft btn-sm"
+                          onClick={() => void updateResStatus(r.id, 'cancelled')}
+                        >
+                          Cancel
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {section === 'tickets' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {tickets.length === 0 ? (
+            <div className="card card-pad" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+              {fr ? 'Aucun ticket client.' : 'No client repair tickets yet.'}
+            </div>
+          ) : (
+            tickets.map((tkt) => (
+              <div key={tkt.id} className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <strong>{tkt.title}</strong> · <span style={{ color: 'var(--text-muted)' }}>{tkt.userEmail}</span>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                      {tkt.propertyName} · {tkt.category} · {tkt.priority}
+                    </div>
+                  </div>
+                  <select
+                    className="control-select"
+                    value={tkt.status}
+                    onChange={(e) =>
+                      void updateTicket(
+                        tkt.id,
+                        e.target.value as ClientTicket['status'],
+                        noteDrafts[tkt.id] ?? tkt.adminNote
+                      )
+                    }
+                  >
+                    {TICKET_STATUSES.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="input"
+                    placeholder={fr ? 'Note visible par le client...' : 'Update note visible to client...'}
+                    value={noteDrafts[tkt.id] ?? tkt.adminNote}
+                    onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [tkt.id]: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void updateTicket(tkt.id, tkt.status, noteDrafts[tkt.id] ?? tkt.adminNote)}
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {section === 'messages' && (
+        <div className="admin-two-col">
+          <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <h3 className="card-title">{fr ? 'Conversations clients' : 'Client Threads'}</h3>
+            {threads.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+                {fr ? 'Aucun message client.' : 'No messages yet.'}
+              </p>
+            ) : (
+              threads.map((th) => (
+                <button
+                  key={th.userId}
+                  type="button"
+                  className={`nav-item ${selectedThread?.userId === th.userId ? 'active' : ''}`}
+                  onClick={() => setActiveClientId(th.userId)}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700 }}>{th.name}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{th.email}</div>
+                  </div>
+                  <span className="nav-badge neutral">{th.msgs.length}</span>
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="card chat-box" style={{ height: 420 }}>
+            <div className="chat-messages">
+              {selectedThread?.msgs.map((m) => (
+                <div
+                  key={m.id}
+                  className={`chat-bubble ${m.senderRole === 'admin' ? 'user' : 'assistant'}`}
+                >
+                  <div style={{ fontSize: 11, opacity: 0.75, marginBottom: 3 }}>
+                    {m.senderName}
+                  </div>
+                  <div>{m.body}</div>
+                </div>
+              ))}
+            </div>
+            {selectedThread && (
+              <form className="chat-input-bar" onSubmit={(e) => void sendReply(e)}>
+                <input
+                  className="input"
+                  placeholder={fr ? `Répondre à ${selectedThread.name}...` : `Reply to ${selectedThread.name}...`}
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary" disabled={!replyText.trim()}>
+                  <Send size={14} />
+                  <span>{fr ? 'Répondre' : 'Reply'}</span>
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

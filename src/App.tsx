@@ -11,6 +11,7 @@ import { FinancialsPage } from './components/FinancialsPage';
 import { MaintenancePage } from './components/MaintenancePage';
 import { AssistantPage } from './components/AssistantPage';
 import { AdminPage } from './components/AdminPage';
+import { ClientDashboard } from './components/ClientDashboard';
 import { CommandPalette } from './components/CommandPalette';
 import { OnboardingPortal } from './components/OnboardingPortal';
 
@@ -271,8 +272,18 @@ const AppShell: React.FC = () => {
     );
   }
 
-  const resolvedTab: NavTab =
-    activeTab === 'admin' && !isAdmin ? 'overview' : activeTab;
+  // Standard client accounts get the dedicated Client Dashboard (zero landlord/admin access!)
+  if (!isAdmin) {
+    return (
+      <ClientDashboard
+        authUser={authUser}
+        onUserUpdate={(updated) => setAuthUser(updated)}
+        onLogout={() => void handleLogout('/')}
+      />
+    );
+  }
+
+  const resolvedTab: NavTab = activeTab;
 
   return (
     <>

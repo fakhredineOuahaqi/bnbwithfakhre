@@ -31,6 +31,51 @@ export interface LocalAuditEntry {
   summary: string;
 }
 
+export interface ClientReservation {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  propertyId: string;
+  propertyName: string;
+  reservationType: 'viewing' | 'lease_request' | 'short_stay';
+  checkIn: string;
+  checkOut: string;
+  guests: number;
+  amountMad: number;
+  status: 'pending' | 'confirmed' | 'cancelled';
+  notes: string;
+  createdAt: string;
+}
+
+export interface ClientTicket {
+  id: string;
+  userId: string;
+  userEmail: string;
+  propertyName: string;
+  category: string;
+  title: string;
+  description: string;
+  priority: 'urgent' | 'high' | 'medium' | 'low';
+  allowEntry: boolean;
+  status: 'submitted' | 'assigned' | 'scheduled' | 'in_progress' | 'resolved';
+  rating: number | null;
+  adminNote: string;
+  createdAt: string;
+}
+
+export interface ClientMessage {
+  id: string;
+  userId: string;
+  clientEmail?: string;
+  clientName?: string;
+  senderRole: 'client' | 'admin';
+  senderName: string;
+  topic: string;
+  body: string;
+  createdAt: string;
+}
+
 export type NavTab =
   | 'overview'
   | 'properties'

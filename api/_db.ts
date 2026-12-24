@@ -106,6 +106,61 @@ export async function ensureSchema(): Promise<void> {
       await sql`
         CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC)
       `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS client_reservations (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          user_email TEXT NOT NULL DEFAULT '',
+          user_name TEXT NOT NULL DEFAULT '',
+          property_id TEXT NOT NULL,
+          property_name TEXT NOT NULL,
+          reservation_type TEXT NOT NULL DEFAULT 'viewing',
+          check_in TEXT NOT NULL,
+          check_out TEXT NOT NULL DEFAULT '',
+          guests INT NOT NULL DEFAULT 1,
+          amount_mad INT NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'pending',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS client_tickets (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          user_email TEXT NOT NULL DEFAULT '',
+          property_name TEXT NOT NULL DEFAULT '',
+          category TEXT NOT NULL DEFAULT 'general',
+          title TEXT NOT NULL,
+          description TEXT NOT NULL DEFAULT '',
+          priority TEXT NOT NULL DEFAULT 'medium',
+          allow_entry BOOLEAN NOT NULL DEFAULT TRUE,
+          status TEXT NOT NULL DEFAULT 'submitted',
+          rating INT,
+          admin_note TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS client_messages (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          sender_role TEXT NOT NULL DEFAULT 'client',
+          sender_name TEXT NOT NULL DEFAULT '',
+          topic TEXT NOT NULL DEFAULT 'general',
+          body TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_client_res_user ON client_reservations(user_id, created_at DESC)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_client_tkt_user ON client_tickets(user_id, created_at DESC)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_client_msg_user ON client_messages(user_id, created_at ASC)
+      `;
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;

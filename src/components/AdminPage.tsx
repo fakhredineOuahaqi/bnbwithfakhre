@@ -46,6 +46,7 @@ import { useApp } from '../context/AppContext';
 import { DEFAULT_MAD_TO_CURRENCY, formatMoney } from '../utils/currency';
 import { computeMonthSummary } from '../utils/metrics';
 import { AdminUsersPanel } from './AdminUsersPanel';
+import { AdminClientHubPanel } from './AdminClientHubPanel';
 
 interface AdminPageProps {
   authUser: AuthUser;
@@ -53,7 +54,7 @@ interface AdminPageProps {
   onNavigate: (tab: NavTab) => void;
 }
 
-type AdminTab = 'command' | 'entities' | 'users' | 'settings' | 'audit' | 'raw';
+type AdminTab = 'command' | 'clients' | 'entities' | 'users' | 'settings' | 'audit' | 'raw';
 type EntityTab =
   | 'properties'
   | 'tenants'
@@ -287,8 +288,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const tabs: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
     { id: 'command', label: fr ? 'Command Center' : 'Command Center', icon: <Zap size={14} /> },
+    { id: 'clients', label: fr ? 'Client Hub (Live)' : 'Client Hub (Live)', icon: <Users size={14} /> },
     { id: 'entities', label: fr ? 'Toutes les données' : 'All Entities', icon: <Database size={14} /> },
-    { id: 'users', label: fr ? 'Utilisateurs & Sécurité' : 'Users & Security', icon: <Users size={14} /> },
+    { id: 'users', label: fr ? 'Utilisateurs & Sécurité' : 'Users & Security', icon: <ShieldAlert size={14} /> },
     { id: 'settings', label: fr ? 'Système & OAuth' : 'Settings & OAuth', icon: <Settings2 size={14} /> },
     { id: 'audit', label: fr ? 'Audit Local' : 'Audit Log', icon: <Activity size={14} /> },
     { id: 'raw', label: 'JSON God Mode', icon: <Code2 size={14} /> },
@@ -550,6 +552,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* 1.5 LIVE CLIENT HUB (Reservations, Repair Tickets, Messages) */}
+      {tab === 'clients' && (
+        <AdminClientHubPanel language={state.language} />
       )}
 
       {/* 2. ALL ENTITIES UNIVERSAL CRUD */}
