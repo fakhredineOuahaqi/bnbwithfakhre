@@ -247,7 +247,7 @@ export function App() {
       <Suspense fallback={<LoadingScreen label="Menzil..." />}>
         <ContractPortalLazy
           token={contractToken}
-          initialLanguage={language}
+          initialLanguage="fr"
           onExit={() => {
             setContractToken(null);
             const url = new URL(window.location.href);

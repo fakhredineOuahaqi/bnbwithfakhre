@@ -586,7 +586,7 @@ export async function createDocupassSession(input: {
     contractGenerate: '',
     reusable: false,
     customData: `contract:${input.contractId}`,
-    language: input.language === 'fr' ? 'fr' : 'en',
+    language: input.language === 'en' ? 'en' : 'fr',
   };
   if (input.phone && input.phone.trim()) payload.userPhone = input.phone.trim().slice(0, 40);
   if (input.fullName && input.fullName.trim()) payload.verifyName = input.fullName.trim().slice(0, 120);

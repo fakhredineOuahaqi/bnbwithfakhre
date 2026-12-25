@@ -692,10 +692,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   const coverImage = property?.imageUrl || fallbackPhoto;
   const stepsMeta = [
-    { num: 1, label: fr ? 'Contrat & Règlement' : 'Contract & Rules' },
-    { num: 2, label: fr ? 'Vos informations' : 'Your exact details' },
-    { num: 3, label: fr ? 'Vérification KYC' : 'ID Verification' },
-    { num: 4, label: fr ? 'Signature' : 'e-Signature' },
+    { num: 1, label: fr ? 'Contrat & Règlement' : 'Contract & Rules', shortLabel: fr ? 'Règles' : 'Rules' },
+    { num: 2, label: fr ? 'Vos informations' : 'Your exact details', shortLabel: fr ? 'Infos' : 'Details' },
+    { num: 3, label: fr ? 'Vérification KYC' : 'ID Verification', shortLabel: 'KYC' },
+    { num: 4, label: fr ? 'Signature' : 'e-Signature', shortLabel: fr ? 'Signer' : 'Sign' },
   ];
 
   // COMPLETED / SIGNED / DECLINED / CANCELLED — Clean printable A4 view
@@ -953,14 +953,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
         <div className="contract-page-body">
           {/* Compact Mobile Stepper */}
-          <div className="contract-mobile-stepper no-print">
+          <div className="contract-mobile-stepper no-print" role="navigation" aria-label={fr ? 'Étapes du contrat' : 'Contract steps'}>
             {stepsMeta.map((s) => (
               <div
                 key={s.num}
                 className={`step-pill ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
               >
-                <span>{step > s.num ? '✓' : s.num}</span>
-                <span>{s.label}</span>
+                <span className="step-pill-num">{step > s.num ? '✓' : s.num}</span>
+                <span>{s.shortLabel}</span>
               </div>
             ))}
           </div>
@@ -1265,12 +1265,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
               {identityError && <div className="auth-error-banner">{identityError}</div>}
 
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setStep(1)}>
+              <div className="contract-nav-actions">
+                <button type="button" className="btn btn-secondary btn-back" onClick={() => setStep(1)}>
                   {fr ? '← Retour' : '← Back'}
                 </button>
-                <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={savingIdentity}>
-                  {savingIdentity ? (fr ? 'Enregistrement...' : 'Saving...') : (fr ? 'Ouvrir la vérification KYC →' : 'Continue to ID Check →')}
+                <button type="submit" className="btn btn-primary btn-next" disabled={savingIdentity}>
+                  {savingIdentity ? (fr ? 'Enregistrement...' : 'Saving...') : (fr ? 'Continuer vers KYC →' : 'Continue to KYC →')}
                 </button>
               </div>
             </form>
@@ -1424,55 +1424,29 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               ) : contract.kycConfigured ? (
                 <>
                   {/* Mode Switcher */}
-                  <div role="tablist" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <div role="tablist" className="contract-mode-tabs">
                     <button
                       type="button"
                       role="tab"
                       aria-selected={kycMode === 'upload'}
+                      className={`contract-mode-tab ${kycMode === 'upload' ? 'active' : ''}`}
                       onClick={() => {
                         setKycMode('upload');
                         setKycError(null);
                       }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 8,
-                        padding: '12px',
-                        borderRadius: 12,
-                        border: kycMode === 'upload' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
-                        background: kycMode === 'upload' ? 'rgba(255,56,92,0.08)' : 'var(--bg-subtle)',
-                        color: kycMode === 'upload' ? '#c81e45' : 'var(--text-primary)',
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: 'pointer',
-                      }}
                     >
                       <UploadCloud size={15} />
-                      <span>{fr ? 'Importer un fichier' : 'Upload document'}</span>
+                      <span>{fr ? 'Importer fichier' : 'Upload file'}</span>
                     </button>
                     <button
                       type="button"
                       role="tab"
                       aria-selected={kycMode === 'camera'}
+                      className={`contract-mode-tab ${kycMode === 'camera' ? 'active' : ''}`}
                       onClick={switchToCameraMode}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 8,
-                        padding: '12px',
-                        borderRadius: 12,
-                        border: kycMode === 'camera' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
-                        background: kycMode === 'camera' ? 'rgba(255,56,92,0.08)' : 'var(--bg-subtle)',
-                        color: kycMode === 'camera' ? '#c81e45' : 'var(--text-primary)',
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: 'pointer',
-                      }}
                     >
                       <Camera size={15} />
-                      <span>{fr ? 'Scan caméra (DocuPass)' : 'Live camera (DocuPass)'}</span>
+                      <span>{fr ? 'Scan caméra' : 'Live camera'}</span>
                     </button>
                   </div>
 
@@ -1590,12 +1564,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                         {kycScanning ? (
                           <>
                             <RefreshCw size={15} className="spin" />
-                            <span>{fr ? 'Analyse sécurisée en cours...' : 'Verifying securely...'}</span>
+                            <span>{fr ? 'Analyse en cours...' : 'Verifying...'}</span>
                           </>
                         ) : (
                           <>
                             <ShieldCheck size={16} />
-                            <span>{fr ? 'Vérifier mon document maintenant' : 'Verify Document Now'}</span>
+                            <span>{fr ? 'Vérifier mon document' : 'Verify Document'}</span>
                           </>
                         )}
                       </button>
@@ -1679,12 +1653,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </>
               )}
 
-              <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
-                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setStep(2)}>
+              <div className="contract-nav-actions" style={{ marginTop: 4 }}>
+                <button type="button" className="btn btn-secondary btn-back" onClick={() => setStep(2)}>
                   {fr ? '← Retour' : '← Back'}
                 </button>
-                <button type="button" className="btn btn-primary" style={{ flex: 2 }} disabled={!canProceedFromKyc} onClick={() => setStep(4)}>
-                  {fr ? 'Passer à la signature →' : 'Proceed to Signature →'}
+                <button type="button" className="btn btn-primary btn-next" disabled={!canProceedFromKyc} onClick={() => setStep(4)}>
+                  {fr ? 'Signature →' : 'Signature →'}
                 </button>
               </div>
             </div>
@@ -1749,16 +1723,16 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
               {submitError && <div className="auth-error-banner">{submitError}</div>}
 
-              <div style={{ display: 'flex', gap: 10 }}>
-                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setStep(3)}>
+              <div className="contract-nav-actions">
+                <button type="button" className="btn btn-secondary btn-back" onClick={() => setStep(3)}>
                   {fr ? '← Retour' : '← Back'}
                 </button>
-                <button type="button" className="btn btn-primary btn-lg" style={{ flex: 2 }} disabled={!hasStroke || !finalConfirm || submitting} onClick={() => void handleSign()}>
+                <button type="button" className="btn btn-primary btn-lg btn-next" disabled={!hasStroke || !finalConfirm || submitting} onClick={() => void handleSign()}>
                   <FileSignature size={16} />
                   <span>
                     {submitting
-                      ? fr ? 'Signature en cours...' : 'Signing...'
-                      : fr ? 'Valider & Signer le contrat' : 'Submit & Sign Contract'}
+                      ? fr ? 'Signature...' : 'Signing...'
+                      : fr ? 'Valider & Signer' : 'Sign Contract'}
                   </span>
                 </button>
               </div>
