@@ -3,6 +3,9 @@ import type { AuthConfig, AuthUser, Currency, Language, Theme } from './types';
 import { LandingPage } from './components/LandingPage';
 
 // Lazy-loaded routes so anonymous visitors & contract guests download minimal JS
+const AuthPage = lazy(() =>
+  import('./components/AuthPage').then((m) => ({ default: m.AuthPage }))
+);
 const ClientDashboard = lazy(() =>
   import('./components/ClientDashboard').then((m) => ({ default: m.ClientDashboard }))
 );
@@ -60,6 +63,11 @@ function isAdminPath(pathname: string): boolean {
   return clean === '/admin' || clean === '/admin/login' || clean.startsWith('/admin/');
 }
 
+function isAuthPath(pathname: string): boolean {
+  const clean = normalizePath(pathname);
+  return clean === '/login' || clean === '/register';
+}
+
 function loadPref<T extends string>(key: string, fallback: T): T {
   try {
     const val = localStorage.getItem(key);
@@ -92,7 +100,13 @@ export function App() {
   const [currency, setCurrencyState] = useState<Currency>(() => loadPref('menzil_cur', 'MAD'));
   const [theme, setThemeState] = useState<Theme>(() => loadPref('menzil_theme', 'light'));
 
-  const [pathname, setPathname] = useState<string>(() => normalizePath(window.location.pathname));
+  const [pathname, setPathname] = useState<string>(() => {
+    const initial = normalizePath(window.location.pathname);
+    if (getInitialAuthError() && !isAdminPath(initial) && !isAuthPath(initial)) {
+      return '/login';
+    }
+    return initial;
+  });
   const [onboardingToken, setOnboardingToken] = useState<string | null>(() =>
     getInitialOnboardingToken()
   );
@@ -111,6 +125,7 @@ export function App() {
 
   const isAdmin = authUser?.role === 'admin';
   const onAdminRoute = isAdminPath(pathname);
+  const onAuthRoute = isAuthPath(pathname);
 
   const setLanguage = (next: Language) => {
     setLanguageState(next);
@@ -162,7 +177,8 @@ export function App() {
     const url = new URL(window.location.href);
     if (url.searchParams.has('auth_error')) {
       url.searchParams.delete('auth_error');
-      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      const target = isAdminPath(url.pathname) ? url.pathname : '/login';
+      window.history.replaceState({}, '', target + url.search + url.hash);
     }
   }, []);
 
@@ -312,6 +328,35 @@ export function App() {
     }
   }
 
+  // Dedicated full-page /login and /register (split screen: rounded photo left, clean form right)
+  if (!authUser && onAuthRoute) {
+    return (
+      <Suspense fallback={<LoadingScreen label="Menzil..." />}>
+        <AuthPage
+          mode={pathname === '/register' ? 'register' : 'login'}
+          language={language}
+          authConfig={authConfig}
+          authError={authError}
+          onChangeLanguage={setLanguage}
+          onModeChange={(nextMode) => {
+            setAuthError(null);
+            navigatePath(nextMode === 'register' ? '/register' : '/login', true);
+          }}
+          onAuthenticated={(user) => {
+            setSessionHint(true);
+            setAuthError(null);
+            setAuthUser(user);
+            navigatePath(user.role === 'admin' ? '/admin' : '/', true);
+          }}
+          onBackHome={() => {
+            setAuthError(null);
+            navigatePath('/');
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   // Unauthenticated public landing page (renders immediately at 0ms for anonymous visitors!)
   if (!authUser) {
     return (
@@ -321,11 +366,15 @@ export function App() {
         authConfig={authConfig}
         authError={authError}
         onClearAuthError={() => setAuthError(null)}
+        onOpenAuth={(mode) => {
+          setAuthError(null);
+          navigatePath(mode === 'register' ? '/register' : '/login');
+        }}
         onAuthenticated={(user) => {
           setSessionHint(true);
           setAuthError(null);
           setAuthUser(user);
-          window.scrollTo({ top: 0 });
+          navigatePath('/', true);
         }}
       />
     );

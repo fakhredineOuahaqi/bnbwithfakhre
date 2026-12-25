@@ -53,6 +53,7 @@ interface AuthCardProps {
   onAuthenticated: (user: AuthUser) => void;
   onBack?: () => void;
   embedded?: boolean;
+  formOnly?: boolean;
   idPrefix?: string;
   authConfig?: AuthConfig | null;
   externalError?: string | null;
@@ -65,6 +66,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   onAuthenticated,
   onBack,
   embedded = false,
+  formOnly = false,
   idPrefix = 'auth',
   authConfig,
   externalError,
@@ -222,90 +224,29 @@ export const AuthCard: React.FC<AuthCardProps> = ({
     }
   };
 
-  return (
-    <div className={`auth-split-card ${embedded ? 'embedded' : ''}`}>
-      {/* LEFT SIDE — Branded Airbnb-Coral Visual Panel */}
-      <div className="auth-brand-panel">
-        <div className="auth-brand-top">
-          <MenzilLogo variant="white" size="md" />
-          <span className="auth-portal-pill">
-            {fr ? 'ESPACE INVITÉ' : 'GUEST PORTAL'}
-          </span>
-        </div>
-
-        <div className="auth-brand-middle">
-          <h2>
-            {fr
-              ? 'Votre séjour à Marrakech, pensé pour vous.'
-              : 'Your Marrakech stay, curated directly for you.'}
-          </h2>
-          <p>
-            {fr
-              ? 'Réservez des appartements et villas d’exception, choisissez vos excursions, débloquez les adresses restaurants et signez votre contrat en ligne.'
-              : 'Reserve curated apartments and villas, book tours & events, unlock verified dining pins, and sign your contract online.'}
-          </p>
-
-          <div className="auth-glass-card">
-            <div className="auth-glass-row">
-              <div>
-                <div className="auth-glass-kicker">
-                  {fr ? 'CONCIERGERIE MENZIL' : 'MENZIL CONCIERGE'}
-                </div>
-                <div className="auth-glass-main">
-                  {fr
-                    ? 'Menzil · Marrakech'
-                    : 'Menzil · Marrakech'}
-                </div>
-              </div>
-              <span className="auth-live-dot" aria-hidden="true" />
-            </div>
-
-            <div className="auth-glass-stats">
-              <div className="auth-glass-stat">
-                <span>{fr ? 'RÉSERVATION' : 'BOOKING'}</span>
-                <strong>{fr ? 'Directe' : 'Direct'}</strong>
-              </div>
-              <div className="auth-glass-stat">
-                <span>{fr ? 'CONTRAT' : 'CONTRACT'}</span>
-                <strong>{fr ? 'Envoyé & Signé' : 'Sent & e-Signed'}</strong>
-              </div>
-            </div>
+  const formPanel = (
+    <div className={`auth-form-panel ${formOnly ? 'is-standalone' : ''}`}>
+      <div className="auth-form-topbar">
+        {onBack ? (
+          <button
+            type="button"
+            className="auth-back-btn"
+            onClick={onBack}
+            aria-label={fr ? 'Retour' : 'Back'}
+          >
+            <ArrowLeft size={16} />
+          </button>
+        ) : (
+          <div className="auth-mode-chip">
+            {mode === 'register'
+              ? fr
+                ? 'Inscription'
+                : 'Sign up'
+              : fr
+                ? 'Connexion'
+                : 'Sign in'}
           </div>
-        </div>
-
-        <div className="auth-brand-footer">
-          <ShieldCheck size={15} />
-          <span>
-            {fr
-              ? 'Données chiffrées · Sessions sécurisées HttpOnly'
-              : 'Encrypted database · Secure HttpOnly sessions'}
-          </span>
-        </div>
-      </div>
-
-      {/* RIGHT SIDE — Register / Login Form */}
-      <div className="auth-form-panel">
-        <div className="auth-form-topbar">
-          {onBack ? (
-            <button
-              type="button"
-              className="auth-back-btn"
-              onClick={onBack}
-              aria-label={fr ? 'Retour' : 'Back'}
-            >
-              <ArrowLeft size={16} />
-            </button>
-          ) : (
-            <div className="auth-mode-chip">
-              {mode === 'register'
-                ? fr
-                  ? 'Inscription'
-                  : 'Sign up'
-                : fr
-                  ? 'Connexion'
-                  : 'Sign in'}
-            </div>
-          )}
+        )}
 
           <div className="auth-switch-copy">
             {mode === 'register' ? (
@@ -599,6 +540,69 @@ export const AuthCard: React.FC<AuthCardProps> = ({
             : 'Encrypted PostgreSQL authentication'}
         </div>
       </div>
+  );
+
+  if (formOnly) {
+    return formPanel;
+  }
+
+  return (
+    <div className={`auth-split-card ${embedded ? 'embedded' : ''}`}>
+      <div className="auth-brand-panel">
+        <div className="auth-brand-top">
+          <MenzilLogo variant="white" size="md" />
+          <span className="auth-portal-pill">
+            {fr ? 'ESPACE INVITÉ' : 'GUEST PORTAL'}
+          </span>
+        </div>
+
+        <div className="auth-brand-middle">
+          <h2>
+            {fr
+              ? 'Votre séjour à Marrakech, pensé pour vous.'
+              : 'Your Marrakech stay, curated directly for you.'}
+          </h2>
+          <p>
+            {fr
+              ? 'Réservez des appartements et villas d’exception, choisissez vos excursions, débloquez les adresses restaurants et signez votre contrat en ligne.'
+              : 'Reserve curated apartments and villas, book tours & events, unlock verified dining pins, and sign your contract online.'}
+          </p>
+
+          <div className="auth-glass-card">
+            <div className="auth-glass-row">
+              <div>
+                <div className="auth-glass-kicker">
+                  {fr ? 'CONCIERGERIE MENZIL' : 'MENZIL CONCIERGE'}
+                </div>
+                <div className="auth-glass-main">Menzil · Marrakech</div>
+              </div>
+              <span className="auth-live-dot" aria-hidden="true" />
+            </div>
+
+            <div className="auth-glass-stats">
+              <div className="auth-glass-stat">
+                <span>{fr ? 'RÉSERVATION' : 'BOOKING'}</span>
+                <strong>{fr ? 'Directe' : 'Direct'}</strong>
+              </div>
+              <div className="auth-glass-stat">
+                <span>{fr ? 'CONTRAT' : 'CONTRACT'}</span>
+                <strong>{fr ? 'Envoyé & Signé' : 'Sent & e-Signed'}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="auth-brand-footer">
+          <ShieldCheck size={15} />
+          <span>
+            {fr
+              ? 'Données chiffrées · Sessions sécurisées HttpOnly'
+              : 'Encrypted database · Secure HttpOnly sessions'}
+          </span>
+        </div>
+      </div>
+
+      {formPanel}
     </div>
   );
 };

@@ -36,7 +36,6 @@ import type {
   MarrakechRestaurant,
 } from '../types';
 import { MenzilLogo } from './MenzilLogo';
-import { AuthCard } from './AuthCard';
 import { MarrakechMapShowcase } from './MarrakechMapShowcase';
 import {
   FALLBACK_EXPERIENCES,
@@ -109,7 +108,8 @@ const SLIDE_INTERVAL_MS = 5000;
 interface LandingPageProps {
   language: Language;
   onChangeLanguage: (lang: Language) => void;
-  onAuthenticated: (user: AuthUser) => void;
+  onOpenAuth: (mode: 'register' | 'login') => void;
+  onAuthenticated?: (user: AuthUser) => void;
   authConfig?: AuthConfig | null;
   authError?: string | null;
   onClearAuthError?: () => void;
@@ -140,16 +140,11 @@ const CATEGORY_META: {
 export const LandingPage: React.FC<LandingPageProps> = ({
   language,
   onChangeLanguage,
-  onAuthenticated,
-  authConfig,
-  authError,
-  onClearAuthError,
+  onOpenAuth,
 }) => {
   const fr = language === 'fr';
   const [slideIdx, setSlideIdx] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
-  const [authModalOpen, setAuthModalOpen] = useState(Boolean(authError));
 
   // Live PostgreSQL data (personal stays, tours & events, restaurants — zero PII)
   const [stays, setStays] = useState<PublicListing[]>(PUBLIC_LISTINGS);
@@ -252,8 +247,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   );
 
   const openAuthModal = (mode: 'register' | 'login') => {
-    setAuthMode(mode);
-    setAuthModalOpen(true);
+    onOpenAuth(mode);
   };
 
   const scrollTo = (id: string) => {
@@ -978,36 +972,44 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* REGISTER & LOGIN SPLIT SECTION — Direct Guest Access */}
+      {/* GUEST PORTAL CTA — Opens Dedicated Full-Page /register & /login */}
       <section id="auth-section" className="landing-auth-section">
         <div className="section-container">
-          <div className="section-heading-center mk-reveal">
-            <span className="section-eyebrow">
-              {fr ? 'ESPACE INVITÉ PRIVÉ' : 'PRIVATE GUEST PORTAL'}
-            </span>
-            <h2>
-              {fr
-                ? 'Créez votre compte pour réserver & recevoir votre contrat'
-                : 'Sign in or register to reserve stays, tours & get your contract'}
-            </h2>
-            <p>
-              {fr
-                ? 'Vos réservations, excursions, adresses restaurants débloquées et contrats signés au même endroit.'
-                : 'Your stay bookings, Marrakech tours, unlocked dining pins, and digital contracts — all in one private portal.'}
-            </p>
+          <div className="auth-page-cta-banner mk-reveal">
+            <div>
+              <span className="section-eyebrow" style={{ color: '#ff7e94' }}>
+                {fr ? 'ESPACE INVITÉ PRIVÉ' : 'PRIVATE GUEST PORTAL'}
+              </span>
+              <h2>
+                {fr
+                  ? 'Prêt à réserver votre séjour à Marrakech ?'
+                  : 'Ready to reserve your Marrakech stay?'}
+              </h2>
+              <p>
+                {fr
+                  ? 'Créez votre compte pour réserver directement, débloquer la carte des restaurants et signer votre contrat en ligne.'
+                  : 'Create your account to book directly, unlock verified dining pins, and e-sign your stay contract.'}
+              </p>
+            </div>
+            <div className="auth-page-cta-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={() => openAuthModal('register')}
+              >
+                <span>{fr ? 'Créer un compte' : 'Create account'}</span>
+                <ArrowRight size={16} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-lg"
+                style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.22)' }}
+                onClick={() => openAuthModal('login')}
+              >
+                {fr ? 'Se connecter' : 'Sign in'}
+              </button>
+            </div>
           </div>
-
-          <AuthCard
-            key={`inline-${authMode}`}
-            language={language}
-            initialMode={authMode}
-            onModeChange={setAuthMode}
-            onAuthenticated={onAuthenticated}
-            embedded
-            idPrefix="inline"
-            authConfig={authConfig}
-            externalError={authError}
-          />
         </div>
       </section>
 
@@ -1232,49 +1234,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* AUTH MODAL */}
-      {authModalOpen && (
-        <div
-          className="auth-modal-backdrop"
-          onClick={() => {
-            setAuthModalOpen(false);
-            onClearAuthError?.();
-          }}
-        >
-          <div className="auth-modal-shell" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="auth-modal-close"
-              onClick={() => {
-                setAuthModalOpen(false);
-                onClearAuthError?.();
-              }}
-              aria-label={fr ? 'Fermer' : 'Close'}
-            >
-              <X size={18} />
-            </button>
-            <AuthCard
-              key={`modal-${authMode}`}
-              language={language}
-              initialMode={authMode}
-              onModeChange={setAuthMode}
-              onAuthenticated={(user) => {
-                setAuthModalOpen(false);
-                onClearAuthError?.();
-                onAuthenticated(user);
-              }}
-              onBack={() => {
-                setAuthModalOpen(false);
-                onClearAuthError?.();
-              }}
-              idPrefix="modal"
-              authConfig={authConfig}
-              externalError={authError}
-            />
           </div>
         </div>
       )}
