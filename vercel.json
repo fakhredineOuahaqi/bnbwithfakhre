@@ -93,6 +93,6 @@
     { "source": "/api/admin/sessions", "destination": "/api/admin/overview?resource=sessions" },
     { "source": "/api/admin/audit", "destination": "/api/admin/overview?resource=audit" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/((?!api/|assets/|robots\\.txt|sitemap\\.xml|og-image\\.jpg|site\\.webmanifest|apple-touch-icon\\.png|favicon-48\\.png|icon-192\\.png|icon-512\\.png|menzil-logo\\.svg).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|robots\\.txt|sitemap\\.xml|og-image\\.jpg|site\\.webmanifest|apple-touch-icon\\.png|favicon-48\\.png|icon-192\\.png|icon-512\\.png|menzil-logo\\.svg|google5d420abe7903f339\\.html).*)", "destination": "/index.html" }
   ]
 }
