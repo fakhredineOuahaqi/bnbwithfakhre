@@ -3,16 +3,20 @@ import { isValidSafeHttpsUrl, sanitizeText } from './_security.js';
 
 export interface ImportedAirbnbListing {
   sourceUrl: string;
+  roomId?: string;
   name: string;
   type: PropertyType;
   city: string;
   neighborhood: string;
   address: string;
   rooms: number | null;
+  beds: number | null;
   bathrooms: number | null;
   maxGuests: number | null;
   surfaceSqm: number | null;
   nightlyRateMad: number | null;
+  rating: number | null;
+  reviewCount: number | null;
   amenities: string[];
   summary: string;
   notes: string;
@@ -176,17 +180,20 @@ function cleanListingTitle(raw: string): string {
 function extractCounts(text: string): {
   maxGuests: number | null;
   rooms: number | null;
+  beds: number | null;
   bathrooms: number | null;
   surfaceSqm: number | null;
 } {
   const guestsMatch = text.match(/(\d{1,2})\s*(?:guests?|voyageurs?|pers\.?|people)/i);
-  const roomsMatch = text.match(/(\d{1,2})\s*(?:bedrooms?|chambres?|beds?|lits?)/i);
+  const roomsMatch = text.match(/(\d{1,2})\s*(?:bedrooms?|chambres?)/i);
+  const bedsMatch = text.match(/(\d{1,2})\s*(?:beds?|lits?)/i);
   const bathMatch = text.match(/(\d{1,2}(?:[.,]\d)?)\s*(?:baths?|bathrooms?|salles? de bain|sdb)/i);
   const sqmMatch = text.match(/(\d{2,4})\s*(?:m²|m2|sqm|sq\.?\s*m)/i);
 
   return {
     maxGuests: guestsMatch ? Math.min(50, Math.max(1, Number(guestsMatch[1]))) : null,
     rooms: roomsMatch ? Math.min(40, Math.max(1, Number(roomsMatch[1]))) : null,
+    beds: bedsMatch ? Math.min(50, Math.max(1, Number(bedsMatch[1]))) : null,
     bathrooms: bathMatch ? Math.min(30, Math.max(1, Math.round(Number(bathMatch[1].replace(',', '.'))))) : null,
     surfaceSqm: sqmMatch ? Math.min(5000, Math.max(15, Number(sqmMatch[1]))) : null,
   };
@@ -236,6 +243,10 @@ function sanitizePhotoUrl(raw: string): string | null {
   // Exclude avatars, icons, flags, tiny thumbnails
   if (/\/(user|users|profile|avatars|airbnb-platform-assets|static\/)/i.test(u.pathname)) return null;
   if (/\b(im_w=(?:32|48|64|96|120|240)(?!\d)|aki_policy=(?:x_small|small|profile))/i.test(u.search)) return null;
+  // Canonicalize muscache listing photos to original full-res path (eliminates ?im_w=720/960/1200/1440 duplicates)
+  if (MUSCACHE_HOST_REGEX.test(u.hostname) && /\/im\/pictures\//i.test(u.pathname)) {
+    return `${u.origin}${u.pathname}`;
+  }
   return u.toString();
 }
 
@@ -368,28 +379,44 @@ export function extractAirbnbListingFromHtml(html: string, sourceUrl: string): I
     return null;
   }
 
-  // Collect high-res muscache/Airbnb listing images cleanly (deduplicated, capped at 12)
-  const photoSet = new Set<string>();
-  const addPhoto = (val: unknown) => {
-    if (typeof val !== 'string') return;
-    const ok = sanitizePhotoUrl(val);
-    if (ok && photoSet.size < 12) photoSet.add(ok);
-  };
+  const roomIdMatch = sourceUrl.match(/\/rooms\/(\d{4,25})/);
+  const roomId = roomIdMatch?.[1];
 
-  addPhoto(ogImage);
-  if (ldMain?.image) {
-    if (Array.isArray(ldMain.image)) ldMain.image.forEach(addPhoto);
-    else addPhoto(ldMain.image);
-  }
   const normalizedHtml = html
     .replace(/\\u002F/gi, '/')
     .replace(/\\u0026/gi, '&')
     .replace(/\\\//g, '/');
+
+  // Collect ALL unique high-res muscache/Airbnb listing images (deduplicated by canonical path, capped at 60)
+  const MAX_PHOTOS = 60;
+  const photoSet = new Set<string>();
+  const addPhoto = (val: unknown, restrictToRoom = false) => {
+    if (typeof val !== 'string' || photoSet.size >= MAX_PHOTOS) return;
+    if (restrictToRoom && roomId && !val.includes(`Hosting-${roomId}`) && !val.includes(roomId)) return;
+    const ok = sanitizePhotoUrl(val);
+    if (ok && photoSet.size < MAX_PHOTOS) photoSet.add(ok);
+  };
+
+  addPhoto(ogImage);
+  if (ldMain?.image) {
+    if (Array.isArray(ldMain.image)) ldMain.image.forEach((img) => addPhoto(img));
+    else addPhoto(ldMain.image);
+  }
   const picMatches =
     normalizedHtml.match(/https?:\/\/a\d+\.muscache\.com\/im\/pictures\/[^"'\s\\<>]+/gi) || [];
-  for (const hit of picMatches) {
-    if (photoSet.size >= 12) break;
-    addPhoto(hit);
+
+  // Prefer photos strictly belonging to Hosting-<roomId> so related/promo thumbnails never mix in
+  if (roomId) {
+    for (const hit of picMatches) {
+      if (photoSet.size >= MAX_PHOTOS) break;
+      addPhoto(hit, true);
+    }
+  }
+  if (!roomId || photoSet.size < 2) {
+    for (const hit of picMatches) {
+      if (photoSet.size >= MAX_PHOTOS) break;
+      addPhoto(hit, false);
+    }
   }
   const photos = Array.from(photoSet);
 
@@ -405,11 +432,22 @@ export function extractAirbnbListingFromHtml(html: string, sourceUrl: string): I
   const counts = extractCounts(combinedText);
 
   const occObj = ldMain?.occupancy as Record<string, unknown> | undefined;
-  const ldGuests = Number(occObj?.value ?? ldMain?.maxOccupancy ?? 0);
+  const containsPlace = ldMain?.containsPlace as Record<string, unknown> | undefined;
+  const containsOcc = containsPlace?.occupancy as Record<string, unknown> | undefined;
+  const embeddedCapMatch = normalizedHtml.match(/"personCapacity"\s*:\s*(\d{1,2})/);
+  const ldGuests = Number(
+    containsOcc?.value ?? occObj?.value ?? ldMain?.maxOccupancy ?? embeddedCapMatch?.[1] ?? 0
+  );
   const maxGuests = counts.maxGuests || (ldGuests > 0 ? Math.min(50, Math.round(ldGuests)) : null);
 
   const ldRooms = Number(ldMain?.numberOfBedrooms ?? ldMain?.numberOfRooms ?? 0);
   const rooms = counts.rooms || (ldRooms > 0 ? Math.min(40, Math.round(ldRooms)) : null);
+
+  const ratingObj = ldMain?.aggregateRating as Record<string, unknown> | undefined;
+  const rawRating = Number(ratingObj?.ratingValue ?? 0);
+  const rating = rawRating > 0 && rawRating <= 5 ? Math.round(rawRating * 100) / 100 : null;
+  const rawReviewCount = Number(ratingObj?.ratingCount ?? ratingObj?.reviewCount ?? 0);
+  const reviewCount = rawReviewCount > 0 ? Math.round(rawReviewCount) : null;
 
   const offers = ldMain?.offers as Record<string, unknown> | undefined;
   const rawPrice = Number(offers?.price ?? 0);
@@ -430,26 +468,56 @@ export function extractAirbnbListingFromHtml(html: string, sourceUrl: string): I
       }
     }
   }
-  const amenities = Array.from(new Set([...ldAmenities, ...extractAmenities(combinedText)])).slice(0, 20);
+  const embeddedAmenMatches =
+    normalizedHtml.match(
+      /"title"\s*:\s*"((?:Wi-?Fi|Wifi|Climatisation|Air conditioning|Cuisine|Kitchen|Parking|Piscine|Pool|Ascenseur|Elevator|Lave-linge|Washer|Sèche-linge|Dryer|Chauffage|Heating|Terrasse|Terrace|Balcon|Balcony|Jardin|Garden|Télévision|TV|Smart TV|Espace de travail|Workspace|Sèche-cheveux|Hair dryer|Fer à repasser|Iron|Hammam|Jacuzzi)[^"]{0,45})"/gi
+    ) || [];
+  const embeddedAmenities = embeddedAmenMatches
+    .map((m) => m.replace(/^"title"\s*:\s*"/i, '').replace(/"$/, '').replace(/\u00a0/g, ' ').trim())
+    .filter(
+      (s) =>
+        s.length > 1 &&
+        s.length <= 50 &&
+        !/^(pas de|indisponible|no )/i.test(s) &&
+        !/\b(et installations|et salle à manger)$/i.test(s) &&
+        !/^chauffage et climatisation$/i.test(s)
+    );
+
+  const normalizedSet = new Set<string>();
+  const amenities: string[] = [];
+  for (const item of [...ldAmenities, ...extractAmenities(combinedText), ...embeddedAmenities]) {
+    const key = item.toLowerCase();
+    // Skip bare duplicate "Cuisine" if "Cuisine équipée" is already included
+    if (key === 'cuisine' && normalizedSet.has('cuisine équipée')) continue;
+    if (!normalizedSet.has(key)) {
+      normalizedSet.add(key);
+      amenities.push(item);
+    }
+  }
+  const finalAmenities = amenities.slice(0, 24);
 
   const name = cleanListingTitle(rawTitle) || 'Airbnb Listing';
-  const summary = sanitizeText(rawDesc, 600);
+  const summary = sanitizeText(rawDesc, 1100);
   const city = ldCity || detectedGeo.city || 'Marrakech';
   const neighborhood = detectedGeo.neighborhood || city;
 
   return {
     sourceUrl,
+    roomId,
     name,
     type: detectPropertyType(combinedText),
     city,
     neighborhood,
     address: ldStreet || `${neighborhood}, ${city}`,
     rooms,
+    beds: counts.beds,
     bathrooms: counts.bathrooms,
     maxGuests,
     surfaceSqm: counts.surfaceSqm,
     nightlyRateMad,
-    amenities,
+    rating,
+    reviewCount,
+    amenities: finalAmenities,
     summary,
     notes: `${summary ? `${summary}\n\n` : ''}Airbnb: ${sourceUrl}`.slice(0, 1800),
     imageUrl: photos[0] || '',

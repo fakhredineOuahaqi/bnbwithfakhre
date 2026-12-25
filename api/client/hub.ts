@@ -192,6 +192,9 @@ function mapClientContract(c: Record<string, unknown>) {
 }
 
 function mapPublicStay(p: Record<string, unknown>) {
+  const imageUrl = String(p.image_url ?? '');
+  const rawPhotos = Array.isArray(p.photos) ? p.photos.map(String).filter(Boolean) : [];
+  const photos = rawPhotos.length > 0 ? rawPhotos : imageUrl ? [imageUrl] : [];
   return {
     id: String(p.id),
     name: String(p.name),
@@ -200,6 +203,8 @@ function mapPublicStay(p: Record<string, unknown>) {
     neighborhood: String(p.neighborhood ?? ''),
     surfaceSqm: Number(p.surface_sqm ?? 0),
     rooms: Number(p.rooms ?? 1),
+    beds: p.beds !== null && p.beds !== undefined ? Number(p.beds) : undefined,
+    bathrooms: p.bathrooms !== null && p.bathrooms !== undefined ? Number(p.bathrooms) : undefined,
     baseRentMad: Number(p.base_rent_mad ?? 0),
     syndicMad: Number(p.syndic_mad ?? 0),
     depositMad: Number(p.deposit_mad ?? 0),
@@ -209,7 +214,8 @@ function mapPublicStay(p: Record<string, unknown>) {
     summaryEn: String(p.summary_en ?? ''),
     available: p.status === 'vacant',
     amenities: Array.isArray(p.amenities) ? p.amenities.map(String) : [],
-    imageUrl: String(p.image_url ?? ''),
+    imageUrl: imageUrl || photos[0] || '',
+    photos,
   };
 }
 
@@ -240,9 +246,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           LIMIT 30
         `,
         sql`
-          SELECT id, name, type, status, city, neighborhood, surface_sqm, rooms,
+          SELECT id, name, type, status, city, neighborhood, surface_sqm, rooms, beds, bathrooms,
                  base_rent_mad, syndic_mad, deposit_mad, nightly_rate_mad, max_guests,
-                 summary_fr, summary_en, amenities, image_url
+                 summary_fr, summary_en, amenities, image_url, photos
           FROM properties
           WHERE is_public = TRUE
           ORDER BY (status = 'vacant') DESC, created_at DESC
@@ -298,9 +304,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           LIMIT 200
         `,
         sql`
-          SELECT id, name, type, status, city, neighborhood, surface_sqm, rooms,
+          SELECT id, name, type, status, city, neighborhood, surface_sqm, rooms, beds, bathrooms,
                  base_rent_mad, syndic_mad, deposit_mad, nightly_rate_mad, max_guests,
-                 summary_fr, summary_en, amenities, image_url
+                 summary_fr, summary_en, amenities, image_url, photos
           FROM properties
           WHERE is_public = TRUE
           ORDER BY (status = 'vacant') DESC, created_at DESC

@@ -235,6 +235,8 @@ export interface Property {
   address: string;
   surfaceSqm: number;
   rooms?: number;
+  beds?: number;
+  bathrooms?: number;
   floor?: string;
   baseRentMad: number; // Loyer hors charges
   syndicMad: number; // Charges de syndic
@@ -247,6 +249,8 @@ export interface Property {
   amenities: string[];
   notes: string;
   imageUrl?: string;
+  photos?: string[];
+  airbnbUrl?: string;
   estimatedValueMad?: number;
 }
 

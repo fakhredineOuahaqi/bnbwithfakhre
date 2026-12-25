@@ -95,7 +95,28 @@ async function syncMaintenanceExpenseInDb(
   }
 }
 
+function sanitizePhotoList(raw: unknown, fallbackUrl?: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushUrl = (candidate: unknown) => {
+    const clean = sanitizeText(candidate, 800);
+    if (!clean) return;
+    if (!(clean.startsWith('asset:') || isValidSafeHttpsUrl(clean))) return;
+    if (seen.has(clean) || out.length >= 60) return;
+    seen.add(clean);
+    out.push(clean);
+  };
+  if (fallbackUrl) pushUrl(fallbackUrl);
+  if (Array.isArray(raw)) {
+    for (const item of raw) pushUrl(item);
+  }
+  return out;
+}
+
 function mapProperty(r: Record<string, unknown>) {
+  const imageUrl = r.image_url ? String(r.image_url) : undefined;
+  const rawPhotos = Array.isArray(r.photos) ? r.photos.map(String).filter(Boolean) : [];
+  const photos = rawPhotos.length > 0 ? rawPhotos : imageUrl ? [imageUrl] : [];
   return {
     id: String(r.id),
     name: String(r.name),
@@ -106,6 +127,8 @@ function mapProperty(r: Record<string, unknown>) {
     address: String(r.address ?? ''),
     surfaceSqm: Number(r.surface_sqm ?? 0),
     rooms: r.rooms !== null && r.rooms !== undefined ? Number(r.rooms) : undefined,
+    beds: r.beds !== null && r.beds !== undefined ? Number(r.beds) : undefined,
+    bathrooms: r.bathrooms !== null && r.bathrooms !== undefined ? Number(r.bathrooms) : undefined,
     floor: String(r.floor ?? ''),
     baseRentMad: Number(r.base_rent_mad ?? 0),
     syndicMad: Number(r.syndic_mad ?? 0),
@@ -117,7 +140,9 @@ function mapProperty(r: Record<string, unknown>) {
     summaryEn: String(r.summary_en ?? ''),
     amenities: Array.isArray(r.amenities) ? r.amenities.map(String) : [],
     notes: String(r.notes ?? ''),
-    imageUrl: r.image_url ? String(r.image_url) : undefined,
+    imageUrl: imageUrl || photos[0] || undefined,
+    photos,
+    airbnbUrl: r.airbnb_url ? String(r.airbnb_url) : undefined,
     estimatedValueMad:
       r.estimated_value_mad !== null && r.estimated_value_mad !== undefined
         ? Number(r.estimated_value_mad)
@@ -449,15 +474,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const name = sanitizeText(data.name, 160);
         if (!name) return sendJson(res, 400, { error: 'invalid_name' });
         const imgRaw = sanitizeText(data.imageUrl, 800);
-        const safeImg = imgRaw.startsWith('asset:') || isValidSafeHttpsUrl(imgRaw) ? imgRaw : '';
+        const safeImgInitial = imgRaw.startsWith('asset:') || isValidSafeHttpsUrl(imgRaw) ? imgRaw : '';
+        const safePhotos = sanitizePhotoList(data.photos, safeImgInitial);
+        const safeImg = safeImgInitial || safePhotos[0] || '';
+        const airbnbRaw = sanitizeText(data.airbnbUrl, 800);
+        const safeAirbnbUrl = isValidSafeHttpsUrl(airbnbRaw) ? airbnbRaw : '';
         const amenities = Array.isArray(data.amenities) ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30) : [];
 
         await sql`
           INSERT INTO properties (
             id, owner_id, name, type, status, city, neighborhood, address,
-            surface_sqm, rooms, floor, base_rent_mad, syndic_mad, deposit_mad,
+            surface_sqm, rooms, beds, bathrooms, floor, base_rent_mad, syndic_mad, deposit_mad,
             nightly_rate_mad, max_guests, is_public, summary_fr, summary_en,
-            amenities, notes, image_url, estimated_value_mad
+            amenities, notes, image_url, photos, airbnb_url, estimated_value_mad
           )
           VALUES (
             ${newId}, ${ownerId}, ${name},
@@ -467,7 +496,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${sanitizeText(data.neighborhood, 120)},
             ${sanitizeText(data.address, 260)},
             ${safeInt(data.surfaceSqm, 0, 0, 100000)},
-            ${data.rooms !== undefined ? safeInt(data.rooms, 1, 0, 200) : null},
+            ${data.rooms !== undefined && data.rooms !== null ? safeInt(data.rooms, 1, 0, 200) : null},
+            ${data.beds !== undefined && data.beds !== null ? safeInt(data.beds, 1, 0, 200) : null},
+            ${data.bathrooms !== undefined && data.bathrooms !== null ? safeInt(data.bathrooms, 1, 0, 100) : null},
             ${sanitizeText(data.floor, 60)},
             ${safeInt(data.baseRentMad, 0, 0, 50_000_000)},
             ${safeInt(data.syndicMad, 0, 0, 10_000_000)},
@@ -475,15 +506,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${safeInt(data.nightlyRateMad, 0, 0, 500_000)},
             ${safeInt(data.maxGuests, 4, 1, 50)},
             ${data.isPublic === undefined ? true : Boolean(data.isPublic)},
-            ${sanitizeText(data.summaryFr, 800)},
-            ${sanitizeText(data.summaryEn, 800)},
+            ${sanitizeText(data.summaryFr, 1200)},
+            ${sanitizeText(data.summaryEn, 1200)},
             ${JSON.stringify(amenities)}::jsonb,
             ${sanitizeText(data.notes, 2000)},
             ${safeImg},
+            ${JSON.stringify(safePhotos)}::jsonb,
+            ${safeAirbnbUrl},
             ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : null}
           )
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'property.create', 'property', newId, `Created property "${name}"`);
+        await logAudit({ id: admin.id, email: admin.email }, 'property.create', 'property', newId, `Created property "${name}" (${safePhotos.length} photos)`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 201, { state, id: newId });
       }
@@ -493,7 +526,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
         const cur = curRows[0];
         const imgRaw = data.imageUrl !== undefined ? sanitizeText(data.imageUrl, 800) : String(cur.image_url ?? '');
-        const safeImg = imgRaw.startsWith('asset:') || isValidSafeHttpsUrl(imgRaw) ? imgRaw : String(cur.image_url ?? '');
+        const safeImgInitial = imgRaw.startsWith('asset:') || isValidSafeHttpsUrl(imgRaw) ? imgRaw : String(cur.image_url ?? '');
+        const safePhotos =
+          data.photos !== undefined
+            ? sanitizePhotoList(data.photos, safeImgInitial)
+            : sanitizePhotoList(cur.photos, safeImgInitial);
+        const safeImg = safeImgInitial || safePhotos[0] || '';
+        const airbnbRaw = data.airbnbUrl !== undefined ? sanitizeText(data.airbnbUrl, 800) : String(cur.airbnb_url ?? '');
+        const safeAirbnbUrl = airbnbRaw === '' ? '' : isValidSafeHttpsUrl(airbnbRaw) ? airbnbRaw : String(cur.airbnb_url ?? '');
         const amenities = Array.isArray(data.amenities)
           ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30)
           : cur.amenities;
@@ -507,7 +547,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               neighborhood = ${data.neighborhood !== undefined ? sanitizeText(data.neighborhood, 120) : String(cur.neighborhood)},
               address = ${data.address !== undefined ? sanitizeText(data.address, 260) : String(cur.address)},
               surface_sqm = ${data.surfaceSqm !== undefined ? safeInt(data.surfaceSqm, 0, 0, 100000) : Number(cur.surface_sqm)},
-              rooms = ${data.rooms !== undefined ? safeInt(data.rooms, 1, 0, 200) : cur.rooms},
+              rooms = ${data.rooms !== undefined ? (data.rooms === null ? null : safeInt(data.rooms, 1, 0, 200)) : cur.rooms},
+              beds = ${data.beds !== undefined ? (data.beds === null ? null : safeInt(data.beds, 1, 0, 200)) : cur.beds},
+              bathrooms = ${data.bathrooms !== undefined ? (data.bathrooms === null ? null : safeInt(data.bathrooms, 1, 0, 100)) : cur.bathrooms},
               floor = ${data.floor !== undefined ? sanitizeText(data.floor, 60) : String(cur.floor)},
               base_rent_mad = ${data.baseRentMad !== undefined ? safeInt(data.baseRentMad, 0, 0, 50_000_000) : Number(cur.base_rent_mad)},
               syndic_mad = ${data.syndicMad !== undefined ? safeInt(data.syndicMad, 0, 0, 10_000_000) : Number(cur.syndic_mad)},
@@ -515,16 +557,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               nightly_rate_mad = ${data.nightlyRateMad !== undefined ? safeInt(data.nightlyRateMad, 0, 0, 500_000) : Number(cur.nightly_rate_mad ?? 0)},
               max_guests = ${data.maxGuests !== undefined ? safeInt(data.maxGuests, 4, 1, 50) : Number(cur.max_guests ?? 4)},
               is_public = ${data.isPublic !== undefined ? Boolean(data.isPublic) : Boolean(cur.is_public ?? true)},
-              summary_fr = ${data.summaryFr !== undefined ? sanitizeText(data.summaryFr, 800) : String(cur.summary_fr ?? '')},
-              summary_en = ${data.summaryEn !== undefined ? sanitizeText(data.summaryEn, 800) : String(cur.summary_en ?? '')},
+              summary_fr = ${data.summaryFr !== undefined ? sanitizeText(data.summaryFr, 1200) : String(cur.summary_fr ?? '')},
+              summary_en = ${data.summaryEn !== undefined ? sanitizeText(data.summaryEn, 1200) : String(cur.summary_en ?? '')},
               amenities = ${JSON.stringify(amenities)}::jsonb,
               notes = ${data.notes !== undefined ? sanitizeText(data.notes, 2000) : String(cur.notes)},
               image_url = ${safeImg},
+              photos = ${JSON.stringify(safePhotos)}::jsonb,
+              airbnb_url = ${safeAirbnbUrl},
               estimated_value_mad = ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : cur.estimated_value_mad},
               updated_at = NOW()
           WHERE id = ${id} AND owner_id = ${ownerId}
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'property.update', 'property', id, `Updated property ${id}`);
+        await logAudit({ id: admin.id, email: admin.email }, 'property.update', 'property', id, `Updated property ${id} (${safePhotos.length} photos)`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }
@@ -544,14 +588,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         await sql`
           INSERT INTO properties (
             id, owner_id, name, type, status, city, neighborhood, address,
-            surface_sqm, rooms, floor, base_rent_mad, syndic_mad, deposit_mad,
-            amenities, notes, image_url, estimated_value_mad
+            surface_sqm, rooms, beds, bathrooms, floor, base_rent_mad, syndic_mad, deposit_mad,
+            nightly_rate_mad, max_guests, is_public, summary_fr, summary_en,
+            amenities, notes, image_url, photos, airbnb_url, estimated_value_mad
           )
           VALUES (
             ${copyId}, ${ownerId}, ${`${String(src.name)} (Copy)`}, ${src.type}, 'vacant',
             ${src.city}, ${src.neighborhood}, ${src.address}, ${src.surface_sqm}, ${src.rooms},
-            ${src.floor}, ${src.base_rent_mad}, ${src.syndic_mad}, ${src.deposit_mad},
-            ${JSON.stringify(src.amenities ?? [])}::jsonb, ${src.notes}, ${src.image_url}, ${src.estimated_value_mad}
+            ${src.beds}, ${src.bathrooms}, ${src.floor}, ${src.base_rent_mad}, ${src.syndic_mad}, ${src.deposit_mad},
+            ${src.nightly_rate_mad ?? 0}, ${src.max_guests ?? 4}, ${Boolean(src.is_public ?? true)},
+            ${String(src.summary_fr ?? '')}, ${String(src.summary_en ?? '')},
+            ${JSON.stringify(src.amenities ?? [])}::jsonb, ${src.notes}, ${src.image_url},
+            ${JSON.stringify(src.photos ?? [])}::jsonb, ${String(src.airbnb_url ?? '')}, ${src.estimated_value_mad}
           )
         `;
         await logAudit({ id: admin.id, email: admin.email }, 'property.duplicate', 'property', copyId, `Duplicated "${src.name}"`);

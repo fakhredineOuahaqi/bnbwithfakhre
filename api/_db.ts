@@ -415,6 +415,10 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE`;
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS summary_fr TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS summary_en TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS photos JSONB NOT NULL DEFAULT '[]'::jsonb`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS beds INT`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS bathrooms INT`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS airbnb_url TEXT NOT NULL DEFAULT ''`;
 
       // Host-to-Client direct Contracts table (host sends via portal, WhatsApp, or Email link; guest reviews rules, uploads CIN & e-signs!)
       await sql`

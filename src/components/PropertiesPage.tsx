@@ -1,10 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Bath,
+  BedDouble,
   Building,
   Building2,
   Check,
+  ChevronDown,
   ClipboardPaste,
   Edit3,
+  ExternalLink,
   Home,
   Image as ImageIcon,
   LayoutGrid,
@@ -15,9 +19,11 @@ import {
   Plus,
   Search,
   Sparkles,
+  Star,
   Store,
   Trash2,
   UserPlus,
+  Users,
   Warehouse,
   Wrench,
   X,
@@ -43,7 +49,27 @@ const PROPERTY_TYPES: PropertyType[] = [
   'warehouse',
 ];
 
-const PROPERTY_STATUSES: PropertyStatus[] = ['occupied', 'vacant', 'maintenance'];
+const PROPERTY_STATUSES: PropertyStatus[] = ['vacant', 'occupied', 'maintenance'];
+
+const QUICK_AMENITIES = [
+  'Wi-Fi / Fibre',
+  'Climatisation',
+  'Cuisine équipée',
+  'Smart TV',
+  'Parking',
+  'Piscine',
+  'Terrasse',
+  'Balcon',
+  'Lave-linge',
+  'Sèche-linge',
+  'Ascenseur',
+  'Chauffage',
+  'Jardin',
+  'Hammam',
+  'Jacuzzi / Spa',
+  'Sécurité / Conciergerie',
+  'Espace de travail',
+];
 
 function TypeIcon({ type, size = 22 }: { type: PropertyType; size?: number }) {
   switch (type) {
@@ -58,6 +84,17 @@ function TypeIcon({ type, size = 22 }: { type: PropertyType; size?: number }) {
     default:
       return <Building2 size={size} />;
   }
+}
+
+function getPropertyPhotos(prop: Property): string[] {
+  const list = Array.isArray(prop.photos) ? prop.photos.filter(Boolean) : [];
+  if (list.length > 0) {
+    if (prop.imageUrl && !list.includes(prop.imageUrl)) {
+      return [prop.imageUrl, ...list];
+    }
+    return list;
+  }
+  return prop.imageUrl ? [prop.imageUrl] : [];
 }
 
 export const PropertiesPage: React.FC<PropertiesPageProps> = ({
@@ -76,16 +113,23 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | PropertyStatus>('all');
 
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
+  const [drawerActivePhoto, setDrawerActivePhoto] = useState<string>('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProp, setEditingProp] = useState<Property | null>(null);
 
   // Airbnb import state
   const [airbnbUrl, setAirbnbUrl] = useState('');
   const [importingAirbnb, setImportingAirbnb] = useState(false);
-  const [importStatus, setImportStatus] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
-  const [importedPhotos, setImportedPhotos] = useState<string[]>([]);
+  const [importStatus, setImportStatus] = useState<{
+    kind: 'ok' | 'warn' | 'err';
+    text: string;
+    rating?: number | null;
+    reviewCount?: number | null;
+  } | null>(null);
   const [showPasteFallback, setShowPasteFallback] = useState(false);
   const [pastedText, setPastedText] = useState('');
+  const [newPhotoUrl, setNewPhotoUrl] = useState('');
+  const [newAmenity, setNewAmenity] = useState('');
 
   const cities = useMemo(
     () => Array.from(new Set(state.properties.map((p) => p.city))).sort(),
@@ -113,7 +157,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     [state.properties, selectedPropertyId]
   );
 
-  // Form state for Add/Edit
+  // Streamlined Airbnb-inspired form state
   const [form, setForm] = useState({
     name: '',
     type: 'apartment' as PropertyType,
@@ -121,29 +165,34 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     city: 'Marrakech',
     neighborhood: '',
     address: '',
-    surfaceSqm: 100,
-    rooms: 3,
+    surfaceSqm: 0,
+    rooms: 1,
+    beds: 1,
+    bathrooms: 1,
     floor: '',
-    baseRentMad: 10000,
-    syndicMad: 500,
+    baseRentMad: 0,
+    syndicMad: 0,
     depositMad: 0,
-    nightlyRateMad: 1450,
-    maxGuests: 4,
+    nightlyRateMad: 0,
+    maxGuests: 2,
     isPublic: true,
-    amenitiesText: 'Parking, Ascenseur, Climatisation, Fibre optique',
+    amenities: ['Wi-Fi / Fibre', 'Climatisation', 'Cuisine équipée'] as string[],
+    description: '',
+    summaryEn: '',
     notes: '',
     imageUrl: '',
-    summaryFr: '',
-    summaryEn: '',
+    photos: [] as string[],
+    airbnbUrl: '',
   });
 
   const resetImportState = () => {
     setAirbnbUrl('');
     setImportingAirbnb(false);
     setImportStatus(null);
-    setImportedPhotos([]);
     setShowPasteFallback(false);
     setPastedText('');
+    setNewPhotoUrl('');
+    setNewAmenity('');
   };
 
   const openAddModal = () => {
@@ -156,20 +205,24 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       city: 'Marrakech',
       neighborhood: 'Guéliz',
       address: '',
-      surfaceSqm: 95,
-      rooms: 3,
+      surfaceSqm: 0,
+      rooms: 1,
+      beds: 1,
+      bathrooms: 1,
       floor: '',
       baseRentMad: 0,
       syndicMad: 0,
       depositMad: 0,
-      nightlyRateMad: 1450,
-      maxGuests: 4,
+      nightlyRateMad: 0,
+      maxGuests: 2,
       isPublic: true,
-      amenitiesText: 'Wi-Fi / Fibre, Climatisation, Cuisine équipée',
+      amenities: ['Wi-Fi / Fibre', 'Climatisation', 'Cuisine équipée'],
+      description: '',
+      summaryEn: '',
       notes: '',
       imageUrl: '',
-      summaryFr: '',
-      summaryEn: '',
+      photos: [],
+      airbnbUrl: '',
     });
     setModalOpen(true);
   };
@@ -177,6 +230,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const openEditModal = (prop: Property) => {
     setEditingProp(prop);
     resetImportState();
+    const gallery = getPropertyPhotos(prop);
+    setAirbnbUrl(prop.airbnbUrl ?? '');
     setForm({
       name: prop.name,
       type: prop.type,
@@ -184,22 +239,70 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       city: prop.city,
       neighborhood: prop.neighborhood,
       address: prop.address,
-      surfaceSqm: prop.surfaceSqm,
-      rooms: prop.rooms ?? 2,
+      surfaceSqm: prop.surfaceSqm ?? 0,
+      rooms: prop.rooms ?? 1,
+      beds: prop.beds ?? 1,
+      bathrooms: prop.bathrooms ?? 1,
       floor: prop.floor ?? '',
-      baseRentMad: prop.baseRentMad,
-      syndicMad: prop.syndicMad,
-      depositMad: prop.depositMad,
+      baseRentMad: prop.baseRentMad ?? 0,
+      syndicMad: prop.syndicMad ?? 0,
+      depositMad: prop.depositMad ?? 0,
       nightlyRateMad: prop.nightlyRateMad ?? 0,
-      maxGuests: prop.maxGuests ?? 4,
+      maxGuests: prop.maxGuests ?? 2,
       isPublic: prop.isPublic !== false,
-      amenitiesText: prop.amenities.join(', '),
-      notes: prop.notes,
-      imageUrl: prop.imageUrl ?? '',
-      summaryFr: prop.summaryFr ?? '',
+      amenities: [...prop.amenities],
+      description: prop.summaryFr || prop.summaryEn || prop.notes || '',
       summaryEn: prop.summaryEn ?? '',
+      notes: prop.notes ?? '',
+      imageUrl: prop.imageUrl ?? gallery[0] ?? '',
+      photos: gallery,
+      airbnbUrl: prop.airbnbUrl ?? '',
     });
     setModalOpen(true);
+  };
+
+  const toggleAmenity = (label: string) => {
+    setForm((prev) => {
+      const exists = prev.amenities.some((a) => a.toLowerCase() === label.toLowerCase());
+      return {
+        ...prev,
+        amenities: exists
+          ? prev.amenities.filter((a) => a.toLowerCase() !== label.toLowerCase())
+          : [...prev.amenities, label],
+      };
+    });
+  };
+
+  const handleAddCustomAmenity = () => {
+    const val = newAmenity.trim();
+    if (!val) return;
+    setForm((prev) => {
+      if (prev.amenities.some((a) => a.toLowerCase() === val.toLowerCase())) return prev;
+      return { ...prev, amenities: [...prev.amenities, val] };
+    });
+    setNewAmenity('');
+  };
+
+  const handleAddPhotoUrl = () => {
+    const val = newPhotoUrl.trim();
+    if (!val || (!val.startsWith('https://') && !val.startsWith('asset:'))) return;
+    setForm((prev) => {
+      const photos = prev.photos.includes(val) ? prev.photos : [...prev.photos, val];
+      return {
+        ...prev,
+        photos,
+        imageUrl: prev.imageUrl || val,
+      };
+    });
+    setNewPhotoUrl('');
+  };
+
+  const handleRemovePhoto = (pic: string) => {
+    setForm((prev) => {
+      const nextPhotos = prev.photos.filter((p) => p !== pic);
+      const nextCover = prev.imageUrl === pic ? nextPhotos[0] || '' : prev.imageUrl;
+      return { ...prev, photos: nextPhotos, imageUrl: nextCover };
+    });
   };
 
   const handleImportAirbnb = async () => {
@@ -225,8 +328,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
             kind: 'warn',
             text:
               lang === 'fr'
-                ? 'Airbnb a bloqué la lecture automatique (pas d’API publique). Copiez le texte de la page Airbnb ouverte dans votre navigateur et collez-le ci-dessous pour pré-remplir en 1 clic.'
-                : data.message || 'Airbnb blocked automated fetching. Paste the listing text from your browser below to auto-fill instantly.',
+                ? 'Airbnb a bloqué la lecture automatique. Copiez le texte de l’annonce Airbnb et collez-le ci-dessous.'
+                : data.message || 'Airbnb blocked automated fetching. Paste the listing text below.',
           });
         } else {
           setImportStatus({
@@ -242,15 +345,20 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       }
 
       const l = data.listing as {
+        sourceUrl?: string;
         name?: string;
         type?: PropertyType;
         city?: string;
         neighborhood?: string;
         address?: string;
         rooms?: number | null;
+        beds?: number | null;
+        bathrooms?: number | null;
         maxGuests?: number | null;
         surfaceSqm?: number | null;
         nightlyRateMad?: number | null;
+        rating?: number | null;
+        reviewCount?: number | null;
         amenities?: string[];
         summary?: string;
         notes?: string;
@@ -259,7 +367,6 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       };
 
       const photos = Array.isArray(l.photos) ? l.photos : l.imageUrl ? [l.imageUrl] : [];
-      setImportedPhotos(photos);
       setForm((prev) => ({
         ...prev,
         name: l.name || prev.name,
@@ -268,24 +375,28 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
         neighborhood: l.neighborhood || prev.neighborhood,
         address: l.address || prev.address,
         rooms: l.rooms ?? prev.rooms,
+        beds: l.beds ?? prev.beds,
+        bathrooms: l.bathrooms ?? prev.bathrooms,
         maxGuests: l.maxGuests ?? prev.maxGuests,
         surfaceSqm: l.surfaceSqm ?? prev.surfaceSqm,
         nightlyRateMad: l.nightlyRateMad ?? prev.nightlyRateMad,
-        amenitiesText:
-          Array.isArray(l.amenities) && l.amenities.length > 0
-            ? l.amenities.join(', ')
-            : prev.amenitiesText,
-        summaryFr: l.summary ? l.summary.slice(0, 750) : prev.summaryFr,
-        summaryEn: l.summary ? l.summary.slice(0, 750) : prev.summaryEn,
+        amenities:
+          Array.isArray(l.amenities) && l.amenities.length > 0 ? l.amenities : prev.amenities,
+        description: l.summary || prev.description,
+        summaryEn: l.summary || prev.summaryEn,
         notes: l.notes || prev.notes,
         imageUrl: l.imageUrl || photos[0] || prev.imageUrl,
+        photos: photos.length > 0 ? photos : prev.photos,
+        airbnbUrl: l.sourceUrl || url,
       }));
       setImportStatus({
         kind: 'ok',
+        rating: l.rating,
+        reviewCount: l.reviewCount,
         text:
           lang === 'fr'
-            ? `Import réussi ! Infos${photos.length ? ` & ${photos.length} photo(s)` : ''} récupérées — vérifiez avant d’enregistrer.`
-            : `Imported! Details${photos.length ? ` & ${photos.length} photo(s)` : ''} filled — review before saving.`,
+            ? `Import réussi · ${photos.length} photo${photos.length > 1 ? 's' : ''} récupérée${photos.length > 1 ? 's' : ''}`
+            : `Imported · ${photos.length} photo${photos.length > 1 ? 's' : ''} fetched`,
       });
     } catch {
       setShowPasteFallback(true);
@@ -304,65 +415,81 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const handleApplyPastedText = () => {
     if (!pastedText.trim()) return;
     const parsed = parsePastedAirbnbText(pastedText, airbnbUrl);
-    if (parsed.imageUrl && !importedPhotos.includes(parsed.imageUrl)) {
-      setImportedPhotos((prev) => [parsed.imageUrl!, ...prev]);
-    }
-    setForm((prev) => ({
-      ...prev,
-      name: parsed.name || prev.name,
-      type: parsed.type || prev.type,
-      city: parsed.city || prev.city,
-      neighborhood: parsed.neighborhood || prev.neighborhood,
-      address: parsed.neighborhood
-        ? `${parsed.neighborhood}, ${parsed.city || prev.city}`
-        : prev.address,
-      rooms: parsed.rooms ?? prev.rooms,
-      maxGuests: parsed.maxGuests ?? prev.maxGuests,
-      surfaceSqm: parsed.surfaceSqm ?? prev.surfaceSqm,
-      nightlyRateMad: parsed.nightlyRateMad ?? prev.nightlyRateMad,
-      amenitiesText:
-        parsed.amenities.length > 0 ? parsed.amenities.join(', ') : prev.amenitiesText,
-      notes: parsed.notes || prev.notes,
-      imageUrl: parsed.imageUrl || prev.imageUrl,
-      summaryFr: parsed.notes ? parsed.notes.slice(0, 600) : prev.summaryFr,
-      summaryEn: parsed.notes ? parsed.notes.slice(0, 600) : prev.summaryEn,
-    }));
+    setForm((prev) => {
+      const nextPhotos =
+        parsed.imageUrl && !prev.photos.includes(parsed.imageUrl)
+          ? [parsed.imageUrl, ...prev.photos]
+          : prev.photos;
+      return {
+        ...prev,
+        name: parsed.name || prev.name,
+        type: parsed.type || prev.type,
+        city: parsed.city || prev.city,
+        neighborhood: parsed.neighborhood || prev.neighborhood,
+        address: parsed.neighborhood
+          ? `${parsed.neighborhood}, ${parsed.city || prev.city}`
+          : prev.address,
+        rooms: parsed.rooms ?? prev.rooms,
+        maxGuests: parsed.maxGuests ?? prev.maxGuests,
+        surfaceSqm: parsed.surfaceSqm ?? prev.surfaceSqm,
+        nightlyRateMad: parsed.nightlyRateMad ?? prev.nightlyRateMad,
+        amenities: parsed.amenities.length > 0 ? parsed.amenities : prev.amenities,
+        description: parsed.notes ? parsed.notes.slice(0, 1100) : prev.description,
+        summaryEn: parsed.notes ? parsed.notes.slice(0, 1100) : prev.summaryEn,
+        notes: parsed.notes || prev.notes,
+        imageUrl: parsed.imageUrl || prev.imageUrl || nextPhotos[0] || '',
+        photos: nextPhotos,
+        airbnbUrl: airbnbUrl.trim() || prev.airbnbUrl,
+      };
+    });
     setImportStatus({
       kind: 'ok',
       text:
         lang === 'fr'
-          ? 'Champs pré-remplis depuis le texte collé ! Vérifiez et ajoutez une photo si besoin.'
-          : 'Auto-filled from pasted text! Review details and add a photo URL if needed.',
+          ? 'Champs pré-remplis depuis le texte collé.'
+          : 'Auto-filled from pasted text.',
     });
   };
 
   const handleSaveProperty = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) return;
+    const cleanPhotos = form.photos.filter(Boolean);
+    const cover = form.imageUrl.trim() || cleanPhotos[0] || undefined;
+    const orderedPhotos =
+      cover && cleanPhotos.includes(cover)
+        ? [cover, ...cleanPhotos.filter((p) => p !== cover)]
+        : cover
+          ? [cover, ...cleanPhotos]
+          : cleanPhotos;
+
     const payload = {
       name: form.name.trim(),
       type: form.type,
       status: form.status,
       city: form.city.trim() || 'Marrakech',
-      neighborhood: form.neighborhood.trim() || form.city.trim(),
-      address: form.address.trim() || `${form.neighborhood}, ${form.city}`,
-      surfaceSqm: Number(form.surfaceSqm) || 50,
-      rooms: Number(form.rooms) || 1,
+      neighborhood: form.neighborhood.trim() || form.city.trim() || 'Marrakech',
+      address:
+        form.address.trim() ||
+        `${form.neighborhood.trim() || form.city.trim()}, ${form.city.trim() || 'Marrakech'}`,
+      surfaceSqm: Number(form.surfaceSqm) || 0,
+      rooms: Math.max(0, Number(form.rooms) || 0),
+      beds: Math.max(0, Number(form.beds) || 0),
+      bathrooms: Math.max(0, Number(form.bathrooms) || 0),
       floor: form.floor.trim(),
       baseRentMad: Number(form.baseRentMad) || 0,
       syndicMad: Number(form.syndicMad) || 0,
       depositMad: Number(form.depositMad) || 0,
       nightlyRateMad: Number(form.nightlyRateMad) || 0,
-      maxGuests: Number(form.maxGuests) || 4,
+      maxGuests: Math.max(1, Number(form.maxGuests) || 2),
       isPublic: form.isPublic,
-      amenities: form.amenitiesText
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      notes: form.notes.trim(),
-      imageUrl: form.imageUrl.trim() || undefined,
-      summaryFr: form.summaryFr.trim() || undefined,
-      summaryEn: form.summaryEn.trim() || undefined,
+      amenities: form.amenities.filter(Boolean),
+      notes: form.notes.trim() || form.description.trim(),
+      imageUrl: cover,
+      photos: orderedPhotos,
+      airbnbUrl: form.airbnbUrl.trim() || undefined,
+      summaryFr: form.description.trim() || undefined,
+      summaryEn: form.summaryEn.trim() || form.description.trim() || undefined,
     };
     if (editingProp) {
       updateProperty(editingProp.id, payload);
@@ -387,6 +514,23 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     const tenant = state.tenants.find((x) => x.id === lease.tenantId);
     return tenant ? { lease, tenant } : null;
   };
+
+  const openDrawer = (prop: Property) => {
+    setSelectedPropertyId(prop.id);
+    const pics = getPropertyPhotos(prop);
+    setDrawerActivePhoto(pics[0] || '');
+  };
+
+  // Merge standard Airbnb pills + any custom imported amenities
+  const displayedAmenityOptions = useMemo(() => {
+    const list = [...QUICK_AMENITIES];
+    for (const a of form.amenities) {
+      if (!list.some((x) => x.toLowerCase() === a.toLowerCase())) {
+        list.push(a);
+      }
+    }
+    return list;
+  }, [form.amenities]);
 
   return (
     <div>
@@ -497,16 +641,18 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       ) : viewMode === 'grid' ? (
         <div className="property-grid">
           {filtered.map((prop) => {
+            const pics = getPropertyPhotos(prop);
             const active = getActiveTenantForProp(prop.id);
+            const hasNightly = (prop.nightlyRateMad ?? 0) > 0;
             return (
               <article
                 key={prop.id}
                 className="property-card"
-                onClick={() => setSelectedPropertyId(prop.id)}
+                onClick={() => openDrawer(prop)}
               >
                 <div className="property-media">
-                  {prop.imageUrl ? (
-                    <img src={prop.imageUrl} alt={prop.name} loading="lazy" />
+                  {pics[0] ? (
+                    <img src={pics[0]} alt={prop.name} loading="lazy" />
                   ) : (
                     <div className="property-media-fallback">
                       <TypeIcon type={prop.type} size={32} />
@@ -516,7 +662,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </div>
                   )}
                   <div className="property-media-badges">
-                    <span className="glass-pill">{t.propertyTypes[prop.type]}</span>
+                    <span className="glass-pill">
+                      {t.propertyTypes[prop.type]}
+                      {pics.length > 1 ? ` · ${pics.length} photos` : ''}
+                    </span>
                     <span className={`badge ${statusBadgeClass(prop.status)}`} style={{ background: 'var(--bg-surface)' }}>
                       <span className="status-dot" />
                       {t.propertyStatus[prop.status]}
@@ -530,7 +679,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     <div className="property-loc">
                       <MapPin size={12.5} />
                       <span>
-                        {prop.city} · {prop.neighborhood} · {prop.surfaceSqm} m²
+                        {prop.neighborhood || prop.city}, {prop.city}
+                        {prop.maxGuests ? ` · ${prop.maxGuests} ${lang === 'fr' ? 'voy.' : 'guests'}` : ''}
+                        {prop.rooms ? ` · ${prop.rooms} ch.` : ''}
+                        {prop.surfaceSqm > 0 ? ` · ${prop.surfaceSqm} m²` : ''}
                       </span>
                     </div>
                   </div>
@@ -538,31 +690,38 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <div className="property-metrics">
                     <div>
                       <div className="prop-metric-label">
-                        {lang === 'fr' ? 'Loyer HC' : 'Base rent'}
+                        {hasNightly
+                          ? lang === 'fr'
+                            ? 'Tarif / nuit'
+                            : 'Per night'
+                          : lang === 'fr'
+                            ? 'Loyer HC'
+                            : 'Base rent'}
                       </div>
                       <div className="prop-metric-val num">
-                        {formatMoney(prop.baseRentMad, cur, lang)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="prop-metric-label">Syndic</div>
-                      <div className="prop-metric-val num">
-                        {formatMoney(prop.syndicMad, cur, lang)}
+                        {formatMoney(hasNightly ? prop.nightlyRateMad! : prop.baseRentMad, cur, lang)}
                       </div>
                     </div>
                     <div>
                       <div className="prop-metric-label">
-                        {lang === 'fr' ? 'Caution' : 'Deposit'}
+                        {lang === 'fr' ? 'Voyageurs' : 'Guests'}
+                      </div>
+                      <div className="prop-metric-val num">{prop.maxGuests ?? 2}</div>
+                    </div>
+                    <div>
+                      <div className="prop-metric-label">
+                        {lang === 'fr' ? 'Chambres' : 'Beds'}
                       </div>
                       <div className="prop-metric-val num">
-                        {formatMoney(prop.depositMad, cur, lang)}
+                        {prop.rooms ?? 1}
+                        {prop.beds ? ` / ${prop.beds}` : ''}
                       </div>
                     </div>
                   </div>
 
                   <div className="property-footer">
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {active ? active.tenant.fullName : t.properties.noTenant}
+                      {active ? active.tenant.fullName : prop.isPublic !== false ? (lang === 'fr' ? 'En ligne' : 'Published') : t.properties.noTenant}
                     </span>
                     <span style={{ color: 'var(--accent)', fontWeight: 600, flexShrink: 0 }}>
                       {t.common.view} →
@@ -582,44 +741,45 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <th>{t.common.unit}</th>
                   <th>{t.properties.type}</th>
                   <th>{t.common.status}</th>
+                  <th className="text-right">{lang === 'fr' ? 'Photos' : 'Photos'}</th>
+                  <th className="text-right">{lang === 'fr' ? 'Voyageurs' : 'Guests'}</th>
+                  <th className="text-right">{lang === 'fr' ? 'Tarif / nuit' : 'Nightly'}</th>
                   <th className="text-right">{t.properties.surface}</th>
-                  <th className="text-right">{t.properties.baseRent}</th>
-                  <th className="text-right">{t.properties.syndic}</th>
-                  <th className="text-right">{t.properties.deposit}</th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((prop) => (
-                  <tr
-                    key={prop.id}
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => setSelectedPropertyId(prop.id)}
-                  >
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{prop.name}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {prop.city} · {prop.neighborhood}
-                      </div>
-                    </td>
-                    <td>{t.propertyTypes[prop.type]}</td>
-                    <td>
-                      <span className={`badge ${statusBadgeClass(prop.status)}`}>
-                        <span className="status-dot" />
-                        {t.propertyStatus[prop.status]}
-                      </span>
-                    </td>
-                    <td className="text-right num">{prop.surfaceSqm} m²</td>
-                    <td className="text-right num" style={{ fontWeight: 600 }}>
-                      {formatMoney(prop.baseRentMad, cur, lang)}
-                    </td>
-                    <td className="text-right num">
-                      {formatMoney(prop.syndicMad, cur, lang)}
-                    </td>
-                    <td className="text-right num">
-                      {formatMoney(prop.depositMad, cur, lang)}
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map((prop) => {
+                  const pics = getPropertyPhotos(prop);
+                  return (
+                    <tr
+                      key={prop.id}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => openDrawer(prop)}
+                    >
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{prop.name}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          {prop.city} · {prop.neighborhood}
+                        </div>
+                      </td>
+                      <td>{t.propertyTypes[prop.type]}</td>
+                      <td>
+                        <span className={`badge ${statusBadgeClass(prop.status)}`}>
+                          <span className="status-dot" />
+                          {t.propertyStatus[prop.status]}
+                        </span>
+                      </td>
+                      <td className="text-right num">{pics.length}</td>
+                      <td className="text-right num">{prop.maxGuests ?? 2}</td>
+                      <td className="text-right num" style={{ fontWeight: 600 }}>
+                        {formatMoney(prop.nightlyRateMad || prop.baseRentMad, cur, lang)}
+                      </td>
+                      <td className="text-right num">
+                        {prop.surfaceSqm > 0 ? `${prop.surfaceSqm} m²` : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -634,6 +794,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
           state.selectedMonth
         );
         const active = getActiveTenantForProp(selectedProperty.id);
+        const pics = getPropertyPhotos(selectedProperty);
+        const mainPhoto = drawerActivePhoto && pics.includes(drawerActivePhoto) ? drawerActivePhoto : pics[0] || '';
         return (
           <div className="drawer-backdrop" onClick={() => setSelectedPropertyId(null)}>
             <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
@@ -654,18 +816,35 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 </button>
               </div>
 
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-                {selectedProperty.imageUrl && (
-                  <img
-                    src={selectedProperty.imageUrl}
-                    alt={selectedProperty.name}
-                    style={{
-                      width: '100%',
-                      height: 170,
-                      objectFit: 'cover',
-                      borderRadius: 12,
-                    }}
-                  />
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {mainPhoto && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <img
+                      src={mainPhoto}
+                      alt={selectedProperty.name}
+                      style={{
+                        width: '100%',
+                        height: 210,
+                        objectFit: 'cover',
+                        borderRadius: 12,
+                      }}
+                    />
+                    {pics.length > 1 && (
+                      <div className="drawer-gallery-strip">
+                        {pics.map((pic, idx) => (
+                          <button
+                            key={pic}
+                            type="button"
+                            className={`drawer-gallery-thumb ${pic === mainPhoto ? 'active' : ''}`}
+                            onClick={() => setDrawerActivePhoto(pic)}
+                            title={`Photo ${idx + 1}`}
+                          >
+                            <img src={pic} alt={`${selectedProperty.name} ${idx + 1}`} loading="lazy" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -673,69 +852,56 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     <span className="status-dot" />
                     {t.propertyStatus[selectedProperty.status]}
                   </span>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                    {selectedProperty.surfaceSqm} m²
-                    {selectedProperty.floor ? ` · ${selectedProperty.floor}` : ''}
-                    {selectedProperty.rooms ? ` · ${selectedProperty.rooms} ${lang === 'fr' ? 'pièces' : 'rooms'}` : ''}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Users size={13} /> {selectedProperty.maxGuests ?? 2}
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <BedDouble size={13} /> {selectedProperty.beds ?? selectedProperty.rooms ?? 1}
+                    </span>
+                    {selectedProperty.bathrooms ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Bath size={13} /> {selectedProperty.bathrooms}
+                      </span>
+                    ) : null}
+                    {selectedProperty.surfaceSqm > 0 ? <span>{selectedProperty.surfaceSqm} m²</span> : null}
                   </div>
                 </div>
 
-                {/* Unit Monthly P&L */}
-                <div className="card card-pad" style={{ background: 'var(--bg-subtle)', boxShadow: 'none' }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)', marginBottom: 10 }}>
-                    {t.properties.unitProfitability}
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-                    <div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {t.overview.collectedLabel}
-                      </div>
-                      <div className="num" style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
-                        {formatMoney(metrics.collectedMad, cur, lang)}
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {t.properties.monthlyExpenses}
-                      </div>
-                      <div className="num" style={{ fontWeight: 700, fontSize: 15, marginTop: 2, color: 'var(--warning)' }}>
-                        {formatMoney(metrics.totalExpensesMad, cur, lang)}
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {t.properties.unitNet}
-                      </div>
-                      <div className="num" style={{ fontWeight: 700, fontSize: 15, marginTop: 2, color: 'var(--accent)' }}>
-                        {formatMoney(metrics.netMad, cur, lang)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Financial Terms */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
                   <div className="card" style={{ padding: 12, boxShadow: 'none' }}>
-                    <div className="prop-metric-label">{t.properties.baseRent}</div>
-                    <div className="prop-metric-val num">
-                      {formatMoney(selectedProperty.baseRentMad, cur, lang)}
+                    <div className="prop-metric-label">
+                      {lang === 'fr' ? 'Tarif / nuit' : 'Nightly rate'}
+                    </div>
+                    <div className="prop-metric-val num" style={{ color: 'var(--accent)' }}>
+                      {formatMoney(selectedProperty.nightlyRateMad ?? 0, cur, lang)}
                     </div>
                   </div>
                   <div className="card" style={{ padding: 12, boxShadow: 'none' }}>
-                    <div className="prop-metric-label">{t.properties.syndic}</div>
+                    <div className="prop-metric-label">{t.properties.unitNet}</div>
                     <div className="prop-metric-val num">
-                      {formatMoney(selectedProperty.syndicMad, cur, lang)}
+                      {formatMoney(metrics.netMad, cur, lang)}
                     </div>
                   </div>
                   <div className="card" style={{ padding: 12, boxShadow: 'none' }}>
-                    <div className="prop-metric-label">{t.properties.deposit}</div>
-                    <div className="prop-metric-val num">
-                      {formatMoney(selectedProperty.depositMad, cur, lang)}
-                    </div>
+                    <div className="prop-metric-label">{lang === 'fr' ? 'Photos' : 'Photos'}</div>
+                    <div className="prop-metric-val num">{pics.length}</div>
                   </div>
                 </div>
 
-                {/* Active Tenant or Onboarding CTA */}
+                {selectedProperty.airbnbUrl && (
+                  <a
+                    href={selectedProperty.airbnbUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="btn btn-secondary btn-sm"
+                    style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>{lang === 'fr' ? 'Ouvrir sur Airbnb' : 'View on Airbnb'}</span>
+                  </a>
+                )}
+
                 <div className="card" style={{ padding: 14, boxShadow: 'none' }}>
                   <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
                     {t.properties.currentLease}
@@ -761,18 +927,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         }}
                       >
                         <UserPlus size={13} />
-                        <span>{state.language === 'fr' ? 'Envoyer un contrat' : 'Send Contract'}</span>
+                        <span>{lang === 'fr' ? 'Envoyer un contrat' : 'Send Contract'}</span>
                       </button>
                     </div>
                   )}
-                </div>
-
-                {/* Address & Amenities */}
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>
-                    {t.properties.address}
-                  </div>
-                  <div style={{ fontSize: 13.5 }}>{selectedProperty.address}</div>
                 </div>
 
                 <div>
@@ -788,13 +946,13 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   </div>
                 </div>
 
-                {selectedProperty.notes && (
+                {(selectedProperty.summaryFr || selectedProperty.notes) && (
                   <div>
                     <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>
-                      {t.properties.notes}
+                      {lang === 'fr' ? 'Description' : 'Description'}
                     </div>
-                    <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                      {selectedProperty.notes}
+                    <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
+                      {selectedProperty.summaryFr || selectedProperty.notes}
                     </p>
                   </div>
                 )}
@@ -842,44 +1000,50 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
         );
       })()}
 
-      {/* Add / Edit Property Modal */}
+      {/* Airbnb-Inspired Streamlined Add / Edit Property Modal */}
       {modalOpen && (
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-dialog wide" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>
-                {editingProp ? t.properties.editProperty : t.properties.addProperty}
-              </h2>
+              <div>
+                <h2>
+                  {editingProp
+                    ? lang === 'fr'
+                      ? 'Modifier le logement'
+                      : 'Edit Listing'
+                    : lang === 'fr'
+                      ? 'Ajouter un logement'
+                      : 'Add Listing'}
+                </h2>
+              </div>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setModalOpen(false)}
+                aria-label="Close"
               >
                 <X size={16} />
               </button>
             </div>
 
             <form onSubmit={handleSaveProperty}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {/* Airbnb Listing Link Importer */}
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {/* 1. Airbnb Link Importer */}
                 <div
+                  className="prop-modal-section"
                   style={{
-                    padding: '14px 16px',
-                    borderRadius: 16,
-                    border: '1px solid rgba(255, 56, 92, 0.28)',
-                    background: 'linear-gradient(135deg, rgba(255, 56, 92, 0.065) 0%, rgba(255, 56, 92, 0.02) 100%)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
+                    borderColor: 'rgba(255, 56, 92, 0.3)',
+                    background:
+                      'linear-gradient(135deg, rgba(255, 56, 92, 0.065) 0%, rgba(255, 56, 92, 0.015) 100%)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: 13.5 }}>
+                  <div className="prop-modal-section-head">
+                    <span className="prop-modal-section-title">
                       <Sparkles size={15} color="#FF385C" />
                       <span>
-                        {lang === 'fr' ? 'Importer depuis un lien Airbnb' : 'Import from Airbnb Link'}
+                        {lang === 'fr' ? 'Importer depuis un lien Airbnb' : 'Import from Airbnb'}
                       </span>
-                    </div>
+                    </span>
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
@@ -887,18 +1051,29 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       style={{ fontSize: 11.5 }}
                     >
                       <ClipboardPaste size={13} />
-                      <span>{lang === 'fr' ? 'Ou coller le texte' : 'Or paste text'}</span>
+                      <span>{lang === 'fr' ? 'Coller le texte' : 'Paste text'}</span>
                     </button>
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <div style={{ flex: 1, minWidth: 220, position: 'relative', display: 'flex', alignItems: 'center' }}>
-                      <Link2 size={14} style={{ position: 'absolute', left: 11, color: 'var(--text-muted)' }} />
+                    <div
+                      style={{
+                        flex: 1,
+                        minWidth: 220,
+                        position: 'relative',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Link2
+                        size={14}
+                        style={{ position: 'absolute', left: 11, color: 'var(--text-muted)' }}
+                      />
                       <input
                         type="url"
                         className="input"
                         style={{ paddingLeft: 32, width: '100%' }}
-                        placeholder="https://www.airbnb.com/rooms/..."
+                        placeholder="https://fr.airbnb.com/rooms/..."
                         value={airbnbUrl}
                         onChange={(e) => setAirbnbUrl(e.target.value)}
                         onKeyDown={(e) => {
@@ -919,7 +1094,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       {importingAirbnb ? (
                         <>
                           <Loader2 size={14} className="spin" />
-                          <span>{lang === 'fr' ? 'Lecture...' : 'Fetching...'}</span>
+                          <span>{lang === 'fr' ? 'Import...' : 'Fetching...'}</span>
                         </>
                       ) : (
                         <>
@@ -933,6 +1108,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   {importStatus && (
                     <div
                       style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
                         fontSize: 12,
                         fontWeight: 600,
                         padding: '8px 11px',
@@ -951,75 +1131,26 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                               : '#b91c1c',
                       }}
                     >
-                      {importStatus.text}
-                    </div>
-                  )}
-
-                  {importedPhotos.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
-                        {lang === 'fr'
-                          ? `Photos trouvées (${importedPhotos.length}) — cliquez pour choisir la couverture :`
-                          : `Imported photos (${importedPhotos.length}) — click to pick cover:`}
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 7 }}>
-                        {importedPhotos.map((pic) => {
-                          const selected = form.imageUrl === pic;
-                          return (
-                            <button
-                              key={pic}
-                              type="button"
-                              onClick={() => setForm((prev) => ({ ...prev, imageUrl: pic }))}
-                              style={{
-                                position: 'relative',
-                                padding: 0,
-                                borderRadius: 10,
-                                overflow: 'hidden',
-                                height: 62,
-                                cursor: 'pointer',
-                                border: selected ? '2.5px solid #FF385C' : '1.5px solid var(--border-subtle)',
-                                background: '#14110f',
-                              }}
-                            >
-                              <img
-                                src={pic}
-                                alt="Airbnb listing"
-                                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                              />
-                              {selected && (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: 4,
-                                    right: 4,
-                                    width: 18,
-                                    height: 18,
-                                    borderRadius: '50%',
-                                    background: '#FF385C',
-                                    color: '#fff',
-                                    display: 'grid',
-                                    placeItems: 'center',
-                                  }}
-                                >
-                                  <Check size={11} strokeWidth={3} />
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <span>{importStatus.text}</span>
+                      {importStatus.rating ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Star size={12} fill="currentColor" />
+                          {importStatus.rating}
+                          {importStatus.reviewCount ? ` (${importStatus.reviewCount})` : ''}
+                        </span>
+                      ) : null}
                     </div>
                   )}
 
                   {showPasteFallback && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <textarea
                         className="textarea"
                         rows={3}
                         placeholder={
                           lang === 'fr'
-                            ? 'Ouvrez l’annonce Airbnb, faites Ctrl+A / Copier (ou copiez titre + description + équipements) et collez ici...'
-                            : 'Open the Airbnb listing in your browser, copy the title/details/amenities, and paste here...'
+                            ? 'Collez ici le texte copié depuis la page Airbnb...'
+                            : 'Paste listing text copied from Airbnb...'
                         }
                         value={pastedText}
                         onChange={(e) => setPastedText(e.target.value)}
@@ -1032,227 +1163,452 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         onClick={handleApplyPastedText}
                       >
                         <ClipboardPaste size={13} />
-                        <span>
-                          {lang === 'fr' ? 'Pré-remplir depuis le texte collé' : 'Auto-Fill from Pasted Text'}
-                        </span>
+                        <span>{lang === 'fr' ? 'Pré-remplir' : 'Auto-Fill'}</span>
                       </button>
                     </div>
                   )}
                 </div>
 
-                <div className="form-grid">
-                  <div className="form-field full">
-                    <label>{lang === 'fr' ? 'Nom du bien' : 'Property name'}</label>
-                    <input
-                      className="input"
-                      required
-                      placeholder="Ex : Appartement Guéliz Standing"
-                      value={form.name}
-                      onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-field full">
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <ImageIcon size={13} />
-                      <span>{lang === 'fr' ? 'Photo de couverture (URL HTTPS)' : 'Cover photo URL (HTTPS)'}</span>
-                    </label>
-                    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                      <input
-                        className="input"
-                        style={{ flex: 1 }}
-                        placeholder="https://a0.muscache.com/..."
-                        value={form.imageUrl}
-                        onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                      />
-                      {form.imageUrl && (form.imageUrl.startsWith('https://') || form.imageUrl.startsWith('http://')) && (
-                        <img
-                          src={form.imageUrl}
-                          alt="Cover preview"
-                          style={{ width: 58, height: 42, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-subtle)', flexShrink: 0 }}
-                        />
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="form-field">
-                    <label>{t.properties.type}</label>
-                    <select
-                      className="select"
-                      value={form.type}
-                      onChange={(e) =>
-                        setForm({ ...form, type: e.target.value as PropertyType })
-                      }
-                    >
-                      {PROPERTY_TYPES.map((tp) => (
-                        <option key={tp} value={tp}>
-                          {t.propertyTypes[tp]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="form-field">
-                    <label>{t.common.status}</label>
-                    <select
-                      className="select"
-                      value={form.status}
-                      onChange={(e) =>
-                        setForm({ ...form, status: e.target.value as PropertyStatus })
-                      }
-                    >
-                      {PROPERTY_STATUSES.map((st) => (
-                        <option key={st} value={st}>
-                          {t.propertyStatus[st]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="form-field">
-                    <label>{t.properties.city}</label>
-                    <input
-                      className="input"
-                      value={form.city}
-                      onChange={(e) => setForm({ ...form, city: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>{t.properties.neighborhood}</label>
-                    <input
-                      className="input"
-                      placeholder="Anfa, Agdal, Guéliz..."
-                      value={form.neighborhood}
-                      onChange={(e) =>
-                        setForm({ ...form, neighborhood: e.target.value })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-field full">
-                    <label>{t.properties.address}</label>
-                    <input
-                      className="input"
-                      value={form.address}
-                      onChange={(e) => setForm({ ...form, address: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>{t.properties.baseRent} (MAD)</label>
-                    <input
-                      type="number"
-                      className="input"
-                      min={0}
-                      value={form.baseRentMad}
-                      onChange={(e) =>
-                        setForm({ ...form, baseRentMad: Number(e.target.value) })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>{t.properties.syndic} (MAD)</label>
-                    <input
-                      type="number"
-                      className="input"
-                      min={0}
-                      value={form.syndicMad}
-                      onChange={(e) =>
-                        setForm({ ...form, syndicMad: Number(e.target.value) })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>{t.properties.deposit} (MAD)</label>
-                    <input
-                      type="number"
-                      className="input"
-                      min={0}
-                      value={form.depositMad}
-                      onChange={(e) =>
-                        setForm({ ...form, depositMad: Number(e.target.value) })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>{t.properties.surface} (m²)</label>
-                    <input
-                      type="number"
-                      className="input"
-                      min={1}
-                      value={form.surfaceSqm}
-                      onChange={(e) =>
-                        setForm({ ...form, surfaceSqm: Number(e.target.value) })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>{lang === 'fr' ? 'Tarif / nuit (MAD)' : 'Nightly Rate (MAD)'}</label>
-                    <input
-                      type="number"
-                      className="input"
-                      min={0}
-                      value={form.nightlyRateMad}
-                      onChange={(e) =>
-                        setForm({ ...form, nightlyRateMad: Number(e.target.value) })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-field">
-                    <label>{lang === 'fr' ? 'Capacité (invités)' : 'Max Guests'}</label>
-                    <input
-                      type="number"
-                      className="input"
-                      min={1}
-                      max={50}
-                      value={form.maxGuests}
-                      onChange={(e) =>
-                        setForm({ ...form, maxGuests: Number(e.target.value) })
-                      }
-                    />
-                  </div>
-
-                  <div className="form-field full">
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 700 }}>
-                      <input
-                        type="checkbox"
-                        checked={form.isPublic}
-                        onChange={(e) => setForm({ ...form, isPublic: e.target.checked })}
-                      />
+                {/* 2. Full Photo Gallery (ALL photos from Airbnb shown!) */}
+                <div className="prop-modal-section">
+                  <div className="prop-modal-section-head">
+                    <span className="prop-modal-section-title">
+                      <ImageIcon size={15} />
                       <span>
                         {lang === 'fr'
-                          ? 'Afficher ce logement sur le site public (réservable en ligne)'
-                          : 'Publish this stay on the public website (open for reservations)'}
+                          ? `Photos (${form.photos.length})`
+                          : `Photos (${form.photos.length})`}
                       </span>
-                    </label>
+                    </span>
+                    {form.photos.length > 0 && (
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        {lang === 'fr'
+                          ? 'Cliquez pour choisir la couverture'
+                          : 'Click any photo to set cover'}
+                      </span>
+                    )}
                   </div>
 
-                  <div className="form-field full">
-                    <label>{t.properties.amenities}</label>
+                  {form.photos.length > 0 && (
+                    <div className="prop-photo-grid">
+                      {form.photos.map((pic, idx) => {
+                        const isCover = (form.imageUrl || form.photos[0]) === pic;
+                        return (
+                          <div
+                            key={pic}
+                            className={`prop-photo-tile ${isCover ? 'is-cover' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              className="prop-photo-tile-btn"
+                              onClick={() => setForm((prev) => ({ ...prev, imageUrl: pic }))}
+                              title={`Photo ${idx + 1}`}
+                            >
+                              <img src={pic} alt={`Listing ${idx + 1}`} loading="lazy" />
+                            </button>
+                            {isCover && (
+                              <span className="prop-photo-cover-badge">
+                                {lang === 'fr' ? 'Couverture' : 'Cover'}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="prop-photo-remove"
+                              onClick={() => handleRemovePhoto(pic)}
+                              aria-label={lang === 'fr' ? 'Supprimer la photo' : 'Remove photo'}
+                            >
+                              <X size={11} strokeWidth={2.8} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: 8 }}>
                     <input
+                      type="url"
                       className="input"
-                      value={form.amenitiesText}
-                      onChange={(e) =>
-                        setForm({ ...form, amenitiesText: e.target.value })
+                      style={{ flex: 1 }}
+                      placeholder={
+                        lang === 'fr'
+                          ? 'Ajouter une URL photo (https://...)'
+                          : 'Add a photo URL (https://...)'
                       }
+                      value={newPhotoUrl}
+                      onChange={(e) => setNewPhotoUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddPhotoUrl();
+                        }
+                      }}
                     />
-                  </div>
-
-                  <div className="form-field full">
-                    <label>{t.properties.notes}</label>
-                    <textarea
-                      className="textarea"
-                      value={form.notes}
-                      onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleAddPhotoUrl}
+                      disabled={!newPhotoUrl.trim()}
+                    >
+                      <Plus size={14} />
+                      <span>{lang === 'fr' ? 'Ajouter' : 'Add'}</span>
+                    </button>
                   </div>
                 </div>
+
+                {/* 3. Essentials (Airbnb-inspired) */}
+                <div className="prop-modal-section">
+                  <span className="prop-modal-section-title">
+                    <Home size={15} />
+                    <span>{lang === 'fr' ? 'Informations essentielles' : 'Essentials'}</span>
+                  </span>
+
+                  <div className="form-grid">
+                    <div className="form-field full">
+                      <label>{lang === 'fr' ? 'Titre de l’annonce' : 'Listing title'}</label>
+                      <input
+                        className="input"
+                        required
+                        placeholder={
+                          lang === 'fr'
+                            ? 'Ex : Appartement calme à Guéliz'
+                            : 'Ex: Calm apartment in Guéliz'
+                        }
+                        value={form.name}
+                        onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label>{t.properties.type}</label>
+                      <select
+                        className="select"
+                        value={form.type}
+                        onChange={(e) =>
+                          setForm({ ...form, type: e.target.value as PropertyType })
+                        }
+                      >
+                        {PROPERTY_TYPES.map((tp) => (
+                          <option key={tp} value={tp}>
+                            {t.propertyTypes[tp]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label>{t.common.status}</label>
+                      <select
+                        className="select"
+                        value={form.status}
+                        onChange={(e) =>
+                          setForm({ ...form, status: e.target.value as PropertyStatus })
+                        }
+                      >
+                        {PROPERTY_STATUSES.map((st) => (
+                          <option key={st} value={st}>
+                            {t.propertyStatus[st]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="form-field">
+                      <label>{t.properties.city}</label>
+                      <input
+                        className="input"
+                        value={form.city}
+                        onChange={(e) => setForm({ ...form, city: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label>{t.properties.neighborhood}</label>
+                      <input
+                        className="input"
+                        placeholder="Guéliz, Hivernage, Médina..."
+                        value={form.neighborhood}
+                        onChange={(e) =>
+                          setForm({ ...form, neighborhood: e.target.value })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Capacity & Pricing */}
+                <div className="prop-modal-section">
+                  <span className="prop-modal-section-title">
+                    <Users size={15} />
+                    <span>{lang === 'fr' ? 'Capacité & tarif' : 'Capacity & pricing'}</span>
+                  </span>
+
+                  <div className="prop-capacity-grid">
+                    <div className="form-field">
+                      <label>{lang === 'fr' ? 'Tarif / nuit (MAD)' : 'Price / night (MAD)'}</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={0}
+                        placeholder="0"
+                        value={form.nightlyRateMad}
+                        onChange={(e) =>
+                          setForm({ ...form, nightlyRateMad: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label>{lang === 'fr' ? 'Voyageurs' : 'Guests'}</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={1}
+                        max={50}
+                        value={form.maxGuests}
+                        onChange={(e) =>
+                          setForm({ ...form, maxGuests: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label>{lang === 'fr' ? 'Chambres' : 'Bedrooms'}</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={0}
+                        max={40}
+                        value={form.rooms}
+                        onChange={(e) =>
+                          setForm({ ...form, rooms: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label>{lang === 'fr' ? 'Lits' : 'Beds'}</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={0}
+                        max={50}
+                        value={form.beds}
+                        onChange={(e) =>
+                          setForm({ ...form, beds: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label>{lang === 'fr' ? 'Salles de bain' : 'Bathrooms'}</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={0}
+                        max={30}
+                        value={form.bathrooms}
+                        onChange={(e) =>
+                          setForm({ ...form, bathrooms: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+
+                    <div className="form-field">
+                      <label>{lang === 'fr' ? 'Surface (m²)' : 'Area (m²)'}</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={0}
+                        placeholder="Optionnel"
+                        value={form.surfaceSqm}
+                        onChange={(e) =>
+                          setForm({ ...form, surfaceSqm: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5. Amenities Chips */}
+                <div className="prop-modal-section">
+                  <span className="prop-modal-section-title">
+                    <Check size={15} />
+                    <span>
+                      {lang === 'fr'
+                        ? `Équipements (${form.amenities.length})`
+                        : `Amenities (${form.amenities.length})`}
+                    </span>
+                  </span>
+
+                  <div className="prop-amenity-pills">
+                    {displayedAmenityOptions.map((item) => {
+                      const active = form.amenities.some(
+                        (a) => a.toLowerCase() === item.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={item}
+                          type="button"
+                          className={`prop-amenity-pill ${active ? 'active' : ''}`}
+                          onClick={() => toggleAmenity(item)}
+                        >
+                          {active && <Check size={12} strokeWidth={2.8} />}
+                          <span>{item}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="input"
+                      style={{ flex: 1 }}
+                      placeholder={
+                        lang === 'fr'
+                          ? 'Ajouter un équipement (ex: Machine Nespresso)...'
+                          : 'Add amenity (e.g. Nespresso machine)...'
+                      }
+                      value={newAmenity}
+                      onChange={(e) => setNewAmenity(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddCustomAmenity();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={handleAddCustomAmenity}
+                      disabled={!newAmenity.trim()}
+                    >
+                      <Plus size={14} />
+                      <span>{lang === 'fr' ? 'Ajouter' : 'Add'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 6. Description & Visibility */}
+                <div className="prop-modal-section">
+                  <label
+                    className="prop-modal-section-title"
+                    htmlFor="prop-description"
+                  >
+                    {lang === 'fr' ? 'Description de l’annonce' : 'Listing description'}
+                  </label>
+                  <textarea
+                    id="prop-description"
+                    className="textarea"
+                    rows={4}
+                    placeholder={
+                      lang === 'fr'
+                        ? 'Points forts du logement, quartier, accès...'
+                        : 'Highlights, neighborhood, guest access...'
+                    }
+                    value={form.description}
+                    onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  />
+
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      marginTop: 2,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.isPublic}
+                      onChange={(e) => setForm({ ...form, isPublic: e.target.checked })}
+                    />
+                    <span>
+                      {lang === 'fr'
+                        ? 'Afficher ce logement sur le site public'
+                        : 'Publish on public website'}
+                    </span>
+                  </label>
+                </div>
+
+                {/* 7. Collapsed Optional Advanced Fields */}
+                <details className="prop-advanced-details">
+                  <summary>
+                    <span>
+                      {lang === 'fr'
+                        ? 'Options avancées (adresse, caution, étage, notes)'
+                        : 'Advanced options (address, deposit, floor, notes)'}
+                    </span>
+                    <ChevronDown size={15} />
+                  </summary>
+                  <div className="form-grid">
+                    <div className="form-field full">
+                      <label>{t.properties.address}</label>
+                      <input
+                        className="input"
+                        value={form.address}
+                        onChange={(e) => setForm({ ...form, address: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>{lang === 'fr' ? 'Étage' : 'Floor'}</label>
+                      <input
+                        className="input"
+                        value={form.floor}
+                        onChange={(e) => setForm({ ...form, floor: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>{t.properties.deposit} (MAD)</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={0}
+                        value={form.depositMad}
+                        onChange={(e) =>
+                          setForm({ ...form, depositMad: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>{t.properties.baseRent} (MAD)</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={0}
+                        value={form.baseRentMad}
+                        onChange={(e) =>
+                          setForm({ ...form, baseRentMad: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>{t.properties.syndic} (MAD)</label>
+                      <input
+                        type="number"
+                        className="input"
+                        min={0}
+                        value={form.syndicMad}
+                        onChange={(e) =>
+                          setForm({ ...form, syndicMad: Number(e.target.value) })
+                        }
+                      />
+                    </div>
+                    <div className="form-field full">
+                      <label>{lang === 'fr' ? 'Notes internes' : 'Internal notes'}</label>
+                      <textarea
+                        className="textarea"
+                        rows={2}
+                        value={form.notes}
+                        onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </details>
               </div>
 
               <div className="modal-footer">
@@ -1264,7 +1620,13 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   {t.common.cancel}
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  {t.common.save}
+                  {editingProp
+                    ? lang === 'fr'
+                      ? 'Enregistrer'
+                      : 'Save Changes'
+                    : lang === 'fr'
+                      ? 'Publier le logement'
+                      : 'Save Listing'}
                 </button>
               </div>
             </form>
