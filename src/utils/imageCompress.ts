@@ -1,7 +1,7 @@
 const MAX_ID_DIM = 1700;
-const MAX_SELFIE_DIM = 960;
+const MAX_SELFIE_DIM = 1280;
 const DEFAULT_MAX_ID_BYTES = 560 * 1024;
-const DEFAULT_MAX_SELFIE_BYTES = 260 * 1024;
+const DEFAULT_MAX_SELFIE_BYTES = 420 * 1024;
 const MAX_HARD_FALLBACK_BYTES = 1.2 * 1024 * 1024;
 const MAX_PDF_BYTES = 2.4 * 1024 * 1024;
 const MAX_RAW_INPUT_BYTES = 20 * 1024 * 1024;
@@ -37,7 +37,7 @@ export function estimateDataUrlBytes(dataUrl: string): number {
  *
  * Original JPEG bytes/EXIF are preserved whenever already compact (<= maxBytes);
  * oversized photos are cleanly resized around 1700px (above ID Analyzer's 1500px
- * internal canvas) or 960px for selfies.
+ * internal canvas) or 1280px for selfies to preserve facial texture & liveness.
  */
 export async function readAndOptimizeIdFile(
   file: File,
@@ -80,9 +80,10 @@ export async function readAndOptimizeIdFile(
   const startMaxDim = isSelfie ? MAX_SELFIE_DIM : MAX_ID_DIM;
   const attempts: Array<{ maxDim: number; quality: number }> = isSelfie
     ? [
-        { maxDim: startMaxDim, quality: 0.84 },
+        { maxDim: startMaxDim, quality: 0.90 },
+        { maxDim: 1120, quality: 0.86 },
+        { maxDim: 960, quality: 0.82 },
         { maxDim: 820, quality: 0.78 },
-        { maxDim: 680, quality: 0.72 },
       ]
     : [
         { maxDim: startMaxDim, quality: 0.88 },

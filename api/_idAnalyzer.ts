@@ -512,7 +512,7 @@ export function buildPersonalizedKycIssues(params: {
       tipEn: 'Take a fresh, well-lit live selfie without photographing a screen or printout.',
     });
   }
-  if (params.summary.faceMatch !== null && params.summary.faceMatch < 60) {
+  if (params.summary.faceMatch !== null && params.summary.faceMatch < 60 && params.summary.status !== 'approved') {
     pushIssue({
       field: 'face',
       messageFr: `La ressemblance faciale est trop faible (${Math.round(params.summary.faceMatch)} %).`,
@@ -542,6 +542,63 @@ export function buildPersonalizedKycIssues(params: {
           messageEn: 'The back side of your ID is required or unreadable.',
           tipFr: 'Pour une CNIE marocaine, ajoutez aussi une photo nette du verso (bande MRZ au dos).',
           tipEn: 'For a Moroccan CNIE, attach a clear photo of the back side (MRZ zone).',
+        });
+      } else if (/multiple\s+face|more\s+than\s+one\s+face/.test(w)) {
+        pushIssue({
+          field: 'face',
+          messageFr: `Plusieurs visages détectés sur la photo (${raw}).`,
+          messageEn: `Multiple faces detected in the photo (${raw}).`,
+          tipFr: 'Prenez un selfie seul(e), sans personne visible derrière vous.',
+          tipEn: 'Take a selfie alone with no other faces in the background.',
+        });
+      } else if (/(no\s+face|face\s+not\s+(found|detected)|missing\s+face|unable\s+to\s+detect.*face|cannot\s+detect.*face)/.test(w)) {
+        const isDocFace = /\b(document|card|id|passport|cnie)\b/.test(w) && !/\b(selfie|probe|live|uploaded)\b/.test(w);
+        pushIssue({
+          field: isDocFace ? 'photo' : 'face',
+          messageFr: isDocFace
+            ? `La photo portrait sur la pièce d’identité est illisible (${raw}).`
+            : `Aucun visage détecté sur votre selfie (${raw}).`,
+          messageEn: isDocFace
+            ? `The portrait photo on your ID card could not be read (${raw}).`
+            : `No face was detected in your selfie (${raw}).`,
+          tipFr: isDocFace
+            ? 'Reprenez le recto de votre CNIE / Passeport sans flash ni reflet sur la photo d’identité.'
+            : 'Prenez un selfie net, bien éclairé et droit (sans photo floue ni rotation).',
+          tipEn: isDocFace
+            ? 'Retake the front of your ID / Passport with no flash glare over the portrait photo.'
+            : 'Take a clear, well-lit, upright selfie facing the camera.',
+        });
+      } else if (/(face.*liveness|selfie.*liveness|face.*spoof|fake.*face|deepfake|presentation\s+attack)/.test(w)) {
+        pushIssue({
+          field: 'face',
+          messageFr: `Contrôle du vivant sur le selfie à refaire (${raw}).`,
+          messageEn: `Selfie liveness check flagged (${raw}).`,
+          tipFr: 'Utilisez le bouton « Prendre selfie » directement avec la caméra (évitez les captures d’écran, filtres ou photos WhatsApp).',
+          tipEn: 'Use the "Take selfie" camera button directly (avoid screenshots, filters, or WhatsApp-forwarded photos).',
+        });
+      } else if (/(sunglass|glasses|hat|mask|occlud|face.*cover|eyes?\s+closed)/.test(w)) {
+        pushIssue({
+          field: 'face',
+          messageFr: `Visage partiellement masqué sur le selfie (${raw}).`,
+          messageEn: `Face is partially covered in the selfie (${raw}).`,
+          tipFr: 'Retirez lunettes, casquette ou masque et gardez les yeux ouverts face à la lumière.',
+          tipEn: 'Remove sunglasses, hats, or masks and keep your eyes open in even lighting.',
+        });
+      } else if (/(face.*(not\s+identical|mismatch|different|similarity|confidence|score)|biometric.*fail|not\s+identical)/.test(w)) {
+        pushIssue({
+          field: 'face',
+          messageFr: `Correspondance faciale insuffisante (${raw}).`,
+          messageEn: `Face match was too low (${raw}).`,
+          tipFr: 'Évitez les reflets sur la photo de votre carte, placez-vous face à la lumière et réessayez.',
+          tipEn: 'Ensure your ID portrait has no glare, face even lighting, and try again.',
+        });
+      } else if (/(face|selfie|portrait).*(blur|dark|small|quality|resolution|focus|bright|glare|light|tilt|angle|rotat)/.test(w)) {
+        pushIssue({
+          field: 'face',
+          messageFr: `Qualité du selfie insuffisante (${raw}).`,
+          messageEn: `Selfie quality is too low (${raw}).`,
+          tipFr: 'Rapprochez le visage, vérifiez l’éclairage et gardez le téléphone droit sans bouger.',
+          tipEn: 'Move slightly closer in brighter lighting and hold the phone steady and upright.',
         });
       } else if (/blur|dark|glare|quality|resolution|focus|crop|corner|cut|unable to read|ocr|unreadable/.test(w)) {
         pushIssue({
@@ -591,13 +648,13 @@ export function buildPersonalizedKycIssues(params: {
           tipFr: 'Reprenez le recto ET le verso en pleine lumière sur un fond uni sombre sans reflet — ou essayez « Scan caméra ».',
           tipEn: 'Retake front AND back in bright light on a dark flat surface with no glare — or try "Live camera".',
         });
-      } else if (/face|selfie|identical|portrait|head/.test(w)) {
+      } else if (/\b(face|selfie|portrait)\b/.test(w)) {
         pushIssue({
           field: 'face',
-          messageFr: 'Problème détecté lors de la comparaison avec votre selfie.',
-          messageEn: 'Issue detected while matching your selfie to the document photo.',
-          tipFr: 'Prenez un selfie centré face à la caméra, visage bien visible, sans lunettes de soleil ni contre-jour.',
-          tipEn: 'Take a centered selfie facing the camera in even lighting with no sunglasses.',
+          messageFr: `Contrôle du selfie requis : ${raw}`,
+          messageEn: `Selfie check flagged: ${raw}`,
+          tipFr: 'Essayez une photo nette de face avec le bouton « Prendre selfie » (sans filtre ni photo d’écran).',
+          tipEn: 'Try a clear front-facing photo using "Take selfie" (no filters or screen captures).',
         });
       } else if (/name/.test(w)) {
         pushIssue({
@@ -928,11 +985,16 @@ function extractScanWarnings(json: Record<string, unknown>): string[] {
     const rec = asRecord(item);
     const dec = rec ? String(rec.decision || rec.severity || '').trim().toLowerCase() : '';
     if (dec === 'accept' || dec === 'info' || dec === 'ignore' || dec === 'pass') continue;
-    const desc = sanitizeText(
-      rec?.description || rec?.message || rec?.code || (typeof item === 'string' ? item : ''),
+    const codeStr = sanitizeText(rec?.code, 60);
+    const descStr = sanitizeText(
+      rec?.description || rec?.message || (typeof item === 'string' ? item : ''),
       140
     );
-    if (desc && !out.includes(desc)) out.push(desc);
+    const combined =
+      codeStr && descStr && !descStr.toLowerCase().includes(codeStr.toLowerCase())
+        ? `${codeStr}: ${descStr}`.slice(0, 160)
+        : descStr || codeStr;
+    if (combined && !out.includes(combined)) out.push(combined);
     if (out.length >= 6) break;
   }
   return out;
