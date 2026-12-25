@@ -839,7 +839,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             'kyc.document_scanned',
             'client_contract',
             String(cur.id),
-            `Scanned attached ID via ID Analyzer status=${s.status} issues=${scanRes.issues.length} warnings=${scanRes.warnings.join('|') || 'none'} tx=${s.transactionId || '—'} (no raw ID image stored)`
+            `Scanned attached ID via ID Analyzer status=${s.status} face=${s.faceMatch ?? '—'}% liveness=${s.liveness || '—'} issues=${scanRes.issues.length} warnings=${scanRes.warnings.join('|') || 'none'} tx=${s.transactionId || '—'} (no raw ID image stored)`
           ),
         ]);
 

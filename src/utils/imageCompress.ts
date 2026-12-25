@@ -1,6 +1,6 @@
-const MAX_ID_DIM = 1700;
+const MAX_ID_DIM = 2000;
 const MAX_SELFIE_DIM = 1280;
-const DEFAULT_MAX_ID_BYTES = 560 * 1024;
+const DEFAULT_MAX_ID_BYTES = 640 * 1024;
 const DEFAULT_MAX_SELFIE_BYTES = 420 * 1024;
 const MAX_HARD_FALLBACK_BYTES = 1.2 * 1024 * 1024;
 const MAX_PDF_BYTES = 2.4 * 1024 * 1024;
@@ -32,12 +32,11 @@ export function estimateDataUrlBytes(dataUrl: string): number {
 
 /**
  * Reads an ID photo, selfie, or PDF into an upload-ready data URL while keeping
- * sharp micro-text for Moroccan CNIE / Passport OCR and staying well below
- * Vercel's 4.5 MB request limit (even on mobile 4G networks).
+ * sharp micro-text and portrait detail for Moroccan CNIE / Passport OCR & face match
+ * and staying well below Vercel's 4.5 MB request limit (even on mobile 4G networks).
  *
  * Original JPEG bytes/EXIF are preserved whenever already compact (<= maxBytes);
- * oversized photos are cleanly resized around 1700px (above ID Analyzer's 1500px
- * internal canvas) or 1280px for selfies to preserve facial texture & liveness.
+ * oversized photos are cleanly resized around 2000px for IDs or 1280px for selfies.
  */
 export async function readAndOptimizeIdFile(
   file: File,
@@ -89,10 +88,10 @@ export async function readAndOptimizeIdFile(
         { maxDim: 820, quality: 0.78 },
       ]
     : [
-        { maxDim: startMaxDim, quality: 0.88 },
-        { maxDim: 1550, quality: 0.84 },
-        { maxDim: 1400, quality: 0.78 },
-        { maxDim: 1200, quality: 0.72 },
+        { maxDim: startMaxDim, quality: 0.90 },
+        { maxDim: 1800, quality: 0.86 },
+        { maxDim: 1550, quality: 0.82 },
+        { maxDim: 1350, quality: 0.76 },
       ];
 
   try {

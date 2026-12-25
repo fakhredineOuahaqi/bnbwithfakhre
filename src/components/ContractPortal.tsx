@@ -1738,8 +1738,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           {fr ? 'Conseils CNIE / Passeport :' : 'CNIE / Passport tips:'}
                         </strong>{' '}
                         {fr
-                          ? 'Photo originale en couleur, 4 coins visibles, sans flash ni reflet. Évitez les captures d’écran ou photos transférées par WhatsApp. Pour une CNIE marocaine, ajoutez aussi le verso.'
-                          : 'Original color photo, all 4 corners visible, no flash glare. Avoid screenshots or WhatsApp-forwarded images. For Moroccan CNIE, attach the back side too.'}
+                          ? 'Rapprochez la caméra : la carte doit remplir ~80 % du cadre (ne pas la poser loin sur une table), 4 coins visibles, sans flash ni reflet sur la photo. Évitez WhatsApp/captures. Pour une CNIE marocaine, ajoutez le verso.'
+                          : 'Move closer: the card should fill ~80% of the frame (not far away on a table), all 4 corners visible, no glare over the portrait. Avoid WhatsApp/screenshots. For Moroccan CNIE, attach the back side too.'}
                       </div>
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
