@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Ban,
+  Camera,
   Check,
   CheckCircle2,
   Copy,
@@ -18,10 +19,12 @@ import {
   RefreshCw,
   ShieldCheck,
   UploadCloud,
+  X,
 } from 'lucide-react';
 import type { ClientContract, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
+import { readAndOptimizeIdFile } from '../utils/imageCompress';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { LegalContractDocument } from './LegalContractDocument';
 
@@ -55,14 +58,6 @@ interface PublicPlatform {
   email: string;
 }
 
-const ALLOWED_UPLOAD_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/webp',
-  'application/pdf',
-]);
-
 export const ContractPortal: React.FC<ContractPortalProps> = ({
   token,
   initialLanguage = 'fr',
@@ -91,6 +86,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [idNumber, setIdNumber] = useState('');
   const [idDocDataUrl, setIdDocDataUrl] = useState<string>('');
   const [idDocName, setIdDocName] = useState<string>('');
+  const [idBackDataUrl, setIdBackDataUrl] = useState<string>('');
+  const [idBackName, setIdBackName] = useState<string>('');
+  const [faceDataUrl, setFaceDataUrl] = useState<string>('');
+  const [faceName, setFaceName] = useState<string>('');
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [finalConfirm, setFinalConfirm] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -99,10 +98,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<'addr' | 'maps' | null>(null);
+  const [kycMode, setKycMode] = useState<'upload' | 'camera'>('upload');
   const [kycLoading, setKycLoading] = useState(false);
+  const [kycScanning, setKycScanning] = useState(false);
   const [kycSyncing, setKycSyncing] = useState(false);
   const [kycError, setKycError] = useState<string | null>(null);
-  const [showManualUpload, setShowManualUpload] = useState(false);
+  const [kycWarnings, setKycWarnings] = useState<string[]>([]);
+  const [kycRetryOpen, setKycRetryOpen] = useState(false);
 
   const copyText = (text: string, key: 'addr' | 'maps') => {
     void navigator.clipboard?.writeText(text).then(() => {
@@ -128,6 +130,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     if (!contract || kycLoading) return;
     setKycLoading(true);
     setKycError(null);
+    setKycWarnings([]);
     try {
       const res = await fetch('/api/onboarding', {
         method: 'POST',
@@ -147,8 +150,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         setKycError(
           data.message ||
             (fr
-              ? 'La vérification automatique est temporairement indisponible.'
-              : 'Automatic verification is temporarily unavailable.')
+              ? 'La vérification caméra est temporairement indisponible. Utilisez « Importer un document ».'
+              : 'Camera verification is temporarily unavailable. Use "Upload Document".')
         );
         return;
       }
@@ -162,6 +165,48 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       setKycError(fr ? 'Erreur réseau lors du lancement.' : 'Network error starting verification.');
     } finally {
       setKycLoading(false);
+    }
+  };
+
+  const scanDocuments = async () => {
+    if (!contract || !idDocDataUrl || kycScanning) return;
+    setKycScanning(true);
+    setKycError(null);
+    setKycWarnings([]);
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'kyc.scan',
+          token,
+          documentFront: idDocDataUrl,
+          documentBack: idBackDataUrl || undefined,
+          facePhoto: faceDataUrl || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setKycError(
+          data.message ||
+            (fr
+              ? 'Analyse impossible. Vérifiez que la photo est nette et bien éclairée.'
+              : 'Could not verify document. Make sure the photo is sharp and well-lit.')
+        );
+        return;
+      }
+      if (Array.isArray(data.warnings)) {
+        setKycWarnings(data.warnings.map(String).filter(Boolean));
+      }
+      if (data.contract) {
+        applyKycContractUpdate(data.contract as ClientContract);
+        setKycRetryOpen(false);
+      }
+    } catch {
+      setKycError(fr ? 'Erreur réseau pendant la vérification.' : 'Network error during verification.');
+    } finally {
+      setKycScanning(false);
     }
   };
 
@@ -277,32 +322,48 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   }, [step]);
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (
+    slot: 'front' | 'back' | 'face',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     setUploadError(null);
+    setKycError(null);
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!ALLOWED_UPLOAD_TYPES.has(file.type.toLowerCase())) {
+    if (slot === 'face' && file.type.toLowerCase() === 'application/pdf') {
+      setUploadError(fr ? 'Le selfie doit être une photo (JPG, PNG ou WEBP).' : 'Selfie must be an image (JPG, PNG, or WEBP).');
+      e.target.value = '';
+      return;
+    }
+    try {
+      const optimized = await readAndOptimizeIdFile(file);
+      if (slot === 'front') {
+        setIdDocName(file.name);
+        setIdDocDataUrl(optimized);
+      } else if (slot === 'back') {
+        setIdBackName(file.name);
+        setIdBackDataUrl(optimized);
+      } else {
+        setFaceName(file.name);
+        setFaceDataUrl(optimized);
+      }
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
       setUploadError(
-        fr
-          ? 'Format non autorisé. Utilisez PNG, JPG, WEBP ou PDF uniquement.'
-          : 'Unsupported file type. Use PNG, JPG, WEBP, or PDF only.'
+        code === 'unsupported_type'
+          ? fr
+            ? 'Format non autorisé. Utilisez PNG, JPG, WEBP ou PDF uniquement.'
+            : 'Unsupported file type. Use PNG, JPG, WEBP, or PDF only.'
+          : code === 'pdf_too_large'
+            ? fr
+              ? 'Le PDF dépasse 3,2 Mo.'
+              : 'PDF exceeds the 3.2 MB limit.'
+            : fr
+              ? 'Impossible de lire le fichier (max 15 Mo).'
+              : 'Could not read the file (max 15 MB).'
       );
       e.target.value = '';
-      return;
     }
-    if (file.size > 4 * 1024 * 1024) {
-      setUploadError(fr ? 'Le fichier dépasse la limite de 4 Mo.' : 'File exceeds the 4 MB limit.');
-      e.target.value = '';
-      return;
-    }
-    setIdDocName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setIdDocDataUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const getPointerPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -381,7 +442,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     if (!canvasRef.current || !hasStroke || !finalConfirm || submitting || !contract) return;
     setSubmitting(true);
     setSubmitError(null);
-    const kycApproved = contract.kycStatus === 'approved';
+    const kycCleared = contract.kycStatus === 'approved' || contract.kycStatus === 'review';
     try {
       const signatureDataUrl = canvasRef.current.toDataURL('image/png');
       const res = await fetch('/api/onboarding', {
@@ -396,8 +457,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           email: email.trim(),
           guestIdType: idType,
           guestIdNumber: idNumber.trim(),
-          guestIdDocDataUrl: kycApproved ? '' : idDocDataUrl,
-          guestIdDocName: kycApproved ? '' : idDocName,
+          guestIdDocDataUrl: kycCleared ? '' : idDocDataUrl,
+          guestIdDocName: kycCleared ? '' : idDocName,
           houseRulesAccepted: rulesAccepted,
           privacyConsentAccepted: privacyConsent,
           signatureDataUrl,
@@ -458,11 +519,15 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const hasRules = rules.length > 0 || Boolean(contract.customHouseRules?.trim());
   const canProceedStep1 = !hasRules || rulesAccepted;
   const kycApproved = contract.kycStatus === 'approved';
+  const kycReview = contract.kycStatus === 'review';
+  const kycCleared = kycApproved || kycReview;
   const canProceedStep2 =
     fullName.trim().length >= 2 &&
     privacyConsent &&
-    (kycApproved ||
-      (idNumber.trim().length >= 3 && Boolean(idDocDataUrl || contract.hasGuestIdDoc)));
+    (kycCleared ||
+      (!contract.kycConfigured &&
+        idNumber.trim().length >= 3 &&
+        Boolean(idDocDataUrl || contract.hasGuestIdDoc)));
 
   return (
     <div className="onboarding-page">
@@ -844,12 +909,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </div>
               </div>
 
-              {/* ID Analyzer DocuPass Hosted Verification (Zero raw ID images stored on Menzil!) */}
-              {kycApproved ? (
+              {/* Professional ID Verification — Direct File Attach (ID Analyzer /scan) + Hosted Camera (DocuPass) */}
+              {kycApproved && !kycRetryOpen ? (
                 <div
                   style={{
-                    padding: '15px 16px',
-                    borderRadius: 14,
+                    padding: '16px 18px',
+                    borderRadius: 16,
                     border: '1.5px solid rgba(16, 185, 129, 0.45)',
                     background: 'rgba(16, 185, 129, 0.08)',
                     display: 'flex',
@@ -857,18 +922,21 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     gap: 8,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#047857', fontSize: 14 }}>
-                    <CheckCircle2 size={18} />
-                    <span>
-                      {fr ? 'Identité vérifiée via ID Analyzer (DocuPass)' : 'Identity verified via ID Analyzer (DocuPass)'}
-                    </span>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#047857', fontSize: 14.5 }}>
+                      <CheckCircle2 size={18} />
+                      <span>
+                        {fr ? 'Identité vérifiée avec succès' : 'Identity verified successfully'}
+                      </span>
+                    </div>
+                    <span className="badge badge-success">ID Analyzer</span>
                   </div>
                   <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                     {contract.kycVerifiedName && <span><strong>{contract.kycVerifiedName}</strong></span>}
                     {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
                     {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
                     {contract.kycFaceMatch !== null && contract.kycFaceMatch !== undefined && (
-                      <span>{fr ? 'Correspondance visage' : 'Face match'}: <strong>{Math.round(contract.kycFaceMatch)}%</strong></span>
+                      <span>{fr ? 'Visage' : 'Face match'}: <strong>{Math.round(contract.kycFaceMatch)}%</strong></span>
                     )}
                     {contract.kycLiveness && (
                       <span>{fr ? 'Vivant' : 'Liveness'}: <strong>{contract.kycLiveness}</strong></span>
@@ -876,117 +944,437 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   </div>
                   <div style={{ fontSize: 11.5, color: '#047857' }}>
                     {fr
-                      ? '🔒 Aucune photo de pièce ni selfie n’est stocké sur Menzil.'
-                      : '🔒 Zero raw ID photos or selfies are stored on Menzil servers.'}
+                      ? '🔒 Vérifié via ID Analyzer — aucune photo de pièce ni selfie n’est stocké sur Menzil.'
+                      : '🔒 Verified via ID Analyzer — zero raw ID photos or selfies are stored on Menzil.'}
+                  </div>
+                </div>
+              ) : kycReview && !kycRetryOpen ? (
+                <div
+                  style={{
+                    padding: '16px 18px',
+                    borderRadius: 16,
+                    border: '1.5px solid rgba(217, 119, 6, 0.45)',
+                    background: 'rgba(245, 158, 11, 0.08)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#b45309', fontSize: 14 }}>
+                      <ShieldCheck size={18} />
+                      <span>
+                        {fr
+                          ? 'Document transmis — contrôle rapide par l’hôte'
+                          : 'Document submitted — quick host review'}
+                      </span>
+                    </div>
+                    <span className="badge badge-warning">{fr ? 'À vérifier' : 'Review'}</span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    {contract.kycVerifiedName && <span><strong>{contract.kycVerifiedName}</strong></span>}
+                    {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
+                    {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
+                  </div>
+                  {kycWarnings.length > 0 && (
+                    <div style={{ fontSize: 12, color: '#92400e', lineHeight: 1.4 }}>
+                      {kycWarnings.join(' · ')}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                    <span style={{ fontSize: 11.5, color: '#92400e' }}>
+                      {fr
+                        ? 'Vous pouvez continuer pour signer, ou envoyer une photo plus nette.'
+                        : 'You may proceed to sign, or re-upload a clearer photo.'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setKycRetryOpen(true);
+                        setKycWarnings([]);
+                      }}
+                    >
+                      <UploadCloud size={13} />
+                      <span>{fr ? 'Envoyer une autre photo' : 'Upload clearer photo'}</span>
+                    </button>
                   </div>
                 </div>
               ) : contract.kycConfigured ? (
                 <div
                   style={{
-                    padding: '15px 16px',
-                    borderRadius: 14,
-                    border: '1.5px solid rgba(255, 56, 92, 0.35)',
-                    background: 'rgba(255, 56, 92, 0.04)',
+                    padding: '16px',
+                    borderRadius: 16,
+                    border: '1px solid var(--border-strong)',
+                    background: 'var(--bg-subtle)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 10,
+                    gap: 14,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <strong style={{ fontSize: 14.5, display: 'flex', alignItems: 'center', gap: 7 }}>
                       <ShieldCheck size={17} color="#FF385C" />
                       <span>
-                        {fr ? 'Vérification sécurisée Passeport / CNIE + Selfie' : 'Secure Passport / ID + Selfie Verification'}
+                        {fr ? 'Vérification de votre identité' : 'Identity Verification'}
                       </span>
                     </strong>
-                    <span className="badge badge-neutral">DocuPass · 2 min</span>
+                    <span className="badge badge-neutral">
+                      <Lock size={11} />
+                      {fr ? 'Sécurisé · 1 min' : 'Secure · 1 min'}
+                    </span>
                   </div>
-                  <p style={{ margin: 0, fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    {fr
-                      ? 'Scannez votre Passeport ou CNIE et prenez un selfie directement sur la page sécurisée ID Analyzer. Aucune image brute n’est stockée sur Menzil.'
-                      : 'Scan your Passport or national ID and take a quick selfie directly on ID Analyzer’s hosted page. Zero raw ID images are stored on Menzil.'}
-                  </p>
 
-                  {contract.kycStatus === 'pending' && contract.kycUrl && (
-                    <div style={{ fontSize: 12, color: '#b45309', fontWeight: 600 }}>
-                      {fr
-                        ? 'Session ouverte — terminez le scan puis revenez ici (actualisation auto toutes les 6s).'
-                        : 'Session ready — complete the scan and return here (auto-refresh every 6s).'}
+                  {/* Clean 2-Option Selector */}
+                  <div
+                    role="tablist"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={kycMode === 'upload'}
+                      onClick={() => {
+                        setKycMode('upload');
+                        setKycError(null);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                        padding: '11px 12px',
+                        borderRadius: 12,
+                        border: kycMode === 'upload' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
+                        background: kycMode === 'upload' ? 'rgba(255,56,92,0.08)' : 'var(--bg-surface)',
+                        color: kycMode === 'upload' ? '#c81e45' : 'var(--text-primary)',
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <UploadCloud size={15} />
+                      <span>{fr ? 'Importer un fichier' : 'Upload document'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={kycMode === 'camera'}
+                      onClick={() => {
+                        setKycMode('camera');
+                        setKycError(null);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                        padding: '11px 12px',
+                        borderRadius: 12,
+                        border: kycMode === 'camera' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
+                        background: kycMode === 'camera' ? 'rgba(255,56,92,0.08)' : 'var(--bg-surface)',
+                        color: kycMode === 'camera' ? '#c81e45' : 'var(--text-primary)',
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Camera size={15} />
+                      <span>{fr ? 'Scan caméra' : 'Live camera'}</span>
+                    </button>
+                  </div>
+
+                  {contract.kycStatus === 'declined' && !kycRetryOpen && (
+                    <div
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        border: '1px solid rgba(220,38,38,0.3)',
+                        background: 'rgba(220,38,38,0.07)',
+                        fontSize: 12.2,
+                        color: '#991b1b',
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      <strong>
+                        {fr
+                          ? 'Vérification refusée — merci de réessayer avec une photo nette et lisible.'
+                          : 'Verification declined — please retry with a clear, well-lit photo.'}
+                      </strong>
+                      {kycWarnings.length > 0 && (
+                        <div style={{ marginTop: 3 }}>{kycWarnings.join(' · ')}</div>
+                      )}
                     </div>
                   )}
-                  {contract.kycStatus === 'review' && (
-                    <div style={{ fontSize: 12, color: '#b45309', fontWeight: 600 }}>
-                      {fr
-                        ? 'Votre vérification est en cours de contrôle manuel.'
-                        : 'Your verification is flagged for manual review.'}
-                    </div>
-                  )}
-                  {contract.kycStatus === 'declined' && (
-                    <div style={{ fontSize: 12, color: '#dc2626', fontWeight: 600 }}>
-                      {fr
-                        ? 'La vérification a échoué (photo floue ou expirée). Vous pouvez réessayer.'
-                        : 'Verification was declined (blurry or expired document). Please retry.'}
-                    </div>
-                  )}
 
-                  {kycError && <div className="auth-error-banner">{kycError}</div>}
+                  {kycMode === 'upload' ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <p style={{ margin: 0, fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                        {fr
+                          ? 'Déposez une photo claire ou un PDF de votre Passeport ou CNIE. Analyse automatique sécurisée — aucune image brute stockée sur Menzil.'
+                          : 'Attach a clear photo or PDF of your Passport or national ID. Automatically verified via ID Analyzer — zero raw images stored on Menzil.'}
+                      </p>
 
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {contract.kycStatus === 'pending' && contract.kycUrl ? (
-                      <>
-                        <a
-                          href={contract.kycUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-primary btn-sm"
-                          style={{ textDecoration: 'none' }}
-                        >
-                          <ExternalLink size={14} />
-                          <span>{fr ? 'Ouvrir le scan ID Analyzer' : 'Open ID Analyzer Scan'}</span>
-                        </a>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={kycSyncing}
-                          onClick={() => void syncKyc(false)}
-                        >
-                          <RefreshCw size={13} />
-                          <span>{kycSyncing ? '...' : fr ? 'Actualiser le statut' : 'Check Status'}</span>
-                        </button>
-                      </>
-                    ) : (
+                      {/* Front + Back Upload Grid */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+                        {/* Front Required */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <label
+                            className="upload-dropzone"
+                            style={{
+                              padding: '16px 12px',
+                              borderColor: idDocDataUrl ? '#16a34a' : undefined,
+                              background: idDocDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-surface)',
+                            }}
+                          >
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,application/pdf"
+                              style={{ display: 'none' }}
+                              onChange={(e) => void handleFileUpload('front', e)}
+                            />
+                            {idDocDataUrl && idDocDataUrl.startsWith('data:image/') ? (
+                              <img
+                                src={idDocDataUrl}
+                                alt="Front ID"
+                                style={{ width: '100%', height: 92, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }}
+                              />
+                            ) : (
+                              <UploadCloud size={22} color={idDocDataUrl ? '#16a34a' : 'var(--accent)'} />
+                            )}
+                            <div style={{ fontWeight: 700, fontSize: 12.5, marginTop: 4 }}>
+                              {idDocName
+                                ? idDocName
+                                : fr
+                                  ? 'Recto · Passeport / CNIE *'
+                                  : 'Front · Passport / ID *'}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                              JPG, PNG, WEBP, PDF
+                            </div>
+                          </label>
+                          {idDocDataUrl && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ alignSelf: 'flex-end', fontSize: 11.5, padding: '2px 6px' }}
+                              onClick={() => {
+                                setIdDocDataUrl('');
+                                setIdDocName('');
+                              }}
+                            >
+                              <X size={12} />
+                              <span>{fr ? 'Retirer' : 'Remove'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Back Optional */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <label
+                            className="upload-dropzone"
+                            style={{
+                              padding: '16px 12px',
+                              borderColor: idBackDataUrl ? '#16a34a' : undefined,
+                              background: idBackDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-surface)',
+                            }}
+                          >
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,application/pdf"
+                              style={{ display: 'none' }}
+                              onChange={(e) => void handleFileUpload('back', e)}
+                            />
+                            {idBackDataUrl && idBackDataUrl.startsWith('data:image/') ? (
+                              <img
+                                src={idBackDataUrl}
+                                alt="Back ID"
+                                style={{ width: '100%', height: 92, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }}
+                              />
+                            ) : (
+                              <FileCheck2 size={22} color={idBackDataUrl ? '#16a34a' : 'var(--text-muted)'} />
+                            )}
+                            <div style={{ fontWeight: 700, fontSize: 12.5, marginTop: 4 }}>
+                              {idBackName
+                                ? idBackName
+                                : fr
+                                  ? 'Verso CNIE (optionnel)'
+                                  : 'Back side ID (optional)'}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                              {fr ? 'Utile pour carte nationale' : 'Helpful for 2-sided ID cards'}
+                            </div>
+                          </label>
+                          {idBackDataUrl && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ alignSelf: 'flex-end', fontSize: 11.5, padding: '2px 6px' }}
+                              onClick={() => {
+                                setIdBackDataUrl('');
+                                setIdBackName('');
+                              }}
+                            >
+                              <X size={12} />
+                              <span>{fr ? 'Retirer' : 'Remove'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Optional Selfie Row */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          border: `1px solid ${faceDataUrl ? 'rgba(22,163,74,0.4)' : 'var(--border-subtle)'}`,
+                          background: faceDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-surface)',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                          {faceDataUrl ? (
+                            <img
+                              src={faceDataUrl}
+                              alt="Selfie"
+                              style={{ width: 38, height: 38, objectFit: 'cover', borderRadius: 999 }}
+                            />
+                          ) : (
+                            <Camera size={18} color="var(--text-muted)" />
+                          )}
+                          <div style={{ fontSize: 12.2 }}>
+                            <strong style={{ display: 'block' }}>
+                              {faceName || (fr ? 'Selfie (optionnel)' : 'Selfie photo (optional)')}
+                            </strong>
+                            <span style={{ color: 'var(--text-muted)' }}>
+                              {fr ? 'Pour la correspondance faciale automatique' : 'Enables biometric face match'}
+                            </span>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {faceDataUrl && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => {
+                                setFaceDataUrl('');
+                                setFaceName('');
+                              }}
+                            >
+                              <X size={13} />
+                            </button>
+                          )}
+                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                            <span>{faceDataUrl ? (fr ? 'Changer' : 'Change') : (fr ? 'Ajouter' : 'Attach')}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              style={{ display: 'none' }}
+                              onChange={(e) => void handleFileUpload('face', e)}
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      {uploadError && <div className="auth-error-banner">{uploadError}</div>}
+                      {kycError && <div className="auth-error-banner">{kycError}</div>}
+
                       <button
                         type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={kycLoading}
-                        onClick={() => void startKyc(contract.kycStatus === 'declined')}
+                        className="btn btn-primary"
+                        disabled={!idDocDataUrl || kycScanning}
+                        onClick={() => void scanDocuments()}
                       >
-                        <ShieldCheck size={14} />
-                        <span>
-                          {kycLoading
-                            ? fr ? 'Préparation...' : 'Starting...'
-                            : contract.kycStatus === 'declined'
-                              ? fr ? 'Réessayer la vérification' : 'Retry Verification'
-                              : fr ? 'Vérifier mon identité (DocuPass)' : 'Verify Identity (DocuPass)'}
-                        </span>
+                        {kycScanning ? (
+                          <>
+                            <RefreshCw size={15} className="spin" />
+                            <span>{fr ? 'Vérification sécurisée en cours...' : 'Verifying securely...'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck size={15} />
+                            <span>{fr ? 'Vérifier mon document maintenant' : 'Verify Document Now'}</span>
+                          </>
+                        )}
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <p style={{ margin: 0, fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                        {fr
+                          ? 'Ouvrez la page guidée ID Analyzer pour scanner en direct avec votre téléphone. Si votre navigateur bloque la caméra (WhatsApp / ordinateur sans webcam), utilisez l’onglet « Importer un fichier ».'
+                          : 'Open ID Analyzer’s guided page to scan live from your phone. If your browser blocks the camera (WhatsApp browser or desktop without webcam), switch to "Upload document".'}
+                      </p>
 
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ alignSelf: 'flex-start', padding: '2px 0', fontSize: 11.5 }}
-                    onClick={() => setShowManualUpload((v) => !v)}
-                  >
-                    {showManualUpload
-                      ? fr ? 'Masquer l’import manuel' : 'Hide manual upload'
-                      : fr ? 'Problème de caméra ? Téléverser manuellement' : 'Camera issue? Upload manually'}
-                  </button>
+                      {contract.kycStatus === 'pending' && contract.kycUrl && (
+                        <div style={{ fontSize: 12, color: '#b45309', fontWeight: 600 }}>
+                          {fr
+                            ? 'Session prête — terminez le scan puis revenez ici (actualisation auto toutes les 6s).'
+                            : 'Session ready — complete the scan and return here (auto-refresh every 6s).'}
+                        </div>
+                      )}
+
+                      {kycError && <div className="auth-error-banner">{kycError}</div>}
+
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {contract.kycStatus === 'pending' && contract.kycUrl ? (
+                          <>
+                            <a
+                              href={contract.kycUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-primary btn-sm"
+                              style={{ textDecoration: 'none' }}
+                            >
+                              <ExternalLink size={14} />
+                              <span>{fr ? 'Ouvrir DocuPass' : 'Open DocuPass'}</span>
+                            </a>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={kycSyncing}
+                              onClick={() => void syncKyc(false)}
+                            >
+                              <RefreshCw size={13} />
+                              <span>{kycSyncing ? '...' : fr ? 'Actualiser le statut' : 'Check Status'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              disabled={kycLoading}
+                              onClick={() => void startKyc(true)}
+                            >
+                              {fr ? 'Nouveau lien' : 'New link'}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={kycLoading}
+                            onClick={() => void startKyc(contract.kycStatus === 'declined')}
+                          >
+                            <Camera size={15} />
+                            <span>
+                              {kycLoading
+                                ? fr ? 'Préparation...' : 'Starting...'
+                                : fr ? 'Lancer le scan caméra (DocuPass)' : 'Start Camera Scan (DocuPass)'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ) : null}
-
-              {!kycApproved && (!contract.kycConfigured || showManualUpload) && (
+              ) : (
                 <>
                   <div className="form-grid">
                     <div className="form-field">
@@ -1013,7 +1401,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       type="file"
                       accept="image/png,image/jpeg,image/webp,application/pdf"
                       style={{ display: 'none' }}
-                      onChange={handleFileUpload}
+                      onChange={(e) => void handleFileUpload('front', e)}
                     />
                     <UploadCloud size={26} color="var(--accent)" />
                     <div style={{ fontWeight: 700, marginTop: 8 }}>

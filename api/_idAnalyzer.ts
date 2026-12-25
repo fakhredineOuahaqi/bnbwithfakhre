@@ -494,3 +494,92 @@ export async function fetchTransactionSummary(
   if (!summary.transactionId) summary.transactionId = safeTxId;
   return { ok: true, summary };
 }
+
+function stripDataUrlPrefix(dataUrl: string): string {
+  const trimmed = dataUrl.trim();
+  const commaIdx = trimmed.indexOf(',');
+  if (trimmed.toLowerCase().startsWith('data:') && commaIdx > 0) {
+    return trimmed.slice(commaIdx + 1).replace(/\s+/g, '');
+  }
+  return trimmed.replace(/\s+/g, '');
+}
+
+function extractScanWarnings(json: Record<string, unknown>): string[] {
+  const raw = json.warning;
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const rec = asRecord(item);
+    const desc = sanitizeText(rec?.description || rec?.message || (typeof item === 'string' ? item : ''), 140);
+    if (desc && !out.includes(desc)) out.push(desc);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+export async function scanDocumentWithIdAnalyzer(input: {
+  contractId: string;
+  documentFront: string;
+  documentBack?: string;
+  facePhoto?: string;
+}): Promise<{ ok: true; summary: KycSummary; warnings: string[] } | IdAnalyzerApiFailure> {
+  const cfg = getIdAnalyzerConfig();
+  if (!cfg.apiKey) {
+    return {
+      ok: false,
+      httpStatus: 503,
+      code: 'kyc_not_configured',
+      message: 'ID Analyzer API key is not configured on the server.',
+    };
+  }
+
+  const frontB64 = stripDataUrlPrefix(input.documentFront);
+  if (!frontB64 || frontB64.length < 100) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      code: 'invalid_document',
+      message: 'Please attach a valid ID photo or PDF.',
+    };
+  }
+
+  const payload: Record<string, unknown> = {
+    profile: cfg.profileId,
+    document: frontB64,
+    customData: `contract:${input.contractId}`,
+  };
+  if (input.documentBack && input.documentBack.trim()) {
+    const backB64 = stripDataUrlPrefix(input.documentBack);
+    if (backB64.length >= 100) payload.documentBack = backB64;
+  }
+  if (input.facePhoto && input.facePhoto.trim()) {
+    const faceB64 = stripDataUrlPrefix(input.facePhoto);
+    if (faceB64.length >= 100) payload.face = faceB64;
+  }
+
+  const resp = await fetch(`${cfg.baseUrl}/scan`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Api-Key': cfg.apiKey,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30_000),
+  });
+
+  const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!resp.ok || !json || json.error || json.success === false) {
+    return parseApiError(resp.status || 502, json);
+  }
+
+  const summary = extractVerifiedKycSummary(json);
+  const warnings = extractScanWarnings(json);
+  if (!summary.status) {
+    summary.status = summary.transactionId ? 'review' : 'declined';
+  }
+  if (!summary.verifiedAt && (summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined')) {
+    summary.verifiedAt = new Date().toISOString();
+  }
+  return { ok: true, summary, warnings };
+}
+

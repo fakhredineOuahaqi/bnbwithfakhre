@@ -31,6 +31,7 @@ import {
   getIdAnalyzerConfig,
   isIdAnalyzerConfigured,
   isIdAnalyzerWebhookConfigured,
+  scanDocumentWithIdAnalyzer,
   verifyIdAnalyzerWebhookSignature,
 } from './_idAnalyzer.js';
 import { readRawBody } from './_db.js';
@@ -507,6 +508,97 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
       }
 
+      // ---- Branch A0-scan: Verify attached Passport/CNIE (+ optional back/selfie) directly via ID Analyzer POST /scan (zero raw images stored in Menzil DB!) ----
+      if (kind === 'kyc.scan') {
+        const shareToken = sanitizeText(body.token, 120);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+
+        const rows = await sql`SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1`;
+        const cur = rows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (cur.status !== 'sent' && cur.status !== 'viewed') {
+          return sendJson(res, 409, { error: 'contract_closed', message: 'This contract can no longer be verified.' });
+        }
+        if (cur.token_expires_at && new Date(String(cur.token_expires_at)).getTime() <= Date.now()) {
+          return sendJson(res, 410, { error: 'expired', message: 'This contract link has expired.' });
+        }
+
+        const documentFront = typeof body.documentFront === 'string' ? body.documentFront.trim() : '';
+        const documentBack = typeof body.documentBack === 'string' ? body.documentBack.trim() : '';
+        const facePhoto = typeof body.facePhoto === 'string' ? body.facePhoto.trim() : '';
+
+        if (!documentFront || !isValidDocumentDataUrl(documentFront, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document',
+            message: 'Please attach a valid front photo or PDF (PNG, JPG, WEBP, PDF up to 4 MB).',
+          });
+        }
+        if (documentBack && !isValidDocumentDataUrl(documentBack, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document_back',
+            message: 'Back side must be PNG, JPG, WEBP, or PDF up to 4 MB.',
+          });
+        }
+        if (facePhoto && !isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
+          return sendJson(res, 400, {
+            error: 'invalid_face_photo',
+            message: 'Selfie must be a PNG, JPG, or WEBP image up to 4 MB.',
+          });
+        }
+
+        const scanRes = await scanDocumentWithIdAnalyzer({
+          contractId: String(cur.id),
+          documentFront,
+          documentBack: documentBack || undefined,
+          facePhoto: facePhoto || undefined,
+        });
+        if (!scanRes.ok) {
+          return sendJson(res, scanRes.httpStatus === 503 ? 503 : 502, {
+            error: scanRes.code,
+            message: scanRes.message,
+          });
+        }
+
+        const s = scanRes.summary;
+        const updated = await sql`
+          UPDATE client_contracts
+          SET kyc_provider = 'idanalyzer',
+              kyc_status = ${s.status || 'review'},
+              kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
+              kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
+              kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
+              kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
+              kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
+              kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
+              kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
+              kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
+              kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
+              kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, NOW()),
+              guest_id_type = COALESCE(NULLIF(${s.docType}, ''), guest_id_type),
+              guest_id_number = COALESCE(NULLIF(${s.docNumberMasked}, ''), guest_id_number),
+              updated_at = NOW()
+          WHERE id = ${String(cur.id)}
+          RETURNING *
+        `;
+
+        await logAudit(
+          { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
+          'kyc.document_scanned',
+          'client_contract',
+          String(cur.id),
+          `Scanned attached ID via ID Analyzer status=${s.status} tx=${s.transactionId || '—'} (no raw ID image stored)`
+        );
+
+        return sendJson(res, 200, {
+          ok: true,
+          status: s.status,
+          warnings: scanRes.warnings,
+          contract: mapPublicContract(updated[0]),
+        });
+      }
+
       // ---- Branch A1: Guest declines house rules via share link ----
       if (kind === 'contract.decline') {
         const shareToken = sanitizeText(body.token, 120);
@@ -595,7 +687,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const kycApproved = cur.kyc_status === 'approved';
+        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
         const fullName = sanitizeText(body.fullName || cur.kyc_verified_name || cur.user_name, 160);
         const phone = sanitizeText(body.phone || cur.user_phone, 40);
         const email = sanitizeText(body.email || cur.user_email, 254).toLowerCase();
@@ -607,22 +699,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const rawInputIdNum = sanitizeText(body.guestIdNumber, 60).toUpperCase();
         const guestIdNumber =
           rawInputIdNum ||
-          (kycApproved ? sanitizeText(cur.kyc_doc_number_masked || 'KYC-VERIFIED', 60) : '');
+          (kycCleared ? sanitizeText(cur.kyc_doc_number_masked || 'KYC-VERIFIED', 60) : '');
         const guestIdDocName = sanitizeText(body.guestIdDocName, 180) || null;
-        const guestIdDocDataUrl = kycApproved
+        const guestIdDocDataUrl = kycCleared
           ? ''
           : typeof body.guestIdDocDataUrl === 'string'
             ? body.guestIdDocDataUrl.trim()
             : '';
         const signatureDataUrl = typeof body.signatureDataUrl === 'string' ? body.signatureDataUrl.trim() : '';
 
-        if (fullName.length < 2 || (!kycApproved && guestIdNumber.length < 3)) {
+        if (fullName.length < 2 || (!kycCleared && guestIdNumber.length < 3)) {
           return sendJson(res, 400, {
             error: 'invalid_identity',
             message: 'Full name and CIN / Passport verification are required.',
           });
         }
-        if (!kycApproved && !guestIdDocDataUrl && !cur.guest_id_doc_data_url) {
+        if (!kycCleared && !guestIdDocDataUrl && !cur.guest_id_doc_data_url) {
           return sendJson(res, 400, {
             error: 'id_doc_required',
             message: 'Please complete identity verification or upload your CIN / Passport.',

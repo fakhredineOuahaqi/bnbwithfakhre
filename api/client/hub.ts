@@ -29,6 +29,7 @@ import {
   createDocupassSession,
   fetchDocupassSummary,
   isIdAnalyzerConfigured,
+  scanDocumentWithIdAnalyzer,
 } from '../_idAnalyzer.js';
 
 function isoOrNull(val: unknown): string | null {
@@ -609,6 +610,87 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, contract: mapClientContract(updated[0]) });
       }
 
+      if (kind === 'scan_contract_kyc') {
+        const contractId = String(body.id ?? '').trim();
+        if (!UUID_REGEX.test(contractId)) {
+          return sendJson(res, 400, { error: 'invalid_id' });
+        }
+        const rows = await sql`
+          SELECT * FROM client_contracts
+          WHERE id = ${contractId} AND user_id = ${user.id}
+          LIMIT 1
+        `;
+        const cur = rows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (cur.status !== 'sent' && cur.status !== 'viewed') {
+          return sendJson(res, 409, { error: 'cannot_verify', message: 'Contract is already closed.' });
+        }
+
+        const documentFront = typeof body.documentFront === 'string' ? body.documentFront.trim() : '';
+        const documentBack = typeof body.documentBack === 'string' ? body.documentBack.trim() : '';
+        const facePhoto = typeof body.facePhoto === 'string' ? body.facePhoto.trim() : '';
+
+        if (!documentFront || !isValidDocumentDataUrl(documentFront, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document',
+            message: 'Please attach a valid front photo or PDF (PNG, JPG, WEBP, PDF up to 4 MB).',
+          });
+        }
+        if (documentBack && !isValidDocumentDataUrl(documentBack, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document_back',
+            message: 'Back side must be PNG, JPG, WEBP, or PDF up to 4 MB.',
+          });
+        }
+        if (facePhoto && !isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
+          return sendJson(res, 400, {
+            error: 'invalid_face_photo',
+            message: 'Selfie must be a PNG, JPG, or WEBP image up to 4 MB.',
+          });
+        }
+
+        const scanRes = await scanDocumentWithIdAnalyzer({
+          contractId,
+          documentFront,
+          documentBack: documentBack || undefined,
+          facePhoto: facePhoto || undefined,
+        });
+        if (!scanRes.ok) {
+          return sendJson(res, scanRes.httpStatus === 503 ? 503 : 502, {
+            error: scanRes.code,
+            message: scanRes.message,
+          });
+        }
+
+        const s = scanRes.summary;
+        const updated = await sql`
+          UPDATE client_contracts
+          SET kyc_provider = 'idanalyzer',
+              kyc_status = ${s.status || 'review'},
+              kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
+              kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
+              kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
+              kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
+              kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
+              kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
+              kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
+              kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
+              kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
+              kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, NOW()),
+              guest_id_type = COALESCE(NULLIF(${s.docType}, ''), guest_id_type),
+              guest_id_number = COALESCE(NULLIF(${s.docNumberMasked}, ''), guest_id_number),
+              updated_at = NOW()
+          WHERE id = ${contractId} AND user_id = ${user.id}
+          RETURNING *
+        `;
+        return sendJson(res, 200, {
+          ok: true,
+          status: s.status,
+          warnings: scanRes.warnings,
+          contract: mapClientContract(updated[0]),
+        });
+      }
+
       if (kind === 'sign_contract') {
         const contractId = String(body.id ?? '').trim();
         if (!UUID_REGEX.test(contractId)) {
@@ -648,7 +730,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const kycApproved = cur.kyc_status === 'approved';
+        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
         const guestIdTypeRaw = sanitizeText(body.guestIdType || cur.kyc_doc_type, 20) || 'cin';
         const guestIdType =
           guestIdTypeRaw === 'passport' || guestIdTypeRaw === 'rc' || guestIdTypeRaw === 'residence' || guestIdTypeRaw === 'dl'
@@ -657,9 +739,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const rawInputId = sanitizeText(body.guestIdNumber, 60).toUpperCase();
         const guestIdNumber =
           rawInputId ||
-          (kycApproved ? sanitizeText(cur.kyc_doc_number_masked || 'KYC-VERIFIED', 60) : '');
+          (kycCleared ? sanitizeText(cur.kyc_doc_number_masked || 'KYC-VERIFIED', 60) : '');
         const guestIdDocName = sanitizeText(body.guestIdDocName, 180) || null;
-        const guestIdDocDataUrl = kycApproved
+        const guestIdDocDataUrl = kycCleared
           ? ''
           : typeof body.guestIdDocDataUrl === 'string'
             ? body.guestIdDocDataUrl.trim()
@@ -678,7 +760,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: 'ID document must be PNG, JPG, WEBP, or PDF up to 4 MB.',
           });
         }
-        if (!kycApproved && guestIdNumber.length < 3) {
+        if (!kycCleared && guestIdNumber.length < 3) {
           return sendJson(res, 400, {
             error: 'invalid_id_number',
             message: 'Please verify your identity or enter your CIN / Passport number.',
