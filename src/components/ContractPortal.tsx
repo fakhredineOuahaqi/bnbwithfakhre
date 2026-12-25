@@ -22,7 +22,7 @@ import {
 import type { ClientContract, KycIssue, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
-import { readAndOptimizeIdFile } from '../utils/imageCompress';
+import { estimateDataUrlBytes, readAndOptimizeIdFile } from '../utils/imageCompress';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { LegalContractDocument } from './LegalContractDocument';
 import { MenzilLogo } from './MenzilLogo';
@@ -121,6 +121,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [kycLoading, setKycLoading] = useState(false);
   const [kycScanning, setKycScanning] = useState(false);
+  const [scanPhase, setScanPhase] = useState<0 | 1 | 2>(0);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
   const [kycSyncing, setKycSyncing] = useState(false);
   const [kycError, setKycError] = useState<string | null>(null);
   const [kycIssues, setKycIssues] = useState<KycIssue[]>([]);
@@ -283,6 +285,27 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   }, [loading, contract, step, draftKey, firstName, lastName, dob, phone, email]);
 
+  // Preconnect to ID Analyzer iframe origin and warm the serverless API container on Step 2/3
+  useEffect(() => {
+    if (!contract?.kycConfigured || (step !== 2 && step !== 3)) return;
+    const links: HTMLLinkElement[] = [];
+    const ensureHint = (rel: string, href: string, crossOrigin?: string) => {
+      if (document.querySelector(`link[rel="${rel}"][href="${href}"]`)) return;
+      const el = document.createElement('link');
+      el.rel = rel;
+      el.href = href;
+      if (crossOrigin) el.crossOrigin = crossOrigin;
+      document.head.appendChild(el);
+      links.push(el);
+    };
+    ensureHint('dns-prefetch', 'https://v.idanalyzer.com');
+    ensureHint('preconnect', 'https://v.idanalyzer.com', 'anonymous');
+    void fetch('/api/onboarding?ping=1', { method: 'GET', credentials: 'same-origin' }).catch(() => {});
+    return () => {
+      links.forEach((el) => el.remove());
+    };
+  }, [contract?.kycConfigured, step]);
+
   // Auto-poll ID Analyzer status while guest is completing DocuPass in Step 3
   useEffect(() => {
     if (step !== 3 || !contract?.kycReference || contract.kycStatus !== 'pending') return;
@@ -325,23 +348,50 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const startKycSession = async (forceNew = false) => {
     if (!contract || kycLoading) return;
     setKycLoading(true);
+    setIframeLoaded(false);
     setKycError(null);
     setKycIssues([]);
+    const payloadStr = JSON.stringify({
+      kind: 'kyc.start',
+      token,
+      fullName,
+      dob,
+      phone: phone.trim(),
+      language: lang,
+      forceNew,
+    });
     try {
-      const res = await fetch('/api/onboarding', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          kind: 'kyc.start',
-          token,
-          fullName,
-          dob,
-          phone: phone.trim(),
-          language: lang,
-          forceNew,
-        }),
-      });
+      let res: Response | null = null;
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 24_000);
+        try {
+          res = await fetch('/api/onboarding', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: payloadStr,
+            signal: controller.signal,
+          });
+          if ((res.status === 500 || res.status === 502 || res.status === 503) && attempt === 0) {
+            await new Promise((r) => window.setTimeout(r, 650));
+            continue;
+          }
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (attempt === 0) {
+            await new Promise((r) => window.setTimeout(r, 650));
+            continue;
+          }
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+      }
+      if (!res) {
+        throw lastErr || new Error('network_failed');
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setKycError(
@@ -358,8 +408,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     } catch {
       setKycError(
         fr
-          ? 'Erreur réseau lors de l’ouverture de la vérification sécurisée.'
-          : 'Network error starting secure verification.'
+          ? 'Erreur réseau lors de l’ouverture de la vérification sécurisée. Réessayez.'
+          : 'Network error starting secure verification. Please retry.'
       );
     } finally {
       setKycLoading(false);
@@ -443,8 +493,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       return;
     }
     setKycScanning(true);
+    setScanPhase(0);
     setKycError(null);
     setKycIssues([]);
+    const phase1Timer = window.setTimeout(() => setScanPhase(1), 2200);
+    const phase2Timer = window.setTimeout(() => setScanPhase(2), 6200);
     const payloadStr = JSON.stringify({
       kind: 'kyc.scan',
       token,
@@ -455,20 +508,34 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       lastName: lastName.trim(),
       dob: dob.trim(),
     });
+    if (payloadStr.length > 3.8 * 1024 * 1024) {
+      window.clearTimeout(phase1Timer);
+      window.clearTimeout(phase2Timer);
+      setKycScanning(false);
+      setKycError(
+        fr
+          ? 'Les photos réunies dépassent la limite d’envoi. Reprenez-les directement avec l’appareil photo.'
+          : 'Combined photos exceed the upload limit. Please retake directly with your camera.'
+      );
+      return;
+    }
     try {
       let res: Response | null = null;
       let lastErr: unknown = null;
       for (let attempt = 0; attempt < 2; attempt++) {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 52_000);
         try {
           res = await fetch('/api/onboarding', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
             body: payloadStr,
+            signal: controller.signal,
           });
-          if (res.status === 502 || res.status === 503 || res.status === 504) {
+          if (res.status === 500 || res.status === 502 || res.status === 503) {
             if (attempt === 0) {
-              await new Promise((r) => window.setTimeout(r, 1000));
+              await new Promise((r) => window.setTimeout(r, 850));
               continue;
             }
           }
@@ -476,9 +543,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         } catch (err) {
           lastErr = err;
           if (attempt === 0) {
-            await new Promise((r) => window.setTimeout(r, 1000));
+            await new Promise((r) => window.setTimeout(r, 850));
             continue;
           }
+        } finally {
+          window.clearTimeout(timeoutId);
         }
       }
       if (!res) {
@@ -525,6 +594,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           : 'Connection dropped while uploading. Check your network and retry.'
       );
     } finally {
+      window.clearTimeout(phase1Timer);
+      window.clearTimeout(phase2Timer);
       setKycScanning(false);
     }
   };
@@ -633,6 +704,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         setFaceName(file.name);
         setFaceDataUrl(optimized);
       }
+      // Refresh HTTP/2 socket & warm Lambda container after returning from the phone camera app
+      void fetch('/api/onboarding?ping=1', { method: 'GET', credentials: 'same-origin' }).catch(() => {});
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       setUploadError(
@@ -785,9 +858,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     setKycMode('camera');
     setKycError(null);
     setKycIssues([]);
-    void persistProgress(3, { kycMode: 'camera' });
     if (contract && contract.kycConfigured && !contract.kycUrl && contract.kycStatus !== 'approved') {
+      // kyc.start saves kyc_mode='camera' atomically — avoid a parallel persistProgress race that could overwrite kycUrl
       void startKycSession(false);
+    } else {
+      void persistProgress(3, { kycMode: 'camera' });
     }
   };
 
@@ -1814,11 +1889,39 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                         </div>
                       )}
 
+                      {idDocDataUrl && faceDataUrl && !kycScanning && (
+                        <div style={{ fontSize: 11.4, color: 'var(--text-muted)', textAlign: 'center' }}>
+                          {fr ? 'Taille optimisée' : 'Optimized size'}:{' '}
+                          <strong>
+                            {Math.round(
+                              (estimateDataUrlBytes(idDocDataUrl) +
+                                (idBackDataUrl ? estimateDataUrlBytes(idBackDataUrl) : 0) +
+                                estimateDataUrlBytes(faceDataUrl)) /
+                                1024
+                            )}{' '}
+                            Ko
+                          </strong>{' '}
+                          · {fr ? 'envoi rapide sécurisé' : 'fast secure upload'}
+                        </div>
+                      )}
+
                       <button type="button" className="btn btn-primary btn-lg" disabled={!idDocDataUrl || !faceDataUrl || kycScanning} onClick={() => void scanDocuments()}>
                         {kycScanning ? (
                           <>
                             <RefreshCw size={15} className="spin" />
-                            <span>{fr ? 'Analyse en cours...' : 'Verifying...'}</span>
+                            <span>
+                              {scanPhase === 0
+                                ? fr
+                                  ? 'Envoi sécurisé des photos...'
+                                  : 'Uploading securely...'
+                                : scanPhase === 1
+                                  ? fr
+                                    ? 'Lecture CNIE / Passeport...'
+                                    : 'Reading ID / Passport...'
+                                  : fr
+                                    ? 'Comparaison faciale...'
+                                    : 'Matching selfie...'}
+                            </span>
                           </>
                         ) : (
                           <>
@@ -1859,11 +1962,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           </div>
 
                           <div className="contract-docupass-iframe-wrap">
+                            {!iframeLoaded && (
+                              <div className="contract-docupass-loader">
+                                <RefreshCw size={18} className="spin" />
+                                <span>{fr ? 'Chargement de la caméra sécurisée...' : 'Loading secure camera...'}</span>
+                              </div>
+                            )}
                             <iframe
                               src={contract.kycUrl}
                               title="ID Analyzer DocuPass Verification"
                               className="contract-docupass-iframe"
                               allow="camera; microphone; fullscreen"
+                              onLoad={() => setIframeLoaded(true)}
                             />
                           </div>
 

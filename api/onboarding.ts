@@ -136,6 +136,12 @@ function mapPublicContract(c: Record<string, unknown>) {
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
+  if (req.method === 'GET' && String(req.url || '').includes('ping=1')) {
+    res.statusCode = 204;
+    res.setHeader('Cache-Control', 'no-store');
+    res.end();
+    return;
+  }
   try {
     await ensureSchema();
     const sql = getSql();
@@ -625,33 +631,34 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           language: lang,
         });
         if (!session.ok) {
-          return sendJson(res, session.httpStatus === 503 ? 503 : 502, {
+          return sendJson(res, session.httpStatus === 503 ? 503 : session.httpStatus === 504 ? 504 : 502, {
             error: session.code,
             message: localizeIdAnalyzerApiError(session.code, session.httpStatus),
           });
         }
 
-        const updated = await sql`
-          UPDATE client_contracts
-          SET kyc_provider = 'idanalyzer',
-              kyc_reference = ${session.reference},
-              kyc_url = ${session.url},
-              kyc_status = 'pending',
-              kyc_mode = 'camera',
-              kyc_issues_json = '[]'::jsonb,
-              current_step = GREATEST(current_step, 3),
-              updated_at = NOW()
-          WHERE id = ${String(cur.id)}
-          RETURNING *
-        `;
-
-        await logAudit(
-          { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
-          'kyc.session_started',
-          'client_contract',
-          String(cur.id),
-          `Started ID Analyzer DocuPass session ref=${session.reference}`
-        );
+        const [updated] = await Promise.all([
+          sql`
+            UPDATE client_contracts
+            SET kyc_provider = 'idanalyzer',
+                kyc_reference = ${session.reference},
+                kyc_url = ${session.url},
+                kyc_status = 'pending',
+                kyc_mode = 'camera',
+                kyc_issues_json = '[]'::jsonb,
+                current_step = GREATEST(current_step, 3),
+                updated_at = NOW()
+            WHERE id = ${String(cur.id)}
+            RETURNING *
+          `,
+          logAudit(
+            { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
+            'kyc.session_started',
+            'client_contract',
+            String(cur.id),
+            `Started ID Analyzer DocuPass session ref=${session.reference}`
+          ),
+        ]);
 
         return sendJson(res, 200, {
           ok: true,
@@ -675,7 +682,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
         const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
         if (!resSummary.ok) {
-          return sendJson(res, resSummary.httpStatus === 503 ? 503 : 502, {
+          return sendJson(res, resSummary.httpStatus === 503 ? 503 : resSummary.httpStatus === 504 ? 504 : 502, {
             error: resSummary.code,
             message: localizeIdAnalyzerApiError(resSummary.code, resSummary.httpStatus),
           });
@@ -776,45 +783,46 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           expectedDob: expectedDob || undefined,
         });
         if (!scanRes.ok) {
-          return sendJson(res, scanRes.httpStatus === 503 ? 503 : 502, {
+          return sendJson(res, scanRes.httpStatus === 503 ? 503 : scanRes.httpStatus === 504 ? 504 : 502, {
             error: scanRes.code,
             message: localizeIdAnalyzerApiError(scanRes.code, scanRes.httpStatus),
           });
         }
 
         const s = scanRes.summary;
-        const updated = await sql`
-          UPDATE client_contracts
-          SET kyc_provider = 'idanalyzer',
-              kyc_status = ${s.status || 'review'},
-              kyc_mode = 'upload',
-              kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
-              kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
-              kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
-              kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
-              kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
-              kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
-              kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
-              kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
-              kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
-              kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, NOW()),
-              kyc_issues_json = ${JSON.stringify(scanRes.issues)}::jsonb,
-              kyc_warnings_json = ${JSON.stringify(scanRes.warnings)}::jsonb,
-              current_step = GREATEST(current_step, 3),
-              guest_id_type = COALESCE(NULLIF(${s.docType}, ''), guest_id_type),
-              guest_id_number = COALESCE(NULLIF(${s.docNumberMasked}, ''), guest_id_number),
-              updated_at = NOW()
-          WHERE id = ${String(cur.id)}
-          RETURNING *
-        `;
-
-        await logAudit(
-          { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
-          'kyc.document_scanned',
-          'client_contract',
-          String(cur.id),
-          `Scanned attached ID via ID Analyzer status=${s.status} issues=${scanRes.issues.length} warnings=${scanRes.warnings.join('|') || 'none'} tx=${s.transactionId || '—'} (no raw ID image stored)`
-        );
+        const [updated] = await Promise.all([
+          sql`
+            UPDATE client_contracts
+            SET kyc_provider = 'idanalyzer',
+                kyc_status = ${s.status || 'review'},
+                kyc_mode = 'upload',
+                kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
+                kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
+                kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
+                kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
+                kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
+                kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
+                kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
+                kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
+                kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
+                kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, NOW()),
+                kyc_issues_json = ${JSON.stringify(scanRes.issues)}::jsonb,
+                kyc_warnings_json = ${JSON.stringify(scanRes.warnings)}::jsonb,
+                current_step = GREATEST(current_step, 3),
+                guest_id_type = COALESCE(NULLIF(${s.docType}, ''), guest_id_type),
+                guest_id_number = COALESCE(NULLIF(${s.docNumberMasked}, ''), guest_id_number),
+                updated_at = NOW()
+            WHERE id = ${String(cur.id)}
+            RETURNING *
+          `,
+          logAudit(
+            { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
+            'kyc.document_scanned',
+            'client_contract',
+            String(cur.id),
+            `Scanned attached ID via ID Analyzer status=${s.status} issues=${scanRes.issues.length} warnings=${scanRes.warnings.join('|') || 'none'} tx=${s.transactionId || '—'} (no raw ID image stored)`
+          ),
+        ]);
 
         return sendJson(res, 200, {
           ok: true,

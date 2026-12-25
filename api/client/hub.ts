@@ -552,9 +552,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           language: body.language === 'en' ? 'en' : 'fr',
         });
         if (!session.ok) {
-          return sendJson(res, session.httpStatus === 503 ? 503 : 502, {
+          return sendJson(res, session.httpStatus === 503 ? 503 : session.httpStatus === 504 ? 504 : 502, {
             error: session.code,
-            message: session.message,
+            message: localizeIdAnalyzerApiError(session.code, session.httpStatus),
           });
         }
         const updated = await sql`
@@ -563,6 +563,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_reference = ${session.reference},
               kyc_url = ${session.url},
               kyc_status = 'pending',
+              kyc_mode = 'camera',
               updated_at = NOW()
           WHERE id = ${contractId} AND user_id = ${user.id}
           RETURNING *
@@ -592,9 +593,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
         const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
         if (!resSummary.ok) {
-          return sendJson(res, resSummary.httpStatus === 503 ? 503 : 502, {
+          return sendJson(res, resSummary.httpStatus === 503 ? 503 : resSummary.httpStatus === 504 ? 504 : 502, {
             error: resSummary.code,
-            message: resSummary.message,
+            message: localizeIdAnalyzerApiError(resSummary.code, resSummary.httpStatus),
           });
         }
         const s = resSummary.summary;
@@ -675,7 +676,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           expectedDob: sanitizeText(cur.guest_dob, 16) || undefined,
         });
         if (!scanRes.ok) {
-          return sendJson(res, scanRes.httpStatus === 503 ? 503 : 502, {
+          return sendJson(res, scanRes.httpStatus === 503 ? 503 : scanRes.httpStatus === 504 ? 504 : 502, {
             error: scanRes.code,
             message: localizeIdAnalyzerApiError(scanRes.code, scanRes.httpStatus),
           });

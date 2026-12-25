@@ -1,8 +1,9 @@
-const MAX_ID_DIM = 2000;
-const MAX_SELFIE_DIM = 1280;
-const DEFAULT_MAX_ID_BYTES = 880 * 1024;
-const DEFAULT_MAX_SELFIE_BYTES = 500 * 1024;
-const MAX_PDF_BYTES = 2.8 * 1024 * 1024;
+const MAX_ID_DIM = 1700;
+const MAX_SELFIE_DIM = 960;
+const DEFAULT_MAX_ID_BYTES = 560 * 1024;
+const DEFAULT_MAX_SELFIE_BYTES = 260 * 1024;
+const MAX_HARD_FALLBACK_BYTES = 1.2 * 1024 * 1024;
+const MAX_PDF_BYTES = 2.4 * 1024 * 1024;
 const MAX_RAW_INPUT_BYTES = 20 * 1024 * 1024;
 
 export const ALLOWED_ID_MIME_TYPES = new Set([
@@ -23,19 +24,20 @@ function inferMimeFromName(fileName: string): string {
   return '';
 }
 
-function estimateDataUrlBytes(dataUrl: string): number {
+export function estimateDataUrlBytes(dataUrl: string): number {
   const comma = dataUrl.indexOf(',');
   const b64Len = comma >= 0 ? dataUrl.length - comma - 1 : dataUrl.length;
   return Math.floor((b64Len * 3) / 4);
 }
 
 /**
- * Reads an ID photo, selfie, or PDF into a data URL while preserving original
- * camera EXIF/sharpness whenever the file is already within budget.
+ * Reads an ID photo, selfie, or PDF into an upload-ready data URL while keeping
+ * sharp micro-text for Moroccan CNIE / Passport OCR and staying well below
+ * Vercel's 4.5 MB request limit (even on mobile 4G networks).
  *
- * Only oversized photos are resized via canvas (starting at 2200px / JPEG 0.92)
- * so Moroccan CNIE Arabic/French micro-text, MRZ lines, and authenticity checks
- * stay intact while keeping total front + back + selfie under Vercel's 4.5 MB limit.
+ * Original JPEG bytes/EXIF are preserved whenever already compact (<= maxBytes);
+ * oversized photos are cleanly resized around 1700px (above ID Analyzer's 1500px
+ * internal canvas) or 960px for selfies.
  */
 export async function readAndOptimizeIdFile(
   file: File,
@@ -64,27 +66,36 @@ export async function readAndOptimizeIdFile(
   const isSelfie = Boolean(options?.isSelfie);
   const maxBytes = options?.maxBytes ?? (isSelfie ? DEFAULT_MAX_SELFIE_BYTES : DEFAULT_MAX_ID_BYTES);
 
-  // CRITICAL: Keep original camera bytes untouched when already within budget!
-  // Re-encoding through HTML canvas strips EXIF and degrades micro-text / authenticity checks.
+  // Keep original JPEG bytes & EXIF untouched when already compact for best authenticity scoring.
   const rawDataUrl = await readAsDataUrl(file);
-  if (file.size <= maxBytes && (mime === 'image/jpeg' || mime === 'image/jpg' || mime === 'image/webp' || mime === 'image/png')) {
+  if (file.size <= maxBytes && (mime === 'image/jpeg' || mime === 'image/jpg')) {
+    return rawDataUrl;
+  }
+
+  // Non-JPEG (PNG/WEBP) that are already tiny can pass straight through too.
+  if (file.size <= Math.min(maxBytes, 380 * 1024) && (mime === 'image/webp' || mime === 'image/png')) {
     return rawDataUrl;
   }
 
   const startMaxDim = isSelfie ? MAX_SELFIE_DIM : MAX_ID_DIM;
-  const attempts: Array<{ maxDim: number; quality: number }> = [
-    { maxDim: startMaxDim, quality: 0.92 },
-    { maxDim: Math.min(startMaxDim, 1900), quality: 0.88 },
-    { maxDim: Math.min(startMaxDim, 1600), quality: 0.84 },
-    { maxDim: Math.min(startMaxDim, 1400), quality: 0.78 },
-    { maxDim: Math.min(startMaxDim, 1200), quality: 0.72 },
-  ];
+  const attempts: Array<{ maxDim: number; quality: number }> = isSelfie
+    ? [
+        { maxDim: startMaxDim, quality: 0.84 },
+        { maxDim: 820, quality: 0.78 },
+        { maxDim: 680, quality: 0.72 },
+      ]
+    : [
+        { maxDim: startMaxDim, quality: 0.88 },
+        { maxDim: 1550, quality: 0.84 },
+        { maxDim: 1400, quality: 0.78 },
+        { maxDim: 1200, quality: 0.72 },
+      ];
 
   try {
     const { draw, width: origW, height: origH, cleanup } = await decodeOrientedImage(file, rawDataUrl);
     try {
       const largest = Math.max(origW, origH);
-      let lastUrl = rawDataUrl;
+      let lastUrl = '';
       for (const attempt of attempts) {
         const scale = largest > attempt.maxDim ? attempt.maxDim / largest : 1;
         const width = Math.max(1, Math.round(origW * scale));
@@ -93,7 +104,7 @@ export async function readAndOptimizeIdFile(
         canvas.width = width;
         canvas.height = height;
         const ctx = canvas.getContext('2d');
-        if (!ctx) return rawDataUrl;
+        if (!ctx) break;
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, width, height);
         ctx.imageSmoothingEnabled = true;
@@ -105,13 +116,20 @@ export async function readAndOptimizeIdFile(
           return encoded;
         }
       }
-      return lastUrl;
+      if (lastUrl && estimateDataUrlBytes(lastUrl) <= MAX_HARD_FALLBACK_BYTES) {
+        return lastUrl;
+      }
     } finally {
       cleanup();
     }
   } catch {
+    // Fall through to hard size check below so we never send a >4.5MB raw body
+  }
+
+  if (file.size <= MAX_HARD_FALLBACK_BYTES) {
     return rawDataUrl;
   }
+  throw new Error('file_too_large');
 }
 
 async function decodeOrientedImage(

@@ -4616,11 +4616,28 @@ a {
 }
 
 .contract-docupass-iframe-wrap {
+  position: relative;
   border-radius: 16px;
   overflow: hidden;
   border: 1.5px solid var(--border-strong);
   background: #ffffff;
   box-shadow: 0 12px 32px -18px rgba(15, 23, 42, 0.2);
+}
+
+.contract-docupass-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .contract-docupass-iframe {

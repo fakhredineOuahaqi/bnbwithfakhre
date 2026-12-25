@@ -367,6 +367,75 @@ function normalizeNameTokens(raw: string): string[] {
     .filter((t) => t.length >= 2);
 }
 
+// Common optical misreads on Moroccan CNIE / Passport polycarbonate cards (e.g. capital O read as Q -> QUAHAQI)
+function toOcrSkeleton(token: string): string {
+  return token
+    .replace(/vv/g, 'w')
+    .replace(/0/g, 'o')
+    .replace(/q/g, 'o')
+    .replace(/[1l]/g, 'i')
+    .replace(/5/g, 's')
+    .replace(/8/g, 'b');
+}
+
+// Light Arabic->Latin transliteration normalization (e.g. OUAHAQI/OUAHAKI, MOHAMMED/MOHAMED)
+function toMoroccanPhonetic(token: string): string {
+  return token
+    .replace(/ph/g, 'f')
+    .replace(/q/g, 'k')
+    .replace(/ou/g, 'u')
+    .replace(/y/g, 'i')
+    .replace(/(.)\1+/g, '$1');
+}
+
+function damerauLevenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return dp[m][n];
+}
+
+export function matchNameToken(expected: string, candidate: string): 'exact' | 'ocr_fuzzy' | 'none' {
+  if (!expected || !candidate) return 'none';
+  if (expected === candidate || candidate.includes(expected) || expected.includes(candidate)) {
+    return 'exact';
+  }
+  const minLen = Math.min(expected.length, candidate.length);
+  if (minLen < 4) return 'none';
+
+  // 1. Exact OCR glyph lookalike match (e.g. OUAHAQI <-> QUAHAQI, OUAHAKI <-> QUAHAKI, 0MAR <-> OMAR)
+  const skelExp = toOcrSkeleton(expected);
+  const skelCand = toOcrSkeleton(candidate);
+  if (skelExp === skelCand) return 'ocr_fuzzy';
+
+  // 2. Leading Q<->O OCR fix + Arabic-Latin phonetic equivalence (e.g. OUHAKI <-> QUAHAQI, MOHAMMED <-> MOHAMED)
+  const stripLeadQ = (s: string) => (s.length >= 5 && s.startsWith('q') ? `o${s.slice(1)}` : s);
+  const phExp = toMoroccanPhonetic(stripLeadQ(expected));
+  const phCand = toMoroccanPhonetic(stripLeadQ(candidate));
+  if (phExp.length >= 4 && phExp === phCand) return 'ocr_fuzzy';
+
+  // 3. Strictly bounded 1-character typo/OCR error on longer tokens (never approves short/different names)
+  if (minLen >= 5 && damerauLevenshtein(skelExp, skelCand) <= 1) return 'ocr_fuzzy';
+  if (Math.min(phExp.length, phCand.length) >= 5 && damerauLevenshtein(phExp, phCand) <= 1) {
+    return 'ocr_fuzzy';
+  }
+
+  return 'none';
+}
+
 function normalizeDobIso(raw: string): string {
   const s = raw.trim();
   if (!s) return '';
@@ -399,14 +468,14 @@ export function buildPersonalizedKycIssues(params: {
     }
   };
 
-  // 1. Direct name comparison against First Name + Last Name typed in Step 2
+  // 1. Direct name comparison against First Name + Last Name typed in Step 2 (with safe OCR glyph tolerance)
   const expectedFull = [params.expectedFirstName || '', params.expectedLastName || ''].filter(Boolean).join(' ').trim();
   if (expectedFull && params.summary.verifiedName) {
     const expTokens = normalizeNameTokens(expectedFull);
     const ocrTokens = normalizeNameTokens(params.summary.verifiedName);
     if (expTokens.length > 0 && ocrTokens.length > 0) {
       const missing = expTokens.filter(
-        (t) => !ocrTokens.some((o) => o === t || o.includes(t) || t.includes(o))
+        (t) => !ocrTokens.some((o) => matchNameToken(t, o) !== 'none')
       );
       if (missing.length > 0) {
         pushIssue({
@@ -634,6 +703,9 @@ export function localizeIdAnalyzerApiError(code: string, httpStatus: number): st
   if (c.includes('TIMEOUT') || httpStatus === 504) {
     return 'L’analyse a pris trop de temps. Réessayez avec une photo plus légère ou une meilleure connexion.';
   }
+  if (c.includes('NETWORK') || httpStatus === 502) {
+    return 'Connexion interrompue avec le service de vérification. Vérifiez votre réseau et réessayez.';
+  }
   if (c.includes('RATE') || httpStatus === 429) {
     return 'Trop de tentatives en peu de temps. Patientez 30 secondes avant de réessayer.';
   }
@@ -641,6 +713,65 @@ export function localizeIdAnalyzerApiError(code: string, httpStatus: number): st
     return 'Format d’image non lisible. Utilisez une photo JPG, PNG ou un PDF clair (max 3 Mo).';
   }
   return 'Impossible d’analyser la pièce pour le moment. Vérifiez votre photo et réessayez.';
+}
+
+async function idAnalyzerFetchJson(
+  url: string,
+  init: { method: 'GET' | 'POST'; apiKey: string; body?: string; timeoutMs: number; retryOnTimeout: boolean; retryOn504: boolean }
+): Promise<{ ok: true; json: Record<string, unknown> } | IdAnalyzerApiFailure> {
+  const maxAttempts = 2;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const resp = await fetch(url, {
+        method: init.method,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Api-Key': init.apiKey,
+          Connection: 'keep-alive',
+        },
+        body: init.body,
+        signal: AbortSignal.timeout(init.timeoutMs),
+      });
+
+      const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+      const shouldRetryStatus =
+        attempt === 0 && (resp.status === 502 || resp.status === 503 || (init.retryOn504 && resp.status === 504));
+      if (shouldRetryStatus) {
+        await new Promise((r) => setTimeout(r, 450));
+        continue;
+      }
+
+      if (!resp.ok || !json || json.error || json.success === false) {
+        return parseApiError(resp.status || 502, json);
+      }
+      return { ok: true, json };
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      const msg = err instanceof Error ? err.message : String(err || '');
+      const isTimeout = name === 'TimeoutError' || name === 'AbortError' || /timeout|aborted/i.test(msg);
+
+      if (attempt === 0 && (!isTimeout || init.retryOnTimeout)) {
+        await new Promise((r) => setTimeout(r, 450));
+        continue;
+      }
+
+      if (isTimeout) {
+        return {
+          ok: false,
+          httpStatus: 504,
+          code: 'TIMEOUT',
+          message: 'ID Analyzer request timed out.',
+        };
+      }
+      return {
+        ok: false,
+        httpStatus: 502,
+        code: 'NETWORK_ERROR',
+        message: sanitizeText(msg || 'Network error reaching ID Analyzer.', 180) || 'Network error reaching ID Analyzer.',
+      };
+    }
+  }
+  return { ok: false, httpStatus: 502, code: 'NETWORK_ERROR', message: 'ID Analyzer request failed.' };
 }
 
 export async function createDocupassSession(input: {
@@ -674,20 +805,16 @@ export async function createDocupassSession(input: {
   const formattedDob = input.dob ? formatDobForIdAnalyzer(input.dob) : '';
   if (formattedDob) payload.verifyDOB = formattedDob;
 
-  const resp = await fetch(`${cfg.baseUrl}/docupass`, {
+  const res = await idAnalyzerFetchJson(`${cfg.baseUrl}/docupass`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Api-Key': cfg.apiKey,
-    },
+    apiKey: cfg.apiKey,
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(15_000),
+    timeoutMs: 18_000,
+    retryOnTimeout: false,
+    retryOn504: false,
   });
-
-  const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!resp.ok || !json || json.error || json.success === false) {
-    return parseApiError(resp.status || 502, json);
-  }
+  if (!res.ok) return res;
+  const json = res.json;
 
   const data = asRecord(json.data) || json;
   const reference = sanitizeText(data.reference || json.reference, 120);
@@ -716,19 +843,15 @@ export async function fetchDocupassSummary(
     return { ok: false, httpStatus: 400, code: 'invalid_reference', message: 'Missing DocuPass reference.' };
   }
 
-  const resp = await fetch(`${cfg.baseUrl}/docupass/${encodeURIComponent(safeRef)}`, {
+  const res = await idAnalyzerFetchJson(`${cfg.baseUrl}/docupass/${encodeURIComponent(safeRef)}`, {
     method: 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Api-Key': cfg.apiKey,
-    },
-    signal: AbortSignal.timeout(12_000),
+    apiKey: cfg.apiKey,
+    timeoutMs: 12_000,
+    retryOnTimeout: true,
+    retryOn504: true,
   });
-
-  const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!resp.ok || !json || json.error || json.success === false) {
-    return parseApiError(resp.status || 502, json);
-  }
+  if (!res.ok) return res;
+  const json = res.json;
 
   const summary = extractVerifiedKycSummary(json);
   if (!summary.reference) summary.reference = safeRef;
@@ -773,19 +896,15 @@ export async function fetchTransactionSummary(
     return { ok: false, httpStatus: 400, code: 'invalid_transaction', message: 'Missing transaction ID.' };
   }
 
-  const resp = await fetch(`${cfg.baseUrl}/transaction/${encodeURIComponent(safeTxId)}`, {
+  const res = await idAnalyzerFetchJson(`${cfg.baseUrl}/transaction/${encodeURIComponent(safeTxId)}`, {
     method: 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Api-Key': cfg.apiKey,
-    },
-    signal: AbortSignal.timeout(12_000),
+    apiKey: cfg.apiKey,
+    timeoutMs: 12_000,
+    retryOnTimeout: true,
+    retryOn504: true,
   });
-
-  const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!resp.ok || !json || json.error || json.success === false) {
-    return parseApiError(resp.status || 502, json);
-  }
+  if (!res.ok) return res;
+  const json = res.json;
 
   const summary = extractVerifiedKycSummary(json);
   if (!summary.transactionId) summary.transactionId = safeTxId;
@@ -862,20 +981,16 @@ export async function scanDocumentWithIdAnalyzer(input: {
     if (faceB64.length >= 100) payload.face = faceB64;
   }
 
-  const resp = await fetch(`${cfg.baseUrl}/scan`, {
+  const res = await idAnalyzerFetchJson(`${cfg.baseUrl}/scan`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Api-Key': cfg.apiKey,
-    },
+    apiKey: cfg.apiKey,
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(30_000),
+    timeoutMs: 45_000,
+    retryOnTimeout: false,
+    retryOn504: false,
   });
-
-  const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!resp.ok || !json || json.error || json.success === false) {
-    return parseApiError(resp.status || 502, json);
-  }
+  if (!res.ok) return res;
+  const json = res.json;
 
   const summary = extractVerifiedKycSummary(json);
   const warnings = extractScanWarnings(json);

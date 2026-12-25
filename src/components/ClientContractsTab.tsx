@@ -117,26 +117,40 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       documentFront: idDocDataUrl,
       facePhoto: faceDataUrl,
     });
+    if (payloadStr.length > 3.8 * 1024 * 1024) {
+      setKycError(
+        fr
+          ? 'Les photos sont trop volumineuses. Reprenez-les directement avec votre appareil photo.'
+          : 'Photos are too large. Retake directly with your camera.'
+      );
+      setKycBusy(false);
+      return;
+    }
     try {
       let res: Response | null = null;
       for (let attempt = 0; attempt < 2; attempt++) {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 52_000);
         try {
           res = await fetch('/api/client/hub', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
             body: payloadStr,
+            signal: controller.signal,
           });
-          if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
-            await new Promise((r) => window.setTimeout(r, 1000));
+          if ((res.status === 500 || res.status === 502 || res.status === 503) && attempt === 0) {
+            await new Promise((r) => window.setTimeout(r, 850));
             continue;
           }
           break;
         } catch {
           if (attempt === 0) {
-            await new Promise((r) => window.setTimeout(r, 1000));
+            await new Promise((r) => window.setTimeout(r, 850));
             continue;
           }
+        } finally {
+          window.clearTimeout(timeoutId);
         }
       }
       if (!res) {
