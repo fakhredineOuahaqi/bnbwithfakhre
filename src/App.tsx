@@ -1,10 +1,17 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import type { AuthConfig, AuthUser, Currency, Language, Theme } from './types';
 import { LandingPage } from './components/LandingPage';
-import { AdminAccessDenied, AdminLoginPage } from './components/AdminLoginPage';
-import { ClientDashboard } from './components/ClientDashboard';
 
-// Lazy-loaded strictly for the verified Admin account (clients never download landlord/admin code or demo data!)
+// Lazy-loaded routes so anonymous visitors & contract guests download minimal JS
+const ClientDashboard = lazy(() =>
+  import('./components/ClientDashboard').then((m) => ({ default: m.ClientDashboard }))
+);
+const AdminLoginPage = lazy(() =>
+  import('./components/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
+);
+const AdminAccessDenied = lazy(() =>
+  import('./components/AdminLoginPage').then((m) => ({ default: m.AdminAccessDenied }))
+);
 const AdminWorkspace = lazy(() => import('./components/AdminWorkspace'));
 const OnboardingPortalLazy = lazy(() =>
   import('./components/OnboardingPortal').then((m) => ({ default: m.OnboardingPortal }))
@@ -12,6 +19,25 @@ const OnboardingPortalLazy = lazy(() =>
 const ContractPortalLazy = lazy(() =>
   import('./components/ContractPortal').then((m) => ({ default: m.ContractPortal }))
 );
+
+const SESSION_HINT_KEY = 'menzil_session_hint';
+
+function hasSessionHint(): boolean {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSessionHint(active: boolean): void {
+  try {
+    if (active) localStorage.setItem(SESSION_HINT_KEY, '1');
+    else localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function getInitialOnboardingToken(): string | null {
   return new URLSearchParams(window.location.search).get('onboarding');
@@ -43,22 +69,45 @@ function loadPref<T extends string>(key: string, fallback: T): T {
   }
 }
 
+function LoadingScreen({ dark = false, label = 'Menzil...' }: { dark?: boolean; label?: string }) {
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        background: dark ? '#0f0f12' : '#f7f7f7',
+        color: dark ? '#a1a1aa' : '#717171',
+        fontSize: 14,
+        fontWeight: 600,
+      }}
+    >
+      {label}
+    </div>
+  );
+}
+
 export function App() {
   const [language, setLanguageState] = useState<Language>(() => loadPref('menzil_lang', 'fr'));
   const [currency, setCurrencyState] = useState<Currency>(() => loadPref('menzil_cur', 'MAD'));
   const [theme, setThemeState] = useState<Theme>(() => loadPref('menzil_theme', 'light'));
 
   const [pathname, setPathname] = useState<string>(() => normalizePath(window.location.pathname));
-  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
-  const [authError, setAuthError] = useState<string | null>(() => getInitialAuthError());
-  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [onboardingToken, setOnboardingToken] = useState<string | null>(() =>
     getInitialOnboardingToken()
   );
   const [contractToken, setContractToken] = useState<string | null>(() =>
     getInitialContractToken()
   );
+
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
+  const [authError, setAuthError] = useState<string | null>(() => getInitialAuthError());
+  // Only block rendering on /api/auth/me when the user is on /admin or likely has an active session!
+  const [authLoading, setAuthLoading] = useState<boolean>(() => {
+    if (getInitialContractToken() || getInitialOnboardingToken()) return false;
+    return isAdminPath(window.location.pathname) || hasSessionHint();
+  });
 
   const isAdmin = authUser?.role === 'admin';
   const onAdminRoute = isAdminPath(pathname);
@@ -128,6 +177,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    // Standalone guest contract / onboarding links never need session lookup
+    if (contractToken || onboardingToken) return;
     let cancelled = false;
     fetch('/api/auth/me', { credentials: 'same-origin' })
       .then(async (res) => {
@@ -142,6 +193,7 @@ export function App() {
       })
       .then(({ user, authConfig: cfg }) => {
         if (!cancelled) {
+          setSessionHint(Boolean(user));
           setAuthUser(user);
           setAuthConfig(cfg);
           setAuthLoading(false);
@@ -156,7 +208,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [contractToken, onboardingToken]);
 
   const handleLogout = async (redirectTo = '/') => {
     try {
@@ -167,15 +219,16 @@ export function App() {
     } catch {
       // Ignore network errors
     }
+    setSessionHint(false);
     setAuthUser(null);
     setAuthError(null);
     navigatePath(redirectTo, true);
   };
 
-  // Standalone guest contract signing link (sent via WhatsApp or Email — no account required!)
+  // Standalone guest contract signing link (WhatsApp / Email — zero auth roundtrip!)
   if (contractToken) {
     return (
-      <Suspense fallback={<div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>Menzil...</div>}>
+      <Suspense fallback={<LoadingScreen label="Menzil..." />}>
         <ContractPortalLazy
           token={contractToken}
           initialLanguage={language}
@@ -195,7 +248,7 @@ export function App() {
   // Standalone tenant WhatsApp onboarding link
   if (onboardingToken) {
     return (
-      <Suspense fallback={<div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>Menzil...</div>}>
+      <Suspense fallback={<LoadingScreen label="Menzil..." />}>
         <OnboardingPortalLazy
           token={onboardingToken}
           language={language}
@@ -214,19 +267,10 @@ export function App() {
 
   if (authLoading) {
     return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'grid',
-          placeItems: 'center',
-          background: onAdminRoute ? '#0f0f12' : '#f7f7f7',
-          color: onAdminRoute ? '#a1a1aa' : '#717171',
-          fontSize: 14,
-          fontWeight: 600,
-        }}
-      >
-        {onAdminRoute ? 'Menzil Admin Console...' : 'Menzil...'}
-      </div>
+      <LoadingScreen
+        dark={onAdminRoute}
+        label={onAdminRoute ? 'Menzil Admin Console...' : 'Menzil...'}
+      />
     );
   }
 
@@ -234,36 +278,41 @@ export function App() {
   if (onAdminRoute) {
     if (!authUser) {
       return (
-        <AdminLoginPage
-          language={language}
-          authConfig={authConfig}
-          externalError={authError}
-          onBackToSite={() => {
-            setAuthError(null);
-            navigatePath('/');
-          }}
-          onAuthenticated={(user) => {
-            setAuthError(null);
-            setAuthUser(user);
-            navigatePath('/admin', true);
-          }}
-        />
+        <Suspense fallback={<LoadingScreen dark label="Menzil Admin Console..." />}>
+          <AdminLoginPage
+            language={language}
+            authConfig={authConfig}
+            externalError={authError}
+            onBackToSite={() => {
+              setAuthError(null);
+              navigatePath('/');
+            }}
+            onAuthenticated={(user) => {
+              setSessionHint(true);
+              setAuthError(null);
+              setAuthUser(user);
+              navigatePath('/admin', true);
+            }}
+          />
+        </Suspense>
       );
     }
 
     if (!isAdmin) {
       return (
-        <AdminAccessDenied
-          language={language}
-          userEmail={authUser.email}
-          onBackToClient={() => navigatePath('/')}
-          onSwitchAccount={() => void handleLogout('/admin/login')}
-        />
+        <Suspense fallback={<LoadingScreen dark label="Menzil..." />}>
+          <AdminAccessDenied
+            language={language}
+            userEmail={authUser.email}
+            onBackToClient={() => navigatePath('/')}
+            onSwitchAccount={() => void handleLogout('/admin/login')}
+          />
+        </Suspense>
       );
     }
   }
 
-  // Unauthenticated public landing page
+  // Unauthenticated public landing page (renders immediately at 0ms for anonymous visitors!)
   if (!authUser) {
     return (
       <LandingPage
@@ -273,6 +322,7 @@ export function App() {
         authError={authError}
         onClearAuthError={() => setAuthError(null)}
         onAuthenticated={(user) => {
+          setSessionHint(true);
           setAuthError(null);
           setAuthUser(user);
           window.scrollTo({ top: 0 });
@@ -281,42 +331,28 @@ export function App() {
     );
   }
 
-  // Non-admin clients get ONLY the pure ClientDashboard (zero landlord/admin bundles or seed data!)
+  // Non-admin clients get ONLY the lazy-loaded ClientDashboard
   if (!isAdmin) {
     return (
-      <ClientDashboard
-        authUser={authUser}
-        language={language}
-        currency={currency}
-        theme={theme}
-        onChangeLanguage={setLanguage}
-        onChangeCurrency={setCurrency}
-        onToggleTheme={toggleTheme}
-        onUserUpdate={(updated) => setAuthUser(updated)}
-        onLogout={() => void handleLogout('/')}
-      />
+      <Suspense fallback={<LoadingScreen label="Menzil..." />}>
+        <ClientDashboard
+          authUser={authUser}
+          language={language}
+          currency={currency}
+          theme={theme}
+          onChangeLanguage={setLanguage}
+          onChangeCurrency={setCurrency}
+          onToggleTheme={toggleTheme}
+          onUserUpdate={(updated) => setAuthUser(updated)}
+          onLogout={() => void handleLogout('/')}
+        />
+      </Suspense>
     );
   }
 
   // Verified owner admin gets the full Admin/Landlord workspace (lazy-loaded)
   return (
-    <Suspense
-      fallback={
-        <div
-          style={{
-            minHeight: '100vh',
-            display: 'grid',
-            placeItems: 'center',
-            background: '#0f0f12',
-            color: '#a1a1aa',
-            fontSize: 14,
-            fontWeight: 600,
-          }}
-        >
-          Loading Menzil Admin Console...
-        </div>
-      }
-    >
+    <Suspense fallback={<LoadingScreen dark label="Loading Menzil Admin Console..." />}>
       <AdminWorkspace
         authUser={authUser}
         authConfig={authConfig}

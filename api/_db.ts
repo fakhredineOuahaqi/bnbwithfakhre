@@ -21,12 +21,19 @@ const DUMMY_PASSWORD_HASH = crypto
 
 export type UserRole = 'user' | 'admin';
 
+let cachedSqlUrl: string | null = null;
+let cachedSqlClient: ReturnType<typeof neon<false, false>> | null = null;
+
 export function getSql() {
   const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!url) {
     throw new Error('DATABASE_URL is not configured');
   }
-  return neon(url);
+  if (!cachedSqlClient || cachedSqlUrl !== url) {
+    cachedSqlUrl = url;
+    cachedSqlClient = neon(url);
+  }
+  return cachedSqlClient;
 }
 
 export function isDatabaseConfigured(): boolean {
@@ -52,12 +59,23 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
+const SCHEMA_VERSION = 2;
 let schemaReadyPromise: Promise<void> | null = null;
 
 export async function ensureSchema(): Promise<void> {
   if (!schemaReadyPromise) {
     schemaReadyPromise = (async () => {
       const sql = getSql();
+
+      // Fast path: 1 tiny SELECT (~4ms in fra1) instead of 76 sequential DDL statements on every cold start!
+      try {
+        const meta = await sql`SELECT version FROM _schema_meta WHERE id = 1 LIMIT 1`;
+        if (Number(meta[0]?.version ?? 0) >= SCHEMA_VERSION) {
+          return;
+        }
+      } catch {
+        // _schema_meta does not exist yet — run full idempotent schema setup below
+      }
 
       // Core Auth & Audit
       await sql`
@@ -500,6 +518,19 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_exp_bookings_user ON experience_bookings(user_id, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_client_contracts_user ON client_contracts(user_id, sent_at DESC)`;
       await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_client_contracts_share_token ON client_contracts(share_token) WHERE share_token IS NOT NULL`;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS _schema_meta (
+          id INT PRIMARY KEY,
+          version INT NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        INSERT INTO _schema_meta (id, version, updated_at)
+        VALUES (1, ${SCHEMA_VERSION}, NOW())
+        ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, updated_at = NOW()
+      `;
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;
@@ -517,7 +548,6 @@ export async function enforceRateLimit(
   windowSeconds: number
 ): Promise<boolean> {
   try {
-    await ensureSchema();
     const sql = getSql();
     const key = hashRateLimitKey(scope, identifier);
     const rows = await sql`
@@ -728,10 +758,15 @@ export async function readJsonBody<T = Record<string, unknown>>(
   }
 }
 
-export function sendJson(res: ApiResponse, statusCode: number, data: unknown): void {
+export function sendJson(
+  res: ApiResponse,
+  statusCode: number,
+  data: unknown,
+  cacheControl = 'no-store'
+): void {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  applySecurityHeaders(res);
+  applySecurityHeaders(res, cacheControl);
   res.end(JSON.stringify(data));
 }
 

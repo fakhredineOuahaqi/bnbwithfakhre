@@ -152,6 +152,8 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
   };
 }
 
+let legacyTokensBackfillDone = false;
+
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
     const admin = await requireAdmin(req, res);
@@ -187,21 +189,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       await ensureMarrakechCatalog(sql);
-      // Ensure any legacy contracts created prior to share_token migration receive a secure link token
-      const missingTokens = await sql`
-        SELECT id FROM client_contracts WHERE share_token IS NULL LIMIT 50
-      `;
-      if (missingTokens.length > 0) {
-        await Promise.all(
-          missingTokens.map((m) =>
-            sql`
-              UPDATE client_contracts
-              SET share_token = ${generateOpaqueToken(24)},
-                  token_expires_at = COALESCE(token_expires_at, NOW() + INTERVAL '30 days')
-              WHERE id = ${String(m.id)} AND share_token IS NULL
-            `
-          )
-        );
+      // Run legacy share_token backfill at most once per Lambda cold start instead of every GET
+      if (!legacyTokensBackfillDone) {
+        legacyTokensBackfillDone = true;
+        const missingTokens = await sql`
+          SELECT id FROM client_contracts WHERE share_token IS NULL LIMIT 50
+        `;
+        if (missingTokens.length > 0) {
+          await Promise.all(
+            missingTokens.map((m) =>
+              sql`
+                UPDATE client_contracts
+                SET share_token = ${generateOpaqueToken(24)},
+                    token_expires_at = COALESCE(token_expires_at, NOW() + INTERVAL '30 days')
+                WHERE id = ${String(m.id)} AND share_token IS NULL
+              `
+            )
+          );
+        }
       }
 
       const [

@@ -229,10 +229,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const url = new URL(req.url || '/', getRequestOrigin(req));
     const scope = url.searchParams.get('scope');
 
-    // Public read-only Marrakech discover feed for Landing Page (stays, tours, restaurants — zero PII)
-    if (req.method === 'GET' && scope === 'discover') {
+    // Public read-only Marrakech discover feed for Landing Page (stays, tours, restaurants — zero PII, edge-cached!)
+    if ((req.method === 'GET' || req.method === 'HEAD') && scope === 'discover') {
+      if (req.method === 'HEAD') {
+        res.statusCode = 200;
+        res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+        res.end();
+        return;
+      }
       const ip = getClientIp(req);
-      if (!(await enforceRateLimit(req, res, 'discover:get:ip', ip, 60, 300))) return;
+      if (!(await enforceRateLimit(req, res, 'discover:get:ip', ip, 90, 300))) return;
       await ensureMarrakechCatalog(sql);
 
       const [expRows, restRows, stayRows] = await Promise.all([
@@ -259,11 +265,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         `,
       ]);
 
-      return sendJson(res, 200, {
-        stays: stayRows.map(mapPublicStay),
-        experiences: expRows.map(mapExperience),
-        restaurants: restRows.map((r) => mapRestaurant(r, false)),
-      });
+      return sendJson(
+        res,
+        200,
+        {
+          stays: stayRows.map(mapPublicStay),
+          experiences: expRows.map(mapExperience),
+          restaurants: restRows.map((r) => mapRestaurant(r, false)),
+        },
+        'public, s-maxage=60, stale-while-revalidate=300'
+      );
     }
 
     const user = await getAuthenticatedUser(req);

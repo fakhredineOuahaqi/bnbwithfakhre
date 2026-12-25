@@ -3,15 +3,19 @@ import { generateOpaqueToken } from './_security.js';
 
 const MONTHS = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
 
+const seededOwners = new Set<string>();
+
 export async function seedOwnerPortfolio(
   ownerId: string,
   ownerName: string,
   ownerEmail: string,
   forceReset = false
 ): Promise<void> {
+  if (!forceReset && seededOwners.has(ownerId)) return;
   const sql = getSql();
 
   if (forceReset) {
+    seededOwners.delete(ownerId);
     await sql`DELETE FROM onboarding_invites WHERE owner_id = ${ownerId}`;
     await sql`DELETE FROM expenses WHERE owner_id = ${ownerId}`;
     await sql`DELETE FROM maintenance_tickets WHERE owner_id = ${ownerId}`;
@@ -24,7 +28,10 @@ export async function seedOwnerPortfolio(
     const existing = await sql`
       SELECT owner_id FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1
     `;
-    if (existing.length > 0) return;
+    if (existing.length > 0) {
+      seededOwners.add(ownerId);
+      return;
+    }
   }
 
   await sql`

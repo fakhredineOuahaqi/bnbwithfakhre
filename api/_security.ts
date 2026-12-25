@@ -44,12 +44,12 @@ export function getSafeRequestOrigin(req: ApiRequest): string {
   return `${proto}://${host}`;
 }
 
-export function applySecurityHeaders(res: ApiResponse): void {
+export function applySecurityHeaders(res: ApiResponse, cacheControl = 'no-store'): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', cacheControl);
 }
 
 export function verifyCsrfOrigin(req: ApiRequest): boolean {
