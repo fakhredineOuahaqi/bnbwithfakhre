@@ -3,6 +3,7 @@ import {
   type ApiRequest,
   type ApiResponse,
   enforceCsrf,
+  enforceRateLimit,
   getSql,
   InvalidJsonError,
   logAudit,
@@ -11,6 +12,7 @@ import {
   requireAdmin,
   sendJson,
 } from '../_db.js';
+import { importAirbnbListing } from '../_airbnbImport.js';
 import { seedOwnerPortfolio } from '../_seedPortfolio.js';
 import {
   generateOpaqueToken,
@@ -419,12 +421,34 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { state });
       }
 
+      // Import public listing metadata from an Airbnb link (SSRF-safe, rate-limited, no CAPTCHA bypass)
+      if (action === 'airbnb.import') {
+        if (!(await enforceRateLimit(req, res, 'airbnb:import', admin.id, 15, 300))) return;
+        const url = sanitizeText(data.url, 1000);
+        const result = await importAirbnbListing(url);
+        if (!result.ok) {
+          return sendJson(res, result.blocked ? 422 : 400, {
+            error: result.error,
+            blocked: result.blocked,
+            message: result.message,
+          });
+        }
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'property.airbnb_import',
+          'property',
+          'import',
+          `Imported metadata from Airbnb listing "${result.listing.name}" (${result.listing.photos.length} photos)`
+        );
+        return sendJson(res, 200, { listing: result.listing });
+      }
+
       // ---- PROPERTIES ----
       if (action === 'property.create') {
         const newId = makeId('prop', ownerId);
         const name = sanitizeText(data.name, 160);
         if (!name) return sendJson(res, 400, { error: 'invalid_name' });
-        const imgRaw = sanitizeText(data.imageUrl, 500);
+        const imgRaw = sanitizeText(data.imageUrl, 800);
         const safeImg = imgRaw.startsWith('asset:') || isValidSafeHttpsUrl(imgRaw) ? imgRaw : '';
         const amenities = Array.isArray(data.amenities) ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30) : [];
 
@@ -468,7 +492,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const curRows = await sql`SELECT * FROM properties WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
         if (!curRows[0]) return sendJson(res, 404, { error: 'not_found' });
         const cur = curRows[0];
-        const imgRaw = data.imageUrl !== undefined ? sanitizeText(data.imageUrl, 500) : String(cur.image_url ?? '');
+        const imgRaw = data.imageUrl !== undefined ? sanitizeText(data.imageUrl, 800) : String(cur.image_url ?? '');
         const safeImg = imgRaw.startsWith('asset:') || isValidSafeHttpsUrl(imgRaw) ? imgRaw : String(cur.image_url ?? '');
         const amenities = Array.isArray(data.amenities)
           ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30)

@@ -2,13 +2,19 @@ import React, { useMemo, useState } from 'react';
 import {
   Building,
   Building2,
+  Check,
+  ClipboardPaste,
   Edit3,
   Home,
+  Image as ImageIcon,
   LayoutGrid,
+  Link2,
   List,
+  Loader2,
   MapPin,
   Plus,
   Search,
+  Sparkles,
   Store,
   Trash2,
   UserPlus,
@@ -21,6 +27,7 @@ import { useApp } from '../context/AppContext';
 import { getTranslations } from '../utils/i18n';
 import { formatMoney } from '../utils/currency';
 import { computeUnitMonthMetrics } from '../utils/metrics';
+import { parsePastedAirbnbText } from '../utils/airbnbParser';
 
 interface PropertiesPageProps {
   onStartOnboarding: (propertyId: string) => void;
@@ -72,6 +79,14 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProp, setEditingProp] = useState<Property | null>(null);
 
+  // Airbnb import state
+  const [airbnbUrl, setAirbnbUrl] = useState('');
+  const [importingAirbnb, setImportingAirbnb] = useState(false);
+  const [importStatus, setImportStatus] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+  const [importedPhotos, setImportedPhotos] = useState<string[]>([]);
+  const [showPasteFallback, setShowPasteFallback] = useState(false);
+  const [pastedText, setPastedText] = useState('');
+
   const cities = useMemo(
     () => Array.from(new Set(state.properties.map((p) => p.city))).sort(),
     [state.properties]
@@ -103,7 +118,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     name: '',
     type: 'apartment' as PropertyType,
     status: 'vacant' as PropertyStatus,
-    city: 'Casablanca',
+    city: 'Marrakech',
     neighborhood: '',
     address: '',
     surfaceSqm: 100,
@@ -111,16 +126,29 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     floor: '',
     baseRentMad: 10000,
     syndicMad: 500,
-    depositMad: 20000,
+    depositMad: 0,
     nightlyRateMad: 1450,
     maxGuests: 4,
     isPublic: true,
     amenitiesText: 'Parking, Ascenseur, Climatisation, Fibre optique',
     notes: '',
+    imageUrl: '',
+    summaryFr: '',
+    summaryEn: '',
   });
+
+  const resetImportState = () => {
+    setAirbnbUrl('');
+    setImportingAirbnb(false);
+    setImportStatus(null);
+    setImportedPhotos([]);
+    setShowPasteFallback(false);
+    setPastedText('');
+  };
 
   const openAddModal = () => {
     setEditingProp(null);
+    resetImportState();
     setForm({
       name: '',
       type: 'apartment',
@@ -130,21 +158,25 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       address: '',
       surfaceSqm: 95,
       rooms: 3,
-      floor: '3e étage',
-      baseRentMad: 11000,
-      syndicMad: 550,
-      depositMad: 22000,
+      floor: '',
+      baseRentMad: 0,
+      syndicMad: 0,
+      depositMad: 0,
       nightlyRateMad: 1450,
       maxGuests: 4,
       isPublic: true,
-      amenitiesText: 'Parking, Ascenseur, Climatisation, Fibre optique',
+      amenitiesText: 'Wi-Fi / Fibre, Climatisation, Cuisine équipée',
       notes: '',
+      imageUrl: '',
+      summaryFr: '',
+      summaryEn: '',
     });
     setModalOpen(true);
   };
 
   const openEditModal = (prop: Property) => {
     setEditingProp(prop);
+    resetImportState();
     setForm({
       name: prop.name,
       type: prop.type,
@@ -163,8 +195,145 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       isPublic: prop.isPublic !== false,
       amenitiesText: prop.amenities.join(', '),
       notes: prop.notes,
+      imageUrl: prop.imageUrl ?? '',
+      summaryFr: prop.summaryFr ?? '',
+      summaryEn: prop.summaryEn ?? '',
     });
     setModalOpen(true);
+  };
+
+  const handleImportAirbnb = async () => {
+    const url = airbnbUrl.trim();
+    if (!url || importingAirbnb) return;
+    setImportingAirbnb(true);
+    setImportStatus(null);
+    try {
+      const res = await fetch('/api/admin/portfolio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'airbnb.import',
+          data: { url },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.listing) {
+        if (data.blocked) {
+          setShowPasteFallback(true);
+          setImportStatus({
+            kind: 'warn',
+            text:
+              lang === 'fr'
+                ? 'Airbnb a bloqué la lecture automatique (pas d’API publique). Copiez le texte de la page Airbnb ouverte dans votre navigateur et collez-le ci-dessous pour pré-remplir en 1 clic.'
+                : data.message || 'Airbnb blocked automated fetching. Paste the listing text from your browser below to auto-fill instantly.',
+          });
+        } else {
+          setImportStatus({
+            kind: 'err',
+            text:
+              data.message ||
+              (lang === 'fr'
+                ? 'Lien Airbnb invalide (utilisez airbnb.com, airbnb.fr ou abnb.me).'
+                : 'Invalid Airbnb URL (use airbnb.com, airbnb.fr, or abnb.me).'),
+          });
+        }
+        return;
+      }
+
+      const l = data.listing as {
+        name?: string;
+        type?: PropertyType;
+        city?: string;
+        neighborhood?: string;
+        address?: string;
+        rooms?: number | null;
+        maxGuests?: number | null;
+        surfaceSqm?: number | null;
+        nightlyRateMad?: number | null;
+        amenities?: string[];
+        summary?: string;
+        notes?: string;
+        imageUrl?: string;
+        photos?: string[];
+      };
+
+      const photos = Array.isArray(l.photos) ? l.photos : l.imageUrl ? [l.imageUrl] : [];
+      setImportedPhotos(photos);
+      setForm((prev) => ({
+        ...prev,
+        name: l.name || prev.name,
+        type: l.type || prev.type,
+        city: l.city || prev.city,
+        neighborhood: l.neighborhood || prev.neighborhood,
+        address: l.address || prev.address,
+        rooms: l.rooms ?? prev.rooms,
+        maxGuests: l.maxGuests ?? prev.maxGuests,
+        surfaceSqm: l.surfaceSqm ?? prev.surfaceSqm,
+        nightlyRateMad: l.nightlyRateMad ?? prev.nightlyRateMad,
+        amenitiesText:
+          Array.isArray(l.amenities) && l.amenities.length > 0
+            ? l.amenities.join(', ')
+            : prev.amenitiesText,
+        summaryFr: l.summary ? l.summary.slice(0, 750) : prev.summaryFr,
+        summaryEn: l.summary ? l.summary.slice(0, 750) : prev.summaryEn,
+        notes: l.notes || prev.notes,
+        imageUrl: l.imageUrl || photos[0] || prev.imageUrl,
+      }));
+      setImportStatus({
+        kind: 'ok',
+        text:
+          lang === 'fr'
+            ? `Import réussi ! Infos${photos.length ? ` & ${photos.length} photo(s)` : ''} récupérées — vérifiez avant d’enregistrer.`
+            : `Imported! Details${photos.length ? ` & ${photos.length} photo(s)` : ''} filled — review before saving.`,
+      });
+    } catch {
+      setShowPasteFallback(true);
+      setImportStatus({
+        kind: 'err',
+        text:
+          lang === 'fr'
+            ? 'Erreur réseau. Utilisez le collage rapide ci-dessous.'
+            : 'Network error. Try the smart paste fallback below.',
+      });
+    } finally {
+      setImportingAirbnb(false);
+    }
+  };
+
+  const handleApplyPastedText = () => {
+    if (!pastedText.trim()) return;
+    const parsed = parsePastedAirbnbText(pastedText, airbnbUrl);
+    if (parsed.imageUrl && !importedPhotos.includes(parsed.imageUrl)) {
+      setImportedPhotos((prev) => [parsed.imageUrl!, ...prev]);
+    }
+    setForm((prev) => ({
+      ...prev,
+      name: parsed.name || prev.name,
+      type: parsed.type || prev.type,
+      city: parsed.city || prev.city,
+      neighborhood: parsed.neighborhood || prev.neighborhood,
+      address: parsed.neighborhood
+        ? `${parsed.neighborhood}, ${parsed.city || prev.city}`
+        : prev.address,
+      rooms: parsed.rooms ?? prev.rooms,
+      maxGuests: parsed.maxGuests ?? prev.maxGuests,
+      surfaceSqm: parsed.surfaceSqm ?? prev.surfaceSqm,
+      nightlyRateMad: parsed.nightlyRateMad ?? prev.nightlyRateMad,
+      amenitiesText:
+        parsed.amenities.length > 0 ? parsed.amenities.join(', ') : prev.amenitiesText,
+      notes: parsed.notes || prev.notes,
+      imageUrl: parsed.imageUrl || prev.imageUrl,
+      summaryFr: parsed.notes ? parsed.notes.slice(0, 600) : prev.summaryFr,
+      summaryEn: parsed.notes ? parsed.notes.slice(0, 600) : prev.summaryEn,
+    }));
+    setImportStatus({
+      kind: 'ok',
+      text:
+        lang === 'fr'
+          ? 'Champs pré-remplis depuis le texte collé ! Vérifiez et ajoutez une photo si besoin.'
+          : 'Auto-filled from pasted text! Review details and add a photo URL if needed.',
+    });
   };
 
   const handleSaveProperty = (e: React.FormEvent) => {
@@ -191,6 +360,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
         .map((s) => s.trim())
         .filter(Boolean),
       notes: form.notes.trim(),
+      imageUrl: form.imageUrl.trim() || undefined,
+      summaryFr: form.summaryFr.trim() || undefined,
+      summaryEn: form.summaryEn.trim() || undefined,
     };
     if (editingProp) {
       updateProperty(editingProp.id, payload);
@@ -688,17 +860,219 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
             </div>
 
             <form onSubmit={handleSaveProperty}>
-              <div className="modal-body">
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {/* Airbnb Listing Link Importer */}
+                <div
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: 16,
+                    border: '1px solid rgba(255, 56, 92, 0.28)',
+                    background: 'linear-gradient(135deg, rgba(255, 56, 92, 0.065) 0%, rgba(255, 56, 92, 0.02) 100%)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: 13.5 }}>
+                      <Sparkles size={15} color="#FF385C" />
+                      <span>
+                        {lang === 'fr' ? 'Importer depuis un lien Airbnb' : 'Import from Airbnb Link'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setShowPasteFallback((prev) => !prev)}
+                      style={{ fontSize: 11.5 }}
+                    >
+                      <ClipboardPaste size={13} />
+                      <span>{lang === 'fr' ? 'Ou coller le texte' : 'Or paste text'}</span>
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: 220, position: 'relative', display: 'flex', alignItems: 'center' }}>
+                      <Link2 size={14} style={{ position: 'absolute', left: 11, color: 'var(--text-muted)' }} />
+                      <input
+                        type="url"
+                        className="input"
+                        style={{ paddingLeft: 32, width: '100%' }}
+                        placeholder="https://www.airbnb.com/rooms/..."
+                        value={airbnbUrl}
+                        onChange={(e) => setAirbnbUrl(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleImportAirbnb();
+                          }
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={importingAirbnb || !airbnbUrl.trim()}
+                      onClick={() => void handleImportAirbnb()}
+                      style={{ minWidth: 116 }}
+                    >
+                      {importingAirbnb ? (
+                        <>
+                          <Loader2 size={14} className="spin" />
+                          <span>{lang === 'fr' ? 'Lecture...' : 'Fetching...'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles size={14} />
+                          <span>{lang === 'fr' ? 'Importer' : 'Auto-Fill'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {importStatus && (
+                    <div
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 600,
+                        padding: '8px 11px',
+                        borderRadius: 10,
+                        background:
+                          importStatus.kind === 'ok'
+                            ? 'rgba(16, 185, 129, 0.12)'
+                            : importStatus.kind === 'warn'
+                              ? 'rgba(245, 158, 11, 0.14)'
+                              : 'rgba(220, 38, 38, 0.1)',
+                        color:
+                          importStatus.kind === 'ok'
+                            ? '#047857'
+                            : importStatus.kind === 'warn'
+                              ? '#b45309'
+                              : '#b91c1c',
+                      }}
+                    >
+                      {importStatus.text}
+                    </div>
+                  )}
+
+                  {importedPhotos.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                        {lang === 'fr'
+                          ? `Photos trouvées (${importedPhotos.length}) — cliquez pour choisir la couverture :`
+                          : `Imported photos (${importedPhotos.length}) — click to pick cover:`}
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 7 }}>
+                        {importedPhotos.map((pic) => {
+                          const selected = form.imageUrl === pic;
+                          return (
+                            <button
+                              key={pic}
+                              type="button"
+                              onClick={() => setForm((prev) => ({ ...prev, imageUrl: pic }))}
+                              style={{
+                                position: 'relative',
+                                padding: 0,
+                                borderRadius: 10,
+                                overflow: 'hidden',
+                                height: 62,
+                                cursor: 'pointer',
+                                border: selected ? '2.5px solid #FF385C' : '1.5px solid var(--border-subtle)',
+                                background: '#14110f',
+                              }}
+                            >
+                              <img
+                                src={pic}
+                                alt="Airbnb listing"
+                                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                              />
+                              {selected && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: 4,
+                                    right: 4,
+                                    width: 18,
+                                    height: 18,
+                                    borderRadius: '50%',
+                                    background: '#FF385C',
+                                    color: '#fff',
+                                    display: 'grid',
+                                    placeItems: 'center',
+                                  }}
+                                >
+                                  <Check size={11} strokeWidth={3} />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {showPasteFallback && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 4 }}>
+                      <textarea
+                        className="textarea"
+                        rows={3}
+                        placeholder={
+                          lang === 'fr'
+                            ? 'Ouvrez l’annonce Airbnb, faites Ctrl+A / Copier (ou copiez titre + description + équipements) et collez ici...'
+                            : 'Open the Airbnb listing in your browser, copy the title/details/amenities, and paste here...'
+                        }
+                        value={pastedText}
+                        onChange={(e) => setPastedText(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ alignSelf: 'flex-start' }}
+                        disabled={!pastedText.trim()}
+                        onClick={handleApplyPastedText}
+                      >
+                        <ClipboardPaste size={13} />
+                        <span>
+                          {lang === 'fr' ? 'Pré-remplir depuis le texte collé' : 'Auto-Fill from Pasted Text'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <div className="form-grid">
                   <div className="form-field full">
                     <label>{lang === 'fr' ? 'Nom du bien' : 'Property name'}</label>
                     <input
                       className="input"
                       required
-                      placeholder="Ex : Appartement Racine Standing"
+                      placeholder="Ex : Appartement Guéliz Standing"
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
                     />
+                  </div>
+
+                  <div className="form-field full">
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <ImageIcon size={13} />
+                      <span>{lang === 'fr' ? 'Photo de couverture (URL HTTPS)' : 'Cover photo URL (HTTPS)'}</span>
+                    </label>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                      <input
+                        className="input"
+                        style={{ flex: 1 }}
+                        placeholder="https://a0.muscache.com/..."
+                        value={form.imageUrl}
+                        onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+                      />
+                      {form.imageUrl && (form.imageUrl.startsWith('https://') || form.imageUrl.startsWith('http://')) && (
+                        <img
+                          src={form.imageUrl}
+                          alt="Cover preview"
+                          style={{ width: 58, height: 42, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-subtle)', flexShrink: 0 }}
+                        />
+                      )}
+                    </div>
                   </div>
 
                   <div className="form-field">

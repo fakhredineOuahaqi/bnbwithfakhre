@@ -1150,4 +1150,13 @@
   }
 }
 
+@keyframes menzil-spin {
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: menzil-spin 0.8s linear infinite;
+}
+
+
 

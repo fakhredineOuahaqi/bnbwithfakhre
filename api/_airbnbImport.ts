@@ -1,0 +1,525 @@
+import type { PropertyType } from '../src/types/index.js';
+import { isValidSafeHttpsUrl, sanitizeText } from './_security.js';
+
+export interface ImportedAirbnbListing {
+  sourceUrl: string;
+  name: string;
+  type: PropertyType;
+  city: string;
+  neighborhood: string;
+  address: string;
+  rooms: number | null;
+  bathrooms: number | null;
+  maxGuests: number | null;
+  surfaceSqm: number | null;
+  nightlyRateMad: number | null;
+  amenities: string[];
+  summary: string;
+  notes: string;
+  imageUrl: string;
+  photos: string[];
+}
+
+export type AirbnbImportResult =
+  | { ok: true; listing: ImportedAirbnbListing }
+  | { ok: false; blocked: boolean; error: string; message: string };
+
+const AIRBNB_HOST_REGEX =
+  /^(?:[a-z0-9-]+\.)?airbnb\.(?:com|fr|co\.uk|es|ma|de|it|nl|pt|be|ch|ca|com\.au|ie|ae|sa)$/i;
+const ABNB_SHORT_HOST_REGEX = /^(?:www\.)?abnb\.me$/i;
+const MUSCACHE_HOST_REGEX = /^a\d+\.muscache\.com$/i;
+
+const MAX_HTML_BYTES = 2.5 * 1024 * 1024;
+const MAX_REDIRECTS = 4;
+const FETCH_TIMEOUT_MS = 8500;
+
+export function normalizeAndValidateAirbnbUrl(raw: string): URL | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return null;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  parsed.protocol = 'https:';
+  if (parsed.username || parsed.password) return null;
+  if (parsed.port && parsed.port !== '443') return null;
+
+  const host = parsed.hostname.toLowerCase();
+  // Explicitly reject IP literals and non-Airbnb hosts (SSRF protection)
+  if (!AIRBNB_HOST_REGEX.test(host) && !ABNB_SHORT_HOST_REGEX.test(host)) {
+    return null;
+  }
+  return parsed;
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#39;|&#x27;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&middot;/gi, '·')
+    .replace(/&#(\d+);/g, (_, num) => {
+      const code = Number(num);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function readMetaContent(html: string, key: string): string {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re1 = new RegExp(
+    `<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["']`,
+    'i'
+  );
+  const re2 = new RegExp(
+    `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["']`,
+    'i'
+  );
+  const m = html.match(re1) || html.match(re2);
+  return m?.[1] ? decodeHtmlEntities(m[1]) : '';
+}
+
+function detectPropertyType(text: string): PropertyType {
+  const low = text.toLowerCase();
+  if (/\b(villa|riad|dar|maison|house|chalet)\b/.test(low)) return 'villa';
+  if (/\b(studio|loft)\b/.test(low)) return 'studio';
+  if (/\b(office|bureau)\b/.test(low)) return 'office';
+  return 'apartment';
+}
+
+const KNOWN_NEIGHBORHOODS = [
+  'Guéliz',
+  'Gueliz',
+  'Hivernage',
+  'Palmeraie',
+  'Médina',
+  'Medina',
+  'Agdal',
+  'Targa',
+  'Semlalia',
+  'Amelkis',
+  'Route de l’Ourika',
+  'Ourika',
+  'Marrakech',
+  'Casablanca',
+  'Anfa',
+  'Maârif',
+  'Maarif',
+  'Racine',
+  'Gauthier',
+  'Rabat',
+  'Tangier',
+  'Tanger',
+  'Essaouira',
+  'Agadir',
+  'Fès',
+  'Fes',
+];
+
+const AMENITY_KEYWORDS: [RegExp, string][] = [
+  [/\b(pool|piscine)\b/i, 'Piscine'],
+  [/\b(wi-?fi|internet|fibre|fiber)\b/i, 'Wi-Fi / Fibre'],
+  [/\b(a\/?c|air condition|climatisation|clim)\b/i, 'Climatisation'],
+  [/\b(parking|garage)\b/i, 'Parking'],
+  [/\b(terrace|terrasse|rooftop)\b/i, 'Terrasse'],
+  [/\b(balcon|balcony)\b/i, 'Balcon'],
+  [/\b(garden|jardin)\b/i, 'Jardin'],
+  [/\b(kitchen|cuisine)\b/i, 'Cuisine équipée'],
+  [/\b(washer|washing machine|lave-linge|machine à laver)\b/i, 'Lave-linge'],
+  [/\b(tv|television|télévision|netflix|smart tv)\b/i, 'Smart TV'],
+  [/\b(elevator|ascenseur|lift)\b/i, 'Ascenseur'],
+  [/\b(fireplace|cheminée)\b/i, 'Cheminée'],
+  [/\b(jacuzzi|hot tub|spa)\b/i, 'Jacuzzi / Spa'],
+  [/\b(hammam)\b/i, 'Hammam'],
+  [/\b(security|sécurité|concierge|24\/7|guard)\b/i, 'Sécurité / Conciergerie'],
+  [/\b(bbq|barbecue|grill)\b/i, 'Barbecue'],
+  [/\b(gym|fitness|salle de sport)\b/i, 'Salle de sport'],
+  [/\b(heating|chauffage)\b/i, 'Chauffage'],
+  [/\b(breakfast|petit[- ]déjeuner)\b/i, 'Petit-déjeuner'],
+];
+
+function extractAmenities(text: string): string[] {
+  const found: string[] = [];
+  for (const [re, label] of AMENITY_KEYWORDS) {
+    if (re.test(text) && !found.includes(label)) {
+      found.push(label);
+    }
+  }
+  return found.slice(0, 16);
+}
+
+function cleanListingTitle(raw: string): string {
+  return raw
+    .replace(/\s*[-|–]\s*Airbnb.*$/i, '')
+    .replace(/\s*[-|–]\s*(Apartments?|Villas?|Houses?|Homes?|Logements?|Appartements?|Chambres?)\s+(for Rent|à louer).*$/i, '')
+    .replace(/^[^·]+·\s*★[\d.,]+\s*·\s*/i, '')
+    .trim()
+    .slice(0, 160);
+}
+
+function extractCounts(text: string): {
+  maxGuests: number | null;
+  rooms: number | null;
+  bathrooms: number | null;
+  surfaceSqm: number | null;
+} {
+  const guestsMatch = text.match(/(\d{1,2})\s*(?:guests?|voyageurs?|pers\.?|people)/i);
+  const roomsMatch = text.match(/(\d{1,2})\s*(?:bedrooms?|chambres?|beds?|lits?)/i);
+  const bathMatch = text.match(/(\d{1,2}(?:[.,]\d)?)\s*(?:baths?|bathrooms?|salles? de bain|sdb)/i);
+  const sqmMatch = text.match(/(\d{2,4})\s*(?:m²|m2|sqm|sq\.?\s*m)/i);
+
+  return {
+    maxGuests: guestsMatch ? Math.min(50, Math.max(1, Number(guestsMatch[1]))) : null,
+    rooms: roomsMatch ? Math.min(40, Math.max(1, Number(roomsMatch[1]))) : null,
+    bathrooms: bathMatch ? Math.min(30, Math.max(1, Math.round(Number(bathMatch[1].replace(',', '.'))))) : null,
+    surfaceSqm: sqmMatch ? Math.min(5000, Math.max(15, Number(sqmMatch[1]))) : null,
+  };
+}
+
+function extractCityAndNeighborhood(text: string): { city: string; neighborhood: string } {
+  let city = 'Marrakech';
+  let neighborhood = '';
+
+  const inMatch = text.match(/\b(?:in|à|au)\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’ -]{2,32}?)(?:\s*[-·,|]|$)/);
+  if (inMatch?.[1]) {
+    const candidate = inMatch[1].trim();
+    if (/marrakech|casablanca|rabat|tanger|tangier|agadir|essaouira|f[eè]s/i.test(candidate)) {
+      city = candidate;
+    } else if (!neighborhood) {
+      neighborhood = candidate;
+    }
+  }
+
+  for (const spot of KNOWN_NEIGHBORHOODS) {
+    if (new RegExp(`\\b${spot}\\b`, 'i').test(text)) {
+      if (/^(marrakech|casablanca|rabat|tangier|tanger|essaouira|agadir|fès|fes)$/i.test(spot)) {
+        city = spot === 'Tangier' ? 'Tanger' : spot === 'Fes' ? 'Fès' : spot;
+      } else if (!neighborhood) {
+        neighborhood = spot === 'Gueliz' ? 'Guéliz' : spot === 'Medina' ? 'Médina' : spot;
+      }
+    }
+  }
+  return { city, neighborhood };
+}
+
+function sanitizePhotoUrl(raw: string): string | null {
+  const clean = decodeHtmlEntities(raw)
+    .replace(/\\u002F/gi, '/')
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\\//g, '/')
+    .trim();
+  if (!clean || clean.length > 750 || !isValidSafeHttpsUrl(clean)) return null;
+  let u: URL;
+  try {
+    u = new URL(clean);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:') return null;
+  if (!MUSCACHE_HOST_REGEX.test(u.hostname) && !AIRBNB_HOST_REGEX.test(u.hostname)) return null;
+  // Exclude avatars, icons, flags, tiny thumbnails
+  if (/\/(user|users|profile|avatars|airbnb-platform-assets|static\/)/i.test(u.pathname)) return null;
+  if (/\b(im_w=(?:32|48|64|96|120|240)(?!\d)|aki_policy=(?:x_small|small|profile))/i.test(u.search)) return null;
+  return u.toString();
+}
+
+function isBotBlockedResponse(status: number, html: string, finalUrl: string): boolean {
+  if (status === 401 || status === 403 || status === 429 || status === 503) return true;
+  if (/\/login|\/challenge|\/verify|captcha/i.test(finalUrl)) return true;
+  const low = html.slice(0, 60000).toLowerCase();
+  if (
+    low.includes('px-captcha') ||
+    low.includes('captcha-delivery') ||
+    low.includes('verify you are human') ||
+    low.includes('cf-chl-bypass') ||
+    low.includes('datadome') ||
+    (low.includes('access denied') && low.length < 25000)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function readLimitedText(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function fetchPublicAirbnbHtml(
+  initialUrl: URL
+): Promise<{ html: string; finalUrl: string; status: number } | { blocked: true; status: number }> {
+  let current = initialUrl;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const res = await fetch(current.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (compatible; MenzilListingPreview/1.0; +https://bnbwithfakhre.vercel.app)',
+          Accept: 'text/html,application/xhtml+xml',
+          'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7',
+        },
+      });
+
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location) {
+          return { blocked: true, status: res.status };
+        }
+        const resolved = new URL(location, current);
+        const safeNext = normalizeAndValidateAirbnbUrl(resolved.toString());
+        if (!safeNext) {
+          return { blocked: true, status: res.status };
+        }
+        current = safeNext;
+        continue;
+      }
+
+      if (res.status === 401 || res.status === 403 || res.status === 429 || res.status === 503) {
+        return { blocked: true, status: res.status };
+      }
+
+      const html = await readLimitedText(res, MAX_HTML_BYTES);
+      return { html, finalUrl: current.toString(), status: res.status };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return { blocked: true, status: 310 };
+}
+
+function parseJsonLd(html: string): Record<string, unknown>[] {
+  const results: Record<string, unknown>[] = [];
+  const regex = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(html)) !== null) {
+    try {
+      const parsed = JSON.parse(m[1].trim());
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (item && typeof item === 'object') results.push(item as Record<string, unknown>);
+        }
+      } else if (parsed && typeof parsed === 'object') {
+        results.push(parsed as Record<string, unknown>);
+      }
+    } catch {
+      // Ignore malformed JSON-LD block
+    }
+  }
+  return results;
+}
+
+export function extractAirbnbListingFromHtml(html: string, sourceUrl: string): ImportedAirbnbListing | null {
+  const jsonLdBlocks = parseJsonLd(html);
+  const ldMain =
+    jsonLdBlocks.find((b) =>
+      /VacationRental|Product|LodgingBusiness|Hotel|Apartment|House|Accommodation/i.test(String(b['@type'] ?? ''))
+    ) || jsonLdBlocks[0];
+
+  const ogTitle = readMetaContent(html, 'og:title') || readMetaContent(html, 'twitter:title');
+  const ogDesc = readMetaContent(html, 'og:description') || readMetaContent(html, 'twitter:description') || readMetaContent(html, 'description');
+  const ogImage = readMetaContent(html, 'og:image') || readMetaContent(html, 'twitter:image');
+  const pageTitle = decodeHtmlEntities(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
+
+  const rawTitle = String(ldMain?.name || ogTitle || pageTitle || '').trim();
+  const rawDesc = String(ldMain?.description || ogDesc || '').trim();
+
+  if (!rawTitle && !rawDesc && !ogImage) {
+    return null;
+  }
+
+  // Collect high-res muscache/Airbnb listing images cleanly (deduplicated, capped at 12)
+  const photoSet = new Set<string>();
+  const addPhoto = (val: unknown) => {
+    if (typeof val !== 'string') return;
+    const ok = sanitizePhotoUrl(val);
+    if (ok && photoSet.size < 12) photoSet.add(ok);
+  };
+
+  addPhoto(ogImage);
+  if (ldMain?.image) {
+    if (Array.isArray(ldMain.image)) ldMain.image.forEach(addPhoto);
+    else addPhoto(ldMain.image);
+  }
+  const normalizedHtml = html
+    .replace(/\\u002F/gi, '/')
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\\//g, '/');
+  const picMatches =
+    normalizedHtml.match(/https?:\/\/a\d+\.muscache\.com\/im\/pictures\/[^"'\s\\<>]+/gi) || [];
+  for (const hit of picMatches) {
+    if (photoSet.size >= 12) break;
+    addPhoto(hit);
+  }
+  const photos = Array.from(photoSet);
+
+  // Extract structured fields from JSON-LD if available
+  const addrObj = (ldMain?.address && typeof ldMain.address === 'object'
+    ? (ldMain.address as Record<string, unknown>)
+    : null);
+  const ldCity = addrObj?.addressLocality ? sanitizeText(String(addrObj.addressLocality), 80) : '';
+  const ldStreet = addrObj?.streetAddress ? sanitizeText(String(addrObj.streetAddress), 200) : '';
+
+  const combinedText = `${rawTitle}\n${ogTitle}\n${rawDesc}\n${ogDesc}\n${ldCity}`;
+  const detectedGeo = extractCityAndNeighborhood(combinedText);
+  const counts = extractCounts(combinedText);
+
+  const occObj = ldMain?.occupancy as Record<string, unknown> | undefined;
+  const ldGuests = Number(occObj?.value ?? ldMain?.maxOccupancy ?? 0);
+  const maxGuests = counts.maxGuests || (ldGuests > 0 ? Math.min(50, Math.round(ldGuests)) : null);
+
+  const ldRooms = Number(ldMain?.numberOfBedrooms ?? ldMain?.numberOfRooms ?? 0);
+  const rooms = counts.rooms || (ldRooms > 0 ? Math.min(40, Math.round(ldRooms)) : null);
+
+  const offers = ldMain?.offers as Record<string, unknown> | undefined;
+  const rawPrice = Number(offers?.price ?? 0);
+  const priceCur = String(offers?.priceCurrency ?? '').toUpperCase();
+  let nightlyRateMad: number | null = null;
+  if (rawPrice > 0 && Number.isFinite(rawPrice)) {
+    if (priceCur === 'MAD') nightlyRateMad = Math.round(rawPrice);
+    else if (priceCur === 'EUR') nightlyRateMad = Math.round(rawPrice * 10.85);
+    else if (priceCur === 'USD') nightlyRateMad = Math.round(rawPrice * 10);
+    else if (priceCur === 'GBP') nightlyRateMad = Math.round(rawPrice * 12.75);
+  }
+
+  const ldAmenities: string[] = [];
+  if (Array.isArray(ldMain?.amenityFeature)) {
+    for (const f of ldMain.amenityFeature) {
+      if (f && typeof f === 'object' && typeof (f as Record<string, unknown>).name === 'string') {
+        ldAmenities.push(sanitizeText(String((f as Record<string, unknown>).name), 60));
+      }
+    }
+  }
+  const amenities = Array.from(new Set([...ldAmenities, ...extractAmenities(combinedText)])).slice(0, 20);
+
+  const name = cleanListingTitle(rawTitle) || 'Airbnb Listing';
+  const summary = sanitizeText(rawDesc, 600);
+  const city = ldCity || detectedGeo.city || 'Marrakech';
+  const neighborhood = detectedGeo.neighborhood || city;
+
+  return {
+    sourceUrl,
+    name,
+    type: detectPropertyType(combinedText),
+    city,
+    neighborhood,
+    address: ldStreet || `${neighborhood}, ${city}`,
+    rooms,
+    bathrooms: counts.bathrooms,
+    maxGuests,
+    surfaceSqm: counts.surfaceSqm,
+    nightlyRateMad,
+    amenities,
+    summary,
+    notes: `${summary ? `${summary}\n\n` : ''}Airbnb: ${sourceUrl}`.slice(0, 1800),
+    imageUrl: photos[0] || '',
+    photos,
+  };
+}
+
+export async function importAirbnbListing(rawUrl: string): Promise<AirbnbImportResult> {
+  const safeUrl = normalizeAndValidateAirbnbUrl(rawUrl);
+  if (!safeUrl) {
+    return {
+      ok: false,
+      blocked: false,
+      error: 'invalid_url',
+      message: 'Please paste a valid Airbnb listing link (airbnb.com, airbnb.fr, or abnb.me).',
+    };
+  }
+
+  try {
+    const fetched = await fetchPublicAirbnbHtml(safeUrl);
+    if ('blocked' in fetched) {
+      return {
+        ok: false,
+        blocked: true,
+        error: 'airbnb_blocked',
+        message:
+          'Airbnb blocked automated fetching on this listing (no public API). Paste the listing text copied from your browser below to auto-fill instantly.',
+      };
+    }
+
+    if (isBotBlockedResponse(fetched.status, fetched.html, fetched.finalUrl)) {
+      return {
+        ok: false,
+        blocked: true,
+        error: 'airbnb_blocked',
+        message:
+          'Airbnb returned a verification / access block (no public API). Paste the listing text copied from your browser below to auto-fill instantly.',
+      };
+    }
+
+    if (fetched.status >= 400) {
+      return {
+        ok: false,
+        blocked: false,
+        error: 'not_found',
+        message: `Airbnb returned HTTP ${fetched.status} for this link.`,
+      };
+    }
+
+    const listing = extractAirbnbListingFromHtml(fetched.html, fetched.finalUrl);
+    if (!listing || !listing.name || listing.name.toLowerCase() === 'airbnb') {
+      return {
+        ok: false,
+        blocked: true,
+        error: 'no_metadata',
+        message:
+          'Airbnb served a dynamic page without readable listing metadata. Paste the listing text copied from your browser below to auto-fill instantly.',
+      };
+    }
+
+    return { ok: true, listing };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      blocked: true,
+      error: isAbort ? 'timeout' : 'fetch_failed',
+      message: isAbort
+        ? 'Airbnb took too long to respond. Paste the listing text below to auto-fill instantly.'
+        : 'Could not reach Airbnb directly from the server. Paste the listing text below to auto-fill instantly.',
+    };
+  }
+}
