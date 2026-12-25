@@ -972,43 +972,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* GUEST PORTAL CTA — Opens Dedicated Full-Page /register & /login */}
+      {/* GUEST PORTAL CTA — Single Red Connect Box */}
       <section id="auth-section" className="landing-auth-section">
         <div className="section-container">
-          <div className="auth-page-cta-banner mk-reveal">
-            <div>
-              <span className="section-eyebrow" style={{ color: '#ff7e94' }}>
-                {fr ? 'ESPACE INVITÉ PRIVÉ' : 'PRIVATE GUEST PORTAL'}
-              </span>
-              <h2>
-                {fr
-                  ? 'Prêt à réserver votre séjour à Marrakech ?'
-                  : 'Ready to reserve your Marrakech stay?'}
-              </h2>
-              <p>
-                {fr
-                  ? 'Créez votre compte pour réserver directement, débloquer la carte des restaurants et signer votre contrat en ligne.'
-                  : 'Create your account to book directly, unlock verified dining pins, and e-sign your stay contract.'}
-              </p>
-            </div>
-            <div className="auth-page-cta-actions">
-              <button
-                type="button"
-                className="btn btn-primary btn-lg"
-                onClick={() => openAuthModal('register')}
-              >
-                <span>{fr ? 'Créer un compte' : 'Create account'}</span>
-                <ArrowRight size={16} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-lg"
-                style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', borderColor: 'rgba(255,255,255,0.22)' }}
-                onClick={() => openAuthModal('login')}
-              >
-                {fr ? 'Se connecter' : 'Sign in'}
-              </button>
-            </div>
+          <div className="auth-connect-box-wrap mk-reveal">
+            <button
+              type="button"
+              className="auth-connect-red-box"
+              onClick={() => openAuthModal('login')}
+            >
+              <span>{fr ? 'Se connecter' : 'Connect'}</span>
+              <ArrowRight size={20} />
+            </button>
           </div>
         </div>
       </section>
