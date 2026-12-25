@@ -208,6 +208,10 @@ export interface ClientContract {
   guestFirstName?: string;
   guestLastName?: string;
   guestDob?: string;
+  currentStep?: number;
+  kycMode?: 'upload' | 'camera';
+  kycIssues?: KycIssue[];
+  kycWarnings?: string[];
   kycProvider?: string;
   kycReference?: string | null;
   kycUrl?: string;

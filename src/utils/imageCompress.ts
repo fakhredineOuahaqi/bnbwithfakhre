@@ -1,7 +1,9 @@
-const MAX_IMAGE_DIM = 1600;
-const JPEG_QUALITY = 0.82;
-const MAX_PDF_BYTES = 3.2 * 1024 * 1024;
-const MAX_RAW_INPUT_BYTES = 15 * 1024 * 1024;
+const MAX_ID_DIM = 2200;
+const MAX_SELFIE_DIM = 1400;
+const DEFAULT_MAX_ID_BYTES = 1.05 * 1024 * 1024;
+const DEFAULT_MAX_SELFIE_BYTES = 650 * 1024;
+const MAX_PDF_BYTES = 3.0 * 1024 * 1024;
+const MAX_RAW_INPUT_BYTES = 20 * 1024 * 1024;
 
 export const ALLOWED_ID_MIME_TYPES = new Set([
   'image/png',
@@ -11,13 +13,40 @@ export const ALLOWED_ID_MIME_TYPES = new Set([
   'application/pdf',
 ]);
 
+function inferMimeFromName(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.heic') || lower.endsWith('.heif')) return 'image/heic';
+  return '';
+}
+
+function estimateDataUrlBytes(dataUrl: string): number {
+  const comma = dataUrl.indexOf(',');
+  const b64Len = comma >= 0 ? dataUrl.length - comma - 1 : dataUrl.length;
+  return Math.floor((b64Len * 3) / 4);
+}
+
 /**
- * Reads an uploaded ID image or PDF into a compact data URL.
- * Large smartphone photos (PNG/JPG/WEBP) are resized client-side to max 1600px JPEG
- * so uploads stay fast on mobile data and well below Vercel's 4.5 MB request body limit.
+ * Reads an ID photo, selfie, or PDF into a data URL while preserving original
+ * camera EXIF/sharpness whenever the file is already within budget.
+ *
+ * Only oversized photos are resized via canvas (starting at 2200px / JPEG 0.92)
+ * so Moroccan CNIE Arabic/French micro-text, MRZ lines, and authenticity checks
+ * stay intact while keeping total front + back + selfie under Vercel's 4.5 MB limit.
  */
-export async function readAndOptimizeIdFile(file: File): Promise<string> {
-  const mime = file.type.toLowerCase();
+export async function readAndOptimizeIdFile(
+  file: File,
+  options?: { maxBytes?: number; isSelfie?: boolean }
+): Promise<string> {
+  const rawMime = (file.type || '').toLowerCase();
+  const mime = rawMime || inferMimeFromName(file.name);
+
+  if (mime === 'image/heic' || mime === 'image/heif') {
+    throw new Error('heic_unsupported');
+  }
   if (!ALLOWED_ID_MIME_TYPES.has(mime)) {
     throw new Error('unsupported_type');
   }
@@ -32,29 +61,90 @@ export async function readAndOptimizeIdFile(file: File): Promise<string> {
     return readAsDataUrl(file);
   }
 
+  const isSelfie = Boolean(options?.isSelfie);
+  const maxBytes = options?.maxBytes ?? (isSelfie ? DEFAULT_MAX_SELFIE_BYTES : DEFAULT_MAX_ID_BYTES);
+
+  // CRITICAL: Keep original camera bytes untouched when already within budget!
+  // Re-encoding through HTML canvas strips EXIF and degrades micro-text / authenticity checks.
   const rawDataUrl = await readAsDataUrl(file);
-  if (file.size <= 450 * 1024 && (mime === 'image/jpeg' || mime === 'image/jpg' || mime === 'image/webp')) {
+  if (file.size <= maxBytes && (mime === 'image/jpeg' || mime === 'image/jpg' || mime === 'image/webp' || mime === 'image/png')) {
     return rawDataUrl;
   }
 
+  const startMaxDim = isSelfie ? MAX_SELFIE_DIM : MAX_ID_DIM;
+  const attempts: Array<{ maxDim: number; quality: number }> = [
+    { maxDim: startMaxDim, quality: 0.92 },
+    { maxDim: Math.min(startMaxDim, 1900), quality: 0.88 },
+    { maxDim: Math.min(startMaxDim, 1600), quality: 0.84 },
+    { maxDim: Math.min(startMaxDim, 1400), quality: 0.78 },
+    { maxDim: Math.min(startMaxDim, 1200), quality: 0.72 },
+  ];
+
   try {
-    const img = await loadImage(rawDataUrl);
-    const largest = Math.max(img.width, img.height);
-    const scale = largest > MAX_IMAGE_DIM ? MAX_IMAGE_DIM / largest : 1;
-    const width = Math.max(1, Math.round(img.width * scale));
-    const height = Math.max(1, Math.round(img.height * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return rawDataUrl;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(img, 0, 0, width, height);
-    return canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+    const { draw, width: origW, height: origH, cleanup } = await decodeOrientedImage(file, rawDataUrl);
+    try {
+      const largest = Math.max(origW, origH);
+      let lastUrl = rawDataUrl;
+      for (const attempt of attempts) {
+        const scale = largest > attempt.maxDim ? attempt.maxDim / largest : 1;
+        const width = Math.max(1, Math.round(origW * scale));
+        const height = Math.max(1, Math.round(origH * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return rawDataUrl;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        draw(ctx, width, height);
+        const encoded = canvas.toDataURL('image/jpeg', attempt.quality);
+        lastUrl = encoded;
+        if (estimateDataUrlBytes(encoded) <= maxBytes) {
+          return encoded;
+        }
+      }
+      return lastUrl;
+    } finally {
+      cleanup();
+    }
   } catch {
     return rawDataUrl;
   }
+}
+
+async function decodeOrientedImage(
+  file: File,
+  rawDataUrl: string
+): Promise<{
+  width: number;
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+  cleanup: () => void;
+}> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      return {
+        width: bmp.width,
+        height: bmp.height,
+        draw: (ctx, w, h) => ctx.drawImage(bmp, 0, 0, w, h),
+        cleanup: () => bmp.close(),
+      };
+    } catch {
+      // Fallback to HTMLImageElement below
+    }
+  }
+  const img = await loadImage(rawDataUrl);
+  return {
+    width: img.naturalWidth || img.width,
+    height: img.naturalHeight || img.height,
+    draw: (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h),
+    cleanup: () => {
+      // nothing to release
+    },
+  };
 }
 
 function readAsDataUrl(file: File): Promise<string> {

@@ -454,80 +454,115 @@ export function buildPersonalizedKycIssues(params: {
   }
 
   // 4. Localize ID Analyzer warning[] strings into crystal-clear FR / EN guidance
-  for (const raw of params.warnings) {
-    const w = raw.toLowerCase();
-    if (/expir/.test(w)) {
-      pushIssue({
-        field: 'expiry',
-        messageFr: 'Cette pièce d’identité semble expirée.',
-        messageEn: 'This identity document appears to be expired.',
-        tipFr: 'Importez un Passeport ou une CNIE en cours de validité.',
-        tipEn: 'Please upload a valid, unexpired Passport or national ID.',
-      });
-    } else if (/back|reverse|both side|rear/.test(w)) {
-      pushIssue({
-        field: 'back',
-        messageFr: 'Le verso de votre pièce est requis pour confirmer la validité.',
-        messageEn: 'The back side of your ID is required to complete verification.',
-        tipFr: 'Ajoutez la photo du verso dans la case prévue puis relancez.',
-        tipEn: 'Attach the back side photo and re-submit.',
-      });
-    } else if (/blur|dark|glare|quality|resolution|focus|crop|corner|cut|unable to read|ocr|unreadable/.test(w)) {
-      pushIssue({
-        field: 'photo',
-        messageFr: 'La photo est floue, trop sombre, coupée ou présente un reflet.',
-        messageEn: 'The photo is blurry, dark, cropped, or has glare.',
-        tipFr: 'Posez la pièce à plat sur une table en pleine lumière, cadrez les 4 coins sans flash.',
-        tipEn: 'Lay the document flat in bright light with all 4 corners visible and no flash glare.',
-      });
-    } else if (/screen|recapture|photocopy|fake|tamper|edited|spoof|forg|manipulat|printout|black.?and.?white|grayscale/.test(w)) {
-      pushIssue({
-        field: 'document',
-        messageFr: 'Le document original n’a pas pu être authentifié (reflet d’écran, photocopie ou retouche détectée).',
-        messageEn: 'Original document could not be authenticated (screen glare, photocopy, or edits detected).',
-        tipFr: 'Photographiez directement votre carte physique originale en couleur.',
-        tipEn: 'Photograph the original physical document directly in full color.',
-      });
-    } else if (/face|selfie|identical|portrait|head/.test(w)) {
-      pushIssue({
-        field: 'face',
-        messageFr: 'Problème détecté lors de la comparaison avec votre selfie.',
-        messageEn: 'Issue detected while matching your selfie to the document photo.',
-        tipFr: 'Prenez un selfie centré face à la caméra, visage bien visible et sans contre-jour.',
-        tipEn: 'Take a centered selfie facing the camera in even lighting.',
-      });
-    } else if (/name/.test(w)) {
-      pushIssue({
-        field: 'name',
-        messageFr: 'Le nom figurant sur la pièce ne correspond pas au nom saisi.',
-        messageEn: 'The name on the ID does not match the name entered.',
-        tipFr: 'Vérifiez votre prénom et nom à l’étape précédente.',
-        tipEn: 'Double-check your first and last name in Step 2.',
-      });
-    } else if (/birth|dob|age|minor|underage/.test(w)) {
-      pushIssue({
-        field: 'dob',
-        messageFr: 'La date de naissance ou l’âge minimum pose problème.',
-        messageEn: 'Date of birth mismatch or minimum age check failed.',
-        tipFr: 'Vérifiez la date de naissance saisie par rapport à votre pièce.',
-        tipEn: 'Confirm your entered date of birth matches your ID.',
-      });
-    } else if (/unsupported|unrecognized|not recognized|invalid document|country|document type/.test(w)) {
-      pushIssue({
-        field: 'document',
-        messageFr: 'Type de document non reconnu.',
-        messageEn: 'Document type was not recognized.',
-        tipFr: 'Envoyez une photo nette de votre Passeport ou Carte Nationale (CNIE).',
-        tipEn: 'Please upload a clear Passport or national ID card.',
-      });
-    } else {
-      pushIssue({
-        field: 'document',
-        messageFr: `Contrôle requis : ${raw}`,
-        messageEn: `Check needed: ${raw}`,
-        tipFr: 'Essayez une photo plus nette et complète, ou passez par « Scan caméra ».',
-        tipEn: 'Try a clearer, full-frame photo, or switch to "Live camera".',
-      });
+  // Do NOT emit alarming warning cards when the overall status is already approved (only name/DOB mismatch downgrades approved -> review).
+  if (params.summary.status !== 'approved') {
+    for (const raw of params.warnings) {
+      const w = raw.toLowerCase();
+      if (/expir/.test(w)) {
+        pushIssue({
+          field: 'expiry',
+          messageFr: 'Cette pièce d’identité semble expirée.',
+          messageEn: 'This identity document appears to be expired.',
+          tipFr: 'Importez un Passeport ou une CNIE en cours de validité.',
+          tipEn: 'Please upload a valid, unexpired Passport or national ID.',
+        });
+      } else if (/back|reverse|both side|rear|mrz/.test(w)) {
+        pushIssue({
+          field: 'back',
+          messageFr: 'Le verso de votre pièce est requis ou illisible.',
+          messageEn: 'The back side of your ID is required or unreadable.',
+          tipFr: 'Pour une CNIE marocaine, ajoutez aussi une photo nette du verso (bande MRZ au dos).',
+          tipEn: 'For a Moroccan CNIE, attach a clear photo of the back side (MRZ zone).',
+        });
+      } else if (/blur|dark|glare|quality|resolution|focus|crop|corner|cut|unable to read|ocr|unreadable/.test(w)) {
+        pushIssue({
+          field: 'photo',
+          messageFr: 'La photo est floue, trop sombre, coupée ou présente un reflet.',
+          messageEn: 'The photo is blurry, dark, cropped, or has glare.',
+          tipFr: 'Posez la pièce à plat sur une table en pleine lumière, cadrez les 4 coins sans flash.',
+          tipEn: 'Lay the document flat in bright light with all 4 corners visible and no flash glare.',
+        });
+      } else if (/black.?and.?white|grayscale|monochrome/.test(w)) {
+        pushIssue({
+          field: 'photo',
+          messageFr: 'Photo en noir et blanc détectée.',
+          messageEn: 'Black and white photo detected.',
+          tipFr: 'Prenez une photo originale en couleur de votre carte physique.',
+          tipEn: 'Take an original full-color photo of your physical document.',
+        });
+      } else if (/screen|recapture|monitor|display|moir|lcd/.test(w)) {
+        pushIssue({
+          field: 'document',
+          messageFr: `Reflet d’écran détecté (${raw}).`,
+          messageEn: `Screen capture or monitor reflection detected (${raw}).`,
+          tipFr: 'Photographiez directement votre carte physique originale avec votre téléphone (pas une photo d’un autre écran).',
+          tipEn: 'Photograph your original physical card directly (do not photograph another screen).',
+        });
+      } else if (/photocopy|printout|xerox|printed/.test(w)) {
+        pushIssue({
+          field: 'document',
+          messageFr: `Photocopie ou impression détectée (${raw}).`,
+          messageEn: `Photocopy or printout detected (${raw}).`,
+          tipFr: 'Importez une photo couleur directe de votre CNIE ou Passeport original.',
+          tipEn: 'Upload a direct color photo of your original CNIE or Passport.',
+        });
+      } else if (/edited|tamper|manipulat|photoshop|synthetic|metadata|exif|digital/.test(w)) {
+        pushIssue({
+          field: 'document',
+          messageFr: `Image modifiée ou recompressée détectée (${raw}).`,
+          messageEn: `Edited or re-saved image detected (${raw}).`,
+          tipFr: 'Utilisez directement la photo prise avec l’appareil photo (évitez WhatsApp, filtres, captures d’écran ou recadrage dans une app).',
+          tipEn: 'Use the raw photo straight from your camera (avoid WhatsApp forwards, filters, screenshots, or editing apps).',
+        });
+      } else if (/fake|forg|spoof|specimen|sample|fraud|authenticity|original/.test(w)) {
+        pushIssue({
+          field: 'document',
+          messageFr: `Authenticité de la pièce à vérifier (${raw}).`,
+          messageEn: `Document authenticity check flagged (${raw}).`,
+          tipFr: 'Reprenez le recto ET le verso en pleine lumière sur un fond uni sombre sans reflet — ou essayez « Scan caméra ».',
+          tipEn: 'Retake front AND back in bright light on a dark flat surface with no glare — or try "Live camera".',
+        });
+      } else if (/face|selfie|identical|portrait|head/.test(w)) {
+        pushIssue({
+          field: 'face',
+          messageFr: 'Problème détecté lors de la comparaison avec votre selfie.',
+          messageEn: 'Issue detected while matching your selfie to the document photo.',
+          tipFr: 'Prenez un selfie centré face à la caméra, visage bien visible, sans lunettes de soleil ni contre-jour.',
+          tipEn: 'Take a centered selfie facing the camera in even lighting with no sunglasses.',
+        });
+      } else if (/name/.test(w)) {
+        pushIssue({
+          field: 'name',
+          messageFr: 'Le nom figurant sur la pièce ne correspond pas au nom saisi.',
+          messageEn: 'The name on the ID does not match the name entered.',
+          tipFr: 'Vérifiez votre prénom et nom à l’étape précédente.',
+          tipEn: 'Double-check your first and last name in Step 2.',
+        });
+      } else if (/birth|dob|age|minor|underage/.test(w)) {
+        pushIssue({
+          field: 'dob',
+          messageFr: 'La date de naissance ou l’âge minimum pose problème.',
+          messageEn: 'Date of birth mismatch or minimum age check failed.',
+          tipFr: 'Vérifiez la date de naissance saisie par rapport à votre pièce.',
+          tipEn: 'Confirm your entered date of birth matches your ID.',
+        });
+      } else if (/unsupported|unrecognized|not recognized|invalid document|country|document type/.test(w)) {
+        pushIssue({
+          field: 'document',
+          messageFr: 'Type de document non reconnu.',
+          messageEn: 'Document type was not recognized.',
+          tipFr: 'Pour une CNIE marocaine, ajoutez bien le recto ET le verso bien droits et lisibles, ou utilisez votre Passeport.',
+          tipEn: 'For a Moroccan CNIE, attach both front AND back clearly aligned, or use your Passport.',
+        });
+      } else {
+        pushIssue({
+          field: 'document',
+          messageFr: `Contrôle requis : ${raw}`,
+          messageEn: `Check needed: ${raw}`,
+          tipFr: 'Essayez une photo plus nette (recto + verso pour CNIE) ou passez par « Scan caméra ».',
+          tipEn: 'Try a clearer full-frame photo (front + back for CNIE), or switch to "Live camera".',
+        });
+      }
     }
   }
 
@@ -537,12 +572,58 @@ export function buildPersonalizedKycIssues(params: {
       field: 'document',
       messageFr: 'La vérification n’a pas pu valider ce document.',
       messageEn: 'We could not validate this document automatically.',
-      tipFr: 'Vérifiez que la pièce est valide, non expirée, lisible sur les 4 coins et bien éclairée.',
-      tipEn: 'Make sure the ID is valid, unexpired, evenly lit, and all 4 corners are visible.',
+      tipFr: 'Vérifiez que la pièce est valide, non expirée, nette sur les 4 coins (recto + verso pour CNIE) et bien éclairée.',
+      tipEn: 'Make sure the ID is valid, unexpired, evenly lit, and all 4 corners are visible (front + back for CNIE).',
     });
   }
 
-  return issues.slice(0, 4);
+  return issues.slice(0, 5);
+}
+
+const VALID_ISSUE_FIELDS = new Set<KycIssue['field']>([
+  'name',
+  'dob',
+  'document',
+  'photo',
+  'expiry',
+  'face',
+  'back',
+  'system',
+]);
+
+export function parseKycIssuesJson(raw: unknown): KycIssue[] {
+  if (!Array.isArray(raw)) return [];
+  const out: KycIssue[] = [];
+  for (const item of raw) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    const field = String(rec.field || 'document') as KycIssue['field'];
+    const messageFr = sanitizeText(rec.messageFr, 260);
+    const messageEn = sanitizeText(rec.messageEn, 260);
+    const tipFr = sanitizeText(rec.tipFr, 260);
+    const tipEn = sanitizeText(rec.tipEn, 260);
+    if (!messageFr && !messageEn) continue;
+    out.push({
+      field: VALID_ISSUE_FIELDS.has(field) ? field : 'document',
+      messageFr: messageFr || messageEn,
+      messageEn: messageEn || messageFr,
+      tipFr: tipFr || tipEn,
+      tipEn: tipEn || tipFr,
+    });
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+export function parseKycWarningsJson(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    const s = sanitizeText(item, 180);
+    if (s) out.push(s);
+    if (out.length >= 8) break;
+  }
+  return out;
 }
 
 export function localizeIdAnalyzerApiError(code: string, httpStatus: number): string {
@@ -726,9 +807,14 @@ function extractScanWarnings(json: Record<string, unknown>): string[] {
   const out: string[] = [];
   for (const item of raw) {
     const rec = asRecord(item);
-    const desc = sanitizeText(rec?.description || rec?.message || (typeof item === 'string' ? item : ''), 140);
+    const dec = rec ? String(rec.decision || rec.severity || '').trim().toLowerCase() : '';
+    if (dec === 'accept' || dec === 'info' || dec === 'ignore' || dec === 'pass') continue;
+    const desc = sanitizeText(
+      rec?.description || rec?.message || rec?.code || (typeof item === 'string' ? item : ''),
+      140
+    );
     if (desc && !out.includes(desc)) out.push(desc);
-    if (out.length >= 4) break;
+    if (out.length >= 6) break;
   }
   return out;
 }

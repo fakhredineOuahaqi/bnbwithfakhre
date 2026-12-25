@@ -29,6 +29,9 @@ import {
   createDocupassSession,
   fetchDocupassSummary,
   isIdAnalyzerConfigured,
+  localizeIdAnalyzerApiError,
+  parseKycIssuesJson,
+  parseKycWarningsJson,
   scanDocumentWithIdAnalyzer,
 } from '../_idAnalyzer.js';
 
@@ -196,6 +199,10 @@ function mapClientContract(c: Record<string, unknown>) {
     guestFirstName: c.guest_first_name ? String(c.guest_first_name) : '',
     guestLastName: c.guest_last_name ? String(c.guest_last_name) : '',
     guestDob: c.guest_dob ? String(c.guest_dob) : '',
+    currentStep: Number(c.current_step ?? 1) || 1,
+    kycMode: c.kyc_mode === 'camera' ? 'camera' : 'upload',
+    kycIssues: parseKycIssuesJson(c.kyc_issues_json),
+    kycWarnings: parseKycWarningsJson(c.kyc_warnings_json),
     kycProvider: c.kyc_provider ? String(c.kyc_provider) : '',
     kycReference: c.kyc_reference ? String(c.kyc_reference) : null,
     kycUrl: c.kyc_url ? String(c.kyc_url) : '',
@@ -645,10 +652,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: 'Back side must be PNG, JPG, WEBP, or PDF up to 4 MB.',
           });
         }
-        if (facePhoto && !isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
+        if (!facePhoto) {
+          return sendJson(res, 400, {
+            error: 'missing_face_photo',
+            message: 'Le selfie est obligatoire pour vérifier votre identité.',
+          });
+        }
+        if (!isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
           return sendJson(res, 400, {
             error: 'invalid_face_photo',
-            message: 'Selfie must be a PNG, JPG, or WEBP image up to 4 MB.',
+            message: 'Le selfie doit être une image JPG, PNG ou WEBP valide (max 4 Mo).',
           });
         }
 
@@ -656,12 +669,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           contractId,
           documentFront,
           documentBack: documentBack || undefined,
-          facePhoto: facePhoto || undefined,
+          facePhoto,
+          expectedFirstName: sanitizeText(cur.guest_first_name, 80) || undefined,
+          expectedLastName: sanitizeText(cur.guest_last_name, 80) || undefined,
+          expectedDob: sanitizeText(cur.guest_dob, 16) || undefined,
         });
         if (!scanRes.ok) {
           return sendJson(res, scanRes.httpStatus === 503 ? 503 : 502, {
             error: scanRes.code,
-            message: scanRes.message,
+            message: localizeIdAnalyzerApiError(scanRes.code, scanRes.httpStatus),
           });
         }
 
@@ -670,6 +686,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           UPDATE client_contracts
           SET kyc_provider = 'idanalyzer',
               kyc_status = ${s.status || 'review'},
+              kyc_mode = 'upload',
               kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
               kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
               kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
@@ -680,6 +697,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
               kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
               kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, NOW()),
+              kyc_issues_json = ${JSON.stringify(scanRes.issues)}::jsonb,
+              kyc_warnings_json = ${JSON.stringify(scanRes.warnings)}::jsonb,
+              current_step = GREATEST(current_step, 3),
               guest_id_type = COALESCE(NULLIF(${s.docType}, ''), guest_id_type),
               guest_id_number = COALESCE(NULLIF(${s.docNumberMasked}, ''), guest_id_number),
               updated_at = NOW()
@@ -690,6 +710,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           ok: true,
           status: s.status,
           warnings: scanRes.warnings,
+          issues: scanRes.issues,
           contract: mapClientContract(updated[0]),
         });
       }

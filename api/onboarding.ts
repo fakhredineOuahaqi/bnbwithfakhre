@@ -34,6 +34,8 @@ import {
   isIdAnalyzerConfigured,
   isIdAnalyzerWebhookConfigured,
   localizeIdAnalyzerApiError,
+  parseKycIssuesJson,
+  parseKycWarningsJson,
   scanDocumentWithIdAnalyzer,
   verifyIdAnalyzerWebhookSignature,
 } from './_idAnalyzer.js';
@@ -66,6 +68,9 @@ function addMonthsToDate(dateStr: string, months: number): string {
 
 function mapPublicContract(c: Record<string, unknown>) {
   // Privacy guard: NEVER expose raw CIN/Passport document scan or unmasked ID number via share link!
+  const rawStep = Number(c.current_step ?? 1);
+  const currentStep = Number.isFinite(rawStep) && rawStep >= 1 && rawStep <= 5 ? Math.floor(rawStep) : 1;
+  const kycMode = c.kyc_mode === 'camera' ? 'camera' : 'upload';
   return {
     id: String(c.id),
     userName: String(c.user_name ?? ''),
@@ -74,6 +79,10 @@ function mapPublicContract(c: Record<string, unknown>) {
     guestFirstName: c.guest_first_name ? String(c.guest_first_name) : '',
     guestLastName: c.guest_last_name ? String(c.guest_last_name) : '',
     guestDob: c.guest_dob ? String(c.guest_dob) : '',
+    currentStep,
+    kycMode,
+    kycIssues: parseKycIssuesJson(c.kyc_issues_json),
+    kycWarnings: parseKycWarningsJson(c.kyc_warnings_json),
     propertyId: String(c.property_id ?? ''),
     propertyName: String(c.property_name ?? ''),
     contractType: String(c.contract_type ?? 'villa_rental'),
@@ -394,10 +403,68 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       if (!enforceCsrf(req, res)) return;
-      if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 25, 900))) return;
+      if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 45, 900))) return;
 
       const body = await readJsonBody<Record<string, unknown>>(req, 7 * 1024 * 1024);
       const kind = String(body.kind ?? '');
+
+      // ---- Branch A0-progress: Persist step progression, house rule acceptance & KYC mode ----
+      if (kind === 'contract.progress') {
+        const shareToken = sanitizeText(body.token, 120);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+        const rows = await sql`SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1`;
+        const cur = rows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (cur.status !== 'sent' && cur.status !== 'viewed') {
+          return sendJson(res, 409, { error: 'contract_closed', message: 'Ce contrat est déjà clôturé.' });
+        }
+        if (cur.token_expires_at && new Date(String(cur.token_expires_at)).getTime() <= Date.now()) {
+          return sendJson(res, 410, { error: 'expired', message: 'Ce lien de contrat a expiré.' });
+        }
+
+        const rawTarget = Number(body.step);
+        const requestedStep =
+          Number.isFinite(rawTarget) && rawTarget >= 1 && rawTarget <= 4 ? Math.floor(rawTarget) : Number(cur.current_step ?? 1);
+        const rules = normalizeStoredHouseRules(cur.house_rules);
+        const hasRules = rules.length > 0 || Boolean(String(cur.custom_house_rules ?? '').trim());
+        const rulesAcceptedNow = body.houseRulesAccepted === true || Boolean(cur.house_rules_accepted);
+        const kycMode =
+          body.kycMode === 'camera' || body.kycMode === 'upload'
+            ? body.kycMode
+            : cur.kyc_mode === 'camera'
+              ? 'camera'
+              : 'upload';
+
+        let safeStep = requestedStep;
+        if (safeStep >= 2 && hasRules && !rulesAcceptedNow) {
+          safeStep = 1;
+        }
+        if (safeStep >= 3 && (!String(cur.guest_first_name || '').trim() || !String(cur.guest_last_name || '').trim() || !String(cur.guest_dob || '').trim())) {
+          safeStep = Math.min(safeStep, 2);
+        }
+        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
+        if (safeStep >= 4 && isIdAnalyzerConfigured() && !kycCleared) {
+          safeStep = 3;
+        }
+
+        const acceptRulesFlag = body.houseRulesAccepted === true;
+        const acceptPrivacyFlag = body.privacyConsentAccepted === true;
+        const updated = await sql`
+          UPDATE client_contracts
+          SET current_step = ${safeStep},
+              house_rules_accepted = CASE WHEN ${acceptRulesFlag} THEN TRUE ELSE house_rules_accepted END,
+              house_rules_accepted_at = CASE WHEN ${acceptRulesFlag} THEN COALESCE(house_rules_accepted_at, NOW()) ELSE house_rules_accepted_at END,
+              privacy_consent_accepted = CASE WHEN ${acceptPrivacyFlag} THEN TRUE ELSE privacy_consent_accepted END,
+              privacy_consent_at = CASE WHEN ${acceptPrivacyFlag} THEN COALESCE(privacy_consent_at, NOW()) ELSE privacy_consent_at END,
+              kyc_mode = ${kycMode},
+              updated_at = NOW()
+          WHERE id = ${String(cur.id)}
+          RETURNING *
+        `;
+        return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
+      }
 
       // ---- Branch A0-identity: Save verified guest first name, last name & DOB before KYC ----
       if (kind === 'contract.identity') {
@@ -411,7 +478,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (cur.status !== 'sent' && cur.status !== 'viewed') {
           return sendJson(res, 409, { error: 'contract_closed', message: 'This contract can no longer be edited.' });
         }
-        if (cur.expires_at && new Date(String(cur.expires_at)).getTime() < Date.now()) {
+        if (cur.token_expires_at && new Date(String(cur.token_expires_at)).getTime() <= Date.now()) {
           return sendJson(res, 410, { error: 'expired', message: 'Ce lien de contrat a expiré.' });
         }
 
@@ -444,6 +511,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
         const fullName = `${firstName} ${lastName}`.trim();
         const acceptedRulesNow = body.houseRulesAccepted === true;
+        const acceptedPrivacyNow = body.privacyConsentAccepted === true;
         const updated = await sql`
           UPDATE client_contracts
           SET guest_first_name = ${firstName},
@@ -452,8 +520,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               user_name = ${fullName},
               user_phone = ${phone},
               user_email = ${email},
+              current_step = 3,
               house_rules_accepted = CASE WHEN ${acceptedRulesNow} THEN TRUE ELSE house_rules_accepted END,
               house_rules_accepted_at = CASE WHEN ${acceptedRulesNow} THEN COALESCE(house_rules_accepted_at, NOW()) ELSE house_rules_accepted_at END,
+              privacy_consent_accepted = CASE WHEN ${acceptedPrivacyNow} THEN TRUE ELSE privacy_consent_accepted END,
+              privacy_consent_at = CASE WHEN ${acceptedPrivacyNow} THEN COALESCE(privacy_consent_at, NOW()) ELSE privacy_consent_at END,
               updated_at = NOW()
           WHERE id = ${String(cur.id)}
           RETURNING *
@@ -519,6 +590,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_reference = ${session.reference},
               kyc_url = ${session.url},
               kyc_status = 'pending',
+              kyc_mode = 'camera',
+              kyc_issues_json = '[]'::jsonb,
+              current_step = GREATEST(current_step, 3),
               updated_at = NOW()
           WHERE id = ${String(cur.id)}
           RETURNING *
@@ -550,7 +624,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const cur = rows[0];
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
         if (!cur.kyc_reference) {
-          return sendJson(res, 200, { ok: true, issues: [], contract: mapPublicContract(cur) });
+          return sendJson(res, 200, { ok: true, issues: parseKycIssuesJson(cur.kyc_issues_json), contract: mapPublicContract(cur) });
         }
         const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
         if (!resSummary.ok) {
@@ -560,16 +634,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
         const s = resSummary.summary;
-        const issues =
-          s.status === 'approved' || s.status === 'review' || s.status === 'declined'
-            ? buildPersonalizedKycIssues({
-                warnings: [],
-                summary: s,
-                expectedFirstName: String(cur.guest_first_name || ''),
-                expectedLastName: String(cur.guest_last_name || ''),
-                expectedDob: String(cur.guest_dob || ''),
-              })
-            : [];
+        const hasTerminal = s.status === 'approved' || s.status === 'review' || s.status === 'declined';
+        const issues = hasTerminal
+          ? buildPersonalizedKycIssues({
+              warnings: [],
+              summary: s,
+              expectedFirstName: String(cur.guest_first_name || ''),
+              expectedLastName: String(cur.guest_last_name || ''),
+              expectedDob: String(cur.guest_dob || ''),
+            })
+          : parseKycIssuesJson(cur.kyc_issues_json);
         const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
         const nextStatus = hasIdentityMismatch && s.status === 'approved' ? 'review' : s.status;
         const updated = await sql`
@@ -585,6 +659,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
               kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
               kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
+              kyc_issues_json = ${JSON.stringify(issues)}::jsonb,
               guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
               guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
               updated_at = NOW()
@@ -594,7 +669,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, issues, contract: mapPublicContract(updated[0]) });
       }
 
-      // ---- Branch A0-scan: Verify attached Passport/CNIE (+ optional back/selfie) directly via ID Analyzer POST /scan (zero raw images stored in Menzil DB!) ----
+      // ---- Branch A0-scan: Verify attached Passport/CNIE (+ optional back + MANDATORY selfie) directly via ID Analyzer POST /scan (zero raw images stored in Menzil DB!) ----
       if (kind === 'kyc.scan') {
         const shareToken = sanitizeText(body.token, 120);
         if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
@@ -627,10 +702,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: 'Le verso doit être au format JPG, PNG, WEBP ou PDF (max 4 Mo).',
           });
         }
-        if (facePhoto && !isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
+        if (!facePhoto) {
+          return sendJson(res, 400, {
+            error: 'missing_face_photo',
+            message: 'Le selfie est obligatoire pour vérifier votre identité.',
+          });
+        }
+        if (!isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
           return sendJson(res, 400, {
             error: 'invalid_face_photo',
-            message: 'Le selfie doit être une image JPG, PNG ou WEBP (max 4 Mo).',
+            message: 'Le selfie doit être une image JPG, PNG ou WEBP valide (max 4 Mo).',
           });
         }
 
@@ -642,7 +723,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           contractId: String(cur.id),
           documentFront,
           documentBack: documentBack || undefined,
-          facePhoto: facePhoto || undefined,
+          facePhoto,
           expectedFirstName: expectedFirstName || undefined,
           expectedLastName: expectedLastName || undefined,
           expectedDob: expectedDob || undefined,
@@ -659,6 +740,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           UPDATE client_contracts
           SET kyc_provider = 'idanalyzer',
               kyc_status = ${s.status || 'review'},
+              kyc_mode = 'upload',
               kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
               kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
               kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
@@ -669,6 +751,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
               kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
               kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, NOW()),
+              kyc_issues_json = ${JSON.stringify(scanRes.issues)}::jsonb,
+              kyc_warnings_json = ${JSON.stringify(scanRes.warnings)}::jsonb,
+              current_step = GREATEST(current_step, 3),
               guest_id_type = COALESCE(NULLIF(${s.docType}, ''), guest_id_type),
               guest_id_number = COALESCE(NULLIF(${s.docNumberMasked}, ''), guest_id_number),
               updated_at = NOW()
@@ -681,7 +766,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'kyc.document_scanned',
           'client_contract',
           String(cur.id),
-          `Scanned attached ID via ID Analyzer status=${s.status} issues=${scanRes.issues.length} tx=${s.transactionId || '—'} (no raw ID image stored)`
+          `Scanned attached ID via ID Analyzer status=${s.status} issues=${scanRes.issues.length} warnings=${scanRes.warnings.join('|') || 'none'} tx=${s.transactionId || '—'} (no raw ID image stored)`
         );
 
         return sendJson(res, 200, {
@@ -842,6 +927,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               guest_id_doc_data_url = COALESCE(NULLIF(${guestIdDocDataUrl}, ''), guest_id_doc_data_url),
               guest_id_doc_name = COALESCE(${guestIdDocName}, guest_id_doc_name),
               signature_data_url = ${signatureDataUrl},
+              current_step = 5,
               signed_at = NOW(),
               updated_at = NOW()
           WHERE id = ${String(cur.id)}

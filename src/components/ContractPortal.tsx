@@ -160,6 +160,24 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   };
 
+  const draftKey = `menzil_contract_draft_${token}`;
+
+  const readDraft = () => {
+    try {
+      const raw = window.sessionStorage.getItem(draftKey);
+      if (!raw) return null;
+      return JSON.parse(raw) as {
+        firstName?: string;
+        lastName?: string;
+        dob?: string;
+        phone?: string;
+        email?: string;
+      };
+    } catch {
+      return null;
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -185,6 +203,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       .then((data) => {
         if (cancelled) return;
         const c = data.contract as ClientContract;
+        const draft = readDraft();
         setContract(c);
         setProperty(
           data.property
@@ -196,24 +215,43 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         );
         setPlatform((data.platform as PublicPlatform) || null);
         if (c.guestFirstName || c.guestLastName) {
-          setFirstName(c.guestFirstName || '');
-          setLastName(c.guestLastName || '');
+          setFirstName(draft?.firstName || c.guestFirstName || '');
+          setLastName(draft?.lastName || c.guestLastName || '');
         } else {
           const split = splitInitialName(c.kycVerifiedName || c.userName || '');
-          setFirstName(split.first);
-          setLastName(split.last);
+          setFirstName(draft?.firstName || split.first);
+          setLastName(draft?.lastName || split.last);
         }
-        setDob(c.guestDob || '');
-        setPhone(c.userPhone || '');
-        setEmail(c.userEmail || '');
+        setDob(draft?.dob || c.guestDob || '');
+        setPhone(draft?.phone || c.userPhone || '');
+        setEmail(draft?.email || c.userEmail || '');
         setRulesAccepted(Boolean(c.houseRulesAccepted));
         setPrivacyConsent(Boolean(c.privacyConsentAccepted));
+        if (c.kycMode === 'camera' || c.kycMode === 'upload') {
+          setKycMode(c.kycMode);
+        }
+        if (Array.isArray(c.kycIssues) && c.kycIssues.length > 0) {
+          setKycIssues(c.kycIssues);
+        }
         if (c.kycDocType === 'passport' || c.kycDocType === 'cin' || c.kycDocType === 'rc') {
           setIdType(c.kycDocType);
         }
         if (c.kycDocNumberMasked) setIdNumber(c.kycDocNumberMasked);
         if (c.status === 'signed' || c.status === 'declined' || c.status === 'cancelled') {
           setStep(5);
+        } else {
+          const hasContractRules =
+            (c.houseRules && c.houseRules.length > 0) || Boolean(c.customHouseRules?.trim());
+          const hasSavedIdentity = Boolean(
+            (c.guestFirstName || '').trim() && (c.guestLastName || '').trim() && (c.guestDob || '').trim()
+          );
+          const kycOk = c.kycStatus === 'approved' || c.kycStatus === 'review';
+          let resumeStep: 1 | 2 | 3 | 4 =
+            c.currentStep === 2 || c.currentStep === 3 || c.currentStep === 4 ? c.currentStep : 1;
+          if (resumeStep >= 2 && hasContractRules && !c.houseRulesAccepted) resumeStep = 1;
+          if (resumeStep >= 3 && !hasSavedIdentity) resumeStep = 2;
+          if (resumeStep >= 4 && c.kycConfigured && !kycOk) resumeStep = 3;
+          setStep(resumeStep);
         }
       })
       .catch((err) => {
@@ -227,7 +265,21 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, initialLanguage]);
+
+  // Persist unsaved form drafts locally so switching to the phone camera app never wipes inputs
+  useEffect(() => {
+    if (loading || !contract || step === 5) return;
+    try {
+      window.sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({ firstName, lastName, dob, phone, email })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [loading, contract, step, draftKey, firstName, lastName, dob, phone, email]);
 
   // Auto-poll ID Analyzer status while guest is completing DocuPass in Step 3
   useEffect(() => {
@@ -353,8 +405,53 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   };
 
+  const persistProgress = async (
+    targetStep: 1 | 2 | 3 | 4,
+    extra?: { houseRulesAccepted?: boolean; privacyConsentAccepted?: boolean; kycMode?: 'upload' | 'camera' }
+  ) => {
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'contract.progress',
+          token,
+          step: targetStep,
+          houseRulesAccepted: extra?.houseRulesAccepted,
+          privacyConsentAccepted: extra?.privacyConsentAccepted,
+          kycMode: extra?.kycMode,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (data.contract) {
+          applyKycContractUpdate(data.contract as ClientContract);
+        }
+      }
+    } catch {
+      // Non-blocking save; user can still progress and next submission persists again
+    }
+  };
+
   const scanDocuments = async () => {
-    if (!contract || !idDocDataUrl || kycScanning) return;
+    if (!contract || kycScanning) return;
+    if (!idDocDataUrl) {
+      setKycError(
+        fr
+          ? 'Veuillez d’abord ajouter la photo recto de votre CNIE ou Passeport.'
+          : 'Please attach the front photo of your ID or Passport first.'
+      );
+      return;
+    }
+    if (!faceDataUrl) {
+      setKycError(
+        fr
+          ? 'Le selfie est obligatoire. Prenez un selfie ou importez une photo de votre visage.'
+          : 'A selfie is required. Take or attach a clear photo of your face.'
+      );
+      return;
+    }
     setKycScanning(true);
     setKycError(null);
     setKycIssues([]);
@@ -368,7 +465,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           token,
           documentFront: idDocDataUrl,
           documentBack: idBackDataUrl || undefined,
-          facePhoto: faceDataUrl || undefined,
+          facePhoto: faceDataUrl,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           dob: dob.trim(),
@@ -447,6 +544,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           phone: phone.trim(),
           email: email.trim(),
           houseRulesAccepted: rulesAccepted,
+          privacyConsentAccepted: privacyConsent,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -484,7 +582,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     setKycIssues([]);
     const file = e.target.files?.[0];
     if (!file) return;
-    if (slot === 'face' && file.type.toLowerCase() === 'application/pdf') {
+    if (slot === 'face' && (file.type || '').toLowerCase() === 'application/pdf') {
       setUploadError(
         fr ? 'Le selfie doit être une image (JPG, PNG ou WEBP).' : 'Selfie must be an image (JPG, PNG, or WEBP).'
       );
@@ -492,7 +590,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       return;
     }
     try {
-      const optimized = await readAndOptimizeIdFile(file);
+      const optimized = await readAndOptimizeIdFile(file, {
+        isSelfie: slot === 'face',
+      });
       if (slot === 'front') {
         setIdDocName(file.name);
         setIdDocDataUrl(optimized);
@@ -506,17 +606,21 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       setUploadError(
-        code === 'unsupported_type'
+        code === 'heic_unsupported'
           ? fr
-            ? 'Format non accepté. Choisissez une photo JPG, PNG, WEBP ou un PDF.'
-            : 'Unsupported format. Please select JPG, PNG, WEBP, or PDF.'
-          : code === 'pdf_too_large'
+            ? 'Format iPhone HEIC non pris en charge. Utilisez le bouton « Photo » / « Selfie » ou enregistrez en JPG.'
+            : 'iPhone HEIC format is not supported. Use the Camera button or convert to JPG.'
+          : code === 'unsupported_type'
             ? fr
-              ? 'Ce PDF dépasse 3,2 Mo. Essayez une photo ou un PDF plus léger.'
-              : 'PDF exceeds 3.2 MB. Try a photo or smaller PDF.'
-            : fr
-              ? 'Impossible de lire ce fichier (max 15 Mo).'
-              : 'Could not read this file (max 15 MB).'
+              ? 'Format non accepté. Choisissez une photo JPG, PNG, WEBP ou un PDF.'
+              : 'Unsupported format. Please select JPG, PNG, WEBP, or PDF.'
+            : code === 'pdf_too_large'
+              ? fr
+                ? 'Ce PDF dépasse 3 Mo. Essayez une photo directe ou un PDF plus léger.'
+                : 'PDF exceeds 3 MB. Try a direct photo or smaller PDF.'
+              : fr
+                ? 'Impossible de lire ce fichier (max 20 Mo).'
+                : 'Could not read this file (max 20 MB).'
       );
       e.target.value = '';
     }
@@ -638,6 +742,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             : prev
         );
       }
+      try {
+        window.sessionStorage.removeItem(draftKey);
+      } catch {
+        // ignore
+      }
       setStep(5);
     } catch {
       setSubmitError(fr ? 'Erreur réseau. Veuillez réessayer.' : 'Network error. Please retry.');
@@ -650,6 +759,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     setKycMode('camera');
     setKycError(null);
     setKycIssues([]);
+    void persistProgress(3, { kycMode: 'camera' });
     if (contract && contract.kycConfigured && !contract.kycUrl && contract.kycStatus !== 'approved') {
       void startKycSession(false);
     }
@@ -901,15 +1011,31 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             </div>
 
             <nav className="contract-v-stepper" aria-label="Contract steps">
-              {stepsMeta.map((s) => (
-                <div
-                  key={s.num}
-                  className={`contract-v-step ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
-                >
-                  <span className="contract-v-step-num">{step > s.num ? '✓' : s.num}</span>
-                  <span>{s.label}</span>
-                </div>
-              ))}
+              {stepsMeta.map((s) => {
+                const target = s.num as 1 | 2 | 3 | 4;
+                const unlocked =
+                  target === 1 ||
+                  (target === 2 && (!hasRules || rulesAccepted)) ||
+                  (target === 3 && (!hasRules || rulesAccepted) && firstName.trim().length >= 2 && lastName.trim().length >= 2 && /^\d{4}-\d{2}-\d{2}$/.test(dob)) ||
+                  (target === 4 && canProceedFromKyc);
+                return (
+                  <button
+                    key={s.num}
+                    type="button"
+                    className={`contract-v-step ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
+                    style={{ background: 'none', border: 'none', padding: '2px 0', cursor: unlocked ? 'pointer' : 'default', textAlign: 'left' }}
+                    disabled={!unlocked}
+                    onClick={() => {
+                      if (!unlocked) return;
+                      void persistProgress(target);
+                      setStep(target);
+                    }}
+                  >
+                    <span className="contract-v-step-num">{step > s.num ? '✓' : s.num}</span>
+                    <span>{s.label}</span>
+                  </button>
+                );
+              })}
             </nav>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, color: 'rgba(255,255,255,0.78)' }}>
@@ -954,15 +1080,31 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         <div className="contract-page-body">
           {/* Compact Mobile Stepper */}
           <div className="contract-mobile-stepper no-print" role="navigation" aria-label={fr ? 'Étapes du contrat' : 'Contract steps'}>
-            {stepsMeta.map((s) => (
-              <div
-                key={s.num}
-                className={`step-pill ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
-              >
-                <span className="step-pill-num">{step > s.num ? '✓' : s.num}</span>
-                <span>{s.shortLabel}</span>
-              </div>
-            ))}
+            {stepsMeta.map((s) => {
+              const target = s.num as 1 | 2 | 3 | 4;
+              const unlocked =
+                target === 1 ||
+                (target === 2 && (!hasRules || rulesAccepted)) ||
+                (target === 3 && (!hasRules || rulesAccepted) && firstName.trim().length >= 2 && lastName.trim().length >= 2 && /^\d{4}-\d{2}-\d{2}$/.test(dob)) ||
+                (target === 4 && canProceedFromKyc);
+              return (
+                <button
+                  key={s.num}
+                  type="button"
+                  disabled={!unlocked}
+                  className={`step-pill ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
+                  style={{ border: 'none', cursor: unlocked ? 'pointer' : 'default' }}
+                  onClick={() => {
+                    if (!unlocked) return;
+                    void persistProgress(target);
+                    setStep(target);
+                  }}
+                >
+                  <span className="step-pill-num">{step > s.num ? '✓' : s.num}</span>
+                  <span>{s.shortLabel}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* STEP 1 — READ CONTRACT & ACCEPT HOUSE RULES */}
@@ -1142,7 +1284,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 type="button"
                 className="btn btn-primary btn-lg"
                 disabled={!canProceedStep1}
-                onClick={() => setStep(2)}
+                onClick={() => {
+                  void persistProgress(2, { houseRulesAccepted: rulesAccepted || !hasRules });
+                  setStep(2);
+                }}
               >
                 {fr ? 'J’accepte — Continuer →' : 'I Accept — Continue →'}
               </button>
@@ -1433,6 +1578,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       onClick={() => {
                         setKycMode('upload');
                         setKycError(null);
+                        void persistProgress(3, { kycMode: 'upload' });
                       }}
                     >
                       <UploadCloud size={15} />
@@ -1452,32 +1598,72 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
                   {kycMode === 'upload' ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          background: 'rgba(15, 23, 42, 0.04)',
+                          border: '1px solid var(--border-subtle)',
+                          fontSize: 12,
+                          lineHeight: 1.45,
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        <strong style={{ color: 'var(--text-primary)' }}>
+                          {fr ? 'Conseils CNIE / Passeport :' : 'CNIE / Passport tips:'}
+                        </strong>{' '}
+                        {fr
+                          ? 'Photo originale en couleur, 4 coins visibles, sans flash ni reflet. Évitez les captures d’écran ou photos transférées par WhatsApp. Pour une CNIE marocaine, ajoutez aussi le verso.'
+                          : 'Original color photo, all 4 corners visible, no flash glare. Avoid screenshots or WhatsApp-forwarded images. For Moroccan CNIE, attach the back side too.'}
+                      </div>
+
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <label
+                        {/* FRONT ID */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div
                             className="upload-dropzone"
                             style={{
-                              padding: '18px 12px',
+                              padding: '14px 12px',
                               borderColor: idDocDataUrl ? '#16a34a' : undefined,
                               background: idDocDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-subtle)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 8,
                             }}
                           >
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp,application/pdf"
-                              style={{ display: 'none' }}
-                              onChange={(e) => void handleFileUpload('front', e)}
-                            />
                             {idDocDataUrl && idDocDataUrl.startsWith('data:image/') ? (
-                              <img src={idDocDataUrl} alt="Front ID" style={{ width: '100%', height: 96, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }} />
+                              <img src={idDocDataUrl} alt="Front ID" style={{ width: '100%', height: 96, objectFit: 'cover', borderRadius: 8 }} />
                             ) : (
-                              <UploadCloud size={23} color={idDocDataUrl ? '#16a34a' : 'var(--accent)'} />
+                              <UploadCloud size={22} color={idDocDataUrl ? '#16a34a' : 'var(--accent)'} />
                             )}
-                            <div style={{ fontWeight: 700, fontSize: 12.6, marginTop: 4 }}>
-                              {idDocName || (fr ? 'Recto · Passeport / CNIE *' : 'Front · Passport / ID *')}
+                            <div style={{ fontWeight: 700, fontSize: 12.6, textAlign: 'center' }}>
+                              {idDocName || (fr ? 'Recto · CNIE / Passeport *' : 'Front · ID / Passport *')}
                             </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>JPG, PNG, WEBP, PDF</div>
-                          </label>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
+                                <Camera size={12} />
+                                <span>{fr ? 'Photo' : 'Camera'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  capture="environment"
+                                  style={{ display: 'none' }}
+                                  onChange={(e) => void handleFileUpload('front', e)}
+                                />
+                              </label>
+                              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
+                                <UploadCloud size={12} />
+                                <span>{fr ? 'Fichier' : 'File'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                                  style={{ display: 'none' }}
+                                  onChange={(e) => void handleFileUpload('front', e)}
+                                />
+                              </label>
+                            </div>
+                          </div>
                           {idDocDataUrl && (
                             <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-end', fontSize: 11.5 }} onClick={() => { setIdDocDataUrl(''); setIdDocName(''); }}>
                               <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
@@ -1485,33 +1671,52 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           )}
                         </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                          <label
+                        {/* BACK ID */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div
                             className="upload-dropzone"
                             style={{
-                              padding: '18px 12px',
+                              padding: '14px 12px',
                               borderColor: idBackDataUrl ? '#16a34a' : undefined,
                               background: idBackDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-subtle)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 8,
                             }}
                           >
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp,application/pdf"
-                              style={{ display: 'none' }}
-                              onChange={(e) => void handleFileUpload('back', e)}
-                            />
                             {idBackDataUrl && idBackDataUrl.startsWith('data:image/') ? (
-                              <img src={idBackDataUrl} alt="Back ID" style={{ width: '100%', height: 96, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }} />
+                              <img src={idBackDataUrl} alt="Back ID" style={{ width: '100%', height: 96, objectFit: 'cover', borderRadius: 8 }} />
                             ) : (
-                              <FileCheck2 size={23} color={idBackDataUrl ? '#16a34a' : 'var(--text-muted)'} />
+                              <FileCheck2 size={22} color={idBackDataUrl ? '#16a34a' : 'var(--text-muted)'} />
                             )}
-                            <div style={{ fontWeight: 700, fontSize: 12.6, marginTop: 4 }}>
-                              {idBackName || (fr ? 'Verso CNIE (optionnel)' : 'Back side ID (optional)')}
+                            <div style={{ fontWeight: 700, fontSize: 12.6, textAlign: 'center' }}>
+                              {idBackName || (fr ? 'Verso CNIE (recommandé)' : 'Back side CNIE (recommended)')}
                             </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                              {fr ? 'Recommandé pour CNIE' : 'Recommended for ID cards'}
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
+                                <Camera size={12} />
+                                <span>{fr ? 'Photo' : 'Camera'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  capture="environment"
+                                  style={{ display: 'none' }}
+                                  onChange={(e) => void handleFileUpload('back', e)}
+                                />
+                              </label>
+                              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
+                                <UploadCloud size={12} />
+                                <span>{fr ? 'Fichier' : 'File'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                                  style={{ display: 'none' }}
+                                  onChange={(e) => void handleFileUpload('back', e)}
+                                />
+                              </label>
                             </div>
-                          </label>
+                          </div>
                           {idBackDataUrl && (
                             <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-end', fontSize: 11.5 }} onClick={() => { setIdBackDataUrl(''); setIdBackName(''); }}>
                               <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
@@ -1520,39 +1725,55 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                         </div>
                       </div>
 
+                      {/* MANDATORY SELFIE */}
                       <div
                         style={{
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: 10,
-                          padding: '10px 13px',
+                          padding: '12px 13px',
                           borderRadius: 12,
-                          border: `1px solid ${faceDataUrl ? 'rgba(22,163,74,0.4)' : 'var(--border-subtle)'}`,
-                          background: faceDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-subtle)',
+                          border: faceDataUrl ? '1.5px solid rgba(22,163,74,0.55)' : '1.5px dashed rgba(255,56,92,0.55)',
+                          background: faceDataUrl ? 'rgba(22,163,74,0.06)' : 'rgba(255,56,92,0.04)',
                           flexWrap: 'wrap',
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 180px' }}>
                           {faceDataUrl ? (
-                            <img src={faceDataUrl} alt="Selfie" style={{ width: 38, height: 38, objectFit: 'cover', borderRadius: 999 }} />
+                            <img src={faceDataUrl} alt="Selfie" style={{ width: 42, height: 42, objectFit: 'cover', borderRadius: 999, flexShrink: 0 }} />
                           ) : (
-                            <Camera size={18} color="var(--text-muted)" />
+                            <Camera size={20} color="#FF385C" style={{ flexShrink: 0 }} />
                           )}
-                          <div style={{ fontSize: 12.2 }}>
-                            <strong style={{ display: 'block' }}>{faceName || (fr ? 'Selfie (optionnel)' : 'Selfie photo (optional)')}</strong>
-                            <span style={{ color: 'var(--text-muted)' }}>{fr ? 'Vérification faciale automatique' : 'Automatic face match'}</span>
+                          <div style={{ fontSize: 12.2, minWidth: 0 }}>
+                            <strong style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span>{faceName || (fr ? 'Selfie obligatoire *' : 'Required selfie *')}</span>
+                              {!faceDataUrl && (
+                                <span className="badge badge-danger" style={{ fontSize: 10, padding: '2px 6px' }}>
+                                  {fr ? 'Obligatoire' : 'Required'}
+                                </span>
+                              )}
+                            </strong>
+                            <span style={{ color: 'var(--text-muted)' }}>
+                              {fr ? 'Visage bien éclairé, sans lunettes de soleil' : 'Clear face photo, no sunglasses'}
+                            </span>
                           </div>
                         </div>
-                        <div style={{ display: 'flex', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {faceDataUrl && (
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setFaceDataUrl(''); setFaceName(''); }}>
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setFaceDataUrl(''); setFaceName(''); }} aria-label="Remove selfie">
                               <X size={13} />
                             </button>
                           )}
-                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                            <span>{faceDataUrl ? (fr ? 'Changer' : 'Change') : (fr ? 'Ajouter' : 'Attach')}</span>
-                            <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={(e) => void handleFileUpload('face', e)} />
+                          <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
+                            <Camera size={12} />
+                            <span>{faceDataUrl ? (fr ? 'Reprendre' : 'Retake') : (fr ? 'Prendre selfie' : 'Take selfie')}</span>
+                            <input type="file" accept="image/*" capture="user" style={{ display: 'none' }} onChange={(e) => void handleFileUpload('face', e)} />
+                          </label>
+                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
+                            <UploadCloud size={12} />
+                            <span>{fr ? 'Galerie' : 'Gallery'}</span>
+                            <input type="file" accept="image/png,image/jpeg,image/webp,.jpg,.jpeg,.png,.webp" style={{ display: 'none' }} onChange={(e) => void handleFileUpload('face', e)} />
                           </label>
                         </div>
                       </div>
@@ -1560,7 +1781,23 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       {uploadError && <div className="auth-error-banner">{uploadError}</div>}
                       {kycError && <div className="auth-error-banner">{kycError}</div>}
 
-                      <button type="button" className="btn btn-primary btn-lg" disabled={!idDocDataUrl || kycScanning} onClick={() => void scanDocuments()}>
+                      {(!idDocDataUrl || !faceDataUrl) && (
+                        <div style={{ fontSize: 11.8, color: 'var(--text-muted)', textAlign: 'center' }}>
+                          {!idDocDataUrl && !faceDataUrl
+                            ? fr
+                              ? 'Ajoutez le recto de votre pièce ET votre selfie obligatoire.'
+                              : 'Attach your ID front AND your required selfie.'
+                            : !idDocDataUrl
+                              ? fr
+                                ? 'Ajoutez le recto de votre CNIE ou Passeport.'
+                                : 'Attach the front photo of your CNIE or Passport.'
+                              : fr
+                                ? 'Ajoutez votre selfie obligatoire pour lancer la vérification.'
+                                : 'Attach your required selfie to start verification.'}
+                        </div>
+                      )}
+
+                      <button type="button" className="btn btn-primary btn-lg" disabled={!idDocDataUrl || !faceDataUrl || kycScanning} onClick={() => void scanDocuments()}>
                         {kycScanning ? (
                           <>
                             <RefreshCw size={15} className="spin" />
@@ -1657,7 +1894,15 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 <button type="button" className="btn btn-secondary btn-back" onClick={() => setStep(2)}>
                   {fr ? '← Retour' : '← Back'}
                 </button>
-                <button type="button" className="btn btn-primary btn-next" disabled={!canProceedFromKyc} onClick={() => setStep(4)}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-next"
+                  disabled={!canProceedFromKyc}
+                  onClick={() => {
+                    void persistProgress(4);
+                    setStep(4);
+                  }}
+                >
                   {fr ? 'Signature →' : 'Signature →'}
                 </button>
               </div>

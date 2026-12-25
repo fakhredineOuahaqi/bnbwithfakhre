@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  Camera,
   Check,
   CheckCircle2,
   Copy,
@@ -65,6 +66,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   const [idNumber, setIdNumber] = useState('');
   const [idDocName, setIdDocName] = useState('');
   const [idDocDataUrl, setIdDocDataUrl] = useState('');
+  const [faceName, setFaceName] = useState('');
+  const [faceDataUrl, setFaceDataUrl] = useState('');
   const [rulesAccepted, setRulesAccepted] = useState(false);
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [showDeclineBox, setShowDeclineBox] = useState(false);
@@ -109,7 +112,12 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   };
 
   const scanKyc = async (c: ClientContract) => {
-    if (kycBusy || !idDocDataUrl) return;
+    if (kycBusy || !idDocDataUrl || !faceDataUrl) {
+      if (!faceDataUrl) {
+        setKycError(fr ? 'Le selfie est obligatoire pour vérifier votre identité.' : 'A selfie is required for identity verification.');
+      }
+      return;
+    }
     setKycBusy(true);
     setKycError(null);
     setKycWarnings([]);
@@ -122,6 +130,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
           kind: 'scan_contract_kyc',
           id: c.id,
           documentFront: idDocDataUrl,
+          facePhoto: faceDataUrl,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -176,6 +185,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     setKycWarnings([]);
     setIdDocName('');
     setIdDocDataUrl('');
+    setFaceName('');
+    setFaceDataUrl('');
     setRulesAccepted(Boolean(c.houseRulesAccepted));
     setPrivacyConsent(Boolean(c.privacyConsentAccepted));
     setShowDeclineBox(false);
@@ -251,12 +262,33 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       const code = err instanceof Error ? err.message : '';
       onNotify(
         'err',
-        code === 'unsupported_type'
-          ? fr ? 'Formats autorisés : PNG, JPG, WEBP ou PDF.' : 'Allowed: PNG, JPG, WEBP, or PDF only.'
-          : code === 'pdf_too_large'
-            ? fr ? 'PDF max : 3,2 Mo.' : 'Max PDF: 3.2 MB.'
-            : fr ? 'Fichier illisible (max 15 Mo).' : 'Could not read file (max 15 MB).'
+        code === 'heic_unsupported'
+          ? fr ? 'Format HEIC non accepté. Prenez une photo directe ou JPG.' : 'HEIC not supported. Use camera or JPG.'
+          : code === 'unsupported_type'
+            ? fr ? 'Formats autorisés : PNG, JPG, WEBP ou PDF.' : 'Allowed: PNG, JPG, WEBP, or PDF only.'
+            : code === 'pdf_too_large'
+              ? fr ? 'PDF max : 3 Mo.' : 'Max PDF: 3 MB.'
+              : fr ? 'Fichier illisible (max 20 Mo).' : 'Could not read file (max 20 MB).'
       );
+      e.target.value = '';
+    }
+  };
+
+  const handleSelfieUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if ((file.type || '').toLowerCase() === 'application/pdf') {
+      onNotify('err', fr ? 'Le selfie doit être une image (JPG, PNG ou WEBP).' : 'Selfie must be an image (JPG, PNG, or WEBP).');
+      e.target.value = '';
+      return;
+    }
+    try {
+      const optimized = await readAndOptimizeIdFile(file, { isSelfie: true });
+      setFaceDataUrl(optimized);
+      setFaceName(file.name);
+      setKycError(null);
+    } catch {
+      onNotify('err', fr ? 'Impossible de lire ce selfie.' : 'Could not read selfie image.');
       e.target.value = '';
     }
   };
@@ -716,8 +748,36 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                           <span style={{ flex: 1 }}>
                             {idDocName || (fr ? 'Importer photo / PDF de votre CIN ou Passeport' : 'Attach Passport / ID photo or PDF')}
                           </span>
-                          <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload(e)} />
+                          <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload(e)} />
                         </label>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            padding: '10px 12px',
+                            borderRadius: 12,
+                            border: faceDataUrl ? '1.5px solid #16a34a' : '1.5px dashed rgba(255,56,92,0.55)',
+                            background: faceDataUrl ? 'rgba(22,163,74,0.05)' : 'rgba(255,56,92,0.04)',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.2, fontWeight: 600 }}>
+                            <Camera size={16} color={faceDataUrl ? '#16a34a' : '#FF385C'} />
+                            <span>{faceName || (fr ? 'Selfie obligatoire *' : 'Required selfie *')}</span>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', fontSize: 11.5 }}>
+                              <span>{faceDataUrl ? (fr ? 'Reprendre' : 'Retake') : (fr ? 'Selfie' : 'Selfie')}</span>
+                              <input type="file" accept="image/*" capture="user" style={{ display: 'none' }} onChange={(e) => void handleSelfieUpload(e)} />
+                            </label>
+                            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 11.5 }}>
+                              <span>{fr ? 'Galerie' : 'Gallery'}</span>
+                              <input type="file" accept="image/png,image/jpeg,image/webp,.jpg,.jpeg,.png,.webp" style={{ display: 'none' }} onChange={(e) => void handleSelfieUpload(e)} />
+                            </label>
+                          </div>
+                        </div>
                         {kycError && <div className="auth-error-banner">{kycError}</div>}
                         {active.kycStatus === 'declined' && kycWarnings.length > 0 && (
                           <div style={{ fontSize: 12, color: '#991b1b' }}>{kycWarnings.join(' · ')}</div>
@@ -726,7 +786,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            disabled={!idDocDataUrl || kycBusy}
+                            disabled={!idDocDataUrl || !faceDataUrl || kycBusy}
                             onClick={() => void scanKyc(active)}
                           >
                             <ShieldCheck size={13} />
