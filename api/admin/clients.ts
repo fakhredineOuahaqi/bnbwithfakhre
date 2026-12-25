@@ -626,6 +626,46 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
       }
 
+      if (kind === 'contract.kyc_manual') {
+        const id = String(body.id ?? '').trim();
+        const decision = body.decision === 'approved' ? 'approved' : body.decision === 'declined' ? 'declined' : '';
+        if (!UUID_REGEX.test(id) || !decision) {
+          return sendJson(res, 400, { error: 'invalid_request', message: 'Invalid contract ID or decision.' });
+        }
+        const rows = await sql`SELECT * FROM client_contracts WHERE id = ${id} LIMIT 1`;
+        const cur = rows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const prevStatus = String(cur.kyc_status || 'none');
+        const note = sanitizeText(body.note, 260);
+        const updated =
+          decision === 'approved'
+            ? await sql`
+                UPDATE client_contracts
+                SET kyc_status = 'approved',
+                    kyc_provider = CASE WHEN kyc_provider = '' THEN 'manual_host_review' ELSE kyc_provider END,
+                    kyc_issues_json = '[]'::jsonb,
+                    kyc_verified_at = COALESCE(kyc_verified_at, NOW()),
+                    updated_at = NOW()
+                WHERE id = ${id}
+                RETURNING *
+              `
+            : await sql`
+                UPDATE client_contracts
+                SET kyc_status = 'declined',
+                    updated_at = NOW()
+                WHERE id = ${id}
+                RETURNING *
+              `;
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.contract_kyc_manual',
+          'client_contract',
+          id,
+          `Manual host KYC review ${prevStatus} -> ${decision} (faceMatch=${cur.kyc_face_match ?? '—'})${note ? `: ${note}` : ''}`
+        );
+        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
+      }
+
       // ---- 1. One-click share restaurant Google Maps location to guest thread ----
       if (kind === 'share_restaurant') {
         const userId = String(body.userId ?? '').trim();

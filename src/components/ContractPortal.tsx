@@ -14,6 +14,7 @@ import {
   MapPin,
   Printer,
   RefreshCw,
+  RotateCw,
   ShieldCheck,
   UploadCloud,
   UserCheck,
@@ -22,7 +23,7 @@ import {
 import type { ClientContract, KycIssue, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
-import { estimateDataUrlBytes, readAndOptimizeIdFile } from '../utils/imageCompress';
+import { estimateDataUrlBytes, readAndOptimizeIdFile, rotateDataUrl90 } from '../utils/imageCompress';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { LegalContractDocument } from './LegalContractDocument';
 import { MenzilLogo } from './MenzilLogo';
@@ -1789,9 +1790,22 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             </div>
                           </div>
                           {idDocDataUrl && (
-                            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-end', fontSize: 11.5 }} onClick={() => { setIdDocDataUrl(''); setIdDocName(''); }}>
-                              <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
-                            </button>
+                            <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                              {idDocDataUrl.startsWith('data:image/') && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ fontSize: 11.5 }}
+                                  onClick={() => void rotateDataUrl90(idDocDataUrl).then(setIdDocDataUrl)}
+                                  title={fr ? 'Pivoter 90°' : 'Rotate 90°'}
+                                >
+                                  <RotateCw size={12} /> <span>{fr ? 'Pivoter' : 'Rotate'}</span>
+                                </button>
+                              )}
+                              <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 11.5 }} onClick={() => { setIdDocDataUrl(''); setIdDocName(''); }}>
+                                <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
+                              </button>
+                            </div>
                           )}
                         </div>
 
@@ -1842,9 +1856,22 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             </div>
                           </div>
                           {idBackDataUrl && (
-                            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-end', fontSize: 11.5 }} onClick={() => { setIdBackDataUrl(''); setIdBackName(''); }}>
-                              <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
-                            </button>
+                            <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                              {idBackDataUrl.startsWith('data:image/') && (
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ fontSize: 11.5 }}
+                                  onClick={() => void rotateDataUrl90(idBackDataUrl).then(setIdBackDataUrl)}
+                                  title={fr ? 'Pivoter 90°' : 'Rotate 90°'}
+                                >
+                                  <RotateCw size={12} /> <span>{fr ? 'Pivoter' : 'Rotate'}</span>
+                                </button>
+                              )}
+                              <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 11.5 }} onClick={() => { setIdBackDataUrl(''); setIdBackName(''); }}>
+                                <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -1865,7 +1892,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 180px' }}>
                           {faceDataUrl ? (
-                            <img src={faceDataUrl} alt="Selfie" style={{ width: 42, height: 42, objectFit: 'cover', borderRadius: 999, flexShrink: 0 }} />
+                            <img src={faceDataUrl} alt="Selfie" style={{ width: 52, height: 52, objectFit: 'cover', objectPosition: 'center top', borderRadius: 999, flexShrink: 0, border: '2px solid rgba(22,163,74,0.5)' }} />
                           ) : (
                             <Camera size={20} color="#FF385C" style={{ flexShrink: 0 }} />
                           )}
@@ -1879,15 +1906,26 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                               )}
                             </strong>
                             <span style={{ color: 'var(--text-muted)' }}>
-                              {fr ? 'Visage bien éclairé, sans lunettes de soleil' : 'Clear face photo, no sunglasses'}
+                              {fr ? 'Visage droit & bien éclairé, expression neutre (sans lunettes/filtres)' : 'Upright, well-lit face, neutral expression (no glasses/filters)'}
                             </span>
                           </div>
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {faceDataUrl && (
-                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setFaceDataUrl(''); setFaceName(''); }} aria-label="Remove selfie">
-                              <X size={13} />
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => void rotateDataUrl90(faceDataUrl).then(setFaceDataUrl)}
+                                aria-label={fr ? 'Pivoter le selfie' : 'Rotate selfie'}
+                                title={fr ? 'Pivoter 90°' : 'Rotate 90°'}
+                              >
+                                <RotateCw size={13} />
+                              </button>
+                              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setFaceDataUrl(''); setFaceName(''); }} aria-label="Remove selfie">
+                                <X size={13} />
+                              </button>
+                            </>
                           )}
                           <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
                             <Camera size={12} />

@@ -66,9 +66,12 @@ export async function readAndOptimizeIdFile(
   const isSelfie = Boolean(options?.isSelfie);
   const maxBytes = options?.maxBytes ?? (isSelfie ? DEFAULT_MAX_SELFIE_BYTES : DEFAULT_MAX_ID_BYTES);
 
-  // Keep original JPEG bytes & EXIF untouched when already compact for best authenticity scoring.
+  // Keep original JPEG bytes & EXIF untouched when already compact AND upright.
+  // For selfies with non-1 EXIF orientation (2..8), bake pixels upright so ID Analyzer aligns the face correctly.
   const rawDataUrl = await readAsDataUrl(file);
-  if (file.size <= maxBytes && (mime === 'image/jpeg' || mime === 'image/jpg')) {
+  const isJpeg = mime === 'image/jpeg' || mime === 'image/jpg';
+  const exifOrientation = isSelfie && isJpeg ? await readJpegExifOrientation(file) : 1;
+  if (file.size <= maxBytes && isJpeg && exifOrientation === 1) {
     return rawDataUrl;
   }
 
@@ -80,8 +83,8 @@ export async function readAndOptimizeIdFile(
   const startMaxDim = isSelfie ? MAX_SELFIE_DIM : MAX_ID_DIM;
   const attempts: Array<{ maxDim: number; quality: number }> = isSelfie
     ? [
-        { maxDim: startMaxDim, quality: 0.90 },
-        { maxDim: 1120, quality: 0.86 },
+        { maxDim: startMaxDim, quality: 0.92 },
+        { maxDim: 1120, quality: 0.88 },
         { maxDim: 960, quality: 0.82 },
         { maxDim: 820, quality: 0.78 },
       ]
@@ -131,6 +134,68 @@ export async function readAndOptimizeIdFile(
     return rawDataUrl;
   }
   throw new Error('file_too_large');
+}
+
+/**
+ * Reads JPEG EXIF Orientation tag (0x0112) from the first 64 KB without external dependencies.
+ * Returns 1 if upright/unknown, or 2..8 if rotated/flipped by a phone camera.
+ */
+async function readJpegExifOrientation(file: File): Promise<number> {
+  try {
+    const buf = await file.slice(0, 65536).arrayBuffer();
+    const view = new DataView(buf);
+    if (view.byteLength < 12 || view.getUint16(0, false) !== 0xffd8) return 1;
+    let offset = 2;
+    while (offset + 4 < view.byteLength) {
+      const marker = view.getUint16(offset, false);
+      offset += 2;
+      if (marker === 0xffe1) {
+        if (offset + 10 > view.byteLength) return 1;
+        // "Exif\0\0"
+        if (view.getUint32(offset + 2, false) !== 0x45786966) return 1;
+        const tiffStart = offset + 8;
+        const little = view.getUint16(tiffStart, false) === 0x4949;
+        const firstIfd = view.getUint32(tiffStart + 4, little);
+        const dirStart = tiffStart + firstIfd;
+        if (dirStart + 2 > view.byteLength) return 1;
+        const entries = view.getUint16(dirStart, little);
+        for (let i = 0; i < entries; i++) {
+          const entryOffset = dirStart + 2 + i * 12;
+          if (entryOffset + 12 > view.byteLength) break;
+          if (view.getUint16(entryOffset, little) === 0x0112) {
+            const val = view.getUint16(entryOffset + 8, little);
+            return val >= 1 && val <= 8 ? val : 1;
+          }
+        }
+        return 1;
+      }
+      if ((marker & 0xff00) !== 0xff00) break;
+      const segLen = view.getUint16(offset, false);
+      if (segLen < 2) break;
+      offset += segLen;
+    }
+    return 1;
+  } catch {
+    return 1;
+  }
+}
+
+export async function rotateDataUrl90(dataUrl: string): Promise<string> {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return dataUrl;
+  const img = await loadImage(dataUrl);
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const canvas = document.createElement('canvas');
+  canvas.width = h;
+  canvas.height = w;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return dataUrl;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(img, -w / 2, -h / 2);
+  return canvas.toDataURL('image/jpeg', 0.90);
 }
 
 async function decodeOrientedImage(

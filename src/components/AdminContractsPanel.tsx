@@ -490,6 +490,47 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     }
   };
 
+  const manualContractKyc = async (contractId: string, decision: 'approved' | 'declined') => {
+    if (syncingKyc) return;
+    const msg =
+      decision === 'approved'
+        ? fr
+          ? 'Confirmer manuellement l’identité de ce client (après vérification visuelle de sa CNIE/Passeport) ?'
+          : 'Manually approve this guest identity after visually checking their ID?'
+        : fr
+          ? 'Marquer le KYC de ce client comme refusé ?'
+          : 'Mark this guest KYC as declined?';
+    if (!window.confirm(msg)) return;
+    setSyncingKyc(true);
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'contract.kyc_manual', id: contractId, decision }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.contract) {
+        onNotify('err', data.message || (fr ? 'Impossible de mettre à jour le KYC.' : 'Could not update KYC status.'));
+        return;
+      }
+      setInspecting((cur) => (cur && cur.id === contractId ? (data.contract as ClientContract) : cur));
+      onNotify(
+        'ok',
+        decision === 'approved'
+          ? fr
+            ? 'KYC approuvé manuellement — le client peut maintenant signer.'
+            : 'KYC manually approved — guest can now sign.'
+          : fr
+            ? 'KYC marqué comme refusé.'
+            : 'KYC marked as declined.'
+      );
+      await onReload();
+    } finally {
+      setSyncingKyc(false);
+    }
+  };
+
   const statusBadge = (s: ClientContract['status']) => {
     if (s === 'signed') return 'badge-success';
     if (s === 'declined' || s === 'cancelled') return 'badge-danger';
@@ -1297,6 +1338,18 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   >
                     <RefreshCw size={13} />
                     <span>{syncingKyc ? '...' : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
+                  </button>
+                )}
+                {inspecting.kycStatus !== 'approved' && (inspecting.status === 'sent' || inspecting.status === 'viewed') && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ borderColor: 'rgba(16, 185, 129, 0.5)', color: '#047857' }}
+                    disabled={syncingKyc}
+                    onClick={() => void manualContractKyc(inspecting.id, 'approved')}
+                  >
+                    <ShieldCheck size={13} />
+                    <span>{fr ? 'Valider KYC' : 'Approve KYC'}</span>
                   </button>
                 )}
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>

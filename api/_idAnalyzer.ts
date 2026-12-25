@@ -512,13 +512,15 @@ export function buildPersonalizedKycIssues(params: {
       tipEn: 'Take a fresh, well-lit live selfie without photographing a screen or printout.',
     });
   }
+  let emittedFaceMismatch = false;
   if (params.summary.faceMatch !== null && params.summary.faceMatch < 60 && params.summary.status !== 'approved') {
+    emittedFaceMismatch = true;
     pushIssue({
       field: 'face',
-      messageFr: `La ressemblance faciale est trop faible (${Math.round(params.summary.faceMatch)} %).`,
+      messageFr: `Ressemblance faciale insuffisante (${Math.round(params.summary.faceMatch)} %).`,
       messageEn: `Face match confidence is too low (${Math.round(params.summary.faceMatch)}%).`,
-      tipFr: 'Retirez lunettes de soleil ou casquette, placez-vous face à la lumière et réessayez.',
-      tipEn: 'Remove sunglasses or hats, face a bright light source, and try again.',
+      tipFr: 'Vérifiez qu’il n’y a aucun reflet sur la photo de la carte et prenez un selfie droit en pleine lumière (sans filtre ni lunettes). Si votre CNIE est ancienne, utilisez votre Passeport ou « Scan caméra ».',
+      tipEn: 'Remove glare over your ID portrait and take an upright selfie in bright even light (no filters or glasses). For older CNIE cards, try your Passport or "Live camera".',
     });
   }
 
@@ -563,10 +565,10 @@ export function buildPersonalizedKycIssues(params: {
             : `No face was detected in your selfie (${raw}).`,
           tipFr: isDocFace
             ? 'Reprenez le recto de votre CNIE / Passeport sans flash ni reflet sur la photo d’identité.'
-            : 'Prenez un selfie net, bien éclairé et droit (sans photo floue ni rotation).',
+            : 'Prenez un selfie net, bien éclairé et droit (utilisez ↻ si la photo est de côté).',
           tipEn: isDocFace
             ? 'Retake the front of your ID / Passport with no flash glare over the portrait photo.'
-            : 'Take a clear, well-lit, upright selfie facing the camera.',
+            : 'Take a clear, well-lit, upright selfie (tap ↻ if rotated sideways).',
         });
       } else if (/(face.*liveness|selfie.*liveness|face.*spoof|fake.*face|deepfake|presentation\s+attack)/.test(w)) {
         pushIssue({
@@ -585,12 +587,16 @@ export function buildPersonalizedKycIssues(params: {
           tipEn: 'Remove sunglasses, hats, or masks and keep your eyes open in even lighting.',
         });
       } else if (/(face.*(not\s+identical|mismatch|different|similarity|confidence|score)|biometric.*fail|not\s+identical)/.test(w)) {
+        if (emittedFaceMismatch) continue;
+        emittedFaceMismatch = true;
+        const scoreMatch = /0\.\d+/.exec(raw);
+        const pctHint = scoreMatch ? ` (${Math.round(Number(scoreMatch[0]) * 100)} %)` : '';
         pushIssue({
           field: 'face',
-          messageFr: `Correspondance faciale insuffisante (${raw}).`,
-          messageEn: `Face match was too low (${raw}).`,
-          tipFr: 'Évitez les reflets sur la photo de votre carte, placez-vous face à la lumière et réessayez.',
-          tipEn: 'Ensure your ID portrait has no glare, face even lighting, and try again.',
+          messageFr: `Correspondance faciale insuffisante${pctHint} — ${raw}`,
+          messageEn: `Face mismatch${pctHint} — ${raw}`,
+          tipFr: 'Vérifiez l’orientation (↻), évitez tout reflet sur la photo de la CNIE et prenez un selfie droit en pleine lumière (expression neutre). Si votre CNIE est ancienne, utilisez votre Passeport ou « Scan caméra ».',
+          tipEn: 'Check photo orientation (↻), avoid glare on the ID portrait, and take an upright selfie in bright even light. For older CNIE cards, try your Passport or "Live camera".',
         });
       } else if (/(face|selfie|portrait).*(blur|dark|small|quality|resolution|focus|bright|glare|light|tilt|angle|rotat)/.test(w)) {
         pushIssue({
