@@ -110,6 +110,8 @@ function mapPublicContract(c: Record<string, unknown>) {
       maskIdNumber(c.guest_id_number ? String(c.guest_id_number) : ''),
     hasGuestIdDoc: Boolean(c.guest_id_doc_data_url) || c.kyc_status === 'approved',
     signatureDataUrl: c.status === 'signed' && c.signature_data_url ? String(c.signature_data_url) : undefined,
+    signatureDraftUrl:
+      c.status !== 'signed' && c.signature_draft_url ? String(c.signature_draft_url) : undefined,
     kycProvider: c.kyc_provider ? String(c.kyc_provider) : '',
     kycReference: c.kyc_reference ? String(c.kyc_reference) : null,
     kycUrl: c.kyc_url ? String(c.kyc_url) : '',
@@ -444,9 +446,25 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (safeStep >= 3 && (!String(cur.guest_first_name || '').trim() || !String(cur.guest_last_name || '').trim() || !String(cur.guest_dob || '').trim())) {
           safeStep = Math.min(safeStep, 2);
         }
-        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
+        const kycCleared = cur.kyc_status === 'approved';
         if (safeStep >= 4 && isIdAnalyzerConfigured() && !kycCleared) {
           safeStep = 3;
+        }
+
+        const hasDraftField = Object.prototype.hasOwnProperty.call(body, 'signatureDraftUrl');
+        let nextDraftValue: string | null = null;
+        if (hasDraftField) {
+          const rawDraft = typeof body.signatureDraftUrl === 'string' ? body.signatureDraftUrl.trim() : '';
+          if (rawDraft === '') {
+            nextDraftValue = '';
+          } else if (isValidDocumentDataUrl(rawDraft, 512 * 1024, true)) {
+            nextDraftValue = rawDraft;
+          } else {
+            return sendJson(res, 400, {
+              error: 'invalid_signature_draft',
+              message: 'Format de signature invalide.',
+            });
+          }
         }
 
         const acceptRulesFlag = body.houseRulesAccepted === true;
@@ -459,6 +477,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               privacy_consent_accepted = CASE WHEN ${acceptPrivacyFlag} THEN TRUE ELSE privacy_consent_accepted END,
               privacy_consent_at = CASE WHEN ${acceptPrivacyFlag} THEN COALESCE(privacy_consent_at, NOW()) ELSE privacy_consent_at END,
               kyc_mode = ${kycMode},
+              signature_draft_url = CASE
+                WHEN ${hasDraftField} THEN NULLIF(${nextDraftValue ?? ''}, '')
+                ELSE signature_draft_url
+              END,
               updated_at = NOW()
           WHERE id = ${String(cur.id)}
           RETURNING *
@@ -866,7 +888,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
+        const kycApproved = cur.kyc_status === 'approved';
+        if (isIdAnalyzerConfigured() && !kycApproved) {
+          return sendJson(res, 400, {
+            error: 'kyc_required',
+            message: 'Vous devez compléter la vérification complète d’identité (KYC approuvé) avant de signer le contrat.',
+          });
+        }
+        const kycCleared = kycApproved;
         const fullName = sanitizeText(body.fullName || cur.kyc_verified_name || cur.user_name, 160);
         const phone = sanitizeText(body.phone || cur.user_phone, 40);
         const email = sanitizeText(body.email || cur.user_email, 254).toLowerCase();
@@ -927,6 +956,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               guest_id_doc_data_url = COALESCE(NULLIF(${guestIdDocDataUrl}, ''), guest_id_doc_data_url),
               guest_id_doc_name = COALESCE(${guestIdDocName}, guest_id_doc_name),
               signature_data_url = ${signatureDataUrl},
+              signature_draft_url = NULL,
               current_step = 5,
               signed_at = NOW(),
               updated_at = NOW()

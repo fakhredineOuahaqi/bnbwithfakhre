@@ -754,7 +754,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
+        const kycApproved = cur.kyc_status === 'approved';
+        if (isIdAnalyzerConfigured() && !kycApproved) {
+          return sendJson(res, 400, {
+            error: 'kyc_required',
+            message: 'Vous devez compléter la vérification complète d’identité (KYC approuvé) avant de signer le contrat.',
+          });
+        }
+        const kycCleared = kycApproved;
         const guestIdTypeRaw = sanitizeText(body.guestIdType || cur.kyc_doc_type, 20) || 'cin';
         const guestIdType =
           guestIdTypeRaw === 'passport' || guestIdTypeRaw === 'rc' || guestIdTypeRaw === 'residence' || guestIdTypeRaw === 'dl'

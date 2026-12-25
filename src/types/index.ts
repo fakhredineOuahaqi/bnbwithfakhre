@@ -204,6 +204,7 @@ export interface ClientContract {
   guestIdDocName?: string;
   hasGuestIdDoc?: boolean;
   signatureDataUrl?: string;
+  signatureDraftUrl?: string;
   hasSignature?: boolean;
   guestFirstName?: string;
   guestLastName?: string;

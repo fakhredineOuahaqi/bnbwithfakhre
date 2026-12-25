@@ -354,7 +354,17 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       onNotify('err', fr ? 'Veuillez signer dans la zone prévue.' : 'Please draw your signature first.');
       return;
     }
-    const kycCleared = active.kycStatus === 'approved' || active.kycStatus === 'review';
+    const kycApproved = active.kycStatus === 'approved';
+    if (active.kycConfigured && !kycApproved) {
+      onNotify(
+        'err',
+        fr
+          ? 'La vérification complète d’identité (KYC approuvé) est obligatoire avant de signer.'
+          : 'Full approved identity verification (KYC) is required before signing.'
+      );
+      return;
+    }
+    const kycCleared = kycApproved;
     if (!kycCleared && idNumber.trim().length < 3) {
       onNotify('err', fr ? 'Veuillez vérifier votre identité ou saisir votre numéro CIN / Passeport.' : 'Verify your identity or enter your CIN / Passport number.');
       return;
@@ -911,7 +921,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   />
                 </div>
 
-                <button type="submit" className="btn btn-primary" disabled={submitting}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submitting || (Boolean(active.kycConfigured) && active.kycStatus !== 'approved')}
+                >
                   <FileSignature size={15} />
                   <span>{submitting ? '...' : fr ? 'Valider & Signer le contrat' : 'Submit & Sign Contract'}</span>
                 </button>

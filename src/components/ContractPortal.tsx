@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Copy,
   Download,
-  Eraser,
   ExternalLink,
   FileCheck2,
   FileSignature,
@@ -29,6 +28,7 @@ import { readAndOptimizeIdFile } from '../utils/imageCompress';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { LegalContractDocument } from './LegalContractDocument';
 import { MenzilLogo } from './MenzilLogo';
+import { SignaturePaintPad } from './SignaturePaintPad';
 import fallbackPhoto from '../assets/gallery/photo2.jpg';
 
 interface ContractPortalProps {
@@ -128,17 +128,16 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [kycIssues, setKycIssues] = useState<KycIssue[]>([]);
   const [kycRetryOpen, setKycRetryOpen] = useState(false);
 
-  // Step 4: Signature
+  // Step 4: Signature (Paint-Box saved locally + in PostgreSQL)
   const [finalConfirm, setFinalConfirm] = useState(false);
   const [hasStroke, setHasStroke] = useState(false);
+  const [sigDataUrl, setSigDataUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<'addr' | 'maps' | null>(null);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawingRef = useRef(false);
-
   const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
+  const sigStorageKey = `menzil_contract_sig_${token}`;
 
   const copyText = (text: string, key: 'addr' | 'maps') => {
     void navigator.clipboard?.writeText(text).then(() => {
@@ -175,6 +174,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       };
     } catch {
       return null;
+    }
+  };
+
+  const readSigDraft = (): string => {
+    try {
+      return window.localStorage.getItem(sigStorageKey) || '';
+    } catch {
+      return '';
     }
   };
 
@@ -237,6 +244,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           setIdType(c.kycDocType);
         }
         if (c.kycDocNumberMasked) setIdNumber(c.kycDocNumberMasked);
+        const restoredSig = c.signatureDraftUrl || readSigDraft();
+        if (restoredSig && c.status !== 'signed') {
+          setSigDataUrl(restoredSig);
+          setHasStroke(true);
+        }
         if (c.status === 'signed' || c.status === 'declined' || c.status === 'cancelled') {
           setStep(5);
         } else {
@@ -245,12 +257,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           const hasSavedIdentity = Boolean(
             (c.guestFirstName || '').trim() && (c.guestLastName || '').trim() && (c.guestDob || '').trim()
           );
-          const kycOk = c.kycStatus === 'approved' || c.kycStatus === 'review';
+          const kycOk = c.kycConfigured ? c.kycStatus === 'approved' : true;
           let resumeStep: 1 | 2 | 3 | 4 =
             c.currentStep === 2 || c.currentStep === 3 || c.currentStep === 4 ? c.currentStep : 1;
           if (resumeStep >= 2 && hasContractRules && !c.houseRulesAccepted) resumeStep = 1;
           if (resumeStep >= 3 && !hasSavedIdentity) resumeStep = 2;
-          if (resumeStep >= 4 && c.kycConfigured && !kycOk) resumeStep = 3;
+          if (resumeStep >= 4 && !kycOk) resumeStep = 3;
           setStep(resumeStep);
         }
       })
@@ -319,18 +331,6 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       window.clearInterval(timer);
     };
   }, [step, contract?.kycReference, contract?.kycStatus, token]);
-
-  useEffect(() => {
-    if (step === 4 && canvasRef.current) {
-      const ctx = canvasRef.current.getContext('2d');
-      if (ctx) {
-        ctx.strokeStyle = '#14110f';
-        ctx.lineWidth = 2.6;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-      }
-    }
-  }, [step]);
 
   const startKycSession = async (forceNew = false) => {
     if (!contract || kycLoading) return;
@@ -626,47 +626,34 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   };
 
-  const getPointerPos = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current!;
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: (e.clientX - rect.left) * (canvas.width / rect.width),
-      y: (e.clientY - rect.top) * (canvas.height / rect.height),
-    };
-  };
-
-  const startDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.setPointerCapture(e.pointerId);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const p = getPointerPos(e);
-    drawingRef.current = true;
-    ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-  };
-
-  const moveDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current || !canvasRef.current) return;
-    const ctx = canvasRef.current.getContext('2d');
-    if (!ctx) return;
-    const p = getPointerPos(e);
-    ctx.lineTo(p.x, p.y);
-    ctx.stroke();
-    setHasStroke(true);
-  };
-
-  const endDraw = () => {
-    drawingRef.current = false;
-  };
-
-  const clearCanvas = () => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    setHasStroke(false);
+  const saveSignatureDraft = async (dataUrl: string): Promise<boolean> => {
+    try {
+      if (dataUrl) window.localStorage.setItem(sigStorageKey, dataUrl);
+      else window.localStorage.removeItem(sigStorageKey);
+    } catch {
+      // ignore storage quota errors
+    }
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'contract.progress',
+          token,
+          step: 4,
+          signatureDraftUrl: dataUrl,
+        }),
+      });
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => ({}));
+      if (data.contract) {
+        setContract(data.contract as ClientContract);
+      }
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const handleDecline = async () => {
@@ -699,12 +686,20 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   };
 
   const handleSign = async () => {
-    if (!canvasRef.current || !hasStroke || !finalConfirm || submitting || !contract) return;
+    if (!sigDataUrl || !hasStroke || !finalConfirm || submitting || !contract) return;
+    if (contract.kycConfigured && contract.kycStatus !== 'approved') {
+      setSubmitError(
+        fr
+          ? 'La vérification complète d’identité (KYC approuvé) est obligatoire avant de signer.'
+          : 'Full approved identity verification (KYC) is required before signing.'
+      );
+      setStep(3);
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
-    const kycCleared = contract.kycStatus === 'approved' || contract.kycStatus === 'review';
+    const kycCleared = contract.kycStatus === 'approved';
     try {
-      const signatureDataUrl = canvasRef.current.toDataURL('image/png');
       const res = await fetch('/api/onboarding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -721,7 +716,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           guestIdDocName: kycCleared ? '' : idDocName,
           houseRulesAccepted: rulesAccepted,
           privacyConsentAccepted: privacyConsent,
-          signatureDataUrl,
+          signatureDataUrl: sigDataUrl,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -744,6 +739,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       }
       try {
         window.sessionStorage.removeItem(draftKey);
+        window.localStorage.removeItem(sigStorageKey);
       } catch {
         // ignore
       }
@@ -795,10 +791,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const canProceedStep1 = !hasRules || rulesAccepted;
   const kycApproved = contract.kycStatus === 'approved';
   const kycReview = contract.kycStatus === 'review';
-  const kycCleared = kycApproved || kycReview;
-  const canProceedFromKyc =
-    kycCleared ||
-    (!contract.kycConfigured && idNumber.trim().length >= 3 && Boolean(idDocDataUrl || contract.hasGuestIdDoc));
+  const canProceedFromKyc = contract.kycConfigured
+    ? kycApproved
+    : idNumber.trim().length >= 3 && Boolean(idDocDataUrl || contract.hasGuestIdDoc);
 
   const coverImage = property?.imageUrl || fallbackPhoto;
   const stepsMeta = [
@@ -1543,19 +1538,19 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b45309', fontSize: 14.5 }}>
                       <ShieldCheck size={18} />
-                      <span>{fr ? 'Document transmis — contrôle rapide par l’hôte' : 'Document submitted — quick host review'}</span>
+                      <span>{fr ? 'Vérification incomplète — signature verrouillée' : 'Verification incomplete — signing locked'}</span>
                     </strong>
-                    <span className="badge badge-warning">{fr ? 'À vérifier' : 'Review'}</span>
+                    <span className="badge badge-warning">{fr ? 'À refaire' : 'Retry needed'}</span>
                   </div>
                   <div style={{ fontSize: 12.4, color: '#92400e', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <span>
                       {fr
-                        ? 'Vous pouvez passer à la signature maintenant, ou renvoyer une photo plus nette.'
-                        : 'You can proceed to sign now, or re-upload a clearer photo.'}
+                        ? 'Corrigez les points indiqués ci-dessus et relancez la vérification pour débloquer la signature.'
+                        : 'Fix the items noted above and re-run verification to unlock signing.'}
                     </span>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="btn btn-primary btn-sm"
                       onClick={() => {
                         setKycRetryOpen(true);
                         setKycIssues([]);
@@ -1890,6 +1885,17 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </>
               )}
 
+              {!canProceedFromKyc && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: '#b45309', fontWeight: 600, textAlign: 'center' }}>
+                  <Lock size={13} />
+                  <span>
+                    {fr
+                      ? 'Terminez la vérification complète (KYC approuvé) pour débloquer la signature.'
+                      : 'Complete full approved identity verification (KYC) to unlock signing.'}
+                  </span>
+                </div>
+              )}
+
               <div className="contract-nav-actions" style={{ marginTop: 4 }}>
                 <button type="button" className="btn btn-secondary btn-back" onClick={() => setStep(2)}>
                   {fr ? '← Retour' : '← Back'}
@@ -1909,48 +1915,35 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             </div>
           )}
 
-          {/* STEP 4 — ELECTRONIC SIGNATURE */}
+          {/* STEP 4 — ELECTRONIC SIGNATURE (Paint-Box Saved Pad) */}
           {step === 4 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
               <div>
                 <h1 className="contract-step-title">{fr ? 'Signature électronique' : 'Electronic Signature'}</h1>
                 <p className="contract-step-subtitle">
                   {fr
-                    ? 'Signez dans le cadre ci-dessous pour finaliser et débloquer l’adresse exacte du logement.'
-                    : 'Draw your signature below to finalize and unlock the exact property address.'}
+                    ? 'Dessinez votre signature ci-dessous comme sur papier. Elle est sauvegardée automatiquement.'
+                    : 'Draw your signature below like on paper. It is saved automatically.'}
                 </p>
               </div>
 
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {hasRules && <span className="badge badge-success">✓ {rules.length} {fr ? 'règles acceptées' : 'rules accepted'}</span>}
                 <span className="badge badge-success">✓ {fullName}</span>
-                {kycApproved ? (
-                  <span className="badge badge-success">✓ {fr ? 'Identité vérifiée' : 'ID verified'}</span>
-                ) : kycReview ? (
-                  <span className="badge badge-warning">✓ {fr ? 'Pièce transmise (contrôle hôte)' : 'ID submitted (host review)'}</span>
-                ) : null}
+                {kycApproved && (
+                  <span className="badge badge-success">✓ {fr ? 'KYC complet approuvé' : 'Full KYC approved'}</span>
+                )}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ fontSize: 13.5 }}>{fr ? 'Signez avec votre doigt ou souris' : 'Sign with your finger or mouse'}</strong>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={clearCanvas}>
-                  <Eraser size={14} />
-                  <span>{fr ? 'Effacer' : 'Clear'}</span>
-                </button>
-              </div>
-
-              <div className="signature-canvas-wrap">
-                <canvas
-                  ref={canvasRef}
-                  width={560}
-                  height={170}
-                  style={{ width: '100%', height: 165, display: 'block', cursor: 'crosshair', touchAction: 'none', background: '#ffffff' }}
-                  onPointerDown={startDraw}
-                  onPointerMove={moveDraw}
-                  onPointerUp={endDraw}
-                  onPointerLeave={endDraw}
-                />
-              </div>
+              <SignaturePaintPad
+                fr={fr}
+                initialDataUrl={sigDataUrl}
+                onChange={(dataUrl, hasInkNow) => {
+                  setSigDataUrl(dataUrl);
+                  setHasStroke(hasInkNow);
+                }}
+                onSaveDraft={saveSignatureDraft}
+              />
 
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.6, lineHeight: 1.45, cursor: 'pointer' }}>
                 <input
