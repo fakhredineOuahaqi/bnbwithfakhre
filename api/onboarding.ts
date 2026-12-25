@@ -354,29 +354,53 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           }
         }
 
-        let targetId: string | null = null;
+        let targetRow: Record<string, unknown> | null = null;
         if (summary.reference) {
           const byRef = await sql`
-            SELECT id FROM client_contracts WHERE kyc_reference = ${summary.reference} LIMIT 1
+            SELECT id, guest_first_name, guest_last_name, guest_dob, kyc_issues_json
+            FROM client_contracts WHERE kyc_reference = ${summary.reference} LIMIT 1
           `;
-          if (byRef[0]) targetId = String(byRef[0].id);
+          if (byRef[0]) targetRow = byRef[0];
         }
-        if (!targetId && summary.contractIdHint) {
+        if (!targetRow && summary.contractIdHint) {
           const byId = await sql`
-            SELECT id FROM client_contracts WHERE id = ${summary.contractIdHint} LIMIT 1
+            SELECT id, guest_first_name, guest_last_name, guest_dob, kyc_issues_json
+            FROM client_contracts WHERE id = ${summary.contractIdHint} LIMIT 1
           `;
-          if (byId[0]) targetId = String(byId[0].id);
+          if (byId[0]) targetRow = byId[0];
+        }
+        if (!targetRow && summary.transactionId) {
+          const byTx = await sql`
+            SELECT id, guest_first_name, guest_last_name, guest_dob, kyc_issues_json
+            FROM client_contracts WHERE kyc_transaction_id = ${summary.transactionId} LIMIT 1
+          `;
+          if (byTx[0]) targetRow = byTx[0];
         }
 
-        if (!targetId) {
+        if (!targetRow) {
           return sendJson(res, 200, { ok: true, matched: false });
         }
+
+        const targetId = String(targetRow.id);
+        const hasTerminal =
+          summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined';
+        const issues = hasTerminal
+          ? buildPersonalizedKycIssues({
+              warnings: [],
+              summary,
+              expectedFirstName: String(targetRow.guest_first_name || ''),
+              expectedLastName: String(targetRow.guest_last_name || ''),
+              expectedDob: String(targetRow.guest_dob || ''),
+            })
+          : parseKycIssuesJson(targetRow.kyc_issues_json);
+        const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
+        const nextStatus = hasIdentityMismatch && summary.status === 'approved' ? 'review' : summary.status;
 
         await sql`
           UPDATE client_contracts
           SET kyc_provider = 'idanalyzer',
               kyc_reference = COALESCE(NULLIF(${summary.reference}, ''), kyc_reference),
-              kyc_status = COALESCE(NULLIF(${summary.status}, ''), kyc_status),
+              kyc_status = COALESCE(NULLIF(${nextStatus}, ''), kyc_status),
               kyc_transaction_id = COALESCE(NULLIF(${summary.transactionId}, ''), kyc_transaction_id),
               kyc_verified_name = COALESCE(NULLIF(${summary.verifiedName}, ''), kyc_verified_name),
               kyc_doc_type = COALESCE(NULLIF(${summary.docType}, ''), kyc_doc_type),
@@ -387,6 +411,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_face_match = COALESCE(${summary.faceMatch}, kyc_face_match),
               kyc_liveness = COALESCE(NULLIF(${summary.liveness}, ''), kyc_liveness),
               kyc_verified_at = COALESCE(${summary.verifiedAt}::timestamptz, kyc_verified_at),
+              kyc_issues_json = ${JSON.stringify(issues)}::jsonb,
               guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${summary.docType}, ''), guest_id_type),
               guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${summary.docNumberMasked}, ''), guest_id_number),
               updated_at = NOW()
@@ -398,10 +423,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'kyc.webhook_received',
           'client_contract',
           targetId,
-          `ID Analyzer KYC status=${summary.status || 'updated'} ref=${summary.reference || '—'} (no raw ID image stored)`
+          `ID Analyzer KYC status=${nextStatus || 'updated'} issues=${issues.length} ref=${summary.reference || '—'} (no raw ID image stored)`
         );
 
-        return sendJson(res, 200, { ok: true, matched: true, status: summary.status || 'updated' });
+        return sendJson(res, 200, { ok: true, matched: true, status: nextStatus || 'updated' });
       }
 
       if (!enforceCsrf(req, res)) return;
