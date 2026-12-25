@@ -226,8 +226,8 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
   const formPanel = (
     <div className={`auth-form-panel ${formOnly ? 'is-standalone' : ''}`}>
-      <div className="auth-form-topbar">
-        {onBack ? (
+      {onBack && (
+        <div className="auth-form-topbar">
           <button
             type="button"
             className="auth-back-btn"
@@ -236,46 +236,8 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           >
             <ArrowLeft size={16} />
           </button>
-        ) : (
-          <div className="auth-mode-chip">
-            {mode === 'register'
-              ? fr
-                ? 'Inscription'
-                : 'Sign up'
-              : fr
-                ? 'Connexion'
-                : 'Sign in'}
-          </div>
-        )}
-
-          <div className="auth-switch-copy">
-            {mode === 'register' ? (
-              <>
-                <span>{fr ? 'Déjà inscrit ? ' : 'Already registered? '}</span>
-                <button
-                  type="button"
-                  id={`${idPrefix}-switch-login`}
-                  className="auth-switch-link"
-                  onClick={() => switchMode('login')}
-                >
-                  {fr ? 'Se connecter' : 'Sign in'}
-                </button>
-              </>
-            ) : (
-              <>
-                <span>{fr ? 'Nouveau sur Menzil ? ' : 'New to Menzil? '}</span>
-                <button
-                  type="button"
-                  id={`${idPrefix}-switch-register`}
-                  className="auth-switch-link"
-                  onClick={() => switchMode('register')}
-                >
-                  {fr ? 'Créer un compte' : 'Create account'}
-                </button>
-              </>
-            )}
-          </div>
         </div>
+      )}
 
         <div className="auth-heading-row">
           <div>
@@ -406,7 +368,6 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     ))}
                   </select>
                   <div className="auth-phone-input">
-                    <span className="auth-dial-prefix">{countryCode}</span>
                     <input
                       id={`${idPrefix}-reg-phone`}
                       type="tel"
