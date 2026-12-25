@@ -25,8 +25,9 @@ import {
   normalizeStoredHouseRules,
 } from './_houseRules.js';
 import {
-  buildPersonalizedKycIssues,
   createDocupassSession,
+  evaluateKycSummary,
+  extractScanWarnings,
   extractVerifiedKycSummary,
   fetchDocupassSummary,
   fetchTransactionSummary,
@@ -37,7 +38,6 @@ import {
   parseKycIssuesJson,
   parseKycWarningsJson,
   scanDocumentWithIdAnalyzer,
-  shouldEscalateFaceToAdminReview,
   verifyIdAnalyzerWebhookSignature,
 } from './_idAnalyzer.js';
 import { readRawBody } from './_db.js';
@@ -150,7 +150,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     // Public read of a single contract OR onboarding invite by high-entropy token (never lists records!)
     if (req.method === 'GET') {
-      if (!(await enforceRateLimit(req, res, 'onboarding:get:ip', ip, 40, 900))) return;
+      if (!(await enforceRateLimit(req, res, 'onboarding:get:ip', ip, 180, 900))) return;
 
       const url = new URL(req.url || '/', getRequestOrigin(req));
       const contractToken = url.searchParams.get('contract')?.trim() || '';
@@ -337,14 +337,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
 
         let summary = extractVerifiedKycSummary(payload);
-        // Enrich metadata from ID Analyzer transaction lookup if webhook omits OCR/score (images strictly discarded)
+        let warnings = extractScanWarnings(payload);
+        const eventType = sanitizeText(payload.event || payload.type, 64) || 'unknown';
+        // Enrich metadata from ID Analyzer transaction lookup if webhook omits OCR/score/decision/warnings (images strictly discarded)
+        const hasInitialTerminal =
+          summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined';
         if (
           summary.transactionId &&
-          (!summary.verifiedName || !summary.docNumberMasked || summary.faceMatch === null) &&
+          (!hasInitialTerminal || !summary.verifiedName || !summary.docNumberMasked || summary.faceMatch === null || warnings.length === 0) &&
           isIdAnalyzerConfigured()
         ) {
           const txRes = await fetchTransactionSummary(summary.transactionId).catch(() => null);
           if (txRes && txRes.ok) {
+            for (const w of txRes.warnings) {
+              if (w && !warnings.includes(w) && warnings.length < 6) warnings.push(w);
+            }
             summary = {
               ...summary,
               status: txRes.summary.status || summary.status,
@@ -364,79 +371,96 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         let targetRow: Record<string, unknown> | null = null;
         if (summary.reference) {
           const byRef = await sql`
-            SELECT id, guest_first_name, guest_last_name, guest_dob, kyc_issues_json
+            SELECT id, user_id, user_name, title, kyc_status, guest_first_name, guest_last_name, guest_dob, kyc_issues_json, kyc_warnings_json
             FROM client_contracts WHERE kyc_reference = ${summary.reference} LIMIT 1
           `;
           if (byRef[0]) targetRow = byRef[0];
         }
         if (!targetRow && summary.contractIdHint) {
           const byId = await sql`
-            SELECT id, guest_first_name, guest_last_name, guest_dob, kyc_issues_json
+            SELECT id, user_id, user_name, title, kyc_status, guest_first_name, guest_last_name, guest_dob, kyc_issues_json, kyc_warnings_json
             FROM client_contracts WHERE id = ${summary.contractIdHint} LIMIT 1
           `;
           if (byId[0]) targetRow = byId[0];
         }
         if (!targetRow && summary.transactionId) {
           const byTx = await sql`
-            SELECT id, guest_first_name, guest_last_name, guest_dob, kyc_issues_json
+            SELECT id, user_id, user_name, title, kyc_status, guest_first_name, guest_last_name, guest_dob, kyc_issues_json, kyc_warnings_json
             FROM client_contracts WHERE kyc_transaction_id = ${summary.transactionId} LIMIT 1
           `;
           if (byTx[0]) targetRow = byTx[0];
         }
 
         if (!targetRow) {
+          const topKeys = Object.keys(payload).slice(0, 14).join(',');
+          await logAudit(
+            { id: null, email: 'webhook:idanalyzer' },
+            'kyc.webhook_unmatched',
+            'client_contract',
+            summary.reference || summary.transactionId || 'unknown',
+            `Unmatched event=${eventType} ref=${summary.reference || '—'} tx=${summary.transactionId || '—'} keys=${topKeys}`
+          );
           return sendJson(res, 200, { ok: true, matched: false });
         }
 
         const targetId = String(targetRow.id);
-        const hasTerminal =
-          summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined';
-        const issues = hasTerminal
-          ? buildPersonalizedKycIssues({
-              warnings: [],
-              summary,
-              expectedFirstName: String(targetRow.guest_first_name || ''),
-              expectedLastName: String(targetRow.guest_last_name || ''),
-              expectedDob: String(targetRow.guest_dob || ''),
-            })
-          : parseKycIssuesJson(targetRow.kyc_issues_json);
-        const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
-        const nextStatus =
-          hasIdentityMismatch && summary.status === 'approved'
-            ? 'review'
-            : shouldEscalateFaceToAdminReview(summary, [], issues)
-              ? 'review'
-              : summary.status;
+        const prevStatus = String(targetRow.kyc_status || '');
+        const evaluated = evaluateKycSummary({
+          summary,
+          warnings,
+          expectedFirstName: String(targetRow.guest_first_name || ''),
+          expectedLastName: String(targetRow.guest_last_name || ''),
+          expectedDob: String(targetRow.guest_dob || ''),
+          fallbackIssues: parseKycIssuesJson(targetRow.kyc_issues_json),
+          fallbackWarnings: parseKycWarningsJson(targetRow.kyc_warnings_json),
+        });
+        const s = evaluated.summary;
+        const nextStatus = evaluated.nextStatus;
 
-        await sql`
-          UPDATE client_contracts
-          SET kyc_provider = 'idanalyzer',
-              kyc_reference = COALESCE(NULLIF(${summary.reference}, ''), kyc_reference),
-              kyc_status = COALESCE(NULLIF(${nextStatus}, ''), kyc_status),
-              kyc_transaction_id = COALESCE(NULLIF(${summary.transactionId}, ''), kyc_transaction_id),
-              kyc_verified_name = COALESCE(NULLIF(${summary.verifiedName}, ''), kyc_verified_name),
-              kyc_doc_type = COALESCE(NULLIF(${summary.docType}, ''), kyc_doc_type),
-              kyc_doc_number_masked = COALESCE(NULLIF(${summary.docNumberMasked}, ''), kyc_doc_number_masked),
-              kyc_dob = COALESCE(NULLIF(${summary.dob}, ''), kyc_dob),
-              kyc_expiry = COALESCE(NULLIF(${summary.expiry}, ''), kyc_expiry),
-              kyc_nationality = COALESCE(NULLIF(${summary.nationality}, ''), kyc_nationality),
-              kyc_face_match = COALESCE(${summary.faceMatch}, kyc_face_match),
-              kyc_liveness = COALESCE(NULLIF(${summary.liveness}, ''), kyc_liveness),
-              kyc_verified_at = COALESCE(${summary.verifiedAt}::timestamptz, kyc_verified_at),
-              kyc_issues_json = ${JSON.stringify(issues)}::jsonb,
-              guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${summary.docType}, ''), guest_id_type),
-              guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${summary.docNumberMasked}, ''), guest_id_number),
-              updated_at = NOW()
-          WHERE id = ${targetId}
-        `;
-
-        await logAudit(
-          { id: null, email: 'webhook:idanalyzer' },
-          'kyc.webhook_received',
-          'client_contract',
-          targetId,
-          `ID Analyzer KYC status=${nextStatus || 'updated'} issues=${issues.length} ref=${summary.reference || '—'} (no raw ID image stored)`
-        );
+        await Promise.all([
+          sql`
+            UPDATE client_contracts
+            SET kyc_provider = 'idanalyzer',
+                kyc_reference = COALESCE(NULLIF(${s.reference}, ''), kyc_reference),
+                kyc_status = CASE
+                  WHEN ${nextStatus} = '' OR ${nextStatus} = 'pending' THEN kyc_status
+                  WHEN kyc_status = 'approved' AND ${nextStatus} <> 'approved' THEN kyc_status
+                  ELSE ${nextStatus}
+                END,
+                kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
+                kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
+                kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
+                kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
+                kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
+                kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
+                kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
+                kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
+                kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
+                kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
+                kyc_issues_json = ${JSON.stringify(evaluated.issues)}::jsonb,
+                kyc_warnings_json = ${JSON.stringify(evaluated.warnings)}::jsonb,
+                guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
+                guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
+                updated_at = NOW()
+            WHERE id = ${targetId}
+          `,
+          logAudit(
+            { id: null, email: 'webhook:idanalyzer' },
+            'kyc.webhook_received',
+            'client_contract',
+            targetId,
+            `event=${eventType} status=${nextStatus || 'updated'} face=${s.faceMatch ?? '—'}% issues=${evaluated.issues.length} warnings=${evaluated.warnings.join('|') || 'none'} ref=${s.reference || '—'} tx=${s.transactionId || '—'}`
+          ),
+          nextStatus === 'review' && prevStatus !== 'review' && prevStatus !== 'approved' && targetRow.user_id
+            ? sql`
+                INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+                VALUES (
+                  ${String(targetRow.user_id)}, 'client', ${String(targetRow.user_name || 'Guest')}, 'contract',
+                  ${`⏳ Vérification KYC DocuPass envoyée à l’administrateur pour validation manuelle (« ${String(targetRow.title)} »${s.faceMatch !== null ? ` · Visage ${Math.round(s.faceMatch)}%` : ''}).`}
+                )
+              `.catch(() => {})
+            : Promise.resolve(),
+        ]);
 
         return sendJson(res, 200, { ok: true, matched: true, status: nextStatus || 'updated' });
       }
@@ -712,45 +736,73 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: localizeIdAnalyzerApiError(resSummary.code, resSummary.httpStatus),
           });
         }
-        const s = resSummary.summary;
-        const hasTerminal = s.status === 'approved' || s.status === 'review' || s.status === 'declined';
-        const issues = hasTerminal
-          ? buildPersonalizedKycIssues({
-              warnings: [],
-              summary: s,
-              expectedFirstName: String(cur.guest_first_name || ''),
-              expectedLastName: String(cur.guest_last_name || ''),
-              expectedDob: String(cur.guest_dob || ''),
-            })
-          : parseKycIssuesJson(cur.kyc_issues_json);
-        const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
-        const nextStatus =
-          hasIdentityMismatch && s.status === 'approved'
-            ? 'review'
-            : shouldEscalateFaceToAdminReview(s, [], issues)
-              ? 'review'
-              : s.status;
-        const updated = await sql`
-          UPDATE client_contracts
-          SET kyc_status = COALESCE(NULLIF(${nextStatus}, ''), kyc_status),
-              kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
-              kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
-              kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
-              kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
-              kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
-              kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
-              kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
-              kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
-              kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
-              kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
-              kyc_issues_json = ${JSON.stringify(issues)}::jsonb,
-              guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
-              guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
-              updated_at = NOW()
-          WHERE id = ${String(cur.id)}
-          RETURNING *
-        `;
-        return sendJson(res, 200, { ok: true, issues, contract: mapPublicContract(updated[0]) });
+        const evaluated = evaluateKycSummary({
+          summary: resSummary.summary,
+          warnings: resSummary.warnings,
+          expectedFirstName: String(cur.guest_first_name || ''),
+          expectedLastName: String(cur.guest_last_name || ''),
+          expectedDob: String(cur.guest_dob || ''),
+          fallbackIssues: parseKycIssuesJson(cur.kyc_issues_json),
+          fallbackWarnings: parseKycWarningsJson(cur.kyc_warnings_json),
+        });
+        const s = evaluated.summary;
+        const nextStatus = evaluated.nextStatus;
+        const prevStatus = String(cur.kyc_status || '');
+        const statusChanged = Boolean(nextStatus && nextStatus !== 'pending' && nextStatus !== prevStatus && !(prevStatus === 'approved' && nextStatus !== 'approved'));
+        const [updated] = await Promise.all([
+          sql`
+            UPDATE client_contracts
+            SET kyc_status = CASE
+                  WHEN ${nextStatus} = '' OR ${nextStatus} = 'pending' THEN kyc_status
+                  WHEN kyc_status = 'approved' AND ${nextStatus} <> 'approved' THEN kyc_status
+                  ELSE ${nextStatus}
+                END,
+                kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
+                kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
+                kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
+                kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
+                kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
+                kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
+                kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
+                kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
+                kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
+                kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
+                kyc_issues_json = ${JSON.stringify(evaluated.issues)}::jsonb,
+                kyc_warnings_json = ${JSON.stringify(evaluated.warnings)}::jsonb,
+                guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
+                guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
+                updated_at = NOW()
+            WHERE id = ${String(cur.id)}
+            RETURNING *
+          `,
+          statusChanged
+            ? logAudit(
+                { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
+                'kyc.docupass_synced',
+                'client_contract',
+                String(cur.id),
+                `DocuPass transitioned ${prevStatus || 'none'} -> ${nextStatus} face=${s.faceMatch ?? '—'}% warnings=${evaluated.warnings.join('|') || 'none'} ref=${String(cur.kyc_reference)} tx=${s.transactionId || '—'}`
+              )
+            : Promise.resolve(),
+          statusChanged && nextStatus === 'review' && cur.user_id
+            ? sql`
+                INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+                VALUES (
+                  ${String(cur.user_id)}, 'client', ${String(cur.user_name || 'Guest')}, 'contract',
+                  ${`⏳ Vérification KYC DocuPass envoyée à l’administrateur pour validation manuelle (« ${String(cur.title)} »${s.faceMatch !== null ? ` · Visage ${Math.round(s.faceMatch)}%` : ''}).`}
+                )
+              `.catch(() => {})
+            : Promise.resolve(),
+        ]);
+        return sendJson(res, 200, {
+          ok: true,
+          issues: evaluated.issues,
+          warnings: evaluated.warnings,
+          docupassCompleted: resSummary.docupassCompleted,
+          intermediateCount: resSummary.intermediateCount,
+          hasTransactionId: Boolean(s.transactionId),
+          contract: mapPublicContract(updated[0]),
+        });
       }
 
       // ---- Branch A0-scan: Verify attached Passport/CNIE (+ optional back + MANDATORY selfie) directly via ID Analyzer POST /scan (zero raw images stored in Menzil DB!) ----

@@ -196,7 +196,17 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
         const updated = data.contract as ClientContract;
         setActive(updated);
         onUpdated(updated);
+        if (Array.isArray(data.warnings)) setKycWarnings(data.warnings.map(String).filter(Boolean));
         if (updated.kycDocNumberMasked) setIdNumber(updated.kycDocNumberMasked);
+        if (updated.kycStatus === 'pending' && !data.docupassCompleted) {
+          setKycError(
+            fr
+              ? Number(data.intermediateCount ?? 0) > 0
+                ? 'ID Analyzer : vérification encore en cours. Terminez la dernière étape (selfie / bouton Terminer) puis actualisez.'
+                : 'ID Analyzer indique toujours « en attente ». Terminez le parcours dans la fenêtre DocuPass puis cliquez Actualiser.'
+              : 'ID Analyzer still reports pending. Finish all DocuPass steps (including final selfie/Finish), then refresh.'
+          );
+        }
       } else {
         setKycError(data.message || (fr ? 'Actualisation impossible.' : 'Could not refresh status.'));
       }

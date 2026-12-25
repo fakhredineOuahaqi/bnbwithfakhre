@@ -477,13 +477,28 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         onNotify('err', data.message || (fr ? 'Impossible d’actualiser le KYC.' : 'Could not sync KYC status.'));
         return;
       }
-      setInspecting((cur) => (cur && cur.id === contractId ? (data.contract as ClientContract) : cur));
-      onNotify(
-        'ok',
-        fr
-          ? `Statut KYC actualisé : ${(data.contract as ClientContract).kycStatus || 'pending'}`
-          : `KYC status updated: ${(data.contract as ClientContract).kycStatus || 'pending'}`
-      );
+      const updatedContract = data.contract as ClientContract;
+      setInspecting((cur) => (cur && cur.id === contractId ? updatedContract : cur));
+      if (updatedContract.kycStatus === 'pending' && !data.docupassCompleted) {
+        const attempts = Number(data.intermediateCount ?? 0);
+        onNotify(
+          'ok',
+          fr
+            ? attempts > 0
+              ? `ID Analyzer : toujours en attente (${attempts} tentative(s) en cours non finalisée(s)).`
+              : 'ID Analyzer : toujours en attente (le client n’a pas encore terminé le scan).'
+            : attempts > 0
+              ? `ID Analyzer: still pending (${attempts} incomplete attempt(s)).`
+              : 'ID Analyzer: still pending (guest has not finished the scan yet).'
+        );
+      } else {
+        onNotify(
+          'ok',
+          fr
+            ? `Statut KYC actualisé : ${updatedContract.kycStatus || 'pending'}`
+            : `KYC status updated: ${updatedContract.kycStatus || 'pending'}`
+        );
+      }
       await onReload();
     } finally {
       setSyncingKyc(false);
@@ -738,6 +753,37 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     </span>
                   )}
                 </div>
+
+                {c.kycStatus === 'pending' && c.kycReference && (c.status === 'sent' || c.status === 'viewed') && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      padding: '7px 10px',
+                      borderRadius: 10,
+                      background: 'rgba(245, 158, 11, 0.08)',
+                      border: '1px solid rgba(217, 119, 6, 0.25)',
+                      fontSize: 11.6,
+                    }}
+                  >
+                    <span style={{ color: '#92400e', fontWeight: 600 }}>
+                      {fr ? 'Session DocuPass ouverte' : 'DocuPass session active'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ fontSize: 11.3, padding: '3px 9px' }}
+                      disabled={syncingKyc}
+                      onClick={() => void syncContractKyc(c.id)}
+                    >
+                      <RefreshCw size={11} />
+                      <span>{syncingKyc ? '...' : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
+                    </button>
+                  </div>
+                )}
 
                 {(c.kycStatus === 'review' || c.kycStatus === 'declined') && (c.status === 'sent' || c.status === 'viewed') && (
                   <div

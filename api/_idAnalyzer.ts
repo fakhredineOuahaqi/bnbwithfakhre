@@ -30,6 +30,13 @@ export interface KycSummary {
   verifiedAt: string | null;
 }
 
+export interface EvaluatedKycSync {
+  summary: KycSummary;
+  warnings: string[];
+  issues: KycIssue[];
+  nextStatus: KycStatus;
+}
+
 export interface DocupassSessionResult {
   ok: true;
   reference: string;
@@ -157,7 +164,7 @@ function readFieldString(obj: Record<string, unknown> | null, keys: string[]): s
 function normalizeDecision(raw: unknown): KycStatus {
   const s = String(raw || '').trim().toLowerCase();
   if (!s) return '';
-  if (s === 'accept' || s === 'accepted' || s === 'approve' || s === 'approved' || s === 'pass' || s === 'verified' || s === 'completed') {
+  if (s === 'accept' || s === 'accepted' || s === 'approve' || s === 'approved' || s === 'pass' || s === 'passed' || s === 'verified') {
     return 'approved';
   }
   if (s === 'reject' || s === 'rejected' || s === 'decline' || s === 'declined' || s === 'fail' || s === 'failed') {
@@ -193,6 +200,18 @@ function normalizeScore(raw: unknown): number | null {
   return Math.round(pct * 100) / 100;
 }
 
+function isCompletedTimestamp(raw: unknown): boolean {
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0;
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (!t || t === '0') return false;
+    const asNum = Number(t);
+    if (Number.isFinite(asNum)) return asNum > 0;
+    return true;
+  }
+  return false;
+}
+
 function parseContractIdHint(customData: string): string {
   const m = /^contract:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(customData.trim());
   return m ? m[1] : '';
@@ -200,25 +219,31 @@ function parseContractIdHint(customData: string): string {
 
 /**
  * Extracts strictly non-image verified identity metadata from an ID Analyzer v2
- * webhook event, DocuPass lookup, or Transaction lookup payload.
+ * webhook event, DocuPass lookup (incl. `finalTransaction` & string `docupass`),
+ * or Transaction lookup payload (incl. `scores`).
  * Raw ID document photos, cropped images, selfies, and vault URLs are NEVER retained.
  */
 export function extractVerifiedKycSummary(payload: Record<string, unknown>): KycSummary {
+  const nestedFinalTx = asRecord(payload.finalTransaction) || asRecord(payload.final_transaction);
   const nestedData = asRecord(payload.data);
   const nestedResult = asRecord(payload.result);
   const nestedTransaction = asRecord(payload.transaction);
   const nestedDocupass = asRecord(payload.docupass);
+  const docupassRefString = typeof payload.docupass === 'string' ? payload.docupass.trim() : '';
 
   const ocrData =
+    asRecord(nestedFinalTx?.data) ||
     asRecord(nestedResult?.data) ||
     asRecord(nestedTransaction?.data) ||
     asRecord(nestedData?.data) ||
     nestedData ||
     nestedResult ||
+    nestedFinalTx ||
     payload;
 
   const faceObj =
     asRecord(payload.face) ||
+    asRecord(nestedFinalTx?.face) ||
     asRecord(nestedData?.face) ||
     asRecord(nestedResult?.face) ||
     asRecord(nestedTransaction?.face) ||
@@ -226,14 +251,25 @@ export function extractVerifiedKycSummary(payload: Record<string, unknown>): Kyc
 
   const livenessObj =
     asRecord(payload.liveness) ||
+    asRecord(nestedFinalTx?.liveness) ||
     asRecord(nestedData?.liveness) ||
     asRecord(nestedResult?.liveness) ||
     asRecord(nestedTransaction?.liveness) ||
     null;
 
+  const scoresObj =
+    asRecord(payload.scores) ||
+    asRecord(nestedFinalTx?.scores) ||
+    asRecord(nestedData?.scores) ||
+    asRecord(nestedResult?.scores) ||
+    asRecord(nestedTransaction?.scores) ||
+    null;
+
   const reference = sanitizeText(
     readFieldString(payload, ['reference', 'docupassReference', 'docupass_reference']) ||
+      docupassRefString ||
       readFieldString(nestedDocupass, ['reference', 'id']) ||
+      readFieldString(nestedFinalTx, ['reference', 'docupass', 'docupassReference']) ||
       readFieldString(nestedData, ['reference', 'docupass_reference']) ||
       readFieldString(nestedTransaction, ['reference']),
     120
@@ -241,24 +277,28 @@ export function extractVerifiedKycSummary(payload: Record<string, unknown>): Kyc
 
   const transactionId = sanitizeText(
     readFieldString(payload, ['transactionId', 'transaction_id']) ||
+      readFieldString(nestedFinalTx, ['id', 'transactionId', 'transaction_id']) ||
       readFieldString(nestedData, ['transactionId', 'transaction_id']) ||
       readFieldString(nestedResult, ['transactionId', 'transaction_id']) ||
-      readFieldString(nestedTransaction, ['id', 'transactionId', 'transaction_id']),
+      readFieldString(nestedTransaction, ['id', 'transactionId', 'transaction_id']) ||
+      (!reference ? readFieldString(payload, ['id']) : ''),
     120
   );
 
   const customData =
     readFieldString(payload, ['customData', 'custom_data']) ||
+    readFieldString(nestedFinalTx, ['customData', 'custom_data']) ||
     readFieldString(nestedDocupass, ['customData', 'custom_data']) ||
     readFieldString(nestedData, ['customData', 'custom_data']) ||
     readFieldString(nestedTransaction, ['customData', 'custom_data']);
 
   const decisionRaw =
     readFieldString(payload, ['decision', 'status', 'result', 'verificationStatus']) ||
+    readFieldString(nestedFinalTx, ['decision', 'status']) ||
     readFieldString(nestedTransaction, ['decision', 'status']) ||
     readFieldString(nestedResult, ['decision', 'status']) ||
     readFieldString(nestedData, ['decision', 'status']) ||
-    readFieldString(nestedDocupass, ['status']);
+    readFieldString(nestedDocupass, ['decision', 'status']);
 
   let status = normalizeDecision(decisionRaw);
   const eventName = readFieldString(payload, ['event', 'type']).toLowerCase();
@@ -276,6 +316,7 @@ export function extractVerifiedKycSummary(payload: Record<string, unknown>): Kyc
 
   const rawDocType =
     readFieldString(ocrData, ['documentType', 'document_type', 'docType']) ||
+    readFieldString(nestedFinalTx, ['documentType', 'document_type']) ||
     readFieldString(nestedData, ['documentType', 'document_type']) ||
     readFieldString(payload, ['documentType', 'document_type']);
   const docType = normalizeDocType(rawDocType);
@@ -296,15 +337,25 @@ export function extractVerifiedKycSummary(payload: Record<string, unknown>): Kyc
     64
   );
 
+  const scoresFaceRec = asRecord(scoresObj?.face);
   const faceMatch = normalizeScore(
     faceObj?.confidence ??
       faceObj?.score ??
       faceObj?.matchConfidence ??
+      scoresFaceRec?.confidence ??
+      scoresFaceRec?.score ??
+      scoresObj?.face ??
+      scoresObj?.faceMatch ??
+      scoresObj?.faceSimilarity ??
+      scoresObj?.match ??
       (faceObj?.isIdentical === true ? 100 : faceObj?.isIdentical === false ? 0 : undefined)
   );
 
   let liveness = '';
-  const livenessRaw = readFieldString(livenessObj, ['status', 'decision', 'result']);
+  const scoresLiveRec = asRecord(scoresObj?.liveness);
+  const livenessRaw =
+    readFieldString(livenessObj, ['status', 'decision', 'result']) ||
+    readFieldString(scoresLiveRec, ['status', 'decision', 'result']);
   if (livenessRaw) {
     const lv = livenessRaw.toLowerCase();
     if (lv.includes('pass') || lv.includes('live') || lv.includes('accept') || lv === 'ok' || lv === 'real') {
@@ -318,6 +369,9 @@ export function extractVerifiedKycSummary(payload: Record<string, unknown>): Kyc
     liveness = livenessObj.live ? 'pass' : 'fail';
   } else if (livenessObj && typeof livenessObj.isLive === 'boolean') {
     liveness = livenessObj.isLive ? 'pass' : 'fail';
+  } else if (typeof scoresObj?.liveness === 'number' || typeof scoresObj?.livenessScore === 'number') {
+    const lvPct = normalizeScore(scoresObj?.liveness ?? scoresObj?.livenessScore);
+    if (lvPct !== null) liveness = lvPct >= 50 ? 'pass' : 'fail';
   }
 
   const isTerminal = status === 'approved' || status === 'review' || status === 'declined';
@@ -444,11 +498,6 @@ function normalizeDobIso(raw: string): string {
   m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(s);
   if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
   return '';
-}
-
-function formatDobForIdAnalyzer(isoDob: string): string {
-  const norm = normalizeDobIso(isoDob);
-  return norm ? norm.replace(/-/g, '/') : '';
 }
 
 export function buildPersonalizedKycIssues(params: {
@@ -856,6 +905,7 @@ export async function createDocupassSession(input: {
 
   const payload: Record<string, unknown> = {
     mode: 0, // Document scan + biometric face match
+    version: 3, // Latest DocuPass v3 UI & webhook schema
     profile: cfg.profileId,
     contractFormat: 'pdf',
     contractGenerate: '',
@@ -865,8 +915,8 @@ export async function createDocupassSession(input: {
   };
   if (input.phone && input.phone.trim()) payload.userPhone = input.phone.trim().slice(0, 40);
   if (input.fullName && input.fullName.trim()) payload.verifyName = input.fullName.trim().slice(0, 120);
-  const formattedDob = input.dob ? formatDobForIdAnalyzer(input.dob) : '';
-  if (formattedDob) payload.verifyDOB = formattedDob;
+  const isoDob = input.dob ? normalizeDobIso(input.dob) : '';
+  if (isoDob) payload.verifyDOB = isoDob;
 
   const res = await idAnalyzerFetchJson(`${cfg.baseUrl}/docupass`, {
     method: 'POST',
@@ -894,9 +944,29 @@ export async function createDocupassSession(input: {
   return { ok: true, reference, url };
 }
 
+function mergeUniqueWarnings(...lists: string[][]): string[] {
+  const out: string[] = [];
+  for (const list of lists) {
+    for (const item of list) {
+      if (item && !out.includes(item)) out.push(item);
+      if (out.length >= 6) return out;
+    }
+  }
+  return out;
+}
+
 export async function fetchDocupassSummary(
   reference: string
-): Promise<{ ok: true; summary: KycSummary } | IdAnalyzerApiFailure> {
+): Promise<
+  | {
+      ok: true;
+      summary: KycSummary;
+      warnings: string[];
+      docupassCompleted: boolean;
+      intermediateCount: number;
+    }
+  | IdAnalyzerApiFailure
+> {
   const cfg = getIdAnalyzerConfig();
   if (!cfg.apiKey) {
     return { ok: false, httpStatus: 503, code: 'kyc_not_configured', message: 'ID Analyzer not configured.' };
@@ -916,40 +986,119 @@ export async function fetchDocupassSummary(
   if (!res.ok) return res;
   const json = res.json;
 
-  const summary = extractVerifiedKycSummary(json);
+  let summary = extractVerifiedKycSummary(json);
   if (!summary.reference) summary.reference = safeRef;
+  let warnings = extractScanWarnings(json);
 
-  // If DocuPass links to a completed transaction, pull its verified metadata (still discarding all images!)
-  if (summary.transactionId && (!summary.verifiedName || !summary.docNumberMasked || summary.faceMatch === null)) {
+  const nestedFinalTx = asRecord(json.finalTransaction) || asRecord(json.final_transaction);
+  const intermediateArr = Array.isArray(json.intermediateTransactions)
+    ? json.intermediateTransactions.map(asRecord).filter((x): x is Record<string, unknown> => Boolean(x))
+    : [];
+  const docupassCompleted =
+    isCompletedTimestamp(json.completedAt ?? json.completed_at) || Boolean(nestedFinalTx);
+
+  // If DocuPass finished without populating finalTransaction/decision directly, inspect the latest intermediate record
+  if (docupassCompleted && !summary.status && intermediateArr.length > 0) {
+    const lastTx = intermediateArr[intermediateArr.length - 1];
+    const lastSummary = extractVerifiedKycSummary(lastTx);
+    warnings = mergeUniqueWarnings(warnings, extractScanWarnings(lastTx));
+    summary = {
+      ...summary,
+      transactionId: summary.transactionId || lastSummary.transactionId,
+      status: lastSummary.status || summary.status,
+      verifiedName: summary.verifiedName || lastSummary.verifiedName,
+      docType: summary.docType || lastSummary.docType,
+      docNumberMasked: summary.docNumberMasked || lastSummary.docNumberMasked,
+      dob: summary.dob || lastSummary.dob,
+      expiry: summary.expiry || lastSummary.expiry,
+      nationality: summary.nationality || lastSummary.nationality,
+      faceMatch: summary.faceMatch ?? lastSummary.faceMatch,
+      liveness: summary.liveness || lastSummary.liveness,
+      verifiedAt: summary.verifiedAt || lastSummary.verifiedAt,
+    };
+  }
+
+  let isTerminal = summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined';
+
+  // Always hydrate from GET /transaction/{id} if status is not yet terminal OR key verified metadata/scores/warnings are missing
+  if (
+    summary.transactionId &&
+    (!isTerminal || !summary.verifiedName || !summary.docNumberMasked || summary.faceMatch === null || warnings.length === 0)
+  ) {
     const txRes = await fetchTransactionSummary(summary.transactionId).catch(() => null);
     if (txRes && txRes.ok) {
-      return {
-        ok: true,
-        summary: {
-          ...summary,
-          ...txRes.summary,
-          reference: summary.reference || txRes.summary.reference,
-          status: txRes.summary.status || summary.status,
-          verifiedName: txRes.summary.verifiedName || summary.verifiedName,
-          docType: txRes.summary.docType || summary.docType,
-          docNumberMasked: txRes.summary.docNumberMasked || summary.docNumberMasked,
-          dob: txRes.summary.dob || summary.dob,
-          expiry: txRes.summary.expiry || summary.expiry,
-          nationality: txRes.summary.nationality || summary.nationality,
-          faceMatch: txRes.summary.faceMatch ?? summary.faceMatch,
-          liveness: txRes.summary.liveness || summary.liveness,
-          verifiedAt: txRes.summary.verifiedAt || summary.verifiedAt,
-        },
+      warnings = mergeUniqueWarnings(txRes.warnings, warnings);
+      summary = {
+        ...summary,
+        ...txRes.summary,
+        reference: summary.reference || txRes.summary.reference,
+        status: txRes.summary.status || summary.status,
+        verifiedName: txRes.summary.verifiedName || summary.verifiedName,
+        docType: txRes.summary.docType || summary.docType,
+        docNumberMasked: txRes.summary.docNumberMasked || summary.docNumberMasked,
+        dob: txRes.summary.dob || summary.dob,
+        expiry: txRes.summary.expiry || summary.expiry,
+        nationality: txRes.summary.nationality || summary.nationality,
+        faceMatch: txRes.summary.faceMatch ?? summary.faceMatch,
+        liveness: txRes.summary.liveness || summary.liveness,
+        verifiedAt: txRes.summary.verifiedAt || summary.verifiedAt,
       };
+      isTerminal = summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined';
     }
   }
 
-  return { ok: true, summary };
+  // Only attempt GET /transaction?docupass=... if DocuPass reports completedAt with no decision/txId (avoids 403 overhead during active polling)
+  if (docupassCompleted && !isTerminal && !summary.transactionId) {
+    const listRes = await idAnalyzerFetchJson(
+      `${cfg.baseUrl}/transaction?docupass=${encodeURIComponent(safeRef)}&limit=1&order=-1`,
+      {
+        method: 'GET',
+        apiKey: cfg.apiKey,
+        timeoutMs: 10_000,
+        retryOnTimeout: false,
+        retryOn504: false,
+      }
+    ).catch(() => null);
+    if (listRes && listRes.ok) {
+      const candidates =
+        Array.isArray(listRes.json.data) ? listRes.json.data :
+        Array.isArray(listRes.json.transactions) ? listRes.json.transactions :
+        [];
+      const firstRec = asRecord(candidates[0]);
+      if (firstRec) {
+        const listSummary = extractVerifiedKycSummary(firstRec);
+        warnings = mergeUniqueWarnings(extractScanWarnings(firstRec), warnings);
+        summary = {
+          ...summary,
+          ...listSummary,
+          reference: summary.reference || listSummary.reference,
+          status: listSummary.status || summary.status,
+          verifiedName: listSummary.verifiedName || summary.verifiedName,
+          docType: listSummary.docType || summary.docType,
+          docNumberMasked: listSummary.docNumberMasked || summary.docNumberMasked,
+          dob: listSummary.dob || summary.dob,
+          expiry: listSummary.expiry || summary.expiry,
+          nationality: listSummary.nationality || summary.nationality,
+          faceMatch: listSummary.faceMatch ?? summary.faceMatch,
+          liveness: listSummary.liveness || summary.liveness,
+          verifiedAt: listSummary.verifiedAt || summary.verifiedAt,
+        };
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    summary,
+    warnings,
+    docupassCompleted: docupassCompleted || summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined',
+    intermediateCount: intermediateArr.length,
+  };
 }
 
 export async function fetchTransactionSummary(
   transactionId: string
-): Promise<{ ok: true; summary: KycSummary } | IdAnalyzerApiFailure> {
+): Promise<{ ok: true; summary: KycSummary; warnings: string[] } | IdAnalyzerApiFailure> {
   const cfg = getIdAnalyzerConfig();
   if (!cfg.apiKey) {
     return { ok: false, httpStatus: 503, code: 'kyc_not_configured', message: 'ID Analyzer not configured.' };
@@ -971,7 +1120,7 @@ export async function fetchTransactionSummary(
 
   const summary = extractVerifiedKycSummary(json);
   if (!summary.transactionId) summary.transactionId = safeTxId;
-  return { ok: true, summary };
+  return { ok: true, summary, warnings: extractScanWarnings(json) };
 }
 
 function stripDataUrlPrefix(dataUrl: string): string {
@@ -983,11 +1132,18 @@ function stripDataUrlPrefix(dataUrl: string): string {
   return trimmed.replace(/\s+/g, '');
 }
 
-function extractScanWarnings(json: Record<string, unknown>): string[] {
-  const raw = json.warning;
-  if (!Array.isArray(raw)) return [];
+export function extractScanWarnings(json: Record<string, unknown>): string[] {
+  const nestedFinalTx = asRecord(json.finalTransaction) || asRecord(json.final_transaction);
+  const nestedResult = asRecord(json.result);
+  const nestedTransaction = asRecord(json.transaction);
+  const rawList = [
+    ...(Array.isArray(json.warning) ? json.warning : []),
+    ...(Array.isArray(nestedFinalTx?.warning) ? nestedFinalTx.warning : []),
+    ...(Array.isArray(nestedResult?.warning) ? nestedResult.warning : []),
+    ...(Array.isArray(nestedTransaction?.warning) ? nestedTransaction.warning : []),
+  ];
   const out: string[] = [];
-  for (const item of raw) {
+  for (const item of rawList) {
     const rec = asRecord(item);
     const dec = rec ? String(rec.decision || rec.severity || '').trim().toLowerCase() : '';
     if (dec === 'accept' || dec === 'info' || dec === 'ignore' || dec === 'pass') continue;
@@ -1022,6 +1178,49 @@ export function shouldEscalateFaceToAdminReview(
     issues.some((i) => i.field === 'expiry' || i.field === 'dob') ||
     warnings.some((w) => HARD_DECLINE_WARNING_REGEX.test(w));
   return !hasHardFraud;
+}
+
+export function evaluateKycSummary(params: {
+  summary: KycSummary;
+  warnings: string[];
+  expectedFirstName?: string;
+  expectedLastName?: string;
+  expectedDob?: string;
+  fallbackIssues?: KycIssue[];
+  fallbackWarnings?: string[];
+}): EvaluatedKycSync {
+  const { summary, warnings } = params;
+  const hasTerminal =
+    summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined';
+  if (!hasTerminal) {
+    return {
+      summary,
+      warnings: warnings.length > 0 ? warnings : params.fallbackWarnings || [],
+      issues: params.fallbackIssues || [],
+      nextStatus: summary.status,
+    };
+  }
+  const issues = buildPersonalizedKycIssues({
+    warnings,
+    summary,
+    expectedFirstName: params.expectedFirstName,
+    expectedLastName: params.expectedLastName,
+    expectedDob: params.expectedDob,
+  });
+  const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
+  const nextStatus: KycStatus =
+    hasIdentityMismatch && summary.status === 'approved'
+      ? 'review'
+      : shouldEscalateFaceToAdminReview(summary, warnings, issues)
+        ? 'review'
+        : summary.status;
+  const verifiedAt = summary.verifiedAt || new Date().toISOString();
+  return {
+    summary: { ...summary, status: nextStatus, verifiedAt },
+    warnings,
+    issues,
+    nextStatus,
+  };
 }
 
 export async function scanDocumentWithIdAnalyzer(input: {

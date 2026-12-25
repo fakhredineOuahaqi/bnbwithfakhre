@@ -27,6 +27,7 @@ import {
 import { normalizeStoredHouseRules } from '../_houseRules.js';
 import {
   createDocupassSession,
+  evaluateKycSummary,
   fetchDocupassSummary,
   isIdAnalyzerConfigured,
   localizeIdAnalyzerApiError,
@@ -598,10 +599,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: localizeIdAnalyzerApiError(resSummary.code, resSummary.httpStatus),
           });
         }
-        const s = resSummary.summary;
+        const evaluated = evaluateKycSummary({
+          summary: resSummary.summary,
+          warnings: resSummary.warnings,
+          expectedFirstName: String(cur.guest_first_name || ''),
+          expectedLastName: String(cur.guest_last_name || ''),
+          expectedDob: String(cur.guest_dob || ''),
+          fallbackIssues: parseKycIssuesJson(cur.kyc_issues_json),
+          fallbackWarnings: parseKycWarningsJson(cur.kyc_warnings_json),
+        });
+        const s = evaluated.summary;
+        const nextStatus = evaluated.nextStatus;
         const updated = await sql`
           UPDATE client_contracts
-          SET kyc_status = COALESCE(NULLIF(${s.status}, ''), kyc_status),
+          SET kyc_status = CASE
+                WHEN ${nextStatus} = '' OR ${nextStatus} = 'pending' THEN kyc_status
+                WHEN kyc_status = 'approved' AND ${nextStatus} <> 'approved' THEN kyc_status
+                ELSE ${nextStatus}
+              END,
               kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
               kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
               kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
@@ -612,13 +627,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
               kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
               kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
+              kyc_issues_json = ${JSON.stringify(evaluated.issues)}::jsonb,
+              kyc_warnings_json = ${JSON.stringify(evaluated.warnings)}::jsonb,
               guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
               guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
               updated_at = NOW()
           WHERE id = ${contractId} AND user_id = ${user.id}
           RETURNING *
         `;
-        return sendJson(res, 200, { ok: true, contract: mapClientContract(updated[0]) });
+        return sendJson(res, 200, {
+          ok: true,
+          issues: evaluated.issues,
+          warnings: evaluated.warnings,
+          docupassCompleted: resSummary.docupassCompleted,
+          intermediateCount: resSummary.intermediateCount,
+          contract: mapClientContract(updated[0]),
+        });
       }
 
       if (kind === 'scan_contract_kyc') {

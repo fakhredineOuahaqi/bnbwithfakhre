@@ -307,11 +307,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     };
   }, [contract?.kycConfigured, step]);
 
-  // Auto-poll ID Analyzer status while guest is completing DocuPass in Step 3
+  // Auto-poll ID Analyzer status while guest is completing DocuPass in Step 3 (+ instant sync on tab return)
   useEffect(() => {
     if (step !== 3 || !contract?.kycReference || contract.kycStatus !== 'pending') return;
     let active = true;
-    const timer = window.setInterval(() => {
+    const runSync = () => {
       void fetch('/api/onboarding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -339,10 +339,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         .catch(() => {
           // Silent background polling ignores transient network hiccups
         });
-    }, 6000);
+    };
+    const timer = window.setInterval(runSync, 6000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') runSync();
+    };
+    window.addEventListener('focus', runSync);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
       window.clearInterval(timer);
+      window.removeEventListener('focus', runSync);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [step, contract?.kycReference, contract?.kycStatus, token]);
 
@@ -465,9 +473,22 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.contract) {
-        applyKycContractUpdate(data.contract as ClientContract);
+        const updated = data.contract as ClientContract;
+        applyKycContractUpdate(updated);
         if (Array.isArray(data.issues) && data.issues.length > 0) {
           setKycIssues(data.issues as KycIssue[]);
+        }
+        if (!silent && updated.kycStatus === 'pending' && !data.docupassCompleted) {
+          const attempts = Number(data.intermediateCount ?? 0);
+          setKycError(
+            fr
+              ? attempts > 0
+                ? 'Vérification toujours en attente côté ID Analyzer : terminez toutes les étapes (selfie + Terminer), puis actualisez.'
+                : 'ID Analyzer indique toujours « en attente ». Terminez le parcours dans la caméra (ou cliquez « Plein écran ») puis actualisez.'
+              : attempts > 0
+                ? 'ID Analyzer is still waiting: finish all steps (selfie + Finish), then refresh.'
+                : 'ID Analyzer still reports pending. Complete the verification flow, then tap Refresh.'
+          );
         }
       } else if (!silent && !res.ok) {
         setKycError(data.message || (fr ? 'Impossible d’actualiser le statut.' : 'Could not refresh status.'));
