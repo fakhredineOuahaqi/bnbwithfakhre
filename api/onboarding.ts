@@ -23,10 +23,32 @@ import {
   maskIdNumber,
   normalizeStoredHouseRules,
 } from './_houseRules.js';
+import {
+  createDocupassSession,
+  extractVerifiedKycSummary,
+  fetchDocupassSummary,
+  fetchTransactionSummary,
+  getIdAnalyzerConfig,
+  isIdAnalyzerConfigured,
+  isIdAnalyzerWebhookConfigured,
+  verifyIdAnalyzerWebhookSignature,
+} from './_idAnalyzer.js';
+import { readRawBody } from './_db.js';
+
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
 
 function isoOrNull(val: unknown): string | null {
   if (!val) return null;
   return val instanceof Date ? val.toISOString() : String(val);
+}
+
+function getSingleHeader(val: string | string[] | undefined): string {
+  if (Array.isArray(val)) return val[0] || '';
+  return val || '';
 }
 
 function addMonthsToDate(dateStr: string, months: number): string {
@@ -67,9 +89,28 @@ function mapPublicContract(c: Record<string, unknown>) {
     hasDocument: Boolean(c.document_data_url),
     status: String(c.status ?? 'sent'),
     guestIdType: c.guest_id_type ? String(c.guest_id_type) : undefined,
-    guestIdNumberMasked: maskIdNumber(c.guest_id_number ? String(c.guest_id_number) : ''),
-    hasGuestIdDoc: Boolean(c.guest_id_doc_data_url),
+    guestIdNumberMasked:
+      (c.kyc_doc_number_masked ? String(c.kyc_doc_number_masked) : '') ||
+      maskIdNumber(c.guest_id_number ? String(c.guest_id_number) : ''),
+    hasGuestIdDoc: Boolean(c.guest_id_doc_data_url) || c.kyc_status === 'approved',
     signatureDataUrl: c.status === 'signed' && c.signature_data_url ? String(c.signature_data_url) : undefined,
+    kycProvider: c.kyc_provider ? String(c.kyc_provider) : '',
+    kycReference: c.kyc_reference ? String(c.kyc_reference) : null,
+    kycUrl: c.kyc_url ? String(c.kyc_url) : '',
+    kycStatus: String(c.kyc_status ?? '') as '' | 'pending' | 'approved' | 'review' | 'declined',
+    kycVerifiedName: c.kyc_verified_name ? String(c.kyc_verified_name) : '',
+    kycDocType: c.kyc_doc_type ? String(c.kyc_doc_type) : '',
+    kycDocNumberMasked: c.kyc_doc_number_masked ? String(c.kyc_doc_number_masked) : '',
+    kycDob: c.kyc_dob ? String(c.kyc_dob) : '',
+    kycExpiry: c.kyc_expiry ? String(c.kyc_expiry) : '',
+    kycNationality: c.kyc_nationality ? String(c.kyc_nationality) : '',
+    kycFaceMatch:
+      c.kyc_face_match !== null && c.kyc_face_match !== undefined
+        ? Number(c.kyc_face_match)
+        : null,
+    kycLiveness: c.kyc_liveness ? String(c.kyc_liveness) : '',
+    kycVerifiedAt: isoOrNull(c.kyc_verified_at),
+    kycConfigured: isIdAnalyzerConfigured(),
     sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
     signedAt: isoOrNull(c.signed_at),
     tokenExpiresAt: isoOrNull(c.token_expires_at),
@@ -237,13 +278,234 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       });
     }
 
-    // Complete guest contract signing/declining OR tenant onboarding (strict CSRF + rate limit + non-SVG MIME!)
+    // Complete guest contract signing/declining, ID Analyzer DocuPass KYC, webhook, OR tenant onboarding
     if (req.method === 'POST') {
+      const reqUrl = new URL(req.url || '/', getRequestOrigin(req));
+      const idaSigHeader = getSingleHeader(req.headers['x-ida-signature']);
+      const isIdaWebhook =
+        reqUrl.searchParams.get('provider') === 'idanalyzer_webhook' || Boolean(idaSigHeader);
+
+      // ---- Branch A0: ID Analyzer Signed Webhook (cryptographic HMAC-SHA256 + timestamp replay check, no cookies/CSRF) ----
+      if (isIdaWebhook) {
+        if (!(await enforceRateLimit(req, res, 'onboarding:ida_wh:ip', ip, 120, 300))) return;
+        if (!isIdAnalyzerWebhookConfigured()) {
+          return sendJson(res, 503, { error: 'webhook_not_configured' });
+        }
+
+        const rawBody = await readRawBody(req, 1024 * 1024);
+        const tsHeader = getSingleHeader(req.headers['x-ida-timestamp']);
+        const sigCheck = verifyIdAnalyzerWebhookSignature(
+          rawBody,
+          tsHeader,
+          idaSigHeader,
+          getIdAnalyzerConfig().webhookSecret
+        );
+        if (!sigCheck.ok) {
+          return sendJson(res, 401, { error: 'invalid_signature', reason: sigCheck.reason });
+        }
+
+        let payload: Record<string, unknown>;
+        try {
+          payload = (rawBody ? JSON.parse(rawBody) : {}) as Record<string, unknown>;
+        } catch {
+          return sendJson(res, 400, { error: 'invalid_json' });
+        }
+
+        let summary = extractVerifiedKycSummary(payload);
+        // Enrich metadata from ID Analyzer transaction lookup if webhook omits OCR/score (images strictly discarded)
+        if (
+          summary.transactionId &&
+          (!summary.verifiedName || !summary.docNumberMasked || summary.faceMatch === null) &&
+          isIdAnalyzerConfigured()
+        ) {
+          const txRes = await fetchTransactionSummary(summary.transactionId).catch(() => null);
+          if (txRes && txRes.ok) {
+            summary = {
+              ...summary,
+              status: txRes.summary.status || summary.status,
+              verifiedName: txRes.summary.verifiedName || summary.verifiedName,
+              docType: txRes.summary.docType || summary.docType,
+              docNumberMasked: txRes.summary.docNumberMasked || summary.docNumberMasked,
+              dob: txRes.summary.dob || summary.dob,
+              expiry: txRes.summary.expiry || summary.expiry,
+              nationality: txRes.summary.nationality || summary.nationality,
+              faceMatch: txRes.summary.faceMatch ?? summary.faceMatch,
+              liveness: txRes.summary.liveness || summary.liveness,
+              verifiedAt: txRes.summary.verifiedAt || summary.verifiedAt,
+            };
+          }
+        }
+
+        let targetId: string | null = null;
+        if (summary.reference) {
+          const byRef = await sql`
+            SELECT id FROM client_contracts WHERE kyc_reference = ${summary.reference} LIMIT 1
+          `;
+          if (byRef[0]) targetId = String(byRef[0].id);
+        }
+        if (!targetId && summary.contractIdHint) {
+          const byId = await sql`
+            SELECT id FROM client_contracts WHERE id = ${summary.contractIdHint} LIMIT 1
+          `;
+          if (byId[0]) targetId = String(byId[0].id);
+        }
+
+        if (!targetId) {
+          return sendJson(res, 200, { ok: true, matched: false });
+        }
+
+        await sql`
+          UPDATE client_contracts
+          SET kyc_provider = 'idanalyzer',
+              kyc_reference = COALESCE(NULLIF(${summary.reference}, ''), kyc_reference),
+              kyc_status = COALESCE(NULLIF(${summary.status}, ''), kyc_status),
+              kyc_transaction_id = COALESCE(NULLIF(${summary.transactionId}, ''), kyc_transaction_id),
+              kyc_verified_name = COALESCE(NULLIF(${summary.verifiedName}, ''), kyc_verified_name),
+              kyc_doc_type = COALESCE(NULLIF(${summary.docType}, ''), kyc_doc_type),
+              kyc_doc_number_masked = COALESCE(NULLIF(${summary.docNumberMasked}, ''), kyc_doc_number_masked),
+              kyc_dob = COALESCE(NULLIF(${summary.dob}, ''), kyc_dob),
+              kyc_expiry = COALESCE(NULLIF(${summary.expiry}, ''), kyc_expiry),
+              kyc_nationality = COALESCE(NULLIF(${summary.nationality}, ''), kyc_nationality),
+              kyc_face_match = COALESCE(${summary.faceMatch}, kyc_face_match),
+              kyc_liveness = COALESCE(NULLIF(${summary.liveness}, ''), kyc_liveness),
+              kyc_verified_at = COALESCE(${summary.verifiedAt}::timestamptz, kyc_verified_at),
+              guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${summary.docType}, ''), guest_id_type),
+              guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${summary.docNumberMasked}, ''), guest_id_number),
+              updated_at = NOW()
+          WHERE id = ${targetId}
+        `;
+
+        await logAudit(
+          { id: null, email: 'webhook:idanalyzer' },
+          'kyc.webhook_received',
+          'client_contract',
+          targetId,
+          `ID Analyzer KYC status=${summary.status || 'updated'} ref=${summary.reference || '—'} (no raw ID image stored)`
+        );
+
+        return sendJson(res, 200, { ok: true, matched: true, status: summary.status || 'updated' });
+      }
+
       if (!enforceCsrf(req, res)) return;
-      if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 15, 900))) return;
+      if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 25, 900))) return;
 
       const body = await readJsonBody<Record<string, unknown>>(req, 7 * 1024 * 1024);
       const kind = String(body.kind ?? '');
+
+      // ---- Branch A0-start: Launch ID Analyzer DocuPass hosted KYC link (zero ID images touch Menzil DB) ----
+      if (kind === 'kyc.start') {
+        const shareToken = sanitizeText(body.token, 120);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+
+        const existingRows = await sql`
+          SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1
+        `;
+        const cur = existingRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (cur.status !== 'sent' && cur.status !== 'viewed') {
+          return sendJson(res, 409, { error: 'contract_closed', message: 'This contract can no longer be verified.' });
+        }
+        if (cur.token_expires_at && new Date(String(cur.token_expires_at)).getTime() <= Date.now()) {
+          return sendJson(res, 410, { error: 'expired', message: 'This contract link has expired.' });
+        }
+        if (cur.kyc_status === 'approved') {
+          return sendJson(res, 200, { ok: true, kycStatus: 'approved', contract: mapPublicContract(cur) });
+        }
+        if (cur.kyc_url && cur.kyc_reference && cur.kyc_status === 'pending' && body.forceNew !== true) {
+          return sendJson(res, 200, {
+            ok: true,
+            kycUrl: String(cur.kyc_url),
+            kycReference: String(cur.kyc_reference),
+            contract: mapPublicContract(cur),
+          });
+        }
+
+        const fullName = sanitizeText(body.fullName || cur.user_name, 120);
+        const phone = sanitizeText(body.phone || cur.user_phone, 40);
+        const lang = body.language === 'en' ? 'en' : 'fr';
+        const session = await createDocupassSession({
+          contractId: String(cur.id),
+          fullName,
+          phone,
+          language: lang,
+        });
+        if (!session.ok) {
+          return sendJson(res, session.httpStatus === 503 ? 503 : 502, {
+            error: session.code,
+            message: session.message,
+          });
+        }
+
+        const updated = await sql`
+          UPDATE client_contracts
+          SET kyc_provider = 'idanalyzer',
+              kyc_reference = ${session.reference},
+              kyc_url = ${session.url},
+              kyc_status = 'pending',
+              updated_at = NOW()
+          WHERE id = ${String(cur.id)}
+          RETURNING *
+        `;
+
+        await logAudit(
+          { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
+          'kyc.session_started',
+          'client_contract',
+          String(cur.id),
+          `Started ID Analyzer DocuPass session ref=${session.reference}`
+        );
+
+        return sendJson(res, 200, {
+          ok: true,
+          kycUrl: session.url,
+          kycReference: session.reference,
+          contract: mapPublicContract(updated[0]),
+        });
+      }
+
+      // ---- Branch A0-sync: Pull latest DocuPass status from ID Analyzer (discarding all images) ----
+      if (kind === 'kyc.sync') {
+        const shareToken = sanitizeText(body.token, 120);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+        const rows = await sql`SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1`;
+        const cur = rows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (!cur.kyc_reference) {
+          return sendJson(res, 200, { ok: true, contract: mapPublicContract(cur) });
+        }
+        const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
+        if (!resSummary.ok) {
+          return sendJson(res, resSummary.httpStatus === 503 ? 503 : 502, {
+            error: resSummary.code,
+            message: resSummary.message,
+          });
+        }
+        const s = resSummary.summary;
+        const updated = await sql`
+          UPDATE client_contracts
+          SET kyc_status = COALESCE(NULLIF(${s.status}, ''), kyc_status),
+              kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
+              kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
+              kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
+              kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
+              kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
+              kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
+              kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
+              kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
+              kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
+              kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
+              guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
+              guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
+              updated_at = NOW()
+          WHERE id = ${String(cur.id)}
+          RETURNING *
+        `;
+        return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
+      }
 
       // ---- Branch A1: Guest declines house rules via share link ----
       if (kind === 'contract.decline') {
@@ -293,7 +555,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, contract: mapPublicContract(c) });
       }
 
-      // ---- Branch A2: Guest accepts house rules, acknowledges CIN protection, uploads ID & e-signs ----
+      // ---- Branch A2: Guest accepts house rules, acknowledges CIN protection, verifies ID (DocuPass or upload) & e-signs ----
       if (kind === 'contract.sign') {
         const shareToken = sanitizeText(body.token, 120);
         if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
@@ -333,26 +595,37 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const fullName = sanitizeText(body.fullName || cur.user_name, 160);
+        const kycApproved = cur.kyc_status === 'approved';
+        const fullName = sanitizeText(body.fullName || cur.kyc_verified_name || cur.user_name, 160);
         const phone = sanitizeText(body.phone || cur.user_phone, 40);
         const email = sanitizeText(body.email || cur.user_email, 254).toLowerCase();
-        const guestIdTypeRaw = sanitizeText(body.guestIdType, 20);
-        const guestIdType = guestIdTypeRaw === 'passport' || guestIdTypeRaw === 'rc' ? guestIdTypeRaw : 'cin';
-        const guestIdNumber = sanitizeText(body.guestIdNumber, 60).toUpperCase();
+        const guestIdTypeRaw = sanitizeText(body.guestIdType || cur.kyc_doc_type, 20);
+        const guestIdType =
+          guestIdTypeRaw === 'passport' || guestIdTypeRaw === 'rc' || guestIdTypeRaw === 'residence' || guestIdTypeRaw === 'dl'
+            ? guestIdTypeRaw
+            : 'cin';
+        const rawInputIdNum = sanitizeText(body.guestIdNumber, 60).toUpperCase();
+        const guestIdNumber =
+          rawInputIdNum ||
+          (kycApproved ? sanitizeText(cur.kyc_doc_number_masked || 'KYC-VERIFIED', 60) : '');
         const guestIdDocName = sanitizeText(body.guestIdDocName, 180) || null;
-        const guestIdDocDataUrl = typeof body.guestIdDocDataUrl === 'string' ? body.guestIdDocDataUrl.trim() : '';
+        const guestIdDocDataUrl = kycApproved
+          ? ''
+          : typeof body.guestIdDocDataUrl === 'string'
+            ? body.guestIdDocDataUrl.trim()
+            : '';
         const signatureDataUrl = typeof body.signatureDataUrl === 'string' ? body.signatureDataUrl.trim() : '';
 
-        if (fullName.length < 2 || guestIdNumber.length < 3) {
+        if (fullName.length < 2 || (!kycApproved && guestIdNumber.length < 3)) {
           return sendJson(res, 400, {
             error: 'invalid_identity',
-            message: 'Full name and CIN / Passport number are required.',
+            message: 'Full name and CIN / Passport verification are required.',
           });
         }
-        if (!guestIdDocDataUrl && !cur.guest_id_doc_data_url) {
+        if (!kycApproved && !guestIdDocDataUrl && !cur.guest_id_doc_data_url) {
           return sendJson(res, 400, {
             error: 'id_doc_required',
-            message: 'Please upload a photo or PDF of your CIN or Passport.',
+            message: 'Please complete identity verification or upload your CIN / Passport.',
           });
         }
         if (guestIdDocDataUrl && !isValidDocumentDataUrl(guestIdDocDataUrl, 4 * 1024 * 1024, false)) {

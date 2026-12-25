@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Plus,
   Printer,
+  RefreshCw,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -207,6 +208,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   // Inspect Contract Modal
   const [inspecting, setInspecting] = useState<ClientContract | null>(null);
   const [loadingInspect, setLoadingInspect] = useState(false);
+  const [syncingKyc, setSyncingKyc] = useState(false);
 
   const counts = useMemo(() => {
     return {
@@ -460,6 +462,34 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     }
   };
 
+  const syncContractKyc = async (contractId: string) => {
+    if (syncingKyc) return;
+    setSyncingKyc(true);
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'contract.kyc_sync', id: contractId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.contract) {
+        onNotify('err', data.message || (fr ? 'Impossible d’actualiser le KYC.' : 'Could not sync KYC status.'));
+        return;
+      }
+      setInspecting((cur) => (cur && cur.id === contractId ? (data.contract as ClientContract) : cur));
+      onNotify(
+        'ok',
+        fr
+          ? `Statut KYC actualisé : ${(data.contract as ClientContract).kycStatus || 'pending'}`
+          : `KYC status updated: ${(data.contract as ClientContract).kycStatus || 'pending'}`
+      );
+      await onReload();
+    } finally {
+      setSyncingKyc(false);
+    }
+  };
+
   const statusBadge = (s: ClientContract['status']) => {
     if (s === 'signed') return 'badge-success';
     if (s === 'declined' || s === 'cancelled') return 'badge-danger';
@@ -635,11 +665,30 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   {c.hasDocument && (
                     <span className="badge badge-neutral">📄 {c.documentName || 'PDF'}</span>
                   )}
-                  {c.hasGuestIdDoc && (
+                  {c.kycStatus === 'approved' ? (
+                    <span className="badge badge-success">
+                      <ShieldCheck size={11} />
+                      {fr ? 'KYC Vérifié' : 'KYC Verified'}
+                      {c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` ${Math.round(c.kycFaceMatch)}%` : ''}
+                      {c.kycDocNumberMasked ? ` · ${c.kycDocNumberMasked}` : ''}
+                    </span>
+                  ) : c.kycStatus === 'pending' ? (
+                    <span className="badge badge-warning">
+                      {fr ? 'KYC En attente' : 'KYC Pending'}
+                    </span>
+                  ) : c.kycStatus === 'review' ? (
+                    <span className="badge badge-warning">
+                      {fr ? 'KYC À vérifier' : 'KYC Review'}
+                    </span>
+                  ) : c.kycStatus === 'declined' ? (
+                    <span className="badge badge-danger">
+                      {fr ? 'KYC Refusé' : 'KYC Declined'}
+                    </span>
+                  ) : c.hasGuestIdDoc ? (
                     <span className="badge badge-info">
                       🔒 ID ({c.guestIdNumber || 'verified'})
                     </span>
-                  )}
+                  ) : null}
                   {c.hasSignature && (
                     <span className="badge badge-success">
                       ✍️ {c.signedAt ? formatDate(c.signedAt, language) : 'Signed'}
@@ -1238,6 +1287,17 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     <FileText size={13} />
                     <span>{fr ? 'PDF Identité' : 'ID PDF'}</span>
                   </a>
+                )}
+                {inspecting.kycReference && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={syncingKyc}
+                    onClick={() => void syncContractKyc(inspecting.id)}
+                  >
+                    <RefreshCw size={13} />
+                    <span>{syncingKyc ? '...' : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
+                  </button>
                 )}
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
                   <Printer size={13} />

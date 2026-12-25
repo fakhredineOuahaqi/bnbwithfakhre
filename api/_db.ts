@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 let schemaReadyPromise: Promise<void> | null = null;
 
 export async function ensureSchema(): Promise<void> {
@@ -496,6 +496,20 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS share_token TEXT`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '30 days')`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS viewed_at TIMESTAMPTZ`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_provider TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_reference TEXT`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_url TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_status TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_transaction_id TEXT`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_verified_name TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_doc_type TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_doc_number_masked TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_dob TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_expiry TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_nationality TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_face_match NUMERIC(5,2)`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_liveness TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_verified_at TIMESTAMPTZ`;
 
       // Indexes
       await sql`CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`;
@@ -518,6 +532,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_exp_bookings_user ON experience_bookings(user_id, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_client_contracts_user ON client_contracts(user_id, sent_at DESC)`;
       await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_client_contracts_share_token ON client_contracts(share_token) WHERE share_token IS NOT NULL`;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_client_contracts_kyc_ref ON client_contracts(kyc_reference) WHERE kyc_reference IS NOT NULL`;
 
       await sql`
         CREATE TABLE IF NOT EXISTS _schema_meta (
@@ -720,6 +735,36 @@ export class PayloadTooLargeError extends Error {
     super('Payload too large');
     this.name = 'PayloadTooLargeError';
   }
+}
+
+export async function readRawBody(
+  req: ApiRequest,
+  maxBytes = 256 * 1024
+): Promise<string> {
+  if (Buffer.isBuffer(req.body)) {
+    if (req.body.length > maxBytes) throw new PayloadTooLargeError();
+    return req.body.toString('utf8');
+  }
+  if (typeof req.body === 'string') {
+    if (Buffer.byteLength(req.body, 'utf8') > maxBytes) throw new PayloadTooLargeError();
+    return req.body;
+  }
+  if (req.body && typeof req.body === 'object') {
+    const serialized = JSON.stringify(req.body);
+    if (Buffer.byteLength(serialized, 'utf8') > maxBytes) throw new PayloadTooLargeError();
+    return serialized;
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new PayloadTooLargeError();
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 export async function readJsonBody<T = Record<string, unknown>>(

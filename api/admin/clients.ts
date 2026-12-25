@@ -28,6 +28,10 @@ import {
   normalizeStoredHouseRules,
   resolveHouseRulesByIds,
 } from '../_houseRules.js';
+import {
+  fetchDocupassSummary,
+  isIdAnalyzerConfigured,
+} from '../_idAnalyzer.js';
 
 const TICKET_STATUSES = ['submitted', 'assigned', 'scheduled', 'in_progress', 'resolved'];
 const RESERVATION_STATUSES = ['pending', 'confirmed', 'cancelled'];
@@ -145,8 +149,26 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
     guestIdType: c.guest_id_type ? String(c.guest_id_type) : undefined,
     guestIdNumber: c.guest_id_number ? String(c.guest_id_number) : undefined,
     guestIdDocName: c.guest_id_doc_name ? String(c.guest_id_doc_name) : undefined,
-    hasGuestIdDoc: Boolean(c.has_guest_id_doc ?? c.guest_id_doc_data_url),
+    hasGuestIdDoc: Boolean(c.has_guest_id_doc ?? c.guest_id_doc_data_url) || c.kyc_status === 'approved',
     hasSignature: Boolean(c.has_signature ?? c.signature_data_url),
+    kycProvider: c.kyc_provider ? String(c.kyc_provider) : '',
+    kycReference: c.kyc_reference ? String(c.kyc_reference) : null,
+    kycUrl: c.kyc_url ? String(c.kyc_url) : '',
+    kycStatus: String(c.kyc_status ?? '') as '' | 'pending' | 'approved' | 'review' | 'declined',
+    kycTransactionId: c.kyc_transaction_id ? String(c.kyc_transaction_id) : null,
+    kycVerifiedName: c.kyc_verified_name ? String(c.kyc_verified_name) : '',
+    kycDocType: c.kyc_doc_type ? String(c.kyc_doc_type) : '',
+    kycDocNumberMasked: c.kyc_doc_number_masked ? String(c.kyc_doc_number_masked) : '',
+    kycDob: c.kyc_dob ? String(c.kyc_dob) : '',
+    kycExpiry: c.kyc_expiry ? String(c.kyc_expiry) : '',
+    kycNationality: c.kyc_nationality ? String(c.kyc_nationality) : '',
+    kycFaceMatch:
+      c.kyc_face_match !== null && c.kyc_face_match !== undefined
+        ? Number(c.kyc_face_match)
+        : null,
+    kycLiveness: c.kyc_liveness ? String(c.kyc_liveness) : '',
+    kycVerifiedAt: isoOrNull(c.kyc_verified_at),
+    kycConfigured: isIdAnalyzerConfigured(),
     sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
     signedAt: isoOrNull(c.signed_at),
   };
@@ -247,6 +269,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                  share_token, token_expires_at, viewed_at,
                  document_name, status, guest_id_type, guest_id_number,
                  guest_id_doc_name, sent_at, signed_at,
+                 kyc_provider, kyc_reference, kyc_url, kyc_status, kyc_transaction_id,
+                 kyc_verified_name, kyc_doc_type, kyc_doc_number_masked, kyc_dob,
+                 kyc_expiry, kyc_nationality, kyc_face_match, kyc_liveness, kyc_verified_at,
                  (document_data_url IS NOT NULL) AS has_document,
                  (guest_id_doc_data_url IS NOT NULL) AS has_guest_id_doc,
                  (signature_data_url IS NOT NULL) AS has_signature
@@ -542,6 +567,52 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         await sql`DELETE FROM client_contracts WHERE id = ${id}`;
         await logAudit({ id: admin.id, email: admin.email }, 'admin.contract_delete', 'client_contract', id, `Deleted contract ${id}`);
         return sendJson(res, 200, { ok: true, id });
+      }
+
+      if (kind === 'contract.kyc_sync') {
+        const id = String(body.id ?? '').trim();
+        if (!UUID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
+        const rows = await sql`SELECT * FROM client_contracts WHERE id = ${id} LIMIT 1`;
+        const cur = rows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (!cur.kyc_reference) {
+          return sendJson(res, 400, { error: 'no_kyc_session', message: 'No ID Analyzer session started for this contract.' });
+        }
+        const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
+        if (!resSummary.ok) {
+          return sendJson(res, resSummary.httpStatus === 503 ? 503 : 502, {
+            error: resSummary.code,
+            message: resSummary.message,
+          });
+        }
+        const s = resSummary.summary;
+        const updated = await sql`
+          UPDATE client_contracts
+          SET kyc_status = COALESCE(NULLIF(${s.status}, ''), kyc_status),
+              kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
+              kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
+              kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
+              kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
+              kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
+              kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
+              kyc_nationality = COALESCE(NULLIF(${s.nationality}, ''), kyc_nationality),
+              kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
+              kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
+              kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
+              guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
+              guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
+              updated_at = NOW()
+          WHERE id = ${id}
+          RETURNING *
+        `;
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.contract_kyc_sync',
+          'client_contract',
+          id,
+          `Synced ID Analyzer KYC status=${s.status || 'pending'} ref=${String(cur.kyc_reference)}`
+        );
+        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
       }
 
       // ---- 1. One-click share restaurant Google Maps location to guest thread ----

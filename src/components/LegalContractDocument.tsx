@@ -218,15 +218,45 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
             <div className="legal-kv">
               <span>{fr ? 'Statut identité' : 'ID status'}</span>
               <strong>
-                {contract.hasGuestIdDoc
+                {contract.kycStatus === 'approved'
                   ? fr
-                    ? '✓ Déposée & protégée'
-                    : '✓ Verified & protected'
-                  : fr
-                    ? 'En attente de dépôt'
-                    : 'Pending upload'}
+                    ? `✓ Vérifiée (ID Analyzer${contract.kycFaceMatch !== null && contract.kycFaceMatch !== undefined ? ` · ${Math.round(contract.kycFaceMatch)}%` : ''})`
+                    : `✓ Verified (ID Analyzer${contract.kycFaceMatch !== null && contract.kycFaceMatch !== undefined ? ` · ${Math.round(contract.kycFaceMatch)}%` : ''})`
+                  : contract.hasGuestIdDoc
+                    ? fr
+                      ? '✓ Déposée & protégée'
+                      : '✓ Verified & protected'
+                    : contract.kycStatus === 'review'
+                      ? fr
+                        ? 'À contrôler'
+                        : 'Needs review'
+                      : contract.kycStatus === 'declined'
+                        ? fr
+                          ? 'Vérification refusée'
+                          : 'Verification declined'
+                        : contract.kycStatus === 'pending'
+                          ? fr
+                            ? 'Vérification en cours'
+                            : 'Verification pending'
+                          : fr
+                            ? 'En attente de vérification'
+                            : 'Pending verification'}
               </strong>
             </div>
+            {contract.kycStatus === 'approved' && (contract.kycNationality || contract.kycLiveness || contract.kycReference) && (
+              <div className="legal-kv">
+                <span>{fr ? 'Preuve KYC' : 'KYC Proof'}</span>
+                <strong className="mono" style={{ fontSize: 10.5 }}>
+                  {[
+                    contract.kycNationality,
+                    contract.kycLiveness ? (fr ? `Vivant: ${contract.kycLiveness}` : `Liveness: ${contract.kycLiveness}`) : '',
+                    contract.kycReference ? `Ref ${contract.kycReference.slice(0, 12)}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </strong>
+              </div>
+            )}
           </div>
         </div>
       </section>
