@@ -1737,6 +1737,7 @@ a {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  text-decoration: none;
 }
 
 .pill-nav-links {
@@ -1745,7 +1746,10 @@ a {
   gap: 4px;
 }
 
-.pill-nav-links button {
+.pill-nav-links button,
+.pill-nav-links a {
+  display: inline-flex;
+  align-items: center;
   border: none;
   background: transparent;
   color: #222222;
@@ -1755,10 +1759,12 @@ a {
   border-radius: 9999px;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-.pill-nav-links button:hover {
+.pill-nav-links button:hover,
+.pill-nav-links a:hover {
   background: #f7f7f7;
   color: #ff385c;
 }
@@ -1791,6 +1797,8 @@ a {
 }
 
 .pill-login-link {
+  display: inline-flex;
+  align-items: center;
   border: none;
   background: transparent;
   color: #222222;
@@ -1800,6 +1808,7 @@ a {
   border-radius: 9999px;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   transition: background-color 0.15s ease;
 }
 
@@ -1820,6 +1829,7 @@ a {
   border-radius: 9999px;
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   box-shadow: 0 4px 14px rgba(255, 56, 92, 0.3);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
@@ -2909,7 +2919,8 @@ a {
   flex-wrap: wrap;
 }
 
-.footer-cols h4 {
+.footer-cols h4,
+.footer-cols h2 {
   margin: 0 0 12px;
   font-size: 13px;
   font-weight: 800;
@@ -2925,6 +2936,7 @@ a {
   font-size: 13.5px;
   color: #6a6a6a;
   cursor: pointer;
+  text-decoration: none;
 }
 
 .footer-cols button:hover,

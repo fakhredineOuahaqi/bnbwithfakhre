@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Allow: /assets/
+Disallow: /admin
+Disallow: /admin/
+Disallow: /api/
+Disallow: /*?contract=
+Disallow: /*?onboarding=
+Disallow: /*?auth_error=
+
+Sitemap: https://marrakechhost.com/sitemap.xml

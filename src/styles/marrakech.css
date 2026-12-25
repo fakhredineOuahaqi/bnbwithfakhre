@@ -987,3 +987,10 @@
     transform: none !important;
   }
 }
+
+@media (scripting: none) {
+  .mk-reveal {
+    opacity: 1;
+    transform: none;
+  }
+}

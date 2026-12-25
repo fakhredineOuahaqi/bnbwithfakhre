@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import type { AuthConfig, AuthUser, Currency, Language, Theme } from './types';
 import { LandingPage } from './components/LandingPage';
+import { applyRouteSeo, type SeoRoute } from './utils/seo';
 
 // Lazy-loaded routes so anonymous visitors & contract guests download minimal JS
 const AuthPage = lazy(() =>
@@ -95,8 +96,18 @@ function LoadingScreen({ dark = false, label = 'Menzil...' }: { dark?: boolean; 
   );
 }
 
+function getInitialLang(): Language {
+  try {
+    const q = new URLSearchParams(window.location.search).get('lang');
+    if (q === 'en' || q === 'fr') return q;
+  } catch {
+    // ignore
+  }
+  return loadPref('menzil_lang_v2', 'fr');
+}
+
 export function App() {
-  const [language, setLanguageState] = useState<Language>(() => loadPref('menzil_lang_v2', 'fr'));
+  const [language, setLanguageState] = useState<Language>(getInitialLang);
   const [currency, setCurrencyState] = useState<Currency>(() => loadPref('menzil_cur', 'MAD'));
   const [theme, setThemeState] = useState<Theme>(() => loadPref('menzil_theme', 'light'));
 
@@ -126,6 +137,12 @@ export function App() {
   const isAdmin = authUser?.role === 'admin';
   const onAdminRoute = isAdminPath(pathname);
   const onAuthRoute = isAuthPath(pathname);
+  const isUnknownRoute =
+    !contractToken &&
+    !onboardingToken &&
+    !onAdminRoute &&
+    !onAuthRoute &&
+    pathname !== '/';
 
   const setLanguage = (next: Language) => {
     setLanguageState(next);
@@ -133,6 +150,12 @@ export function App() {
       localStorage.setItem('menzil_lang_v2', next);
     } catch {
       // ignore
+    }
+    if (!contractToken && !onboardingToken && pathname === '/' && !authUser) {
+      const url = new URL(window.location.href);
+      if (next === 'en') url.searchParams.set('lang', 'en');
+      else url.searchParams.delete('lang');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
   };
 
@@ -159,8 +182,23 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    document.documentElement.lang = language;
-  }, [theme, language]);
+    const activeRoute: SeoRoute = contractToken
+      ? 'contract'
+      : onboardingToken
+        ? 'onboarding'
+        : onAdminRoute
+          ? 'admin'
+          : onAuthRoute
+            ? pathname === '/register'
+              ? 'register'
+              : 'login'
+            : authUser
+              ? 'dashboard'
+              : isUnknownRoute
+                ? 'not_found'
+                : 'home';
+    applyRouteSeo(activeRoute, language);
+  }, [theme, language, contractToken, onboardingToken, onAdminRoute, onAuthRoute, pathname, authUser, isUnknownRoute]);
 
   const navigatePath = (nextPath: string, replace = false) => {
     const clean = normalizePath(nextPath);
@@ -354,6 +392,50 @@ export function App() {
           }}
         />
       </Suspense>
+    );
+  }
+
+  // Dedicated 404 view so unknown paths never duplicate the landing page (soft-404 SEO fix)
+  if (!authUser && isUnknownRoute) {
+    const fr = language === 'fr';
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 14,
+          padding: 24,
+          textAlign: 'center',
+          background: '#ffffff',
+          color: '#14110f',
+        }}
+      >
+        <span style={{ fontSize: 13, fontWeight: 800, color: '#FF385C', letterSpacing: '0.12em' }}>
+          404
+        </span>
+        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800 }}>
+          {fr ? 'Page introuvable' : 'Page not found'}
+        </h1>
+        <p style={{ margin: 0, maxWidth: 420, fontSize: 14.5, color: '#64748b' }}>
+          {fr
+            ? 'Cette adresse n’existe pas sur MarrakechHost. Retournez à l’accueil pour explorer nos villas, excursions et restaurants.'
+            : 'This page does not exist on MarrakechHost. Return home to explore villas, tours, and dining pins.'}
+        </p>
+        <a
+          href="/"
+          className="btn btn-primary"
+          style={{ textDecoration: 'none', marginTop: 6 }}
+          onClick={(e) => {
+            e.preventDefault();
+            navigatePath('/');
+          }}
+        >
+          {fr ? 'Retour à l’accueil' : 'Back to home'}
+        </a>
+      </main>
     );
   }
 

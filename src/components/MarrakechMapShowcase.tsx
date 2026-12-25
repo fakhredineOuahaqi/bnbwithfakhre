@@ -88,7 +88,11 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
     <div className={embedded ? 'mk-dining-band embedded' : ''}>
       <div className="mk-dining-grid">
         {/* Stylized Interactive Marrakech Neighborhood Pin Map */}
-        <div className="mk-map-canvas" role="region" aria-label="Marrakech restaurant map">
+        <div
+          className="mk-map-canvas"
+          role="region"
+          aria-label={fr ? 'Carte des restaurants à Marrakech' : 'Marrakech restaurant map'}
+        >
           <svg
             className="mk-map-svg"
             viewBox="0 0 800 500"

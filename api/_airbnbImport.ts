@@ -305,7 +305,7 @@ async function fetchPublicAirbnbHtml(
         signal: controller.signal,
         headers: {
           'User-Agent':
-            'Mozilla/5.0 (compatible; MenzilListingPreview/1.0; +https://bnbwithfakhre.vercel.app)',
+            'Mozilla/5.0 (compatible; MarrakechHostListingPreview/1.0; +https://marrakechhost.com)',
           Accept: 'text/html,application/xhtml+xml',
           'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7',
         },

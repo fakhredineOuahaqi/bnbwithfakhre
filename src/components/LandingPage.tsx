@@ -58,16 +58,7 @@ import photo5 from '../assets/gallery/photo5.jpg';
 const GALLERY_PHOTOS = [
   {
     id: 1,
-    fileLabel: 'photo 1',
-    src: photo2,
-    titleFr: 'Villa Les Palmiers · Piscine Chauffée',
-    titleEn: 'Villa Les Palmiers · Heated Pool',
-    loc: 'Hivernage, Marrakech',
-    price: '3 200 MAD / nuit',
-  },
-  {
-    id: 2,
-    fileLabel: 'photo 2',
+    fileLabel: 'Villa Contemporaine Palmeraie',
     src: photo1,
     titleFr: 'Villa Contemporaine Palmeraie',
     titleEn: 'Contemporary Palmeraie Villa',
@@ -75,8 +66,17 @@ const GALLERY_PHOTOS = [
     price: '4 100 MAD / nuit',
   },
   {
+    id: 2,
+    fileLabel: 'Villa Les Palmiers',
+    src: photo2,
+    titleFr: 'Villa Les Palmiers · Piscine Chauffée',
+    titleEn: 'Villa Les Palmiers · Heated Pool',
+    loc: 'Hivernage, Marrakech',
+    price: '3 200 MAD / nuit',
+  },
+  {
     id: 3,
-    fileLabel: 'photo 3',
+    fileLabel: 'Appartement Guéliz Prestige',
     src: photo3,
     titleFr: 'Appartement Guéliz Prestige',
     titleEn: 'Guéliz Signature Apartment',
@@ -85,7 +85,7 @@ const GALLERY_PHOTOS = [
   },
   {
     id: 4,
-    fileLabel: 'photo 4',
+    fileLabel: 'Loft Moderne Médina',
     src: photo4,
     titleFr: 'Loft Moderne & Terrasse Ensoleillée',
     titleEn: 'Modern Sunlit Terrace Loft',
@@ -94,7 +94,7 @@ const GALLERY_PHOTOS = [
   },
   {
     id: 5,
-    fileLabel: 'photo 5',
+    fileLabel: 'Suite Executive Hivernage',
     src: photo5,
     titleFr: 'Suite Executive Avenue Mohammed VI',
     titleEn: 'Executive Suite · Mohammed VI',
@@ -328,31 +328,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     <div className="landing-page">
       {/* Floating Pill Navbar — High contrast, zero SaaS links */}
       <header className="pill-nav-shell">
-        <nav className="pill-navbar" aria-label="Navigation principale">
-          <button
-            type="button"
+        <nav className="pill-navbar" aria-label={fr ? 'Navigation principale' : 'Primary navigation'}>
+          <a
+            href="#hero"
             className="pill-nav-logo"
-            onClick={() => scrollTo('hero')}
+            onClick={(e) => {
+              e.preventDefault();
+              scrollTo('hero');
+            }}
+            style={{ textDecoration: 'none' }}
           >
             <MenzilLogo size="sm" />
-          </button>
+          </a>
 
           <div className="pill-nav-links">
-            <button type="button" onClick={() => scrollTo('stays')}>
+            <a href="#stays" onClick={(e) => { e.preventDefault(); scrollTo('stays'); }}>
               {fr ? 'Villas & Apparts' : 'Stays'}
-            </button>
-            <button type="button" onClick={() => scrollTo('experiences')}>
+            </a>
+            <a href="#experiences" onClick={(e) => { e.preventDefault(); scrollTo('experiences'); }}>
               {fr ? 'Tours & Events' : 'Tours & Events'}
-            </button>
-            <button type="button" onClick={() => scrollTo('dining')}>
+            </a>
+            <a href="#dining" onClick={(e) => { e.preventDefault(); scrollTo('dining'); }}>
               {fr ? 'Restaurants' : 'Dining Map'}
-            </button>
-            <button type="button" onClick={() => scrollTo('journey')}>
+            </a>
+            <a href="#journey" onClick={(e) => { e.preventDefault(); scrollTo('journey'); }}>
               {fr ? 'Votre Contrat' : 'How It Works'}
-            </button>
-            <button type="button" onClick={() => scrollTo('auth-section')}>
-              {fr ? 'Réserver' : 'Reserve'}
-            </button>
+            </a>
+            <a href="#faq" onClick={(e) => { e.preventDefault(); scrollTo('faq'); }}>
+              FAQ
+            </a>
           </div>
 
           <div className="pill-nav-actions">
@@ -367,47 +371,56 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span>{fr ? 'FR Français' : 'EN English'}</span>
             </button>
 
-            <button
-              type="button"
+            <a
+              href="/login"
               id="nav-login-btn"
               className="pill-login-link"
-              onClick={() => openAuthModal('login')}
+              onClick={(e) => {
+                e.preventDefault();
+                openAuthModal('login');
+              }}
+              style={{ textDecoration: 'none' }}
             >
               {fr ? 'Connexion' : 'Sign in'}
-            </button>
+            </a>
 
-            <button
-              type="button"
+            <a
+              href="/register"
               id="nav-register-btn"
               className="pill-cta-btn"
-              onClick={() => openAuthModal('register')}
+              onClick={(e) => {
+                e.preventDefault();
+                openAuthModal('register');
+              }}
+              style={{ textDecoration: 'none' }}
             >
               <Sparkles size={14} />
               <span>{fr ? 'Réserver' : 'Book now'}</span>
-            </button>
+            </a>
           </div>
         </nav>
       </header>
 
-      {/* HERO SECTION — Menzil Marrakech Platform */}
+      <main>
+      {/* HERO SECTION — MarrakechHost Platform */}
       <section id="hero" className="landing-hero mk-landing-hero">
         <div className="hero-inner">
           <div className="hero-copy">
             <span className="mk-hero-eyebrow">
               <MapPin size={13} />
               <span>
-                {fr ? 'Menzil · Marrakech Hospitality Platform' : 'Menzil · Marrakech Hospitality Platform'}
+                {fr ? 'MarrakechHost · Séjours, Tours & Contrats' : 'MarrakechHost · Stays, Tours & Contracts'}
               </span>
             </span>
 
             <h1 className="mk-hero-title">
               {fr ? (
                 <>
-                  Villas, <span className="mk-hero-highlight">Tours</span> &amp; Adresses Secrètes à Marrakech
+                  Villas, Appartements, <span className="mk-hero-highlight">Tours</span> &amp; Restaurants à Marrakech
                 </>
               ) : (
                 <>
-                  Villas, <span className="mk-hero-highlight">Tours</span> &amp; Curated Dining in Marrakech
+                  Villas, Apartments, <span className="mk-hero-highlight">Tours</span> &amp; Dining in Marrakech
                 </>
               )}
             </h1>
@@ -442,8 +455,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <ShieldCheck size={16} />
               <span>
                 {fr
-                  ? 'Réservation directe sur Menzil · Contrats envoyés dans votre espace · Concierge WhatsApp'
-                  : 'Direct booking on Menzil · Digital contracts in your portal · WhatsApp concierge'}
+                  ? 'Réservation directe sur MarrakechHost · Contrats numériques Loi 09-08 · Concierge WhatsApp'
+                  : 'Direct booking on MarrakechHost · Law 09-08 digital contracts · WhatsApp concierge'}
               </span>
             </div>
 
@@ -474,9 +487,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="mk-float-card mk-float-exp"
               onClick={() => scrollTo('experiences')}
             >
-              <img src={expLeadPhoto} alt="Agafay Desert Sunset" />
+              <img
+                src={expLeadPhoto}
+                alt={fr ? 'Dîner coucher de soleil dans le désert d’Agafay' : 'Agafay Desert Sunset Dinner'}
+                width={44}
+                height={44}
+                loading="lazy"
+                decoding="async"
+              />
               <div style={{ textAlign: 'left' }}>
-                <strong>Agafay Sunset Dinner</strong>
+                <strong>{fr ? 'Dîner désert d’Agafay' : 'Agafay Sunset Dinner'}</strong>
                 <small style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                   <Star size={11} fill="#FF385C" color="#FF385C" />
                   4.9 · 650 MAD
@@ -508,7 +528,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </span>
               <div style={{ textAlign: 'left' }}>
                 <strong>{fr ? 'Contrat prêt' : 'Contract ready'}</strong>
-                <small>{fr ? 'Envoyé via Menzil' : 'Issued via Menzil'}</small>
+                <small>{fr ? 'Vérifié & signé en ligne' : 'Verified & e-signed'}</small>
               </div>
             </button>
 
@@ -517,8 +537,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <img
                   key={item.id}
                   src={item.src}
-                  alt={`${item.fileLabel} — ${fr ? item.titleFr : item.titleEn}`}
+                  alt={`${fr ? item.titleFr : item.titleEn} — ${item.loc}`}
                   className={`gallery-slide ${idx === slideIdx ? 'active' : ''}`}
+                  loading={idx === 0 ? 'eager' : 'lazy'}
+                  fetchPriority={idx === 0 ? 'high' : 'low'}
+                  decoding="async"
                 />
               ))}
 
@@ -531,7 +554,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="gallery-arrows">
                   <button
                     type="button"
-                    aria-label="Previous photo"
+                    aria-label={fr ? 'Photo précédente' : 'Previous photo'}
                     onClick={() =>
                       setSlideIdx(
                         (prev) => (prev - 1 + GALLERY_PHOTOS.length) % GALLERY_PHOTOS.length
@@ -542,7 +565,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </button>
                   <button
                     type="button"
-                    aria-label="Next photo"
+                    aria-label={fr ? 'Photo suivante' : 'Next photo'}
                     onClick={() =>
                       setSlideIdx((prev) => (prev + 1) % GALLERY_PHOTOS.length)
                     }
@@ -562,13 +585,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </div>
                 </div>
 
-                <div className="gallery-dots" role="tablist" aria-label="Galerie photos">
+                <div className="gallery-dots" role="tablist" aria-label={fr ? 'Galerie photos' : 'Photo gallery'}>
                   {GALLERY_PHOTOS.map((item, idx) => (
                     <button
                       key={item.id}
                       type="button"
                       role="tab"
-                      aria-label={item.fileLabel}
+                      aria-label={fr ? item.titleFr : item.titleEn}
                       aria-selected={idx === slideIdx}
                       className={`gallery-dot ${idx === slideIdx ? 'active' : ''}`}
                       onClick={() => setSlideIdx(idx)}
@@ -729,7 +752,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <h2>
                 {fr
                   ? 'Excursions & soirées réservables en un clic'
-                  : 'Curated tours & events, GetYourGuide style'}
+                  : 'Curated Marrakech tours, desert camps & events'}
               </h2>
               <p>
                 {fr
@@ -747,7 +770,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
           </div>
 
-          <div className="mk-filter-bar mk-reveal mk-reveal-d1" role="tablist" aria-label="Experience categories">
+          <div
+            className="mk-filter-bar mk-reveal mk-reveal-d1"
+            role="tablist"
+            aria-label={fr ? 'Catégories d’expériences' : 'Experience categories'}
+          >
             {CATEGORY_META.map((cat) => (
               <button
                 key={cat.id}
@@ -894,7 +921,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 >
                   <span className="mk-step-num">{step.num}</span>
                   <div>
-                    <h4>{step.title}</h4>
+                    <h3>{step.title}</h3>
                     <p>{step.desc}</p>
                   </div>
                 </button>
@@ -972,23 +999,96 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* GUEST PORTAL CTA — Single Red Connect Box */}
-      <section id="auth-section" className="landing-auth-section">
-        <div className="section-container">
-          <div className="auth-connect-box-wrap mk-reveal">
-            <button
-              type="button"
-              className="auth-connect-red-box"
-              onClick={() => openAuthModal('login')}
-            >
-              <span>{fr ? 'Se connecter' : 'Connect'}</span>
-              <ArrowRight size={20} />
-            </button>
+      {/* MARRAKECH FAQ — Matches FAQPage JSON-LD verbatim for Google Rich Results */}
+      <section id="faq" className="mk-section-white" style={{ paddingTop: 28, paddingBottom: 40 }}>
+        <div className="section-container" style={{ maxWidth: 820 }}>
+          <div className="mk-section-head mk-reveal" style={{ marginBottom: 20 }}>
+            <div>
+              <span className="section-eyebrow">
+                {fr ? 'QUESTIONS FRÉQUENTES · MARRAKECH' : 'FAQ · MARRAKECH'}
+              </span>
+              <h2>{fr ? 'Tout savoir avant votre séjour' : 'Questions before your stay'}</h2>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {[
+              {
+                q: fr
+                  ? 'Quels types de logements sont disponibles à Marrakech ?'
+                  : 'What types of stays are available in Marrakech?',
+                a: fr
+                  ? 'MarrakechHost propose des villas avec piscine chauffée, riads et appartements courte durée situés dans les quartiers les plus recherchés : Hivernage, Palmeraie, Guéliz et Médina.'
+                  : 'MarrakechHost offers heated-pool villas, riads, and short-stay apartments across Hivernage, Palmeraie, Guéliz, and the Medina.',
+              },
+              {
+                q: fr
+                  ? 'Comment fonctionnent les excursions (Agafay, montgolfière, Médina) ?'
+                  : 'How do tours (Agafay, hot air balloon, Medina) work?',
+                a: fr
+                  ? 'Vous réservez vos activités directement sur la plateforme : dîner coucher de soleil à Agafay, vol en montgolfière face à l’Atlas, visites guidées de la Médina, hammam royal et soirées rooftop avec prise en charge à Marrakech.'
+                  : 'Reserve activities directly inside the platform: Agafay sunset dinners, sunrise Atlas hot air balloons, guided Medina walks, royal hammam, and rooftop nights with Marrakech pickup.',
+              },
+              {
+                q: fr
+                  ? 'Comment obtenir les adresses exactes des restaurants sélectionnés ?'
+                  : 'How do I unlock exact restaurant Google Maps pins?',
+                a: fr
+                  ? 'Dès la confirmation de votre réservation ou signature du contrat, votre espace débloque nos meilleures tables et rooftops à Marrakech avec ouverture directe dans Google Maps.'
+                  : 'Once your booking is confirmed or contract signed, your guest portal unlocks curated Marrakech restaurants and rooftops with direct Google Maps links.',
+              },
+              {
+                q: fr
+                  ? 'Mes données d’identité (CNIE / Passeport) sont-elles protégées ?'
+                  : 'Is my ID (Passport / National ID) data protected?',
+                a: fr
+                  ? 'Oui. La vérification KYC s’effectue de façon sécurisée conformément à la loi marocaine n° 09-08. Aucune photo brute de pièce d’identité ni selfie n’est stockée sur la base de données MarrakechHost.'
+                  : 'Yes. KYC verification follows Moroccan Law 09-08 privacy standards. Zero raw ID document photos or selfies are stored on MarrakechHost servers.',
+              },
+            ].map((item) => (
+              <details
+                key={item.q}
+                style={{
+                  border: '1px solid rgba(20,17,15,0.1)',
+                  borderRadius: 14,
+                  padding: '14px 18px',
+                  background: '#faf8f6',
+                }}
+              >
+                <summary style={{ fontWeight: 700, fontSize: 15, cursor: 'pointer', color: '#14110f' }}>
+                  {item.q}
+                </summary>
+                <p style={{ margin: '10px 0 0', fontSize: 14, lineHeight: 1.55, color: '#5c524c' }}>
+                  {item.a}
+                </p>
+              </details>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* FOOTER — Menzil Marrakech Platform */}
+      {/* GUEST PORTAL CTA — Single Red Connect Box */}
+      <section id="auth-section" className="landing-auth-section">
+        <div className="section-container">
+          <div className="auth-connect-box-wrap mk-reveal">
+            <a
+              href="/login"
+              className="auth-connect-red-box"
+              style={{ textDecoration: 'none' }}
+              onClick={(e) => {
+                e.preventDefault();
+                openAuthModal('login');
+              }}
+            >
+              <span>{fr ? 'Se connecter' : 'Connect'}</span>
+              <ArrowRight size={20} />
+            </a>
+          </div>
+        </div>
+      </section>
+      </main>
+
+      {/* FOOTER — MarrakechHost Platform */}
       <footer id="about" className="landing-footer">
         <div className="section-container footer-inner">
           <div className="footer-brand">
@@ -1002,28 +1102,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <div className="footer-cols">
             <div>
-              <h4>{fr ? 'Explorer' : 'Explore'}</h4>
-              <button type="button" onClick={() => scrollTo('stays')}>
+              <h2 style={{ fontSize: 13.5, fontWeight: 800, margin: '0 0 10px' }}>
+                {fr ? 'Explorer' : 'Explore'}
+              </h2>
+              <a href="#stays" onClick={(e) => { e.preventDefault(); scrollTo('stays'); }}>
                 {fr ? 'Villas & Appartements' : 'Stays & Villas'}
-              </button>
-              <button type="button" onClick={() => scrollTo('experiences')}>
+              </a>
+              <a href="#experiences" onClick={(e) => { e.preventDefault(); scrollTo('experiences'); }}>
                 {fr ? 'Tours & Events' : 'Tours & Events'}
-              </button>
-              <button type="button" onClick={() => scrollTo('dining')}>
+              </a>
+              <a href="#dining" onClick={(e) => { e.preventDefault(); scrollTo('dining'); }}>
                 {fr ? 'Carte Restaurants' : 'Dining Map'}
-              </button>
-              <button type="button" onClick={() => scrollTo('journey')}>
+              </a>
+              <a href="#journey" onClick={(e) => { e.preventDefault(); scrollTo('journey'); }}>
                 {fr ? 'Contrats & Séjour' : 'How It Works'}
-              </button>
+              </a>
+              <a href="#faq" onClick={(e) => { e.preventDefault(); scrollTo('faq'); }}>
+                FAQ
+              </a>
             </div>
             <div>
-              <h4>{fr ? 'Conciergerie' : 'Concierge'}</h4>
-              <button type="button" onClick={() => openAuthModal('login')}>
+              <h2 style={{ fontSize: 13.5, fontWeight: 800, margin: '0 0 10px' }}>
+                {fr ? 'Conciergerie' : 'Concierge'}
+              </h2>
+              <a href="/login" onClick={(e) => { e.preventDefault(); openAuthModal('login'); }}>
                 {fr ? 'Connexion invité' : 'Guest Sign in'}
-              </button>
-              <button type="button" onClick={() => openAuthModal('register')}>
+              </a>
+              <a href="/register" onClick={(e) => { e.preventDefault(); openAuthModal('register'); }}>
                 {fr ? 'Créer un compte' : 'Register'}
-              </button>
+              </a>
               <a
                 href={`https://wa.me/${PUBLIC_HOST.phone.replace(/[^0-9]/g, '')}`}
                 target="_blank"
@@ -1038,7 +1145,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
 
         <div className="section-container footer-bottom">
-          <span>© 2026 Menzil · Marrakech. {fr ? 'Tous droits réservés.' : 'All rights reserved.'}</span>
+          <span>© 2026 MarrakechHost · Marrakech. {fr ? 'Tous droits réservés.' : 'All rights reserved.'}</span>
           <span>Médina · Guéliz · Hivernage · Palmeraie · Agafay</span>
         </div>
       </footer>
@@ -1046,7 +1153,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* STAY DETAIL PREVIEW MODAL */}
       {selectedStay && (
         <div className="auth-modal-backdrop" onClick={() => setSelectedStay(null)}>
-          <div className="mk-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="mk-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedStay.name}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mk-modal-hero">
               <img
                 src={resolvePropertyImage(selectedStay.imageUrl) || selectedStay.imageUrl}
@@ -1074,7 +1187,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <div className="mk-modal-body">
               <div style={{ fontSize: 12, fontWeight: 700, color: '#FF385C', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                {selectedStay.type} · {selectedStay.city}
+                {fr
+                  ? selectedStay.type === 'apartment'
+                    ? 'Appartement'
+                    : selectedStay.type === 'villa'
+                      ? 'Villa'
+                      : selectedStay.type === 'studio'
+                        ? 'Studio'
+                        : selectedStay.type
+                  : selectedStay.type}{' '}
+                · {selectedStay.city}
               </div>
               <h2 style={{ margin: 0, fontSize: 23, fontWeight: 800, letterSpacing: '-0.025em' }}>
                 {selectedStay.name}
@@ -1082,8 +1204,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.55, color: '#5c524c' }}>
                 {(fr ? selectedStay.summaryFr : selectedStay.summaryEn) ||
                   (fr
-                    ? 'Disponible en réservation directe sur Menzil. Votre contrat vous sera transmis directement dans votre espace client.'
-                    : 'Available to book directly on Menzil. Your official contract will be delivered straight to your guest portal.')}
+                    ? 'Disponible en réservation directe sur MarrakechHost. Votre contrat vous sera transmis directement dans votre espace client.'
+                    : 'Available to book directly on MarrakechHost. Your official contract will be delivered straight to your guest portal.')}
               </p>
 
               <div className="mk-highlights-grid">
@@ -1120,7 +1242,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* EXPERIENCE DETAIL PREVIEW MODAL */}
       {selectedExp && (
         <div className="auth-modal-backdrop" onClick={() => setSelectedExp(null)}>
-          <div className="mk-modal-card" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="mk-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={fr ? selectedExp.titleFr : selectedExp.titleEn}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mk-modal-hero">
               <img
                 src={resolvePropertyImage(selectedExp.imageUrl) || selectedExp.imageUrl}
