@@ -419,6 +419,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS beds INT`;
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS bathrooms INT`;
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS airbnb_url TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS google_maps_url TEXT NOT NULL DEFAULT ''`;
 
       // Host-to-Client direct Contracts table (host sends via portal, WhatsApp, or Email link; guest reviews rules, uploads CIN & e-signs!)
       await sql`

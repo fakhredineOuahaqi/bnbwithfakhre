@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ClipboardPaste,
+  Copy,
   Edit3,
   ExternalLink,
   Home,
@@ -130,6 +131,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const [pastedText, setPastedText] = useState('');
   const [newPhotoUrl, setNewPhotoUrl] = useState('');
   const [newAmenity, setNewAmenity] = useState('');
+  const [copiedMapsId, setCopiedMapsId] = useState<string | null>(null);
 
   const cities = useMemo(
     () => Array.from(new Set(state.properties.map((p) => p.city))).sort(),
@@ -165,6 +167,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     city: 'Marrakech',
     neighborhood: '',
     address: '',
+    googleMapsUrl: '',
     surfaceSqm: 0,
     rooms: 1,
     beds: 1,
@@ -205,6 +208,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       city: 'Marrakech',
       neighborhood: 'Guéliz',
       address: '',
+      googleMapsUrl: '',
       surfaceSqm: 0,
       rooms: 1,
       beds: 1,
@@ -239,6 +243,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       city: prop.city,
       neighborhood: prop.neighborhood,
       address: prop.address,
+      googleMapsUrl: prop.googleMapsUrl ?? '',
       surfaceSqm: prop.surfaceSqm ?? 0,
       rooms: prop.rooms ?? 1,
       beds: prop.beds ?? 1,
@@ -488,6 +493,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       imageUrl: cover,
       photos: orderedPhotos,
       airbnbUrl: form.airbnbUrl.trim() || undefined,
+      googleMapsUrl: form.googleMapsUrl.trim() || undefined,
       summaryFr: form.description.trim() || undefined,
       summaryEn: form.summaryEn.trim() || form.description.trim() || undefined,
     };
@@ -889,17 +895,55 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   </div>
                 </div>
 
-                {selectedProperty.airbnbUrl && (
-                  <a
-                    href={selectedProperty.airbnbUrl}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="btn btn-secondary btn-sm"
-                    style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
-                  >
-                    <ExternalLink size={13} />
-                    <span>{lang === 'fr' ? 'Ouvrir sur Airbnb' : 'View on Airbnb'}</span>
-                  </a>
+                {(selectedProperty.airbnbUrl || selectedProperty.googleMapsUrl) && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {selectedProperty.googleMapsUrl && /^https?:\/\//i.test(selectedProperty.googleMapsUrl) && (
+                      <>
+                        <a
+                          href={selectedProperty.googleMapsUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="btn btn-primary btn-sm"
+                          style={{ textDecoration: 'none' }}
+                        >
+                          <MapPin size={13} />
+                          <span>{lang === 'fr' ? 'Google Maps' : 'Google Maps'}</span>
+                        </a>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(selectedProperty.googleMapsUrl || '').then(() => {
+                              setCopiedMapsId(selectedProperty.id);
+                              window.setTimeout(
+                                () => setCopiedMapsId((cur) => (cur === selectedProperty.id ? null : cur)),
+                                2000
+                              );
+                            });
+                          }}
+                        >
+                          {copiedMapsId === selectedProperty.id ? <Check size={13} color="#047857" /> : <Copy size={13} />}
+                          <span>
+                            {copiedMapsId === selectedProperty.id
+                              ? lang === 'fr' ? 'Copié !' : 'Copied!'
+                              : lang === 'fr' ? 'Copier le lien' : 'Copy Link'}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                    {selectedProperty.airbnbUrl && /^https?:\/\//i.test(selectedProperty.airbnbUrl) && (
+                      <a
+                        href={selectedProperty.airbnbUrl}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="btn btn-secondary btn-sm"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={13} />
+                        <span>{lang === 'fr' ? 'Ouvrir sur Airbnb' : 'View on Airbnb'}</span>
+                      </a>
+                    )}
+                  </div>
                 )}
 
                 <div className="card" style={{ padding: 14, boxShadow: 'none' }}>
@@ -1333,6 +1377,61 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         }
                       />
                     </div>
+
+                    <div className="form-field full">
+                      <label>{lang === 'fr' ? 'Adresse exacte (numéro, immeuble, repère)' : 'Exact address (building, street, landmark)'}</label>
+                      <input
+                        className="input"
+                        placeholder={
+                          lang === 'fr'
+                            ? 'Ex : Résidence Les Oliviers, Appt 12, Bd Mohammed V'
+                            : 'Ex: Residence Les Oliviers, Apt 12, Blvd Mohammed V'
+                        }
+                        value={form.address}
+                        onChange={(e) => setForm({ ...form, address: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="form-field full">
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <MapPin size={13} color="#FF385C" />
+                        <span>
+                          {lang === 'fr'
+                            ? 'Lien Google Maps (adresse exacte)'
+                            : 'Google Maps link (exact location)'}
+                        </span>
+                      </label>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <input
+                          type="url"
+                          className="input"
+                          style={{ flex: 1 }}
+                          placeholder="https://maps.app.goo.gl/... ou https://www.google.com/maps?q=..."
+                          value={form.googleMapsUrl}
+                          onChange={(e) =>
+                            setForm({ ...form, googleMapsUrl: e.target.value })
+                          }
+                        />
+                        {form.googleMapsUrl.trim() && /^https?:\/\//i.test(form.googleMapsUrl.trim()) && (
+                          <a
+                            href={form.googleMapsUrl.trim()}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="btn btn-secondary btn-sm"
+                            style={{ textDecoration: 'none', flexShrink: 0 }}
+                            title={lang === 'fr' ? 'Tester dans Google Maps' : 'Test in Google Maps'}
+                          >
+                            <ExternalLink size={13} />
+                            <span>{lang === 'fr' ? 'Tester' : 'Open'}</span>
+                          </a>
+                        )}
+                      </div>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                        {lang === 'fr'
+                          ? '🔒 Affiché au client avec bouton Copier uniquement après signature du contrat.'
+                          : '🔒 Revealed to the guest with a Copy button only after signing the contract.'}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -1540,20 +1639,12 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <summary>
                     <span>
                       {lang === 'fr'
-                        ? 'Options avancées (adresse, caution, étage, notes)'
-                        : 'Advanced options (address, deposit, floor, notes)'}
+                        ? 'Options avancées (caution, étage, notes)'
+                        : 'Advanced options (deposit, floor, notes)'}
                     </span>
                     <ChevronDown size={15} />
                   </summary>
                   <div className="form-grid">
-                    <div className="form-field full">
-                      <label>{t.properties.address}</label>
-                      <input
-                        className="input"
-                        value={form.address}
-                        onChange={(e) => setForm({ ...form, address: e.target.value })}
-                      />
-                    </div>
                     <div className="form-field">
                       <label>{lang === 'fr' ? 'Étage' : 'Floor'}</label>
                       <input

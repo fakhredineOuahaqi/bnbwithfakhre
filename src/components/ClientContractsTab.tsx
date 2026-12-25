@@ -2,10 +2,14 @@ import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  Check,
+  Copy,
   Download,
   Eraser,
+  ExternalLink,
   FileSignature,
   FileText,
+  MapPin,
   Printer,
   ShieldCheck,
   UploadCloud,
@@ -54,6 +58,14 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     ice: '',
   };
   const [active, setActive] = useState<ClientContract | null>(null);
+  const [copiedMapKey, setCopiedMapKey] = useState<string | null>(null);
+
+  const copyLocation = (text: string, key: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopiedMapKey(key);
+      window.setTimeout(() => setCopiedMapKey((cur) => (cur === key ? null : cur)), 2000);
+    });
+  };
   const [idType, setIdType] = useState<'cin' | 'passport' | 'rc'>('cin');
   const [idNumber, setIdNumber] = useState('');
   const [idDocName, setIdDocName] = useState('');
@@ -408,6 +420,82 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                 </button>
               </div>
             </div>
+
+            {active.status === 'signed' && (active.propertyGoogleMapsUrl || active.propertyAddress) && (() => {
+              const safeMaps =
+                active.propertyGoogleMapsUrl && /^https?:\/\//i.test(active.propertyGoogleMapsUrl)
+                  ? active.propertyGoogleMapsUrl
+                  : '';
+              const copyTarget = safeMaps || active.propertyAddress || '';
+              return (
+                <div
+                  className="no-print"
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: 14,
+                    border: '1.5px solid rgba(16, 185, 129, 0.35)',
+                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(16, 185, 129, 0.02) 100%)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 9,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: 13.5, color: '#047857' }}>
+                    <MapPin size={16} />
+                    <span>
+                      {fr ? 'Adresse exacte & lien Google Maps (débloqué)' : 'Exact Address & Google Maps (unlocked)'}
+                    </span>
+                  </div>
+                  {active.propertyAddress && (
+                    <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 600 }}>
+                      {active.propertyAddress}
+                    </div>
+                  )}
+                  {safeMaps && (
+                    <div
+                      className="mono"
+                      style={{
+                        fontSize: 11.5,
+                        padding: '8px 10px',
+                        borderRadius: 9,
+                        background: 'var(--bg-surface)',
+                        border: '1px solid var(--border-subtle)',
+                        wordBreak: 'break-all',
+                        userSelect: 'all',
+                      }}
+                    >
+                      {safeMaps}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => copyLocation(copyTarget, active.id)}
+                    >
+                      {copiedMapKey === active.id ? <Check size={13} color="#047857" /> : <Copy size={13} />}
+                      <span>
+                        {copiedMapKey === active.id
+                          ? fr ? 'Copié !' : 'Copied!'
+                          : fr ? 'Copier le lien / l’adresse' : 'Copy Link / Address'}
+                      </span>
+                    </button>
+                    {safeMaps && (
+                      <a
+                        href={safeMaps}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="btn btn-primary btn-sm"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={13} />
+                        <span>{fr ? 'Ouvrir Google Maps' : 'Open Google Maps'}</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             <LegalContractDocument
               contract={active}

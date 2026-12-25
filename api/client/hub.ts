@@ -151,6 +151,7 @@ function mapExperienceBooking(r: Record<string, unknown>) {
 }
 
 function mapClientContract(c: Record<string, unknown>) {
+  const isSigned = c.status === 'signed';
   return {
     id: String(c.id),
     userId: c.user_id ? String(c.user_id) : null,
@@ -188,6 +189,8 @@ function mapClientContract(c: Record<string, unknown>) {
     hasSignature: Boolean(c.signature_data_url),
     sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
     signedAt: isoOrNull(c.signed_at),
+    propertyAddress: isSigned && c.property_address ? String(c.property_address) : undefined,
+    propertyGoogleMapsUrl: isSigned && c.property_google_maps_url ? String(c.property_google_maps_url) : undefined,
   };
 }
 
@@ -337,9 +340,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           LIMIT 100
         `,
         sql`
-          SELECT * FROM client_contracts
-          WHERE user_id = ${user.id}
-          ORDER BY sent_at DESC
+          SELECT c.*, p.address AS property_address, p.google_maps_url AS property_google_maps_url
+          FROM client_contracts c
+          LEFT JOIN properties p ON p.id = c.property_id
+          WHERE c.user_id = ${user.id}
+          ORDER BY c.sent_at DESC
           LIMIT 50
         `,
       ]);
@@ -577,7 +582,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           `Guest signed contract "${String(updated[0].title)}" (${rules.length} rules accepted)`
         );
 
-        return sendJson(res, 200, { contract: mapClientContract(updated[0]) });
+        const contractRow = { ...updated[0] } as Record<string, unknown>;
+        if (contractRow.property_id) {
+          const pRows = await sql`
+            SELECT address, google_maps_url FROM properties WHERE id = ${String(contractRow.property_id)} LIMIT 1
+          `;
+          if (pRows[0]) {
+            contractRow.property_address = pRows[0].address;
+            contractRow.property_google_maps_url = pRows[0].google_maps_url;
+          }
+        }
+
+        return sendJson(res, 200, { contract: mapClientContract(contractRow) });
       }
 
       if (kind === 'experience_booking') {

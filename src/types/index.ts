@@ -199,6 +199,8 @@ export interface ClientContract {
   hasSignature?: boolean;
   sentAt: string;
   signedAt?: string | null;
+  propertyAddress?: string;
+  propertyGoogleMapsUrl?: string;
 }
 
 export type NavTab =
@@ -251,6 +253,7 @@ export interface Property {
   imageUrl?: string;
   photos?: string[];
   airbnbUrl?: string;
+  googleMapsUrl?: string;
   estimatedValueMad?: number;
 }
 

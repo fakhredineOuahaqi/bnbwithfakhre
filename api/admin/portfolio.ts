@@ -143,6 +143,7 @@ function mapProperty(r: Record<string, unknown>) {
     imageUrl: imageUrl || photos[0] || undefined,
     photos,
     airbnbUrl: r.airbnb_url ? String(r.airbnb_url) : undefined,
+    googleMapsUrl: r.google_maps_url ? String(r.google_maps_url) : undefined,
     estimatedValueMad:
       r.estimated_value_mad !== null && r.estimated_value_mad !== undefined
         ? Number(r.estimated_value_mad)
@@ -479,6 +480,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const safeImg = safeImgInitial || safePhotos[0] || '';
         const airbnbRaw = sanitizeText(data.airbnbUrl, 800);
         const safeAirbnbUrl = isValidSafeHttpsUrl(airbnbRaw) ? airbnbRaw : '';
+        const mapsRaw = sanitizeText(data.googleMapsUrl, 800);
+        const safeMapsUrl = isValidSafeHttpsUrl(mapsRaw) ? mapsRaw : '';
         const amenities = Array.isArray(data.amenities) ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30) : [];
 
         await sql`
@@ -486,7 +489,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             id, owner_id, name, type, status, city, neighborhood, address,
             surface_sqm, rooms, beds, bathrooms, floor, base_rent_mad, syndic_mad, deposit_mad,
             nightly_rate_mad, max_guests, is_public, summary_fr, summary_en,
-            amenities, notes, image_url, photos, airbnb_url, estimated_value_mad
+            amenities, notes, image_url, photos, airbnb_url, google_maps_url, estimated_value_mad
           )
           VALUES (
             ${newId}, ${ownerId}, ${name},
@@ -513,6 +516,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${safeImg},
             ${JSON.stringify(safePhotos)}::jsonb,
             ${safeAirbnbUrl},
+            ${safeMapsUrl},
             ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : null}
           )
         `;
@@ -534,6 +538,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const safeImg = safeImgInitial || safePhotos[0] || '';
         const airbnbRaw = data.airbnbUrl !== undefined ? sanitizeText(data.airbnbUrl, 800) : String(cur.airbnb_url ?? '');
         const safeAirbnbUrl = airbnbRaw === '' ? '' : isValidSafeHttpsUrl(airbnbRaw) ? airbnbRaw : String(cur.airbnb_url ?? '');
+        const mapsRaw = data.googleMapsUrl !== undefined ? sanitizeText(data.googleMapsUrl, 800) : String(cur.google_maps_url ?? '');
+        const safeMapsUrl = mapsRaw === '' ? '' : isValidSafeHttpsUrl(mapsRaw) ? mapsRaw : String(cur.google_maps_url ?? '');
         const amenities = Array.isArray(data.amenities)
           ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30)
           : cur.amenities;
@@ -564,6 +570,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               image_url = ${safeImg},
               photos = ${JSON.stringify(safePhotos)}::jsonb,
               airbnb_url = ${safeAirbnbUrl},
+              google_maps_url = ${safeMapsUrl},
               estimated_value_mad = ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : cur.estimated_value_mad},
               updated_at = NOW()
           WHERE id = ${id} AND owner_id = ${ownerId}
@@ -590,7 +597,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             id, owner_id, name, type, status, city, neighborhood, address,
             surface_sqm, rooms, beds, bathrooms, floor, base_rent_mad, syndic_mad, deposit_mad,
             nightly_rate_mad, max_guests, is_public, summary_fr, summary_en,
-            amenities, notes, image_url, photos, airbnb_url, estimated_value_mad
+            amenities, notes, image_url, photos, airbnb_url, google_maps_url, estimated_value_mad
           )
           VALUES (
             ${copyId}, ${ownerId}, ${`${String(src.name)} (Copy)`}, ${src.type}, 'vacant',
@@ -599,7 +606,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${src.nightly_rate_mad ?? 0}, ${src.max_guests ?? 4}, ${Boolean(src.is_public ?? true)},
             ${String(src.summary_fr ?? '')}, ${String(src.summary_en ?? '')},
             ${JSON.stringify(src.amenities ?? [])}::jsonb, ${src.notes}, ${src.image_url},
-            ${JSON.stringify(src.photos ?? [])}::jsonb, ${String(src.airbnb_url ?? '')}, ${src.estimated_value_mad}
+            ${JSON.stringify(src.photos ?? [])}::jsonb, ${String(src.airbnb_url ?? '')}, ${String(src.google_maps_url ?? '')}, ${src.estimated_value_mad}
           )
         `;
         await logAudit({ id: admin.id, email: admin.email }, 'property.duplicate', 'property', copyId, `Duplicated "${src.name}"`);

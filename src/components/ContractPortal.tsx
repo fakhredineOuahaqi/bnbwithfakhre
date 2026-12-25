@@ -3,12 +3,16 @@ import {
   AlertTriangle,
   ArrowLeft,
   Ban,
+  Check,
+  Copy,
   Download,
   Eraser,
+  ExternalLink,
   FileCheck2,
   FileSignature,
   Globe,
   Lock,
+  MapPin,
   Printer,
   ShieldCheck,
   UploadCloud,
@@ -32,6 +36,7 @@ interface PublicProperty {
   city: string;
   neighborhood: string;
   address: string;
+  googleMapsUrl?: string;
   imageUrl?: string;
 }
 
@@ -91,6 +96,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [hasStroke, setHasStroke] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'addr' | 'maps' | null>(null);
+
+  const copyText = (text: string, key: 'addr' | 'maps') => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2000);
+    });
+  };
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
@@ -293,6 +306,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         return;
       }
       setContract(data.contract as ClientContract);
+      if (data.property && typeof data.property === 'object') {
+        const up = data.property as { address?: string; googleMapsUrl?: string };
+        setProperty((prev) =>
+          prev
+            ? {
+                ...prev,
+                address: up.address || prev.address,
+                googleMapsUrl: up.googleMapsUrl || prev.googleMapsUrl,
+              }
+            : prev
+        );
+      }
       setStep(4);
     } catch {
       setSubmitError(fr ? 'Erreur réseau. Veuillez réessayer.' : 'Network error. Please retry.');
@@ -903,6 +928,109 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           {/* STEP 4: SIGNED / DECLINED / CLOSED */}
           {step === 4 && (contract.status === 'signed' || contract.status === 'declined') && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {contract.status === 'signed' && (property?.googleMapsUrl || property?.address) && (() => {
+                const safeMaps =
+                  property?.googleMapsUrl && /^https?:\/\//i.test(property.googleMapsUrl)
+                    ? property.googleMapsUrl
+                    : '';
+                return (
+                  <div
+                    className="no-print"
+                    style={{
+                      padding: '16px 18px',
+                      borderRadius: 16,
+                      border: '1.5px solid rgba(16, 185, 129, 0.4)',
+                      background:
+                        'linear-gradient(135deg, rgba(16, 185, 129, 0.09) 0%, rgba(16, 185, 129, 0.025) 100%)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontWeight: 800,
+                        fontSize: 14.5,
+                        color: '#047857',
+                      }}
+                    >
+                      <MapPin size={17} />
+                      <span>
+                        {fr
+                          ? 'Merci ! Voici l’adresse exacte & le lien Google Maps'
+                          : 'Thank you! Here is the exact address & Google Maps link'}
+                      </span>
+                    </div>
+
+                    {property?.address && (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {property.address}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => copyText(property.address, 'addr')}
+                        >
+                          {copiedKey === 'addr' ? <Check size={13} color="#047857" /> : <Copy size={13} />}
+                          <span>
+                            {copiedKey === 'addr'
+                              ? fr ? 'Adresse copiée' : 'Address copied'
+                              : fr ? 'Copier l’adresse' : 'Copy Address'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                    {safeMaps && (
+                      <>
+                        <div
+                          className="mono"
+                          style={{
+                            fontSize: 12,
+                            padding: '9px 11px',
+                            borderRadius: 10,
+                            background: 'var(--bg-surface)',
+                            border: '1px solid var(--border-subtle)',
+                            wordBreak: 'break-all',
+                            userSelect: 'all',
+                          }}
+                        >
+                          {safeMaps}
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => copyText(safeMaps, 'maps')}
+                          >
+                            {copiedKey === 'maps' ? <Check size={13} color="#047857" /> : <Copy size={13} />}
+                            <span>
+                              {copiedKey === 'maps'
+                                ? fr ? 'Lien copié !' : 'Link copied!'
+                                : fr ? 'Copier le lien Google Maps' : 'Copy Google Maps Link'}
+                            </span>
+                          </button>
+                          <a
+                            href={safeMaps}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="btn btn-primary btn-sm"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            <ExternalLink size={13} />
+                            <span>{fr ? 'Ouvrir dans Google Maps' : 'Open in Google Maps'}</span>
+                          </a>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+
               <LegalContractDocument
                 contract={contract}
                 platform={{

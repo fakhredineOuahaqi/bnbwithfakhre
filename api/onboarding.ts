@@ -98,7 +98,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const rows = await sql`
           SELECT c.*,
                  p.city AS prop_city, p.neighborhood AS prop_neighborhood,
-                 p.address AS prop_address, p.image_url AS prop_image,
+                 p.address AS prop_address, p.google_maps_url AS prop_google_maps_url,
+                 p.image_url AS prop_image,
                  ls.company AS host_company, ls.legal_name AS host_legal_name,
                  ls.ae_number AS host_ae_number, ls.tax_id AS host_tax_id,
                  ls.business_tax AS host_business_tax, ls.city AS host_city,
@@ -133,6 +134,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           row.status = 'viewed';
         }
 
+        const isSigned = row.status === 'signed';
+        const publicArea = [row.prop_neighborhood, row.prop_city].filter(Boolean).join(', ');
         return sendJson(res, 200, {
           contract: mapPublicContract(row),
           property: {
@@ -140,7 +143,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             name: String(row.property_name ?? 'Menzil Stay'),
             city: String(row.prop_city ?? 'Marrakech'),
             neighborhood: String(row.prop_neighborhood ?? ''),
-            address: String(row.prop_address ?? ''),
+            address: isSigned ? String(row.prop_address ?? publicArea) : publicArea,
+            googleMapsUrl: isSigned && row.prop_google_maps_url ? String(row.prop_google_maps_url) : undefined,
             imageUrl: row.prop_image ? String(row.prop_image) : undefined,
           },
           platform: {
@@ -407,7 +411,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           `Guest "${fullName}" accepted ${rules.length} house rule(s), acknowledged ID privacy & signed "${String(cur.title)}"`
         );
 
-        return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
+        let unlockedProperty: { address?: string; googleMapsUrl?: string } | undefined;
+        if (updated[0].property_id) {
+          const pRows = await sql`
+            SELECT address, google_maps_url FROM properties WHERE id = ${String(updated[0].property_id)} LIMIT 1
+          `;
+          if (pRows[0]) {
+            unlockedProperty = {
+              address: String(pRows[0].address ?? ''),
+              googleMapsUrl: pRows[0].google_maps_url ? String(pRows[0].google_maps_url) : undefined,
+            };
+          }
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          contract: mapPublicContract(updated[0]),
+          property: unlockedProperty,
+        });
       }
 
       // ---- Branch B: Tenant Mobile Onboarding Invite ----
