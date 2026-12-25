@@ -346,6 +346,39 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     };
   }, [step, contract?.kycReference, contract?.kycStatus, token]);
 
+  // Free DB-only auto-poll while waiting for Admin manual KYC approval (0 ID Analyzer credits!)
+  useEffect(() => {
+    if (step !== 3 || (contract?.kycStatus !== 'review' && contract?.kycStatus !== 'declined')) return;
+    let active = true;
+    const timer = window.setInterval(() => {
+      void fetch(`/api/onboarding?contract=${encodeURIComponent(token)}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+      })
+        .then(async (res) => {
+          if (!res.ok || !active) return;
+          const data = await res.json().catch(() => ({}));
+          if (!active || !data.contract) return;
+          const updated = data.contract as ClientContract;
+          if (updated.kycStatus === 'approved') {
+            setContract(updated);
+            setKycIssues([]);
+            setKycRetryOpen(false);
+            setKycError(null);
+          } else if (updated.kycStatus !== contract.kycStatus) {
+            setContract(updated);
+          }
+        })
+        .catch(() => {
+          // Silent background check
+        });
+    }, 6000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [step, contract?.kycStatus, token]);
+
   const startKycSession = async (forceNew = false) => {
     if (!contract || kycLoading) return;
     setKycLoading(true);
@@ -928,7 +961,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const hasRules = rules.length > 0 || Boolean(contract.customHouseRules?.trim());
   const canProceedStep1 = !hasRules || rulesAccepted;
   const kycApproved = contract.kycStatus === 'approved';
-  const kycReview = contract.kycStatus === 'review';
+  const kycReview = contract.kycStatus === 'review' || contract.kycStatus === 'declined';
   const canProceedFromKyc = contract.kycConfigured
     ? kycApproved
     : idNumber.trim().length >= 3 && Boolean(idDocDataUrl || contract.hasGuestIdDoc);
@@ -1662,22 +1695,43 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     background: 'rgba(245, 158, 11, 0.08)',
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 8,
+                    gap: 10,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b45309', fontSize: 14.5 }}>
                       <ShieldCheck size={18} />
-                      <span>{fr ? 'Vérification incomplète — signature verrouillée' : 'Verification incomplete — signing locked'}</span>
+                      <span>
+                        {fr
+                          ? 'Vérification envoyée à l’administrateur'
+                          : 'Sent to host for manual review'}
+                      </span>
                     </strong>
-                    <span className="badge badge-warning">{fr ? 'À refaire' : 'Retry needed'}</span>
-                  </div>
-                  <div style={{ fontSize: 12.4, color: '#92400e', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <span>
-                      {fr
-                        ? 'Corrigez les points indiqués ci-dessus et relancez la vérification pour débloquer la signature.'
-                        : 'Fix the items noted above and re-run verification to unlock signing.'}
+                    <span className="badge badge-warning">
+                      {fr ? 'En attente admin' : 'Admin review'}
                     </span>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: '#92400e', lineHeight: 1.48 }}>
+                    {fr
+                      ? 'Votre pièce a bien été enregistrée. L’hôte peut confirmer manuellement votre identité depuis son tableau de bord — cette page se débloquera automatiquement dès validation. Vous pouvez aussi réessayer avec une photo plus récente/nette.'
+                      : 'Your document has been saved for review. The host can approve your identity manually — this page unlocks automatically once approved. You can also retry with a clearer photo.'}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                    {platform?.phone && (
+                      <a
+                        href={`https://wa.me/${platform.phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                          fr
+                            ? `Bonjour, j’ai besoin d’une validation manuelle KYC pour mon contrat « ${contract.title} » (${fullName || contract.userName}${contract.kycFaceMatch !== null && contract.kycFaceMatch !== undefined ? ` · visage ${Math.round(contract.kycFaceMatch)}%` : ''}).`
+                            : `Hello, please review my manual KYC verification for contract "${contract.title}" (${fullName || contract.userName}${contract.kycFaceMatch !== null && contract.kycFaceMatch !== undefined ? ` · face ${Math.round(contract.kycFaceMatch)}%` : ''}).`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-sm"
+                        style={{ background: '#16a34a', color: '#fff', borderColor: '#16a34a', textDecoration: 'none' }}
+                      >
+                        <span>{fr ? 'Prévenir sur WhatsApp' : 'Notify on WhatsApp'}</span>
+                      </a>
+                    )}
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"

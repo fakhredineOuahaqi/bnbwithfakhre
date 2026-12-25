@@ -720,10 +720,12 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   ) : c.kycStatus === 'review' ? (
                     <span className="badge badge-warning">
                       {fr ? 'KYC À vérifier' : 'KYC Review'}
+                      {c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` · ${Math.round(c.kycFaceMatch)}%` : ''}
                     </span>
                   ) : c.kycStatus === 'declined' ? (
                     <span className="badge badge-danger">
                       {fr ? 'KYC Refusé' : 'KYC Declined'}
+                      {c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` · ${Math.round(c.kycFaceMatch)}%` : ''}
                     </span>
                   ) : c.hasGuestIdDoc ? (
                     <span className="badge badge-info">
@@ -736,6 +738,52 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     </span>
                   )}
                 </div>
+
+                {(c.kycStatus === 'review' || c.kycStatus === 'declined') && (c.status === 'sent' || c.status === 'viewed') && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      padding: '8px 10px',
+                      borderRadius: 10,
+                      background: 'rgba(245, 158, 11, 0.1)',
+                      border: '1px solid rgba(217, 119, 6, 0.35)',
+                      fontSize: 11.8,
+                    }}
+                  >
+                    <span style={{ color: '#92400e', fontWeight: 700 }}>
+                      {fr
+                        ? `Validation admin requise${c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` (visage ${Math.round(c.kycFaceMatch)}%)` : ''}`
+                        : `Admin review needed${c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` (face ${Math.round(c.kycFaceMatch)}%)` : ''}`}
+                    </span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ background: '#059669', color: '#fff', borderColor: '#059669', fontSize: 11.5, padding: '4px 10px' }}
+                        disabled={syncingKyc}
+                        onClick={() => void manualContractKyc(c.id, 'approved')}
+                      >
+                        <ShieldCheck size={12} />
+                        <span>{fr ? 'Valider KYC' : 'Approve KYC'}</span>
+                      </button>
+                      {c.kycStatus === 'review' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ color: '#b91c1c', fontSize: 11.5, padding: '4px 8px' }}
+                          disabled={syncingKyc}
+                          onClick={() => void manualContractKyc(c.id, 'declined')}
+                        >
+                          {fr ? 'Refuser' : 'Decline'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div
                   style={{

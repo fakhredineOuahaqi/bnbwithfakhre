@@ -37,6 +37,7 @@ import {
   parseKycIssuesJson,
   parseKycWarningsJson,
   scanDocumentWithIdAnalyzer,
+  shouldEscalateFaceToAdminReview,
   verifyIdAnalyzerWebhookSignature,
 } from './_idAnalyzer.js';
 import { readRawBody } from './_db.js';
@@ -400,7 +401,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             })
           : parseKycIssuesJson(targetRow.kyc_issues_json);
         const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
-        const nextStatus = hasIdentityMismatch && summary.status === 'approved' ? 'review' : summary.status;
+        const nextStatus =
+          hasIdentityMismatch && summary.status === 'approved'
+            ? 'review'
+            : shouldEscalateFaceToAdminReview(summary, [], issues)
+              ? 'review'
+              : summary.status;
 
         await sql`
           UPDATE client_contracts
@@ -718,7 +724,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             })
           : parseKycIssuesJson(cur.kyc_issues_json);
         const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
-        const nextStatus = hasIdentityMismatch && s.status === 'approved' ? 'review' : s.status;
+        const nextStatus =
+          hasIdentityMismatch && s.status === 'approved'
+            ? 'review'
+            : shouldEscalateFaceToAdminReview(s, [], issues)
+              ? 'review'
+              : s.status;
         const updated = await sql`
           UPDATE client_contracts
           SET kyc_status = COALESCE(NULLIF(${nextStatus}, ''), kyc_status),
@@ -841,6 +852,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             String(cur.id),
             `Scanned attached ID via ID Analyzer status=${s.status} face=${s.faceMatch ?? '—'}% liveness=${s.liveness || '—'} issues=${scanRes.issues.length} warnings=${scanRes.warnings.join('|') || 'none'} tx=${s.transactionId || '—'} (no raw ID image stored)`
           ),
+          s.status === 'review' && cur.user_id
+            ? sql`
+                INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
+                VALUES (
+                  ${String(cur.user_id)}, 'client', ${String(cur.user_name || 'Guest')}, 'contract',
+                  ${`⏳ Vérification KYC envoyée à l’administrateur pour validation manuelle (« ${String(cur.title)} »${s.faceMatch !== null ? ` · Visage ${Math.round(s.faceMatch)}%` : ''}).`}
+                )
+              `.catch(() => {})
+            : Promise.resolve(),
         ]);
 
         return sendJson(res, 200, {

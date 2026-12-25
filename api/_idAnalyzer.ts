@@ -1006,6 +1006,24 @@ function extractScanWarnings(json: Record<string, unknown>): string[] {
   return out;
 }
 
+const HARD_DECLINE_WARNING_REGEX = /fake|forg|specimen|sample|expir|recaptur|screen|monitor|multiple\s+face|country\s+mismatch|dob\s+mismatch|birth\s+date\s+mismatch|tamper/i;
+
+export function shouldEscalateFaceToAdminReview(
+  summary: KycSummary,
+  warnings: string[],
+  issues: KycIssue[]
+): boolean {
+  if (summary.status !== 'declined') return false;
+  const hasFaceIssue =
+    issues.some((i) => i.field === 'face') ||
+    warnings.some((w) => /face|selfie|mismatch|liveness|landmark/i.test(w));
+  if (!hasFaceIssue) return false;
+  const hasHardFraud =
+    issues.some((i) => i.field === 'expiry' || i.field === 'dob') ||
+    warnings.some((w) => HARD_DECLINE_WARNING_REGEX.test(w));
+  return !hasHardFraud;
+}
+
 export async function scanDocumentWithIdAnalyzer(input: {
   contractId: string;
   documentFront: string;
@@ -1073,6 +1091,11 @@ export async function scanDocumentWithIdAnalyzer(input: {
     expectedLastName: input.expectedLastName,
     expectedDob: input.expectedDob,
   });
+
+  // Escalate face-mismatch-only declines (e.g. older passport/CNIE photo) to Admin Review (still locks signing!)
+  if (shouldEscalateFaceToAdminReview(summary, warnings, issues)) {
+    summary.status = 'review';
+  }
 
   // If entered name or DOB disagrees with OCR, downgrade approved -> review so the guest gets a clear mismatch alert
   const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
