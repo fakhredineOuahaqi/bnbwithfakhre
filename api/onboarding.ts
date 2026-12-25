@@ -436,20 +436,29 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       if (!enforceCsrf(req, res)) return;
-      if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 45, 900))) return;
+      // Generous outer DoS cap; stricter per-kind limits apply below so 6s KYC polling & signature auto-save never block saving
+      if (!(await enforceRateLimit(req, res, 'onboarding:post_outer:ip', ip, 240, 900))) return;
 
       const body = await readJsonBody<Record<string, unknown>>(req, 7 * 1024 * 1024);
       const kind = String(body.kind ?? '');
+
+      if (kind === 'contract.progress' || kind === 'kyc.sync') {
+        if (!(await enforceRateLimit(req, res, `onboarding:${kind}:ip`, ip, 180, 900))) return;
+      } else if (kind === 'kyc.start' || kind === 'kyc.scan') {
+        if (!(await enforceRateLimit(req, res, `onboarding:${kind}:ip`, ip, 30, 900))) return;
+      } else {
+        if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 45, 900))) return;
+      }
 
       // ---- Branch A0-progress: Persist step progression, house rule acceptance & KYC mode ----
       if (kind === 'contract.progress') {
         const shareToken = sanitizeText(body.token, 120);
         if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
-          return sendJson(res, 404, { error: 'not_found' });
+          return sendJson(res, 404, { error: 'not_found', message: 'Lien de contrat introuvable.' });
         }
         const rows = await sql`SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1`;
         const cur = rows[0];
-        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (!cur) return sendJson(res, 404, { error: 'not_found', message: 'Lien de contrat introuvable.' });
         if (cur.status !== 'sent' && cur.status !== 'viewed') {
           return sendJson(res, 409, { error: 'contract_closed', message: 'Ce contrat est déjà clôturé.' });
         }
@@ -487,35 +496,45 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (hasDraftField) {
           const rawDraft = typeof body.signatureDraftUrl === 'string' ? body.signatureDraftUrl.trim() : '';
           if (rawDraft === '') {
-            nextDraftValue = '';
+            nextDraftValue = null;
           } else if (isValidDocumentDataUrl(rawDraft, 512 * 1024, true)) {
             nextDraftValue = rawDraft;
           } else {
             return sendJson(res, 400, {
               error: 'invalid_signature_draft',
-              message: 'Format de signature invalide.',
+              message: 'Signature trop volumineuse ou format invalide.',
             });
           }
         }
 
         const acceptRulesFlag = body.houseRulesAccepted === true;
         const acceptPrivacyFlag = body.privacyConsentAccepted === true;
-        const updated = await sql`
-          UPDATE client_contracts
-          SET current_step = ${safeStep},
-              house_rules_accepted = CASE WHEN ${acceptRulesFlag} THEN TRUE ELSE house_rules_accepted END,
-              house_rules_accepted_at = CASE WHEN ${acceptRulesFlag} THEN COALESCE(house_rules_accepted_at, NOW()) ELSE house_rules_accepted_at END,
-              privacy_consent_accepted = CASE WHEN ${acceptPrivacyFlag} THEN TRUE ELSE privacy_consent_accepted END,
-              privacy_consent_at = CASE WHEN ${acceptPrivacyFlag} THEN COALESCE(privacy_consent_at, NOW()) ELSE privacy_consent_at END,
-              kyc_mode = ${kycMode},
-              signature_draft_url = CASE
-                WHEN ${hasDraftField} THEN NULLIF(${nextDraftValue ?? ''}, '')
-                ELSE signature_draft_url
-              END,
-              updated_at = NOW()
-          WHERE id = ${String(cur.id)}
-          RETURNING *
-        `;
+        const updated = hasDraftField
+          ? await sql`
+              UPDATE client_contracts
+              SET current_step = ${safeStep},
+                  house_rules_accepted = CASE WHEN ${acceptRulesFlag}::boolean THEN TRUE ELSE house_rules_accepted END,
+                  house_rules_accepted_at = CASE WHEN ${acceptRulesFlag}::boolean THEN COALESCE(house_rules_accepted_at, NOW()) ELSE house_rules_accepted_at END,
+                  privacy_consent_accepted = CASE WHEN ${acceptPrivacyFlag}::boolean THEN TRUE ELSE privacy_consent_accepted END,
+                  privacy_consent_at = CASE WHEN ${acceptPrivacyFlag}::boolean THEN COALESCE(privacy_consent_at, NOW()) ELSE privacy_consent_at END,
+                  kyc_mode = ${kycMode},
+                  signature_draft_url = ${nextDraftValue},
+                  updated_at = NOW()
+              WHERE id = ${String(cur.id)}
+              RETURNING *
+            `
+          : await sql`
+              UPDATE client_contracts
+              SET current_step = ${safeStep},
+                  house_rules_accepted = CASE WHEN ${acceptRulesFlag}::boolean THEN TRUE ELSE house_rules_accepted END,
+                  house_rules_accepted_at = CASE WHEN ${acceptRulesFlag}::boolean THEN COALESCE(house_rules_accepted_at, NOW()) ELSE house_rules_accepted_at END,
+                  privacy_consent_accepted = CASE WHEN ${acceptPrivacyFlag}::boolean THEN TRUE ELSE privacy_consent_accepted END,
+                  privacy_consent_at = CASE WHEN ${acceptPrivacyFlag}::boolean THEN COALESCE(privacy_consent_at, NOW()) ELSE privacy_consent_at END,
+                  kyc_mode = ${kycMode},
+                  updated_at = NOW()
+              WHERE id = ${String(cur.id)}
+              RETURNING *
+            `;
         return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
       }
 

@@ -729,34 +729,66 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   };
 
-  const saveSignatureDraft = async (dataUrl: string): Promise<boolean> => {
+  const saveSignatureDraft = async (dataUrl: string): Promise<{ ok: boolean; error?: string }> => {
     try {
       if (dataUrl) window.localStorage.setItem(sigStorageKey, dataUrl);
       else window.localStorage.removeItem(sigStorageKey);
     } catch {
       // ignore storage quota errors
     }
-    try {
-      const res = await fetch('/api/onboarding', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          kind: 'contract.progress',
-          token,
-          step: 4,
-          signatureDraftUrl: dataUrl,
-        }),
-      });
-      if (!res.ok) return false;
-      const data = await res.json().catch(() => ({}));
-      if (data.contract) {
-        setContract(data.contract as ClientContract);
+    const payloadStr = JSON.stringify({
+      kind: 'contract.progress',
+      token,
+      step: 4,
+      signatureDraftUrl: dataUrl,
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch('/api/onboarding', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: payloadStr,
+        });
+        if ((res.status === 500 || res.status === 502 || res.status === 503) && attempt === 0) {
+          await new Promise((r) => window.setTimeout(r, 600));
+          continue;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (res.status === 429) {
+            return {
+              ok: false,
+              error: fr
+                ? 'Trop de tentatives — patientez quelques secondes'
+                : 'Too many requests — wait a few seconds',
+            };
+          }
+          return {
+            ok: false,
+            error:
+              (typeof data.message === 'string' && data.message) ||
+              (fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry'),
+          };
+        }
+        if (data.contract) {
+          setContract(data.contract as ClientContract);
+        }
+        return { ok: true };
+      } catch {
+        if (attempt === 0) {
+          await new Promise((r) => window.setTimeout(r, 600));
+          continue;
+        }
+        return {
+          ok: false,
+          error: fr
+            ? 'Connexion interrompue — gardée sur cet appareil'
+            : 'Connection lost — kept on this device',
+        };
       }
-      return true;
-    } catch {
-      return false;
     }
+    return { ok: false, error: fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry' };
   };
 
   const handleDecline = async () => {

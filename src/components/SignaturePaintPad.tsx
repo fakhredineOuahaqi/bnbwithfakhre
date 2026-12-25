@@ -12,11 +12,13 @@ interface Stroke {
   points: Point[];
 }
 
+export type SaveDraftResult = boolean | { ok: boolean; error?: string };
+
 interface SignaturePaintPadProps {
   fr: boolean;
   initialDataUrl?: string;
   onChange: (dataUrl: string, hasInk: boolean) => void;
-  onSaveDraft: (dataUrl: string) => Promise<boolean> | boolean;
+  onSaveDraft: (dataUrl: string) => Promise<SaveDraftResult> | SaveDraftResult;
 }
 
 const INK_COLORS = [
@@ -52,7 +54,9 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>(
     initialDataUrl ? 'saved' : 'idle'
   );
+  const [saveError, setSaveError] = useState<string>('');
   const saveTimerRef = useRef<number | null>(null);
+  const saveSeqRef = useRef(0);
 
   const renderAll = () => {
     const canvas = canvasRef.current;
@@ -119,25 +123,49 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
     octx.fillStyle = '#ffffff';
     octx.fillRect(0, 0, out.width, out.height);
     octx.drawImage(canvas, 0, 0, out.width, out.height);
-    return out.toDataURL('image/png');
+    const png = out.toDataURL('image/png');
+    // Guarantee signature payload stays comfortably below the 512 KB API limit on large screens
+    if (png.length > 520_000) {
+      return out.toDataURL('image/jpeg', 0.88);
+    }
+    return png;
   };
 
   const triggerSave = async (dataUrl: string) => {
+    const seq = ++saveSeqRef.current;
     setSaveState('saving');
+    setSaveError('');
     try {
-      const ok = await onSaveDraft(dataUrl);
-      setSaveState(ok ? 'saved' : 'error');
+      const result = await onSaveDraft(dataUrl);
+      if (seq !== saveSeqRef.current) return;
+      const ok = typeof result === 'boolean' ? result : result.ok;
+      if (ok) {
+        setSaveState(dataUrl ? 'saved' : 'idle');
+        setSaveError('');
+      } else {
+        setSaveState('error');
+        setSaveError(
+          typeof result === 'object' && result.error
+            ? result.error
+            : fr
+              ? 'Erreur de sauvegarde — réessayez'
+              : 'Save failed — retry'
+        );
+      }
     } catch {
+      if (seq !== saveSeqRef.current) return;
       setSaveState('error');
+      setSaveError(fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry');
     }
   };
 
   const scheduleAutoSave = (dataUrl: string) => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     setSaveState('saving');
+    setSaveError('');
     saveTimerRef.current = window.setTimeout(() => {
       void triggerSave(dataUrl);
-    }, 350);
+    }, 900);
   };
 
   const syncCanvasSize = () => {
@@ -367,7 +395,7 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
               <span>{fr ? 'Signature enregistrée' : 'Signature saved'}</span>
             </>
           ) : saveState === 'error' ? (
-            fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry'
+            saveError || (fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry')
           ) : (
             fr ? 'Sauvegarde automatique activée' : 'Auto-save enabled'
           )}
