@@ -159,6 +159,14 @@ export interface HouseRuleItem {
   defaultSelected: boolean;
 }
 
+export interface KycIssue {
+  field: 'name' | 'dob' | 'document' | 'photo' | 'expiry' | 'face' | 'back' | 'system';
+  messageFr: string;
+  messageEn: string;
+  tipFr: string;
+  tipEn: string;
+}
+
 export interface ClientContract {
   id: string;
   userId: string | null;
@@ -197,6 +205,9 @@ export interface ClientContract {
   hasGuestIdDoc?: boolean;
   signatureDataUrl?: string;
   hasSignature?: boolean;
+  guestFirstName?: string;
+  guestLastName?: string;
+  guestDob?: string;
   kycProvider?: string;
   kycReference?: string | null;
   kycUrl?: string;

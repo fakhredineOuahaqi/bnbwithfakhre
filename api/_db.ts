@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 let schemaReadyPromise: Promise<void> | null = null;
 
 export async function ensureSchema(): Promise<void> {
@@ -510,6 +510,9 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_face_match NUMERIC(5,2)`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_liveness TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_verified_at TIMESTAMPTZ`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guest_first_name TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guest_last_name TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guest_dob TEXT NOT NULL DEFAULT ''`;
 
       // Indexes
       await sql`CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`;

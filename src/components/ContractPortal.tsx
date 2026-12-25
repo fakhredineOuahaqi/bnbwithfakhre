@@ -19,14 +19,17 @@ import {
   RefreshCw,
   ShieldCheck,
   UploadCloud,
+  UserCheck,
   X,
 } from 'lucide-react';
-import type { ClientContract, Language } from '../types';
+import type { ClientContract, KycIssue, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
 import { readAndOptimizeIdFile } from '../utils/imageCompress';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { LegalContractDocument } from './LegalContractDocument';
+import { MenzilLogo } from './MenzilLogo';
+import fallbackPhoto from '../assets/gallery/photo2.jpg';
 
 interface ContractPortalProps {
   token: string;
@@ -58,6 +61,23 @@ interface PublicPlatform {
   email: string;
 }
 
+const ISSUE_FIELD_LABELS: Record<KycIssue['field'], { fr: string; en: string }> = {
+  name: { fr: 'Nom / Prénom', en: 'Name mismatch' },
+  dob: { fr: 'Date de naissance', en: 'Date of birth' },
+  expiry: { fr: 'Pièce expirée', en: 'Expired ID' },
+  photo: { fr: 'Qualité photo', en: 'Photo quality' },
+  back: { fr: 'Verso requis', en: 'Back side needed' },
+  face: { fr: 'Selfie / Visage', en: 'Selfie / Face' },
+  document: { fr: 'Document', en: 'Document check' },
+  system: { fr: 'Système', en: 'System' },
+};
+
+function splitInitialName(full: string): { first: string; last: string } {
+  const parts = full.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return { first: parts[0] || '', last: '' };
+  return { first: parts[0], last: parts.slice(1).join(' ') };
+}
+
 export const ContractPortal: React.FC<ContractPortalProps> = ({
   token,
   initialLanguage = 'fr',
@@ -73,38 +93,52 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [property, setProperty] = useState<PublicProperty | null>(null);
   const [platform, setPlatform] = useState<PublicPlatform | null>(null);
 
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  // 1 = Rules, 2 = Exact Identity (First/Last/DOB), 3 = KYC Verification, 4 = Signature, 5 = Done
+  const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [rulesAccepted, setRulesAccepted] = useState(false);
   const [showDeclineBox, setShowDeclineBox] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
   const [declining, setDeclining] = useState(false);
 
-  const [fullName, setFullName] = useState('');
+  // Step 2: Exact Identity matching CNIE / Passport
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [dob, setDob] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [privacyConsent, setPrivacyConsent] = useState(false);
+  const [savingIdentity, setSavingIdentity] = useState(false);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+
+  // Step 3: KYC (File upload + auto-scan OR Embedded DocuPass camera)
+  const [kycMode, setKycMode] = useState<'upload' | 'camera'>('upload');
   const [idType, setIdType] = useState<'cin' | 'passport' | 'rc'>('cin');
   const [idNumber, setIdNumber] = useState('');
-  const [idDocDataUrl, setIdDocDataUrl] = useState<string>('');
-  const [idDocName, setIdDocName] = useState<string>('');
-  const [idBackDataUrl, setIdBackDataUrl] = useState<string>('');
-  const [idBackName, setIdBackName] = useState<string>('');
-  const [faceDataUrl, setFaceDataUrl] = useState<string>('');
-  const [faceName, setFaceName] = useState<string>('');
-  const [privacyConsent, setPrivacyConsent] = useState(false);
-  const [finalConfirm, setFinalConfirm] = useState(false);
+  const [idDocDataUrl, setIdDocDataUrl] = useState('');
+  const [idDocName, setIdDocName] = useState('');
+  const [idBackDataUrl, setIdBackDataUrl] = useState('');
+  const [idBackName, setIdBackName] = useState('');
+  const [faceDataUrl, setFaceDataUrl] = useState('');
+  const [faceName, setFaceName] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
-
-  const [hasStroke, setHasStroke] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<'addr' | 'maps' | null>(null);
-  const [kycMode, setKycMode] = useState<'upload' | 'camera'>('upload');
   const [kycLoading, setKycLoading] = useState(false);
   const [kycScanning, setKycScanning] = useState(false);
   const [kycSyncing, setKycSyncing] = useState(false);
   const [kycError, setKycError] = useState<string | null>(null);
-  const [kycWarnings, setKycWarnings] = useState<string[]>([]);
+  const [kycIssues, setKycIssues] = useState<KycIssue[]>([]);
   const [kycRetryOpen, setKycRetryOpen] = useState(false);
+
+  // Step 4: Signature
+  const [finalConfirm, setFinalConfirm] = useState(false);
+  const [hasStroke, setHasStroke] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'addr' | 'maps' | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawingRef = useRef(false);
+
+  const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
 
   const copyText = (text: string, key: 'addr' | 'maps') => {
     void navigator.clipboard?.writeText(text).then(() => {
@@ -115,9 +149,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   const applyKycContractUpdate = (updated: ClientContract) => {
     setContract(updated);
-    if (updated.kycVerifiedName && !fullName.trim()) {
-      setFullName(updated.kycVerifiedName);
-    }
+    if (updated.guestFirstName && !firstName.trim()) setFirstName(updated.guestFirstName);
+    if (updated.guestLastName && !lastName.trim()) setLastName(updated.guestLastName);
+    if (updated.guestDob && !dob.trim()) setDob(updated.guestDob);
     if (updated.kycDocType === 'passport' || updated.kycDocType === 'cin' || updated.kycDocType === 'rc') {
       setIdType(updated.kycDocType);
     }
@@ -125,119 +159,6 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       setIdNumber(updated.kycDocNumberMasked);
     }
   };
-
-  const startKyc = async (forceNew = false) => {
-    if (!contract || kycLoading) return;
-    setKycLoading(true);
-    setKycError(null);
-    setKycWarnings([]);
-    try {
-      const res = await fetch('/api/onboarding', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          kind: 'kyc.start',
-          token,
-          fullName: fullName.trim(),
-          phone: phone.trim(),
-          language: lang,
-          forceNew,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setKycError(
-          data.message ||
-            (fr
-              ? 'La vérification caméra est temporairement indisponible. Utilisez « Importer un document ».'
-              : 'Camera verification is temporarily unavailable. Use "Upload Document".')
-        );
-        return;
-      }
-      if (data.contract) {
-        applyKycContractUpdate(data.contract as ClientContract);
-      }
-      if (typeof data.kycUrl === 'string' && data.kycUrl.startsWith('https://')) {
-        window.open(data.kycUrl, '_blank', 'noopener,noreferrer');
-      }
-    } catch {
-      setKycError(fr ? 'Erreur réseau lors du lancement.' : 'Network error starting verification.');
-    } finally {
-      setKycLoading(false);
-    }
-  };
-
-  const scanDocuments = async () => {
-    if (!contract || !idDocDataUrl || kycScanning) return;
-    setKycScanning(true);
-    setKycError(null);
-    setKycWarnings([]);
-    try {
-      const res = await fetch('/api/onboarding', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          kind: 'kyc.scan',
-          token,
-          documentFront: idDocDataUrl,
-          documentBack: idBackDataUrl || undefined,
-          facePhoto: faceDataUrl || undefined,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setKycError(
-          data.message ||
-            (fr
-              ? 'Analyse impossible. Vérifiez que la photo est nette et bien éclairée.'
-              : 'Could not verify document. Make sure the photo is sharp and well-lit.')
-        );
-        return;
-      }
-      if (Array.isArray(data.warnings)) {
-        setKycWarnings(data.warnings.map(String).filter(Boolean));
-      }
-      if (data.contract) {
-        applyKycContractUpdate(data.contract as ClientContract);
-        setKycRetryOpen(false);
-      }
-    } catch {
-      setKycError(fr ? 'Erreur réseau pendant la vérification.' : 'Network error during verification.');
-    } finally {
-      setKycScanning(false);
-    }
-  };
-
-  const syncKyc = async (silent = false) => {
-    if (!contract || kycSyncing) return;
-    if (!silent) {
-      setKycSyncing(true);
-      setKycError(null);
-    }
-    try {
-      const res = await fetch('/api/onboarding', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ kind: 'kyc.sync', token }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.contract) {
-        applyKycContractUpdate(data.contract as ClientContract);
-      } else if (!silent && !res.ok) {
-        setKycError(data.message || (fr ? 'Impossible d’actualiser le statut.' : 'Could not refresh status.'));
-      }
-    } catch {
-      if (!silent) setKycError(fr ? 'Erreur réseau.' : 'Network error.');
-    } finally {
-      if (!silent) setKycSyncing(false);
-    }
-  };
-
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const drawingRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -274,17 +195,25 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             : null
         );
         setPlatform((data.platform as PublicPlatform) || null);
-        setFullName(c.kycVerifiedName || c.userName || '');
+        if (c.guestFirstName || c.guestLastName) {
+          setFirstName(c.guestFirstName || '');
+          setLastName(c.guestLastName || '');
+        } else {
+          const split = splitInitialName(c.kycVerifiedName || c.userName || '');
+          setFirstName(split.first);
+          setLastName(split.last);
+        }
+        setDob(c.guestDob || '');
         setPhone(c.userPhone || '');
         setEmail(c.userEmail || '');
+        setRulesAccepted(Boolean(c.houseRulesAccepted));
+        setPrivacyConsent(Boolean(c.privacyConsentAccepted));
         if (c.kycDocType === 'passport' || c.kycDocType === 'cin' || c.kycDocType === 'rc') {
           setIdType(c.kycDocType);
         }
-        if (c.kycDocNumberMasked) {
-          setIdNumber(c.kycDocNumberMasked);
-        }
+        if (c.kycDocNumberMasked) setIdNumber(c.kycDocNumberMasked);
         if (c.status === 'signed' || c.status === 'declined' || c.status === 'cancelled') {
-          setStep(4);
+          setStep(5);
         }
       })
       .catch((err) => {
@@ -300,18 +229,47 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     };
   }, [token, initialLanguage]);
 
-  // Auto-poll ID Analyzer status while guest is completing hosted DocuPass flow
+  // Auto-poll ID Analyzer status while guest is completing DocuPass in Step 3
   useEffect(() => {
-    if (step !== 2 || !contract?.kycReference || contract.kycStatus !== 'pending') return;
+    if (step !== 3 || !contract?.kycReference || contract.kycStatus !== 'pending') return;
+    let active = true;
     const timer = window.setInterval(() => {
-      void syncKyc(true);
+      void fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'kyc.sync', token }),
+      })
+        .then(async (res) => {
+          if (!res.ok || !active) return;
+          const data = await res.json().catch(() => ({}));
+          if (!active) return;
+          if (data.contract) {
+            const updated = data.contract as ClientContract;
+            setContract(updated);
+            if (updated.kycDocType === 'passport' || updated.kycDocType === 'cin' || updated.kycDocType === 'rc') {
+              setIdType(updated.kycDocType);
+            }
+            if (updated.kycDocNumberMasked) {
+              setIdNumber((prev) => prev.trim() ? prev : (updated.kycDocNumberMasked || ''));
+            }
+          }
+          if (Array.isArray(data.issues) && data.issues.length > 0) {
+            setKycIssues(data.issues as KycIssue[]);
+          }
+        })
+        .catch(() => {
+          // Silent background polling ignores transient network hiccups
+        });
     }, 6000);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [step, contract?.kycReference, contract?.kycStatus, token]);
 
   useEffect(() => {
-    if (step === 3 && canvasRef.current) {
+    if (step === 4 && canvasRef.current) {
       const ctx = canvasRef.current.getContext('2d');
       if (ctx) {
         ctx.strokeStyle = '#14110f';
@@ -322,16 +280,214 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   }, [step]);
 
+  const startKycSession = async (forceNew = false) => {
+    if (!contract || kycLoading) return;
+    setKycLoading(true);
+    setKycError(null);
+    setKycIssues([]);
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'kyc.start',
+          token,
+          fullName,
+          dob,
+          phone: phone.trim(),
+          language: lang,
+          forceNew,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setKycError(
+          data.message ||
+            (fr
+              ? 'La session caméra est temporairement indisponible. Utilisez « Importer un fichier ».'
+              : 'Camera verification is temporarily unavailable. Please use "Upload document".')
+        );
+        return;
+      }
+      if (data.contract) {
+        applyKycContractUpdate(data.contract as ClientContract);
+      }
+    } catch {
+      setKycError(
+        fr
+          ? 'Erreur réseau lors de l’ouverture de la vérification sécurisée.'
+          : 'Network error starting secure verification.'
+      );
+    } finally {
+      setKycLoading(false);
+    }
+  };
+
+  const syncKyc = async (silent = false) => {
+    if (!contract || kycSyncing) return;
+    if (!silent) {
+      setKycSyncing(true);
+      setKycError(null);
+    }
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'kyc.sync', token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.contract) {
+        applyKycContractUpdate(data.contract as ClientContract);
+        if (Array.isArray(data.issues) && data.issues.length > 0) {
+          setKycIssues(data.issues as KycIssue[]);
+        }
+      } else if (!silent && !res.ok) {
+        setKycError(data.message || (fr ? 'Impossible d’actualiser le statut.' : 'Could not refresh status.'));
+      }
+    } catch {
+      if (!silent) setKycError(fr ? 'Erreur réseau.' : 'Network error.');
+    } finally {
+      if (!silent) setKycSyncing(false);
+    }
+  };
+
+  const scanDocuments = async () => {
+    if (!contract || !idDocDataUrl || kycScanning) return;
+    setKycScanning(true);
+    setKycError(null);
+    setKycIssues([]);
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'kyc.scan',
+          token,
+          documentFront: idDocDataUrl,
+          documentBack: idBackDataUrl || undefined,
+          facePhoto: faceDataUrl || undefined,
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          dob: dob.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setKycError(
+          data.message ||
+            (fr
+              ? 'Impossible de lire le document. Vérifiez que la photo est nette et bien éclairée.'
+              : 'Could not read document. Make sure the photo is sharp and well-lit.')
+        );
+        return;
+      }
+      if (Array.isArray(data.issues)) {
+        setKycIssues(data.issues as KycIssue[]);
+      }
+      if (data.contract) {
+        applyKycContractUpdate(data.contract as ClientContract);
+        setKycRetryOpen(false);
+      }
+    } catch {
+      setKycError(
+        fr
+          ? 'Connexion interrompue pendant la vérification. Réessayez.'
+          : 'Connection lost during verification. Please retry.'
+      );
+    } finally {
+      setKycScanning(false);
+    }
+  };
+
+  const handleSaveIdentity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contract || savingIdentity) return;
+    setIdentityError(null);
+
+    if (firstName.trim().length < 2 || lastName.trim().length < 2) {
+      setIdentityError(
+        fr
+          ? 'Veuillez saisir votre prénom ET votre nom exactement comme sur votre CNIE ou Passeport.'
+          : 'Please enter both your first and last name exactly as shown on your ID or Passport.'
+      );
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
+      setIdentityError(
+        fr
+          ? 'Veuillez saisir votre date de naissance complète.'
+          : 'Please enter your complete date of birth.'
+      );
+      return;
+    }
+    if (!privacyConsent) {
+      setIdentityError(
+        fr
+          ? 'Veuillez confirmer la protection de vos données d’identité avant de continuer.'
+          : 'Please acknowledge the identity data protection notice before continuing.'
+      );
+      return;
+    }
+
+    setSavingIdentity(true);
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'contract.identity',
+          token,
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          dob: dob.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          houseRulesAccepted: rulesAccepted,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setIdentityError(
+          data.message ||
+            (fr ? 'Impossible d’enregistrer vos informations.' : 'Could not save your details.')
+        );
+        return;
+      }
+      const nextContract = (data.contract as ClientContract) || contract;
+      if (data.contract) {
+        applyKycContractUpdate(nextContract);
+      }
+      setKycIssues([]);
+      setKycError(null);
+      setStep(3);
+      // Automatically prepare the secured DocuPass session only if user already picked camera mode
+      if (nextContract.kycConfigured && kycMode === 'camera' && !nextContract.kycUrl) {
+        void startKycSession(false);
+      }
+    } catch {
+      setIdentityError(fr ? 'Erreur réseau. Veuillez réessayer.' : 'Network error. Please retry.');
+    } finally {
+      setSavingIdentity(false);
+    }
+  };
+
   const handleFileUpload = async (
     slot: 'front' | 'back' | 'face',
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     setUploadError(null);
     setKycError(null);
+    setKycIssues([]);
     const file = e.target.files?.[0];
     if (!file) return;
     if (slot === 'face' && file.type.toLowerCase() === 'application/pdf') {
-      setUploadError(fr ? 'Le selfie doit être une photo (JPG, PNG ou WEBP).' : 'Selfie must be an image (JPG, PNG, or WEBP).');
+      setUploadError(
+        fr ? 'Le selfie doit être une image (JPG, PNG ou WEBP).' : 'Selfie must be an image (JPG, PNG, or WEBP).'
+      );
       e.target.value = '';
       return;
     }
@@ -352,15 +508,15 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       setUploadError(
         code === 'unsupported_type'
           ? fr
-            ? 'Format non autorisé. Utilisez PNG, JPG, WEBP ou PDF uniquement.'
-            : 'Unsupported file type. Use PNG, JPG, WEBP, or PDF only.'
+            ? 'Format non accepté. Choisissez une photo JPG, PNG, WEBP ou un PDF.'
+            : 'Unsupported format. Please select JPG, PNG, WEBP, or PDF.'
           : code === 'pdf_too_large'
             ? fr
-              ? 'Le PDF dépasse 3,2 Mo.'
-              : 'PDF exceeds the 3.2 MB limit.'
+              ? 'Ce PDF dépasse 3,2 Mo. Essayez une photo ou un PDF plus léger.'
+              : 'PDF exceeds 3.2 MB. Try a photo or smaller PDF.'
             : fr
-              ? 'Impossible de lire le fichier (max 15 Mo).'
-              : 'Could not read the file (max 15 MB).'
+              ? 'Impossible de lire ce fichier (max 15 Mo).'
+              : 'Could not read this file (max 15 MB).'
       );
       e.target.value = '';
     }
@@ -430,7 +586,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         return;
       }
       setContract(data.contract as ClientContract);
-      setStep(4);
+      setStep(5);
     } catch {
       setSubmitError(fr ? 'Erreur réseau. Veuillez réessayer.' : 'Network error. Please retry.');
     } finally {
@@ -452,7 +608,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         body: JSON.stringify({
           kind: 'contract.sign',
           token,
-          fullName: fullName.trim(),
+          fullName,
           phone: phone.trim(),
           email: email.trim(),
           guestIdType: idType,
@@ -482,11 +638,20 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             : prev
         );
       }
-      setStep(4);
+      setStep(5);
     } catch {
       setSubmitError(fr ? 'Erreur réseau. Veuillez réessayer.' : 'Network error. Please retry.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const switchToCameraMode = () => {
+    setKycMode('camera');
+    setKycError(null);
+    setKycIssues([]);
+    if (contract && contract.kycConfigured && !contract.kycUrl && contract.kycStatus !== 'approved') {
+      void startKycSession(false);
     }
   };
 
@@ -503,7 +668,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   if (loadError || !contract) {
     return (
       <div className="onboarding-page">
-        <div className="onboarding-card" style={{ padding: 34, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+        <div className="onboarding-card" style={{ padding: 36, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
           <AlertTriangle size={36} color="#e00b41" />
           <h2 style={{ margin: 0 }}>{fr ? 'Lien de contrat indisponible' : 'Contract link unavailable'}</h2>
           <p style={{ color: 'var(--text-secondary)', margin: 0, maxWidth: 420 }}>{loadError}</p>
@@ -521,1157 +686,121 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const kycApproved = contract.kycStatus === 'approved';
   const kycReview = contract.kycStatus === 'review';
   const kycCleared = kycApproved || kycReview;
-  const canProceedStep2 =
-    fullName.trim().length >= 2 &&
-    privacyConsent &&
-    (kycCleared ||
-      (!contract.kycConfigured &&
-        idNumber.trim().length >= 3 &&
-        Boolean(idDocDataUrl || contract.hasGuestIdDoc)));
+  const canProceedFromKyc =
+    kycCleared ||
+    (!contract.kycConfigured && idNumber.trim().length >= 3 && Boolean(idDocDataUrl || contract.hasGuestIdDoc));
 
-  return (
-    <div className="onboarding-page">
-      {isPreview && (
-        <div className="onboarding-preview-bar no-print">
-          <span>
-            {fr
-              ? 'Aperçu administrateur — Exactement ce que le client voit via WhatsApp / Email'
-              : 'Admin preview — Exact guest experience opened from WhatsApp / Email'}
-          </span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>
-            <ArrowLeft size={13} />
-            <span>{fr ? 'Fermer' : 'Close'}</span>
-          </button>
-        </div>
-      )}
+  const coverImage = property?.imageUrl || fallbackPhoto;
+  const stepsMeta = [
+    { num: 1, label: fr ? 'Contrat & Règlement' : 'Contract & Rules' },
+    { num: 2, label: fr ? 'Vos informations' : 'Your exact details' },
+    { num: 3, label: fr ? 'Vérification KYC' : 'ID Verification' },
+    { num: 4, label: fr ? 'Signature' : 'e-Signature' },
+  ];
 
-      <div className="onboarding-card printable-document" style={{ maxWidth: step === 4 ? 860 : 680 }}>
-        {/* Header */}
-        <div className={step === 4 && (contract.status === 'signed' || contract.status === 'declined') ? 'onboarding-header no-print' : 'onboarding-header'}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-              <div className="brand-mark" style={{ width: 30, height: 30, fontSize: 14 }}>
-                M
-              </div>
-              <div>
-                <div style={{ fontWeight: 800, fontSize: 15.5, letterSpacing: '-0.02em' }}>Menzil</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  {platform?.name || 'Menzil Concierge'}
-                </div>
-              </div>
-            </div>
-
-            <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setLang(fr ? 'en' : 'fr')}
-              >
-                <Globe size={13} />
-                <span>{fr ? 'EN' : 'FR'}</span>
-              </button>
-              <span className="badge badge-success">
-                <Lock size={11} />
-                <span>{fr ? 'Lien sécurisé' : 'Secure Link'}</span>
-              </span>
-            </div>
+  // COMPLETED / SIGNED / DECLINED / CANCELLED — Clean printable A4 view
+  if (step === 5) {
+    return (
+      <div className="onboarding-page">
+        {isPreview && (
+          <div className="onboarding-preview-bar no-print">
+            <span>{fr ? 'Aperçu administrateur' : 'Admin preview'}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>
+              <ArrowLeft size={13} />
+              <span>{fr ? 'Fermer' : 'Close'}</span>
+            </button>
           </div>
-
-          <h1 style={{ fontSize: 22, margin: '16px 0 4px', letterSpacing: '-0.025em' }}>
-            {step === 4
-              ? contract.status === 'signed'
-                ? fr
-                  ? 'Contrat signé & validé !'
-                  : 'Contract signed & verified!'
+        )}
+        <div className="onboarding-card printable-document" style={{ maxWidth: 880 }}>
+          <div className="onboarding-header no-print">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <MenzilLogo size="sm" />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLang(fr ? 'en' : 'fr')}>
+                  <Globe size={13} />
+                  <span>{fr ? 'EN' : 'FR'}</span>
+                </button>
+                <span className="badge badge-success">
+                  <Lock size={11} />
+                  <span>{fr ? 'Sécurisé' : 'Secure'}</span>
+                </span>
+              </div>
+            </div>
+            <h1 style={{ fontSize: 24, margin: '14px 0 4px', letterSpacing: '-0.025em' }}>
+              {contract.status === 'signed'
+                ? fr ? 'Contrat signé & validé !' : 'Contract signed & verified!'
                 : contract.status === 'declined'
-                  ? fr
-                    ? 'Règlement intérieur refusé'
-                    : 'House rules declined'
-                  : fr
-                    ? 'Contrat clôturé'
-                    : 'Contract closed'
-              : contract.title}
-          </h1>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-            {step === 4
-              ? contract.status === 'signed'
+                  ? fr ? 'Règlement intérieur refusé' : 'House rules declined'
+                  : fr ? 'Contrat clôturé' : 'Contract closed'}
+            </h1>
+            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
+              {contract.status === 'signed'
                 ? fr
-                  ? 'Merci ! Votre règlement accepté, votre pièce protégée et votre signature sont enregistrés.'
-                  : 'Thank you! Your accepted rules, protected ID, and signature have been securely saved.'
+                  ? 'Merci ! Votre règlement accepté, votre identité vérifiée et votre signature sont enregistrés.'
+                  : 'Thank you! Your accepted rules, verified identity, and signature have been securely saved.'
                 : contract.status === 'declined'
                   ? fr
                     ? 'Sans acceptation du règlement intérieur, Menzil ne peut malheureusement pas vous héberger.'
                     : 'Without accepting the house rules, Menzil cannot host this stay.'
-                  : ''
-              : fr
-                ? 'Suivez ces 3 étapes simples depuis votre téléphone (environ 2 minutes).'
-                : 'Complete these 3 quick steps right from your phone (about 2 minutes).'}
-          </p>
-
-          {step < 4 && (
-            <div className="stepper no-print">
-              {[
-                { num: 1, label: fr ? 'Contrat & Règles' : 'Contract & Rules' },
-                { num: 2, label: fr ? 'Identité protégée' : 'Protected ID' },
-                { num: 3, label: fr ? 'Signature' : 'Signature' },
-              ].map((s) => (
-                <div
-                  key={s.num}
-                  className={`step-pill ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
-                >
-                  <span>{step > s.num ? '✓' : s.num}</span>
-                  <span>{s.label}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div style={{ padding: '20px 24px 26px', display: 'flex', flexDirection: 'column', gap: 18 }}>
-          {/* Stay Recap Card */}
-          {step < 4 && (
-          <div
-            style={{
-              display: 'flex',
-              gap: 14,
-              alignItems: 'center',
-              background: 'var(--bg-subtle)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 16,
-              padding: 12,
-              flexWrap: 'wrap',
-            }}
-          >
-            {property?.imageUrl && (
-              <img
-                src={property.imageUrl}
-                alt={property.name}
-                style={{ width: 84, height: 70, objectFit: 'cover', borderRadius: 12, flexShrink: 0 }}
-              />
-            )}
-            <div style={{ flex: 1, minWidth: 180 }}>
-              <div style={{ fontWeight: 800, fontSize: 15 }}>
-                {contract.propertyName || property?.name || 'Menzil Stay'}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                {property?.neighborhood ? `${property.neighborhood} · ` : ''}
-                {property?.city || 'Marrakech'}
-                {contract.startDate ? ` · ${formatDate(contract.startDate, lang)}` : ''}
-                {contract.endDate ? ` → ${formatDate(contract.endDate, lang)}` : ''}
-              </div>
-              <div style={{ display: 'flex', gap: 14, marginTop: 6, fontSize: 12.5 }}>
-                <span>
-                  <strong className="num">{formatMoney(contract.rentMad, 'MAD', lang)}</strong>
-                </span>
-                {contract.depositMad > 0 && (
-                  <span style={{ color: 'var(--text-muted)' }}>
-                    {fr ? 'Caution :' : 'Deposit:'}{' '}
-                    <strong className="num">{formatMoney(contract.depositMad, 'MAD', lang)}</strong>
-                  </span>
-                )}
-              </div>
-            </div>
+                  : fr
+                    ? 'Ce contrat a été annulé par Menzil.'
+                    : 'This contract has been cancelled by Menzil.'}
+            </p>
           </div>
-          )}
 
-          {/* STEP 1: READ CONTRACT & ACCEPT / DECLINE HOUSE RULES */}
-          {step === 1 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {contract.documentDataUrl && (
-                <a
-                  href={contract.documentDataUrl}
-                  download={contract.documentName || 'menzil-contract'}
-                  className="btn btn-secondary"
-                  style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
-                >
-                  <Download size={15} />
-                  <span>
-                    {fr ? 'Télécharger le contrat' : 'Download contract PDF'} (
-                    {contract.documentName || 'PDF'})
-                  </span>
-                </a>
-              )}
-
-              {contract.termsText && (
+          <div style={{ padding: '20px 24px 26px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {contract.status === 'signed' && (property?.googleMapsUrl || property?.address) && (() => {
+              const safeMaps =
+                property?.googleMapsUrl && /^https?:\/\//i.test(property.googleMapsUrl)
+                  ? property.googleMapsUrl
+                  : '';
+              return (
                 <div
+                  className="no-print"
                   style={{
-                    whiteSpace: 'pre-wrap',
-                    padding: '14px 16px',
-                    borderRadius: 14,
-                    background: 'var(--bg-subtle)',
-                    border: '1px solid var(--border-subtle)',
-                    fontSize: 13,
-                    lineHeight: 1.55,
-                    maxHeight: 200,
-                    overflowY: 'auto',
+                    padding: '16px 18px',
+                    borderRadius: 16,
+                    border: '1.5px solid rgba(16, 185, 129, 0.4)',
+                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.09) 0%, rgba(16, 185, 129, 0.025) 100%)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
                   }}
                 >
-                  {contract.termsText}
-                </div>
-              )}
-
-              {hasRules && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                    <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
-                      <ShieldCheck size={18} color="#FF385C" />
-                      <span>
-                        {fr ? 'Règlement intérieur obligatoire' : 'Mandatory House Rules'}
-                      </span>
-                    </h2>
-                    <span className="badge badge-warning">
-                      {rules.length + (contract.customHouseRules?.trim() ? 1 : 0)}{' '}
-                      {fr ? 'à valider' : 'required'}
-                    </span>
-                  </div>
-
-                  <div className="pro-rules-display-list">
-                    {rules.map((rule) => (
-                      <div key={rule.id} className={`pro-rule-card-view ${rule.critical ? 'critical' : ''}`}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <strong style={{ fontSize: 13 }}>{fr ? rule.titleFr : rule.titleEn}</strong>
-                          {rule.critical && (
-                            <span className="pro-rule-chip-critical">
-                              {fr ? 'Important' : 'Required'}
-                            </span>
-                          )}
-                        </div>
-                        <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.42 }}>
-                          {fr ? rule.textFr : rule.textEn}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {contract.customHouseRules?.trim() && (
-                    <div className="pro-rule-card-view critical">
-                      <strong style={{ fontSize: 13 }}>
-                        {fr ? 'Consignes particulières de ce séjour' : 'Specific rules for this stay'}
-                      </strong>
-                      <span style={{ fontSize: 12.5, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
-                        {contract.customHouseRules}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Mandatory House Rules Acceptance Box */}
-                  <label
-                    style={{
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: 10,
-                      padding: '13px 14px',
-                      borderRadius: 14,
-                      border: `1.5px solid ${rulesAccepted ? '#16a34a' : 'rgba(255,56,92,0.4)'}`,
-                      background: rulesAccepted ? 'rgba(22,163,74,0.08)' : 'rgba(255,56,92,0.045)',
-                      fontSize: 13,
-                      lineHeight: 1.45,
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={rulesAccepted}
-                      onChange={(e) => {
-                        setRulesAccepted(e.target.checked);
-                        if (e.target.checked) setShowDeclineBox(false);
-                      }}
-                      style={{ marginTop: 3, width: 17, height: 17 }}
-                    />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, fontSize: 14.5, color: '#047857' }}>
+                    <MapPin size={17} />
                     <span>
                       {fr
-                        ? 'J’ai lu et j’accepte l’intégralité du règlement intérieur ci-dessus (aucun invité non autorisé, lumières & climatisation éteintes en sortant, etc.). Je comprends que sans acceptation, Menzil ne pourra pas m’héberger.'
-                        : 'I have read and agree to ALL house rules above (including no unauthorized guests, turning off lights & A/C when leaving, etc.). I understand that without my acceptance, Menzil cannot host this stay.'}
-                    </span>
-                  </label>
-                </div>
-              )}
-
-              {/* Decline Option */}
-              {hasRules && !rulesAccepted && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {!showDeclineBox ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      style={{ alignSelf: 'flex-start', color: '#dc2626' }}
-                      onClick={() => setShowDeclineBox(true)}
-                    >
-                      <Ban size={13} />
-                      <span>
-                        {fr
-                          ? 'Je n’accepte pas ce règlement intérieur'
-                          : 'I do not accept these house rules'}
-                      </span>
-                    </button>
-                  ) : (
-                    <div
-                      style={{
-                        padding: 14,
-                        borderRadius: 14,
-                        border: '1px solid rgba(220,38,38,0.32)',
-                        background: 'rgba(220,38,38,0.06)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 10,
-                      }}
-                    >
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#991b1b', display: 'flex', alignItems: 'center', gap: 7 }}>
-                        <AlertTriangle size={15} />
-                        <span>
-                          {fr
-                            ? 'Sans acceptation du règlement, Menzil ne peut pas vous héberger.'
-                            : 'Without accepting the house rules, Menzil cannot host this stay.'}
-                        </span>
-                      </div>
-                      <textarea
-                        className="input"
-                        rows={2}
-                        placeholder={
-                          fr
-                            ? 'Motif optionnel (ex : question sur une règle)...'
-                            : 'Optional reason (e.g., question about a specific rule)...'
-                        }
-                        value={declineReason}
-                        onChange={(e) => setDeclineReason(e.target.value)}
-                      />
-                      {submitError && <div className="auth-error-banner">{submitError}</div>}
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-danger-soft btn-sm"
-                          disabled={declining}
-                          onClick={() => void handleDecline()}
-                        >
-                          <Ban size={13} />
-                          <span>
-                            {declining
-                              ? '...'
-                              : fr
-                                ? 'Confirmer le refus du séjour'
-                                : 'Confirm Refusal'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setShowDeclineBox(false)}
-                        >
-                          {fr ? 'Annuler' : 'Cancel'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <button
-                type="button"
-                className="btn btn-primary btn-lg"
-                disabled={!canProceedStep1}
-                onClick={() => setStep(2)}
-              >
-                {fr ? 'Continuer vers mon identité protégée →' : 'Continue to Protected ID →'}
-              </button>
-            </div>
-          )}
-
-          {/* STEP 2: IDENTITY & PROTECTED DATA */}
-          {step === 2 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div className="pro-privacy-shield">
-                <div className="pro-privacy-shield-icon">
-                  <ShieldCheck size={19} />
-                </div>
-                <div style={{ fontSize: 12.2, lineHeight: 1.5 }}>
-                  <strong style={{ display: 'block', marginBottom: 3, fontSize: 13 }}>
-                    {fr ? DATA_PROTECTION_NOTICE.titleFr : DATA_PROTECTION_NOTICE.titleEn}
-                  </strong>
-                  <span style={{ color: 'var(--text-secondary)' }}>
-                    {fr ? DATA_PROTECTION_NOTICE.bodyFr : DATA_PROTECTION_NOTICE.bodyEn}
-                  </span>
-                </div>
-              </div>
-
-              <div className="form-grid">
-                <div className="form-field full">
-                  <label>{fr ? 'Nom complet *' : 'Full Name *'}</label>
-                  <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
-                </div>
-                <div className="form-field">
-                  <label>{fr ? 'Téléphone WhatsApp' : 'WhatsApp Phone'}</label>
-                  <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} />
-                </div>
-                <div className="form-field">
-                  <label>Email</label>
-                  <input type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} />
-                </div>
-              </div>
-
-              {/* Professional ID Verification — Direct File Attach (ID Analyzer /scan) + Hosted Camera (DocuPass) */}
-              {kycApproved && !kycRetryOpen ? (
-                <div
-                  style={{
-                    padding: '16px 18px',
-                    borderRadius: 16,
-                    border: '1.5px solid rgba(16, 185, 129, 0.45)',
-                    background: 'rgba(16, 185, 129, 0.08)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#047857', fontSize: 14.5 }}>
-                      <CheckCircle2 size={18} />
-                      <span>
-                        {fr ? 'Identité vérifiée avec succès' : 'Identity verified successfully'}
-                      </span>
-                    </div>
-                    <span className="badge badge-success">ID Analyzer</span>
-                  </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                    {contract.kycVerifiedName && <span><strong>{contract.kycVerifiedName}</strong></span>}
-                    {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
-                    {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
-                    {contract.kycFaceMatch !== null && contract.kycFaceMatch !== undefined && (
-                      <span>{fr ? 'Visage' : 'Face match'}: <strong>{Math.round(contract.kycFaceMatch)}%</strong></span>
-                    )}
-                    {contract.kycLiveness && (
-                      <span>{fr ? 'Vivant' : 'Liveness'}: <strong>{contract.kycLiveness}</strong></span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 11.5, color: '#047857' }}>
-                    {fr
-                      ? '🔒 Vérifié via ID Analyzer — aucune photo de pièce ni selfie n’est stocké sur Menzil.'
-                      : '🔒 Verified via ID Analyzer — zero raw ID photos or selfies are stored on Menzil.'}
-                  </div>
-                </div>
-              ) : kycReview && !kycRetryOpen ? (
-                <div
-                  style={{
-                    padding: '16px 18px',
-                    borderRadius: 16,
-                    border: '1.5px solid rgba(217, 119, 6, 0.45)',
-                    background: 'rgba(245, 158, 11, 0.08)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#b45309', fontSize: 14 }}>
-                      <ShieldCheck size={18} />
-                      <span>
-                        {fr
-                          ? 'Document transmis — contrôle rapide par l’hôte'
-                          : 'Document submitted — quick host review'}
-                      </span>
-                    </div>
-                    <span className="badge badge-warning">{fr ? 'À vérifier' : 'Review'}</span>
-                  </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                    {contract.kycVerifiedName && <span><strong>{contract.kycVerifiedName}</strong></span>}
-                    {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
-                    {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
-                  </div>
-                  {kycWarnings.length > 0 && (
-                    <div style={{ fontSize: 12, color: '#92400e', lineHeight: 1.4 }}>
-                      {kycWarnings.join(' · ')}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
-                    <span style={{ fontSize: 11.5, color: '#92400e' }}>
-                      {fr
-                        ? 'Vous pouvez continuer pour signer, ou envoyer une photo plus nette.'
-                        : 'You may proceed to sign, or re-upload a clearer photo.'}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => {
-                        setKycRetryOpen(true);
-                        setKycWarnings([]);
-                      }}
-                    >
-                      <UploadCloud size={13} />
-                      <span>{fr ? 'Envoyer une autre photo' : 'Upload clearer photo'}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : contract.kycConfigured ? (
-                <div
-                  style={{
-                    padding: '16px',
-                    borderRadius: 16,
-                    border: '1px solid var(--border-strong)',
-                    background: 'var(--bg-subtle)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 14,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: 14.5, display: 'flex', alignItems: 'center', gap: 7 }}>
-                      <ShieldCheck size={17} color="#FF385C" />
-                      <span>
-                        {fr ? 'Vérification de votre identité' : 'Identity Verification'}
-                      </span>
-                    </strong>
-                    <span className="badge badge-neutral">
-                      <Lock size={11} />
-                      {fr ? 'Sécurisé · 1 min' : 'Secure · 1 min'}
+                        ? 'Merci ! Voici l’adresse exacte & le lien Google Maps'
+                        : 'Thank you! Here is the exact address & Google Maps link'}
                     </span>
                   </div>
-
-                  {/* Clean 2-Option Selector */}
-                  <div
-                    role="tablist"
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
-                      gap: 8,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={kycMode === 'upload'}
-                      onClick={() => {
-                        setKycMode('upload');
-                        setKycError(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 8,
-                        padding: '11px 12px',
-                        borderRadius: 12,
-                        border: kycMode === 'upload' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
-                        background: kycMode === 'upload' ? 'rgba(255,56,92,0.08)' : 'var(--bg-surface)',
-                        color: kycMode === 'upload' ? '#c81e45' : 'var(--text-primary)',
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <UploadCloud size={15} />
-                      <span>{fr ? 'Importer un fichier' : 'Upload document'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={kycMode === 'camera'}
-                      onClick={() => {
-                        setKycMode('camera');
-                        setKycError(null);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 8,
-                        padding: '11px 12px',
-                        borderRadius: 12,
-                        border: kycMode === 'camera' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
-                        background: kycMode === 'camera' ? 'rgba(255,56,92,0.08)' : 'var(--bg-surface)',
-                        color: kycMode === 'camera' ? '#c81e45' : 'var(--text-primary)',
-                        fontWeight: 700,
-                        fontSize: 13,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Camera size={15} />
-                      <span>{fr ? 'Scan caméra' : 'Live camera'}</span>
-                    </button>
-                  </div>
-
-                  {contract.kycStatus === 'declined' && !kycRetryOpen && (
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 10,
-                        border: '1px solid rgba(220,38,38,0.3)',
-                        background: 'rgba(220,38,38,0.07)',
-                        fontSize: 12.2,
-                        color: '#991b1b',
-                        lineHeight: 1.45,
-                      }}
-                    >
-                      <strong>
-                        {fr
-                          ? 'Vérification refusée — merci de réessayer avec une photo nette et lisible.'
-                          : 'Verification declined — please retry with a clear, well-lit photo.'}
-                      </strong>
-                      {kycWarnings.length > 0 && (
-                        <div style={{ marginTop: 3 }}>{kycWarnings.join(' · ')}</div>
-                      )}
-                    </div>
-                  )}
-
-                  {kycMode === 'upload' ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      <p style={{ margin: 0, fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                        {fr
-                          ? 'Déposez une photo claire ou un PDF de votre Passeport ou CNIE. Analyse automatique sécurisée — aucune image brute stockée sur Menzil.'
-                          : 'Attach a clear photo or PDF of your Passport or national ID. Automatically verified via ID Analyzer — zero raw images stored on Menzil.'}
-                      </p>
-
-                      {/* Front + Back Upload Grid */}
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
-                        {/* Front Required */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <label
-                            className="upload-dropzone"
-                            style={{
-                              padding: '16px 12px',
-                              borderColor: idDocDataUrl ? '#16a34a' : undefined,
-                              background: idDocDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-surface)',
-                            }}
-                          >
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp,application/pdf"
-                              style={{ display: 'none' }}
-                              onChange={(e) => void handleFileUpload('front', e)}
-                            />
-                            {idDocDataUrl && idDocDataUrl.startsWith('data:image/') ? (
-                              <img
-                                src={idDocDataUrl}
-                                alt="Front ID"
-                                style={{ width: '100%', height: 92, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }}
-                              />
-                            ) : (
-                              <UploadCloud size={22} color={idDocDataUrl ? '#16a34a' : 'var(--accent)'} />
-                            )}
-                            <div style={{ fontWeight: 700, fontSize: 12.5, marginTop: 4 }}>
-                              {idDocName
-                                ? idDocName
-                                : fr
-                                  ? 'Recto · Passeport / CNIE *'
-                                  : 'Front · Passport / ID *'}
-                            </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                              JPG, PNG, WEBP, PDF
-                            </div>
-                          </label>
-                          {idDocDataUrl && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              style={{ alignSelf: 'flex-end', fontSize: 11.5, padding: '2px 6px' }}
-                              onClick={() => {
-                                setIdDocDataUrl('');
-                                setIdDocName('');
-                              }}
-                            >
-                              <X size={12} />
-                              <span>{fr ? 'Retirer' : 'Remove'}</span>
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Back Optional */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <label
-                            className="upload-dropzone"
-                            style={{
-                              padding: '16px 12px',
-                              borderColor: idBackDataUrl ? '#16a34a' : undefined,
-                              background: idBackDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-surface)',
-                            }}
-                          >
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp,application/pdf"
-                              style={{ display: 'none' }}
-                              onChange={(e) => void handleFileUpload('back', e)}
-                            />
-                            {idBackDataUrl && idBackDataUrl.startsWith('data:image/') ? (
-                              <img
-                                src={idBackDataUrl}
-                                alt="Back ID"
-                                style={{ width: '100%', height: 92, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }}
-                              />
-                            ) : (
-                              <FileCheck2 size={22} color={idBackDataUrl ? '#16a34a' : 'var(--text-muted)'} />
-                            )}
-                            <div style={{ fontWeight: 700, fontSize: 12.5, marginTop: 4 }}>
-                              {idBackName
-                                ? idBackName
-                                : fr
-                                  ? 'Verso CNIE (optionnel)'
-                                  : 'Back side ID (optional)'}
-                            </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                              {fr ? 'Utile pour carte nationale' : 'Helpful for 2-sided ID cards'}
-                            </div>
-                          </label>
-                          {idBackDataUrl && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              style={{ alignSelf: 'flex-end', fontSize: 11.5, padding: '2px 6px' }}
-                              onClick={() => {
-                                setIdBackDataUrl('');
-                                setIdBackName('');
-                              }}
-                            >
-                              <X size={12} />
-                              <span>{fr ? 'Retirer' : 'Remove'}</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Optional Selfie Row */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                          padding: '10px 12px',
-                          borderRadius: 12,
-                          border: `1px solid ${faceDataUrl ? 'rgba(22,163,74,0.4)' : 'var(--border-subtle)'}`,
-                          background: faceDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-surface)',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                          {faceDataUrl ? (
-                            <img
-                              src={faceDataUrl}
-                              alt="Selfie"
-                              style={{ width: 38, height: 38, objectFit: 'cover', borderRadius: 999 }}
-                            />
-                          ) : (
-                            <Camera size={18} color="var(--text-muted)" />
-                          )}
-                          <div style={{ fontSize: 12.2 }}>
-                            <strong style={{ display: 'block' }}>
-                              {faceName || (fr ? 'Selfie (optionnel)' : 'Selfie photo (optional)')}
-                            </strong>
-                            <span style={{ color: 'var(--text-muted)' }}>
-                              {fr ? 'Pour la correspondance faciale automatique' : 'Enables biometric face match'}
-                            </span>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          {faceDataUrl && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              onClick={() => {
-                                setFaceDataUrl('');
-                                setFaceName('');
-                              }}
-                            >
-                              <X size={13} />
-                            </button>
-                          )}
-                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
-                            <span>{faceDataUrl ? (fr ? 'Changer' : 'Change') : (fr ? 'Ajouter' : 'Attach')}</span>
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp"
-                              style={{ display: 'none' }}
-                              onChange={(e) => void handleFileUpload('face', e)}
-                            />
-                          </label>
-                        </div>
-                      </div>
-
-                      {uploadError && <div className="auth-error-banner">{uploadError}</div>}
-                      {kycError && <div className="auth-error-banner">{kycError}</div>}
-
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={!idDocDataUrl || kycScanning}
-                        onClick={() => void scanDocuments()}
-                      >
-                        {kycScanning ? (
-                          <>
-                            <RefreshCw size={15} className="spin" />
-                            <span>{fr ? 'Vérification sécurisée en cours...' : 'Verifying securely...'}</span>
-                          </>
-                        ) : (
-                          <>
-                            <ShieldCheck size={15} />
-                            <span>{fr ? 'Vérifier mon document maintenant' : 'Verify Document Now'}</span>
-                          </>
-                        )}
+                  {property?.address && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 13.5 }}>{property.address}</strong>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyText(property.address, 'addr')}>
+                        {copiedKey === 'addr' ? <Check size={13} color="#047857" /> : <Copy size={13} />}
+                        <span>{copiedKey === 'addr' ? (fr ? 'Copié' : 'Copied') : (fr ? 'Copier' : 'Copy')}</span>
                       </button>
                     </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      <p style={{ margin: 0, fontSize: 12.2, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                        {fr
-                          ? 'Ouvrez la page guidée ID Analyzer pour scanner en direct avec votre téléphone. Si votre navigateur bloque la caméra (WhatsApp / ordinateur sans webcam), utilisez l’onglet « Importer un fichier ».'
-                          : 'Open ID Analyzer’s guided page to scan live from your phone. If your browser blocks the camera (WhatsApp browser or desktop without webcam), switch to "Upload document".'}
-                      </p>
-
-                      {contract.kycStatus === 'pending' && contract.kycUrl && (
-                        <div style={{ fontSize: 12, color: '#b45309', fontWeight: 600 }}>
-                          {fr
-                            ? 'Session prête — terminez le scan puis revenez ici (actualisation auto toutes les 6s).'
-                            : 'Session ready — complete the scan and return here (auto-refresh every 6s).'}
-                        </div>
-                      )}
-
-                      {kycError && <div className="auth-error-banner">{kycError}</div>}
-
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {contract.kycStatus === 'pending' && contract.kycUrl ? (
-                          <>
-                            <a
-                              href={contract.kycUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-primary btn-sm"
-                              style={{ textDecoration: 'none' }}
-                            >
-                              <ExternalLink size={14} />
-                              <span>{fr ? 'Ouvrir DocuPass' : 'Open DocuPass'}</span>
-                            </a>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              disabled={kycSyncing}
-                              onClick={() => void syncKyc(false)}
-                            >
-                              <RefreshCw size={13} />
-                              <span>{kycSyncing ? '...' : fr ? 'Actualiser le statut' : 'Check Status'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              disabled={kycLoading}
-                              onClick={() => void startKyc(true)}
-                            >
-                              {fr ? 'Nouveau lien' : 'New link'}
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={kycLoading}
-                            onClick={() => void startKyc(contract.kycStatus === 'declined')}
-                          >
-                            <Camera size={15} />
-                            <span>
-                              {kycLoading
-                                ? fr ? 'Préparation...' : 'Starting...'
-                                : fr ? 'Lancer le scan caméra (DocuPass)' : 'Start Camera Scan (DocuPass)'}
-                            </span>
-                          </button>
-                        )}
-                      </div>
+                  )}
+                  {safeMaps && (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyText(safeMaps, 'maps')}>
+                        {copiedKey === 'maps' ? <Check size={13} color="#047857" /> : <Copy size={13} />}
+                        <span>{copiedKey === 'maps' ? (fr ? 'Lien copié !' : 'Copied!') : (fr ? 'Copier le lien Google Maps' : 'Copy Maps Link')}</span>
+                      </button>
+                      <a href={safeMaps} target="_blank" rel="noreferrer noopener" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+                        <ExternalLink size={13} />
+                        <span>{fr ? 'Ouvrir dans Google Maps' : 'Open in Google Maps'}</span>
+                      </a>
                     </div>
                   )}
                 </div>
-              ) : (
-                <>
-                  <div className="form-grid">
-                    <div className="form-field">
-                      <label>{fr ? 'Type de pièce *' : 'ID Type *'}</label>
-                      <select className="select" value={idType} onChange={(e) => setIdType(e.target.value as 'cin' | 'passport' | 'rc')}>
-                        <option value="cin">CIN (Carte Nationale)</option>
-                        <option value="passport">Passport / Passeport</option>
-                        <option value="rc">RC</option>
-                      </select>
-                    </div>
-                    <div className="form-field">
-                      <label>{fr ? 'Numéro CIN / Passeport *' : 'ID Number *'}</label>
-                      <input
-                        className="input mono"
-                        placeholder="Ex: EE482910"
-                        value={idNumber}
-                        onChange={(e) => setIdNumber(e.target.value)}
-                      />
-                    </div>
-                  </div>
+              );
+            })()}
 
-                  <label className="upload-dropzone">
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,application/pdf"
-                      style={{ display: 'none' }}
-                      onChange={(e) => void handleFileUpload('front', e)}
-                    />
-                    <UploadCloud size={26} color="var(--accent)" />
-                    <div style={{ fontWeight: 700, marginTop: 8 }}>
-                      {idDocName
-                        ? idDocName
-                        : fr
-                          ? 'Importer votre CIN ou Passeport (obligatoire)'
-                          : 'Upload your CIN or Passport (required)'}
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                      PNG, JPG, WEBP, PDF · Max 4 MB · 🔒 {fr ? 'Stockage chiffré' : 'Encrypted storage'}
-                    </div>
-                  </label>
-
-                  {uploadError && <div className="auth-error-banner">{uploadError}</div>}
-
-                  {idDocDataUrl && (
-                    <div style={{ border: '1px solid var(--border-strong)', borderRadius: 12, padding: 12, background: 'var(--bg-subtle)' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                        <span className="badge badge-success">
-                          <FileCheck2 size={12} />
-                          {idDocName}
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => {
-                            setIdDocDataUrl('');
-                            setIdDocName('');
-                          }}
-                        >
-                          {fr ? 'Supprimer' : 'Remove'}
-                        </button>
-                      </div>
-                      {idDocDataUrl.startsWith('data:image/') && (
-                        <img
-                          src={idDocDataUrl}
-                          alt="ID preview"
-                          style={{ width: '100%', maxHeight: 180, objectFit: 'contain', borderRadius: 8 }}
-                        />
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.5, lineHeight: 1.45, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={privacyConsent}
-                  onChange={(e) => setPrivacyConsent(e.target.checked)}
-                  style={{ marginTop: 3, width: 16, height: 16 }}
-                />
-                <span>
-                  {fr ? DATA_PROTECTION_NOTICE.consentFr : DATA_PROTECTION_NOTICE.consentEn}
-                </span>
-              </label>
-
-              <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
-                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setStep(1)}>
-                  {fr ? '← Retour' : '← Back'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ flex: 2 }}
-                  disabled={!canProceedStep2}
-                  onClick={() => setStep(3)}
-                >
-                  {fr ? 'Signer le contrat →' : 'Proceed to Sign →'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3: ELECTRONIC SIGNATURE */}
-          {step === 3 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {hasRules && (
-                  <span className="badge badge-success">
-                    ✓ {rules.length} {fr ? 'règles acceptées' : 'rules accepted'}
-                  </span>
-                )}
-                <span className="badge badge-success">
-                  ✓ {idType.toUpperCase()} {fr ? 'protégée' : 'protected'}
-                </span>
-                <span className="badge badge-success">
-                  ✓ {fr ? 'Confidentialité confirmée' : 'Privacy acknowledged'}
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: 15 }}>
-                    {fr ? 'Votre signature électronique' : 'Draw Your Signature'}
-                  </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                    {fr
-                      ? 'Signez avec votre doigt ou la souris dans le cadre ci-dessous.'
-                      : 'Sign using your finger or mouse inside the box below.'}
-                  </div>
-                </div>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={clearCanvas}>
-                  <Eraser size={14} />
-                  <span>{fr ? 'Effacer' : 'Clear'}</span>
-                </button>
-              </div>
-
-              <div className="signature-canvas-wrap">
-                <canvas
-                  ref={canvasRef}
-                  width={560}
-                  height={165}
-                  style={{ width: '100%', height: 155, display: 'block', cursor: 'crosshair', touchAction: 'none', background: '#ffffff' }}
-                  onPointerDown={startDraw}
-                  onPointerMove={moveDraw}
-                  onPointerUp={endDraw}
-                  onPointerLeave={endDraw}
-                />
-              </div>
-
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.5, lineHeight: 1.45, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={finalConfirm}
-                  onChange={(e) => setFinalConfirm(e.target.checked)}
-                  style={{ marginTop: 3, width: 16, height: 16 }}
-                />
-                <span>
-                  {fr
-                    ? `Je confirme signer ce contrat de séjour au nom de « ${fullName} » et m’engage à respecter l’ensemble des règles sélectionnées.`
-                    : `I confirm signing this stay contract as "${fullName}" and agree to comply with all selected house rules.`}
-                </span>
-              </label>
-
-              {submitError && <div className="auth-error-banner">{submitError}</div>}
-
-              <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
-                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setStep(2)}>
-                  {fr ? '← Retour' : '← Back'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ flex: 2 }}
-                  disabled={!hasStroke || !finalConfirm || submitting}
-                  onClick={() => void handleSign()}
-                >
-                  <FileSignature size={15} />
-                  <span>
-                    {submitting
-                      ? fr
-                        ? 'Enregistrement sécurisé...'
-                        : 'Saving securely...'
-                      : fr
-                        ? 'Valider & Signer le contrat'
-                        : 'Submit & Sign Contract'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 4: SIGNED / DECLINED / CLOSED */}
-          {step === 4 && (contract.status === 'signed' || contract.status === 'declined') && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {contract.status === 'signed' && (property?.googleMapsUrl || property?.address) && (() => {
-                const safeMaps =
-                  property?.googleMapsUrl && /^https?:\/\//i.test(property.googleMapsUrl)
-                    ? property.googleMapsUrl
-                    : '';
-                return (
-                  <div
-                    className="no-print"
-                    style={{
-                      padding: '16px 18px',
-                      borderRadius: 16,
-                      border: '1.5px solid rgba(16, 185, 129, 0.4)',
-                      background:
-                        'linear-gradient(135deg, rgba(16, 185, 129, 0.09) 0%, rgba(16, 185, 129, 0.025) 100%)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        fontWeight: 800,
-                        fontSize: 14.5,
-                        color: '#047857',
-                      }}
-                    >
-                      <MapPin size={17} />
-                      <span>
-                        {fr
-                          ? 'Merci ! Voici l’adresse exacte & le lien Google Maps'
-                          : 'Thank you! Here is the exact address & Google Maps link'}
-                      </span>
-                    </div>
-
-                    {property?.address && (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                        <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                          {property.address}
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => copyText(property.address, 'addr')}
-                        >
-                          {copiedKey === 'addr' ? <Check size={13} color="#047857" /> : <Copy size={13} />}
-                          <span>
-                            {copiedKey === 'addr'
-                              ? fr ? 'Adresse copiée' : 'Address copied'
-                              : fr ? 'Copier l’adresse' : 'Copy Address'}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-
-                    {safeMaps && (
-                      <>
-                        <div
-                          className="mono"
-                          style={{
-                            fontSize: 12,
-                            padding: '9px 11px',
-                            borderRadius: 10,
-                            background: 'var(--bg-surface)',
-                            border: '1px solid var(--border-subtle)',
-                            wordBreak: 'break-all',
-                            userSelect: 'all',
-                          }}
-                        >
-                          {safeMaps}
-                        </div>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => copyText(safeMaps, 'maps')}
-                          >
-                            {copiedKey === 'maps' ? <Check size={13} color="#047857" /> : <Copy size={13} />}
-                            <span>
-                              {copiedKey === 'maps'
-                                ? fr ? 'Lien copié !' : 'Link copied!'
-                                : fr ? 'Copier le lien Google Maps' : 'Copy Google Maps Link'}
-                            </span>
-                          </button>
-                          <a
-                            href={safeMaps}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="btn btn-primary btn-sm"
-                            style={{ textDecoration: 'none' }}
-                          >
-                            <ExternalLink size={13} />
-                            <span>{fr ? 'Ouvrir dans Google Maps' : 'Open in Google Maps'}</span>
-                          </a>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })()}
-
+            {(contract.status === 'signed' || contract.status === 'declined') && (
               <LegalContractDocument
                 contract={contract}
                 platform={{
@@ -1689,42 +818,954 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 language={lang}
                 maskGuestId
               />
+            )}
 
-              <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                {contract.documentDataUrl && (
-                  <a
-                    href={contract.documentDataUrl}
-                    download={contract.documentName || 'menzil-contract'}
-                    className="btn btn-secondary"
-                    style={{ textDecoration: 'none' }}
-                  >
-                    <Download size={14} />
-                    <span>{fr ? 'Télécharger PDF joint' : 'Download Attachment'}</span>
-                  </a>
-                )}
+            <div className="no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              {contract.documentDataUrl && (
+                <a
+                  href={contract.documentDataUrl}
+                  download={contract.documentName || 'menzil-contract'}
+                  className="btn btn-secondary"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Download size={14} />
+                  <span>{fr ? 'Télécharger PDF joint' : 'Download Attachment'}</span>
+                </a>
+              )}
+              {(contract.status === 'signed' || contract.status === 'declined') && (
                 <button type="button" className="btn btn-secondary" onClick={() => window.print()}>
                   <Printer size={14} />
                   <span>{fr ? 'Imprimer / Enregistrer PDF' : 'Print / Save PDF'}</span>
                 </button>
-                <button type="button" className="btn btn-primary" onClick={onExit}>
-                  {fr ? 'Retour à Menzil' : 'Return to Menzil'}
+              )}
+              <button type="button" className="btn btn-primary" onClick={onExit}>
+                {fr ? 'Retour à Menzil' : 'Return to Menzil'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // FULL-SCREEN SPLIT LAYOUT (Matches /login & /register!)
+  return (
+    <main className="contract-page-shell">
+      {/* LEFT PANEL — Full-height rounded property card + live vertical stepper */}
+      <aside className="contract-page-left no-print">
+        <div className="contract-page-photo-frame">
+          <img src={coverImage} alt={property?.name || 'Menzil Stay'} className="contract-page-photo" />
+          <div className="contract-page-scrim" />
+
+          <div className="contract-page-left-top">
+            <MenzilLogo variant="white" size="md" />
+            <span className="contract-price-pill" style={{ fontSize: 11.5 }}>
+              <Lock size={11} style={{ verticalAlign: '-1px', marginRight: 5 }} />
+              {fr ? 'Contrat officiel' : 'Official stay'}
+            </span>
+          </div>
+
+          <div className="contract-page-left-bottom">
+            <div className="contract-prop-meta">
+              <div className="contract-prop-loc">
+                <MapPin size={12} />
+                <span>
+                  {property?.neighborhood ? `${property.neighborhood} · ` : ''}
+                  {property?.city || 'Marrakech'}
+                </span>
+              </div>
+              <h2 className="contract-prop-title">
+                {contract.propertyName || property?.name || contract.title}
+              </h2>
+              {(contract.startDate || contract.endDate) && (
+                <div className="contract-prop-dates">
+                  <span>{contract.startDate ? formatDate(contract.startDate, lang) : ''}</span>
+                  {contract.endDate && (
+                    <>
+                      <span>→</span>
+                      <span>{formatDate(contract.endDate, lang)}</span>
+                    </>
+                  )}
+                </div>
+              )}
+              <div className="contract-price-pills">
+                <span className="contract-price-pill num">
+                  {formatMoney(contract.rentMad, 'MAD', lang)}
+                </span>
+                {contract.depositMad > 0 && (
+                  <span className="contract-price-pill num">
+                    {fr ? 'Caution' : 'Deposit'}: {formatMoney(contract.depositMad, 'MAD', lang)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <nav className="contract-v-stepper" aria-label="Contract steps">
+              {stepsMeta.map((s) => (
+                <div
+                  key={s.num}
+                  className={`contract-v-step ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
+                >
+                  <span className="contract-v-step-num">{step > s.num ? '✓' : s.num}</span>
+                  <span>{s.label}</span>
+                </div>
+              ))}
+            </nav>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, color: 'rgba(255,255,255,0.78)' }}>
+              <ShieldCheck size={14} />
+              <span>
+                {fr
+                  ? 'Données protégées (Loi 09-08) · Aucune image brute stockée sur Menzil'
+                  : 'Protected data (Law 09-08) · Zero raw ID photos stored on Menzil'}
+              </span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* RIGHT PANEL — Clean spacious focused step */}
+      <section className="contract-page-right">
+        <header className="contract-page-topbar no-print">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {isPreview && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>
+                <ArrowLeft size={13} />
+                <span>{fr ? 'Fermer aperçu' : 'Exit preview'}</span>
+              </button>
+            )}
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-muted)' }}>
+              {fr ? `Étape ${step} sur 4` : `Step ${step} of 4`}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLang(fr ? 'en' : 'fr')}>
+              <Globe size={13} />
+              <span>{fr ? 'EN' : 'FR'}</span>
+            </button>
+            <span className="badge badge-success">
+              <Lock size={11} />
+              <span>{fr ? 'Sécurisé' : 'Secure'}</span>
+            </span>
+          </div>
+        </header>
+
+        <div className="contract-page-body">
+          {/* Compact Mobile Stepper */}
+          <div className="contract-mobile-stepper no-print">
+            {stepsMeta.map((s) => (
+              <div
+                key={s.num}
+                className={`step-pill ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
+              >
+                <span>{step > s.num ? '✓' : s.num}</span>
+                <span>{s.label}</span>
+              </div>
+            ))}
+          </div>
+
+          {/* STEP 1 — READ CONTRACT & ACCEPT HOUSE RULES */}
+          {step === 1 && (
+            <>
+              <div>
+                <h1 className="contract-step-title">{contract.title}</h1>
+                <p className="contract-step-subtitle">
+                  {fr
+                    ? 'Lisez le règlement intérieur et confirmez votre accord pour passer à l’identification.'
+                    : 'Review the house rules and confirm your acceptance to proceed.'}
+                </p>
+              </div>
+
+              {contract.documentDataUrl && (
+                <a
+                  href={contract.documentDataUrl}
+                  download={contract.documentName || 'menzil-contract'}
+                  className="btn btn-secondary btn-sm"
+                  style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
+                >
+                  <Download size={14} />
+                  <span>{contract.documentName || (fr ? 'Télécharger le contrat PDF' : 'Download contract PDF')}</span>
+                </a>
+              )}
+
+              {contract.termsText && (
+                <div
+                  style={{
+                    whiteSpace: 'pre-wrap',
+                    padding: '13px 15px',
+                    borderRadius: 14,
+                    background: 'var(--bg-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: 12.8,
+                    lineHeight: 1.52,
+                    maxHeight: 165,
+                    overflowY: 'auto',
+                  }}
+                >
+                  {contract.termsText}
+                </div>
+              )}
+
+              {hasRules && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                    <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <ShieldCheck size={17} color="#FF385C" />
+                      <span>{fr ? 'Règlement intérieur obligatoire' : 'Mandatory House Rules'}</span>
+                    </h2>
+                    <span className="badge badge-warning">
+                      {rules.length + (contract.customHouseRules?.trim() ? 1 : 0)} {fr ? 'à valider' : 'required'}
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                      gap: 8,
+                    }}
+                  >
+                    {rules.map((rule) => (
+                      <div key={rule.id} className={`pro-rule-card-view ${rule.critical ? 'critical' : ''}`}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 12.8 }}>{fr ? rule.titleFr : rule.titleEn}</strong>
+                          {rule.critical && (
+                            <span className="pro-rule-chip-critical">{fr ? 'Important' : 'Required'}</span>
+                          )}
+                        </div>
+                        <span style={{ fontSize: 11.8, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                          {fr ? rule.textFr : rule.textEn}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {contract.customHouseRules?.trim() && (
+                    <div className="pro-rule-card-view critical">
+                      <strong style={{ fontSize: 12.8 }}>
+                        {fr ? 'Consignes particulières de ce séjour' : 'Specific rules for this stay'}
+                      </strong>
+                      <span style={{ fontSize: 12.2, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
+                        {contract.customHouseRules}
+                      </span>
+                    </div>
+                  )}
+
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      padding: '13px 14px',
+                      borderRadius: 14,
+                      border: `1.5px solid ${rulesAccepted ? '#16a34a' : 'rgba(255,56,92,0.4)'}`,
+                      background: rulesAccepted ? 'rgba(22,163,74,0.08)' : 'rgba(255,56,92,0.045)',
+                      fontSize: 12.8,
+                      lineHeight: 1.45,
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={rulesAccepted}
+                      onChange={(e) => {
+                        setRulesAccepted(e.target.checked);
+                        if (e.target.checked) setShowDeclineBox(false);
+                      }}
+                      style={{ marginTop: 3, width: 17, height: 17 }}
+                    />
+                    <span>
+                      {fr
+                        ? 'J’ai lu et j’accepte l’intégralité du règlement intérieur ci-dessus. Sans acceptation, Menzil ne pourra pas m’héberger.'
+                        : 'I have read and agree to ALL house rules above. Without my acceptance, Menzil cannot host this stay.'}
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              {hasRules && !rulesAccepted && (
+                <div>
+                  {!showDeclineBox ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ color: '#dc2626', paddingLeft: 0 }}
+                      onClick={() => setShowDeclineBox(true)}
+                    >
+                      <Ban size={13} />
+                      <span>{fr ? 'Je n’accepte pas ce règlement intérieur' : 'I do not accept these house rules'}</span>
+                    </button>
+                  ) : (
+                    <div
+                      style={{
+                        padding: 14,
+                        borderRadius: 14,
+                        border: '1px solid rgba(220,38,38,0.32)',
+                        background: 'rgba(220,38,38,0.06)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ fontSize: 12.8, fontWeight: 700, color: '#991b1b', display: 'flex', alignItems: 'center', gap: 7 }}>
+                        <AlertTriangle size={15} />
+                        <span>
+                          {fr
+                            ? 'Sans acceptation du règlement, Menzil ne peut pas vous héberger.'
+                            : 'Without accepting the house rules, Menzil cannot host this stay.'}
+                        </span>
+                      </div>
+                      <textarea
+                        className="input"
+                        rows={2}
+                        placeholder={fr ? 'Motif optionnel...' : 'Optional reason...'}
+                        value={declineReason}
+                        onChange={(e) => setDeclineReason(e.target.value)}
+                      />
+                      {submitError && <div className="auth-error-banner">{submitError}</div>}
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button type="button" className="btn btn-danger-soft btn-sm" disabled={declining} onClick={() => void handleDecline()}>
+                          {declining ? '...' : fr ? 'Confirmer le refus' : 'Confirm Refusal'}
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowDeclineBox(false)}>
+                          {fr ? 'Annuler' : 'Cancel'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                disabled={!canProceedStep1}
+                onClick={() => setStep(2)}
+              >
+                {fr ? 'J’accepte — Continuer →' : 'I Accept — Continue →'}
+              </button>
+            </>
+          )}
+
+          {/* STEP 2 — EXACT IDENTITY FORM (First Name, Last Name, Date of Birth) */}
+          {step === 2 && (
+            <form onSubmit={(e) => void handleSaveIdentity(e)} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div>
+                <h1 className="contract-step-title">
+                  {fr ? 'Vos informations exactes' : 'Your exact details'}
+                </h1>
+                <p className="contract-step-subtitle">
+                  {fr
+                    ? 'Saisissez votre identité officielle telle qu’inscrite sur votre pièce avant la vérification KYC.'
+                    : 'Enter your legal details exactly as printed on your ID before verification.'}
+                </p>
+              </div>
+
+              <div className="contract-kyc-notice">
+                <UserCheck size={19} style={{ flexShrink: 0, marginTop: 1, color: '#b45309' }} />
+                <div>
+                  <strong style={{ display: 'block', marginBottom: 2 }}>
+                    {fr
+                      ? 'Écrivez exactement comme sur votre CNIE ou Passeport'
+                      : 'Match your CNIE or Passport exactly'}
+                  </strong>
+                  <span>
+                    {fr
+                      ? 'Votre prénom, nom de famille et date de naissance seront vérifiés automatiquement à l’étape suivante. Une erreur d’orthographe peut retarder la validation.'
+                      : 'Your first name, last name, and date of birth are checked automatically in the next step. Typos may delay approval.'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="guest-first-name">{fr ? 'Prénom *' : 'First Name *'}</label>
+                  <input
+                    id="guest-first-name"
+                    className="input"
+                    required
+                    placeholder={fr ? 'Ex : Youssef' : 'e.g. Youssef'}
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    autoComplete="given-name"
+                  />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="guest-last-name">{fr ? 'Nom de famille *' : 'Last Name *'}</label>
+                  <input
+                    id="guest-last-name"
+                    className="input"
+                    required
+                    placeholder={fr ? 'Ex : El Amrani' : 'e.g. El Amrani'}
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    autoComplete="family-name"
+                  />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="guest-dob">{fr ? 'Date de naissance *' : 'Date of Birth *'}</label>
+                  <input
+                    id="guest-dob"
+                    type="date"
+                    className="input"
+                    required
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                    autoComplete="bday"
+                  />
+                </div>
+                <div className="form-field">
+                  <label htmlFor="guest-phone">{fr ? 'Téléphone WhatsApp' : 'WhatsApp Phone'}</label>
+                  <input
+                    id="guest-phone"
+                    className="input"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    autoComplete="tel"
+                  />
+                </div>
+                <div className="form-field full">
+                  <label htmlFor="guest-email">Email</label>
+                  <input
+                    id="guest-email"
+                    type="email"
+                    className="input"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                  />
+                </div>
+              </div>
+
+              <div className="pro-privacy-shield" style={{ padding: '12px 14px' }}>
+                <div className="pro-privacy-shield-icon">
+                  <ShieldCheck size={17} />
+                </div>
+                <div style={{ fontSize: 11.8, lineHeight: 1.45 }}>
+                  <strong style={{ display: 'block', marginBottom: 2 }}>
+                    {fr ? DATA_PROTECTION_NOTICE.titleFr : DATA_PROTECTION_NOTICE.titleEn}
+                  </strong>
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {fr ? DATA_PROTECTION_NOTICE.bodyFr : DATA_PROTECTION_NOTICE.bodyEn}
+                  </span>
+                </div>
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.4, lineHeight: 1.45, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={privacyConsent}
+                  onChange={(e) => setPrivacyConsent(e.target.checked)}
+                  style={{ marginTop: 3, width: 16, height: 16 }}
+                />
+                <span>{fr ? DATA_PROTECTION_NOTICE.consentFr : DATA_PROTECTION_NOTICE.consentEn}</span>
+              </label>
+
+              {identityError && <div className="auth-error-banner">{identityError}</div>}
+
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setStep(1)}>
+                  {fr ? '← Retour' : '← Back'}
+                </button>
+                <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={savingIdentity}>
+                  {savingIdentity ? (fr ? 'Enregistrement...' : 'Saving...') : (fr ? 'Ouvrir la vérification KYC →' : 'Continue to ID Check →')}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* STEP 3 — SECURED KYC VERIFICATION (Auto-opened, Upload + Embedded DocuPass, Personalized Errors) */}
+          {step === 3 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+              <div>
+                <h1 className="contract-step-title">
+                  {fr ? 'Vérification d’identité sécurisée' : 'Secure Identity Verification'}
+                </h1>
+                <p className="contract-step-subtitle">
+                  {fr
+                    ? 'Vérifiez votre CNIE ou Passeport par import de fichier ou caméra en direct. Aucune image brute n’est stockée sur Menzil.'
+                    : 'Verify your CNIE or Passport via file upload or live camera. Zero raw ID photos are stored on Menzil.'}
+                </p>
+              </div>
+
+              {/* Recap Strip of Identity Entered in Step 2 */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: 12.8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <UserCheck size={15} color="#FF385C" />
+                  <strong>{fullName || '—'}</strong>
+                  {dob && <span style={{ color: 'var(--text-muted)' }}>· {fr ? 'Né(e) le' : 'DOB'} {formatDate(dob, lang)}</span>}
+                </div>
+                <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => setStep(2)}>
+                  {fr ? 'Modifier' : 'Edit'}
+                </button>
+              </div>
+
+              {/* Personalized KYC Diagnostic Issue Cards */}
+              {kycIssues.length > 0 && (
+                <div className="contract-kyc-issues" role="alert">
+                  {kycIssues.map((issue, idx) => {
+                    const isWarn = contract.kycStatus === 'review';
+                    const isIdentityField = issue.field === 'name' || issue.field === 'dob';
+                    return (
+                      <div key={idx} className={`contract-kyc-issue-card ${isWarn ? 'warn' : ''}`}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <AlertTriangle size={14} />
+                            <span>{fr ? ISSUE_FIELD_LABELS[issue.field].fr : ISSUE_FIELD_LABELS[issue.field].en}</span>
+                          </strong>
+                          {isIdentityField && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '2px 9px', fontSize: 11.5 }}
+                              onClick={() => setStep(2)}
+                            >
+                              {fr ? 'Corriger mes infos' : 'Edit my details'}
+                            </button>
+                          )}
+                        </div>
+                        <div style={{ fontWeight: 600 }}>{fr ? issue.messageFr : issue.messageEn}</div>
+                        <div style={{ fontSize: 11.8, opacity: 0.9 }}>
+                          💡 {fr ? issue.tipFr : issue.tipEn}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {kycApproved && !kycRetryOpen ? (
+                <div
+                  style={{
+                    padding: '18px',
+                    borderRadius: 16,
+                    border: '1.5px solid rgba(16, 185, 129, 0.45)',
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#047857', fontSize: 15 }}>
+                      <CheckCircle2 size={20} />
+                      <span>{fr ? 'Identité vérifiée avec succès !' : 'Identity verified successfully!'}</span>
+                    </div>
+                    <span className="badge badge-success">ID Analyzer</span>
+                  </div>
+                  <div style={{ fontSize: 12.8, color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    {contract.kycVerifiedName && <span><strong>{contract.kycVerifiedName}</strong></span>}
+                    {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
+                    {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
+                    {contract.kycFaceMatch !== null && contract.kycFaceMatch !== undefined && (
+                      <span>{fr ? 'Visage' : 'Face match'}: <strong>{Math.round(contract.kycFaceMatch)}%</strong></span>
+                    )}
+                    {contract.kycLiveness && <span>{fr ? 'Vivant' : 'Liveness'}: <strong>{contract.kycLiveness}</strong></span>}
+                  </div>
+                  <div style={{ fontSize: 11.8, color: '#047857' }}>
+                    {fr
+                      ? '🔒 Vérification confirmée — aucune photo de pièce ni selfie n’est stocké sur Menzil.'
+                      : '🔒 Verified — zero raw ID photos or selfies are stored on Menzil.'}
+                  </div>
+                </div>
+              ) : kycReview && !kycRetryOpen ? (
+                <div
+                  style={{
+                    padding: '16px 18px',
+                    borderRadius: 16,
+                    border: '1.5px solid rgba(217, 119, 6, 0.45)',
+                    background: 'rgba(245, 158, 11, 0.08)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b45309', fontSize: 14.5 }}>
+                      <ShieldCheck size={18} />
+                      <span>{fr ? 'Document transmis — contrôle rapide par l’hôte' : 'Document submitted — quick host review'}</span>
+                    </strong>
+                    <span className="badge badge-warning">{fr ? 'À vérifier' : 'Review'}</span>
+                  </div>
+                  <div style={{ fontSize: 12.4, color: '#92400e', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <span>
+                      {fr
+                        ? 'Vous pouvez passer à la signature maintenant, ou renvoyer une photo plus nette.'
+                        : 'You can proceed to sign now, or re-upload a clearer photo.'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        setKycRetryOpen(true);
+                        setKycIssues([]);
+                      }}
+                    >
+                      <UploadCloud size={13} />
+                      <span>{fr ? 'Réessayer' : 'Retry'}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : contract.kycConfigured ? (
+                <>
+                  {/* Mode Switcher */}
+                  <div role="tablist" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={kycMode === 'upload'}
+                      onClick={() => {
+                        setKycMode('upload');
+                        setKycError(null);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                        padding: '12px',
+                        borderRadius: 12,
+                        border: kycMode === 'upload' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
+                        background: kycMode === 'upload' ? 'rgba(255,56,92,0.08)' : 'var(--bg-subtle)',
+                        color: kycMode === 'upload' ? '#c81e45' : 'var(--text-primary)',
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <UploadCloud size={15} />
+                      <span>{fr ? 'Importer un fichier' : 'Upload document'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={kycMode === 'camera'}
+                      onClick={switchToCameraMode}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 8,
+                        padding: '12px',
+                        borderRadius: 12,
+                        border: kycMode === 'camera' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
+                        background: kycMode === 'camera' ? 'rgba(255,56,92,0.08)' : 'var(--bg-subtle)',
+                        color: kycMode === 'camera' ? '#c81e45' : 'var(--text-primary)',
+                        fontWeight: 700,
+                        fontSize: 13,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Camera size={15} />
+                      <span>{fr ? 'Scan caméra (DocuPass)' : 'Live camera (DocuPass)'}</span>
+                    </button>
+                  </div>
+
+                  {kycMode === 'upload' ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <label
+                            className="upload-dropzone"
+                            style={{
+                              padding: '18px 12px',
+                              borderColor: idDocDataUrl ? '#16a34a' : undefined,
+                              background: idDocDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-subtle)',
+                            }}
+                          >
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,application/pdf"
+                              style={{ display: 'none' }}
+                              onChange={(e) => void handleFileUpload('front', e)}
+                            />
+                            {idDocDataUrl && idDocDataUrl.startsWith('data:image/') ? (
+                              <img src={idDocDataUrl} alt="Front ID" style={{ width: '100%', height: 96, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }} />
+                            ) : (
+                              <UploadCloud size={23} color={idDocDataUrl ? '#16a34a' : 'var(--accent)'} />
+                            )}
+                            <div style={{ fontWeight: 700, fontSize: 12.6, marginTop: 4 }}>
+                              {idDocName || (fr ? 'Recto · Passeport / CNIE *' : 'Front · Passport / ID *')}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>JPG, PNG, WEBP, PDF</div>
+                          </label>
+                          {idDocDataUrl && (
+                            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-end', fontSize: 11.5 }} onClick={() => { setIdDocDataUrl(''); setIdDocName(''); }}>
+                              <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <label
+                            className="upload-dropzone"
+                            style={{
+                              padding: '18px 12px',
+                              borderColor: idBackDataUrl ? '#16a34a' : undefined,
+                              background: idBackDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-subtle)',
+                            }}
+                          >
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,application/pdf"
+                              style={{ display: 'none' }}
+                              onChange={(e) => void handleFileUpload('back', e)}
+                            />
+                            {idBackDataUrl && idBackDataUrl.startsWith('data:image/') ? (
+                              <img src={idBackDataUrl} alt="Back ID" style={{ width: '100%', height: 96, objectFit: 'cover', borderRadius: 8, marginBottom: 6 }} />
+                            ) : (
+                              <FileCheck2 size={23} color={idBackDataUrl ? '#16a34a' : 'var(--text-muted)'} />
+                            )}
+                            <div style={{ fontWeight: 700, fontSize: 12.6, marginTop: 4 }}>
+                              {idBackName || (fr ? 'Verso CNIE (optionnel)' : 'Back side ID (optional)')}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                              {fr ? 'Recommandé pour CNIE' : 'Recommended for ID cards'}
+                            </div>
+                          </label>
+                          {idBackDataUrl && (
+                            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-end', fontSize: 11.5 }} onClick={() => { setIdBackDataUrl(''); setIdBackName(''); }}>
+                              <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          padding: '10px 13px',
+                          borderRadius: 12,
+                          border: `1px solid ${faceDataUrl ? 'rgba(22,163,74,0.4)' : 'var(--border-subtle)'}`,
+                          background: faceDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-subtle)',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {faceDataUrl ? (
+                            <img src={faceDataUrl} alt="Selfie" style={{ width: 38, height: 38, objectFit: 'cover', borderRadius: 999 }} />
+                          ) : (
+                            <Camera size={18} color="var(--text-muted)" />
+                          )}
+                          <div style={{ fontSize: 12.2 }}>
+                            <strong style={{ display: 'block' }}>{faceName || (fr ? 'Selfie (optionnel)' : 'Selfie photo (optional)')}</strong>
+                            <span style={{ color: 'var(--text-muted)' }}>{fr ? 'Vérification faciale automatique' : 'Automatic face match'}</span>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          {faceDataUrl && (
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setFaceDataUrl(''); setFaceName(''); }}>
+                              <X size={13} />
+                            </button>
+                          )}
+                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer' }}>
+                            <span>{faceDataUrl ? (fr ? 'Changer' : 'Change') : (fr ? 'Ajouter' : 'Attach')}</span>
+                            <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={(e) => void handleFileUpload('face', e)} />
+                          </label>
+                        </div>
+                      </div>
+
+                      {uploadError && <div className="auth-error-banner">{uploadError}</div>}
+                      {kycError && <div className="auth-error-banner">{kycError}</div>}
+
+                      <button type="button" className="btn btn-primary btn-lg" disabled={!idDocDataUrl || kycScanning} onClick={() => void scanDocuments()}>
+                        {kycScanning ? (
+                          <>
+                            <RefreshCw size={15} className="spin" />
+                            <span>{fr ? 'Analyse sécurisée en cours...' : 'Verifying securely...'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck size={16} />
+                            <span>{fr ? 'Vérifier mon document maintenant' : 'Verify Document Now'}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {kycError && <div className="auth-error-banner">{kycError}</div>}
+
+                      {kycLoading ? (
+                        <div style={{ padding: 36, textAlign: 'center', borderRadius: 16, border: '1px solid var(--border-subtle)', background: 'var(--bg-subtle)', color: 'var(--text-secondary)', fontSize: 13.5 }}>
+                          <RefreshCw size={18} className="spin" style={{ marginBottom: 8 }} />
+                          <div>{fr ? 'Ouverture sécurisée de ID Analyzer...' : 'Opening secure ID Analyzer session...'}</div>
+                        </div>
+                      ) : contract.kycUrl ? (
+                        <>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                            <span style={{ color: '#b45309', fontWeight: 600 }}>
+                              {fr ? 'Actualisation automatique toutes les 6s' : 'Auto-checking every 6s'}
+                            </span>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              <button type="button" className="btn btn-secondary btn-sm" disabled={kycSyncing} onClick={() => void syncKyc(false)}>
+                                <RefreshCw size={12} />
+                                <span>{kycSyncing ? '...' : fr ? 'Actualiser' : 'Refresh'}</span>
+                              </button>
+                              <a href={contract.kycUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm" style={{ textDecoration: 'none' }}>
+                                <ExternalLink size={12} />
+                                <span>{fr ? 'Plein écran' : 'Full screen'}</span>
+                              </a>
+                              <button type="button" className="btn btn-ghost btn-sm" disabled={kycLoading} onClick={() => void startKycSession(true)}>
+                                {fr ? 'Nouveau lien' : 'New link'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="contract-docupass-iframe-wrap">
+                            <iframe
+                              src={contract.kycUrl}
+                              title="ID Analyzer DocuPass Verification"
+                              className="contract-docupass-iframe"
+                              allow="camera; microphone; fullscreen"
+                            />
+                          </div>
+
+                          <div style={{ fontSize: 11.8, color: 'var(--text-muted)', textAlign: 'center' }}>
+                            {fr
+                              ? 'Caméra bloquée ? Basculez sur « Importer un fichier » ou ouvrez « Plein écran ».'
+                              : 'Camera blocked? Switch to "Upload document" or tap "Full screen".'}
+                          </div>
+                        </>
+                      ) : (
+                        <button type="button" className="btn btn-primary btn-lg" disabled={kycLoading} onClick={() => void startKycSession(false)}>
+                          <Camera size={16} />
+                          <span>{fr ? 'Ouvrir le scan caméra sécurisé' : 'Launch Secure Camera Scan'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="form-grid">
+                    <div className="form-field">
+                      <label>{fr ? 'Type de pièce *' : 'ID Type *'}</label>
+                      <select className="select" value={idType} onChange={(e) => setIdType(e.target.value as 'cin' | 'passport' | 'rc')}>
+                        <option value="cin">CIN (Carte Nationale)</option>
+                        <option value="passport">Passport / Passeport</option>
+                        <option value="rc">RC</option>
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label>{fr ? 'Numéro CIN / Passeport *' : 'ID Number *'}</label>
+                      <input className="input mono" placeholder="Ex: EE482910" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} />
+                    </div>
+                  </div>
+                  <label className="upload-dropzone">
+                    <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style={{ display: 'none' }} onChange={(e) => void handleFileUpload('front', e)} />
+                    <UploadCloud size={26} color="var(--accent)" />
+                    <div style={{ fontWeight: 700, marginTop: 8 }}>{idDocName || (fr ? 'Importer votre CIN ou Passeport' : 'Upload CIN or Passport')}</div>
+                  </label>
+                  {uploadError && <div className="auth-error-banner">{uploadError}</div>}
+                </>
+              )}
+
+              <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setStep(2)}>
+                  {fr ? '← Retour' : '← Back'}
+                </button>
+                <button type="button" className="btn btn-primary" style={{ flex: 2 }} disabled={!canProceedFromKyc} onClick={() => setStep(4)}>
+                  {fr ? 'Passer à la signature →' : 'Proceed to Signature →'}
                 </button>
               </div>
             </div>
           )}
 
-          {step === 4 && contract.status === 'cancelled' && (
-            <div style={{ textAlign: 'center', padding: '12px 0' }}>
-              <p style={{ color: 'var(--text-secondary)' }}>
-                {fr ? 'Ce contrat a été annulé par Menzil.' : 'This contract has been cancelled by Menzil.'}
-              </p>
-              <button type="button" className="btn btn-primary" onClick={onExit}>
-                {fr ? 'Retour à Menzil' : 'Return to Menzil'}
-              </button>
+          {/* STEP 4 — ELECTRONIC SIGNATURE */}
+          {step === 4 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+              <div>
+                <h1 className="contract-step-title">{fr ? 'Signature électronique' : 'Electronic Signature'}</h1>
+                <p className="contract-step-subtitle">
+                  {fr
+                    ? 'Signez dans le cadre ci-dessous pour finaliser et débloquer l’adresse exacte du logement.'
+                    : 'Draw your signature below to finalize and unlock the exact property address.'}
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {hasRules && <span className="badge badge-success">✓ {rules.length} {fr ? 'règles acceptées' : 'rules accepted'}</span>}
+                <span className="badge badge-success">✓ {fullName}</span>
+                {kycApproved ? (
+                  <span className="badge badge-success">✓ {fr ? 'Identité vérifiée' : 'ID verified'}</span>
+                ) : kycReview ? (
+                  <span className="badge badge-warning">✓ {fr ? 'Pièce transmise (contrôle hôte)' : 'ID submitted (host review)'}</span>
+                ) : null}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: 13.5 }}>{fr ? 'Signez avec votre doigt ou souris' : 'Sign with your finger or mouse'}</strong>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={clearCanvas}>
+                  <Eraser size={14} />
+                  <span>{fr ? 'Effacer' : 'Clear'}</span>
+                </button>
+              </div>
+
+              <div className="signature-canvas-wrap">
+                <canvas
+                  ref={canvasRef}
+                  width={560}
+                  height={170}
+                  style={{ width: '100%', height: 165, display: 'block', cursor: 'crosshair', touchAction: 'none', background: '#ffffff' }}
+                  onPointerDown={startDraw}
+                  onPointerMove={moveDraw}
+                  onPointerUp={endDraw}
+                  onPointerLeave={endDraw}
+                />
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.6, lineHeight: 1.45, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={finalConfirm}
+                  onChange={(e) => setFinalConfirm(e.target.checked)}
+                  style={{ marginTop: 3, width: 16, height: 16 }}
+                />
+                <span>
+                  {fr
+                    ? `Je confirme signer ce contrat au nom de « ${fullName} » et m’engage à respecter l’ensemble des règles sélectionnées.`
+                    : `I confirm signing this agreement as "${fullName}" and agree to comply with all selected house rules.`}
+                </span>
+              </label>
+
+              {submitError && <div className="auth-error-banner">{submitError}</div>}
+
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button type="button" className="btn btn-secondary" style={{ flex: 1 }} onClick={() => setStep(3)}>
+                  {fr ? '← Retour' : '← Back'}
+                </button>
+                <button type="button" className="btn btn-primary btn-lg" style={{ flex: 2 }} disabled={!hasStroke || !finalConfirm || submitting} onClick={() => void handleSign()}>
+                  <FileSignature size={16} />
+                  <span>
+                    {submitting
+                      ? fr ? 'Signature en cours...' : 'Signing...'
+                      : fr ? 'Valider & Signer le contrat' : 'Submit & Sign Contract'}
+                  </span>
+                </button>
+              </div>
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 };

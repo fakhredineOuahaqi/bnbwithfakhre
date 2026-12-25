@@ -151,6 +151,9 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
     guestIdDocName: c.guest_id_doc_name ? String(c.guest_id_doc_name) : undefined,
     hasGuestIdDoc: Boolean(c.has_guest_id_doc ?? c.guest_id_doc_data_url) || c.kyc_status === 'approved',
     hasSignature: Boolean(c.has_signature ?? c.signature_data_url),
+    guestFirstName: c.guest_first_name ? String(c.guest_first_name) : '',
+    guestLastName: c.guest_last_name ? String(c.guest_last_name) : '',
+    guestDob: c.guest_dob ? String(c.guest_dob) : '',
     kycProvider: c.kyc_provider ? String(c.kyc_provider) : '',
     kycReference: c.kyc_reference ? String(c.kyc_reference) : null,
     kycUrl: c.kyc_url ? String(c.kyc_url) : '',
@@ -272,6 +275,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                  kyc_provider, kyc_reference, kyc_url, kyc_status, kyc_transaction_id,
                  kyc_verified_name, kyc_doc_type, kyc_doc_number_masked, kyc_dob,
                  kyc_expiry, kyc_nationality, kyc_face_match, kyc_liveness, kyc_verified_at,
+                 guest_first_name, guest_last_name, guest_dob,
                  (document_data_url IS NOT NULL) AS has_document,
                  (guest_id_doc_data_url IS NOT NULL) AS has_guest_id_doc,
                  (signature_data_url IS NOT NULL) AS has_signature

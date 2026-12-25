@@ -16,6 +16,7 @@ import {
 import {
   getClientIp,
   isValidDocumentDataUrl,
+  isValidIsoDate,
   SAFE_ID_REGEX,
   sanitizeText,
 } from './_security.js';
@@ -24,6 +25,7 @@ import {
   normalizeStoredHouseRules,
 } from './_houseRules.js';
 import {
+  buildPersonalizedKycIssues,
   createDocupassSession,
   extractVerifiedKycSummary,
   fetchDocupassSummary,
@@ -31,6 +33,7 @@ import {
   getIdAnalyzerConfig,
   isIdAnalyzerConfigured,
   isIdAnalyzerWebhookConfigured,
+  localizeIdAnalyzerApiError,
   scanDocumentWithIdAnalyzer,
   verifyIdAnalyzerWebhookSignature,
 } from './_idAnalyzer.js';
@@ -68,6 +71,9 @@ function mapPublicContract(c: Record<string, unknown>) {
     userName: String(c.user_name ?? ''),
     userEmail: String(c.user_email ?? ''),
     userPhone: String(c.user_phone ?? ''),
+    guestFirstName: c.guest_first_name ? String(c.guest_first_name) : '',
+    guestLastName: c.guest_last_name ? String(c.guest_last_name) : '',
+    guestDob: c.guest_dob ? String(c.guest_dob) : '',
     propertyId: String(c.property_id ?? ''),
     propertyName: String(c.property_name ?? ''),
     contractType: String(c.contract_type ?? 'villa_rental'),
@@ -393,6 +399,68 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const body = await readJsonBody<Record<string, unknown>>(req, 7 * 1024 * 1024);
       const kind = String(body.kind ?? '');
 
+      // ---- Branch A0-identity: Save verified guest first name, last name & DOB before KYC ----
+      if (kind === 'contract.identity') {
+        const shareToken = sanitizeText(body.token, 120);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+        const rows = await sql`SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1`;
+        const cur = rows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (cur.status !== 'sent' && cur.status !== 'viewed') {
+          return sendJson(res, 409, { error: 'contract_closed', message: 'This contract can no longer be edited.' });
+        }
+        if (cur.expires_at && new Date(String(cur.expires_at)).getTime() < Date.now()) {
+          return sendJson(res, 410, { error: 'expired', message: 'Ce lien de contrat a expiré.' });
+        }
+
+        const firstName = sanitizeText(body.firstName, 80);
+        const lastName = sanitizeText(body.lastName, 80);
+        const dob = sanitizeText(body.dob, 16);
+        const phone = sanitizeText(body.phone || cur.user_phone, 40);
+        const email = sanitizeText(body.email || cur.user_email, 254).toLowerCase();
+
+        if (firstName.length < 2 || lastName.length < 2) {
+          return sendJson(res, 400, {
+            error: 'invalid_name',
+            message: 'Merci de saisir votre prénom et votre nom exactement comme sur votre CNIE ou Passeport.',
+          });
+        }
+        if (!isValidIsoDate(dob)) {
+          return sendJson(res, 400, {
+            error: 'invalid_dob',
+            message: 'Veuillez indiquer une date de naissance valide.',
+          });
+        }
+        const birthYear = Number(dob.slice(0, 4));
+        const curYear = new Date().getUTCFullYear();
+        if (birthYear < curYear - 115 || birthYear > curYear - 16) {
+          return sendJson(res, 400, {
+            error: 'invalid_dob_range',
+            message: 'Vérifiez l’année de naissance (le titulaire du contrat doit avoir au moins 16 ans).',
+          });
+        }
+
+        const fullName = `${firstName} ${lastName}`.trim();
+        const acceptedRulesNow = body.houseRulesAccepted === true;
+        const updated = await sql`
+          UPDATE client_contracts
+          SET guest_first_name = ${firstName},
+              guest_last_name = ${lastName},
+              guest_dob = ${dob},
+              user_name = ${fullName},
+              user_phone = ${phone},
+              user_email = ${email},
+              house_rules_accepted = CASE WHEN ${acceptedRulesNow} THEN TRUE ELSE house_rules_accepted END,
+              house_rules_accepted_at = CASE WHEN ${acceptedRulesNow} THEN COALESCE(house_rules_accepted_at, NOW()) ELSE house_rules_accepted_at END,
+              updated_at = NOW()
+          WHERE id = ${String(cur.id)}
+          RETURNING *
+        `;
+        return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
+      }
+
       // ---- Branch A0-start: Launch ID Analyzer DocuPass hosted KYC link (zero ID images touch Menzil DB) ----
       if (kind === 'kyc.start') {
         const shareToken = sanitizeText(body.token, 120);
@@ -423,19 +491,25 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const fullName = sanitizeText(body.fullName || cur.user_name, 120);
+        const storedFullName = [String(cur.guest_first_name || ''), String(cur.guest_last_name || '')]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+        const fullName = sanitizeText(body.fullName || storedFullName || cur.user_name, 120);
+        const dob = sanitizeText(body.dob || cur.guest_dob, 16);
         const phone = sanitizeText(body.phone || cur.user_phone, 40);
         const lang = body.language === 'en' ? 'en' : 'fr';
         const session = await createDocupassSession({
           contractId: String(cur.id),
           fullName,
+          dob: dob || undefined,
           phone,
           language: lang,
         });
         if (!session.ok) {
           return sendJson(res, session.httpStatus === 503 ? 503 : 502, {
             error: session.code,
-            message: session.message,
+            message: localizeIdAnalyzerApiError(session.code, session.httpStatus),
           });
         }
 
@@ -476,19 +550,31 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const cur = rows[0];
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
         if (!cur.kyc_reference) {
-          return sendJson(res, 200, { ok: true, contract: mapPublicContract(cur) });
+          return sendJson(res, 200, { ok: true, issues: [], contract: mapPublicContract(cur) });
         }
         const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
         if (!resSummary.ok) {
           return sendJson(res, resSummary.httpStatus === 503 ? 503 : 502, {
             error: resSummary.code,
-            message: resSummary.message,
+            message: localizeIdAnalyzerApiError(resSummary.code, resSummary.httpStatus),
           });
         }
         const s = resSummary.summary;
+        const issues =
+          s.status === 'approved' || s.status === 'review' || s.status === 'declined'
+            ? buildPersonalizedKycIssues({
+                warnings: [],
+                summary: s,
+                expectedFirstName: String(cur.guest_first_name || ''),
+                expectedLastName: String(cur.guest_last_name || ''),
+                expectedDob: String(cur.guest_dob || ''),
+              })
+            : [];
+        const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
+        const nextStatus = hasIdentityMismatch && s.status === 'approved' ? 'review' : s.status;
         const updated = await sql`
           UPDATE client_contracts
-          SET kyc_status = COALESCE(NULLIF(${s.status}, ''), kyc_status),
+          SET kyc_status = COALESCE(NULLIF(${nextStatus}, ''), kyc_status),
               kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
               kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
               kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
@@ -505,7 +591,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           WHERE id = ${String(cur.id)}
           RETURNING *
         `;
-        return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
+        return sendJson(res, 200, { ok: true, issues, contract: mapPublicContract(updated[0]) });
       }
 
       // ---- Branch A0-scan: Verify attached Passport/CNIE (+ optional back/selfie) directly via ID Analyzer POST /scan (zero raw images stored in Menzil DB!) ----
@@ -532,32 +618,39 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!documentFront || !isValidDocumentDataUrl(documentFront, 4 * 1024 * 1024, false)) {
           return sendJson(res, 400, {
             error: 'invalid_document',
-            message: 'Please attach a valid front photo or PDF (PNG, JPG, WEBP, PDF up to 4 MB).',
+            message: 'Merci d’importer une photo ou PDF valide (JPG, PNG, WEBP ou PDF, max 4 Mo).',
           });
         }
         if (documentBack && !isValidDocumentDataUrl(documentBack, 4 * 1024 * 1024, false)) {
           return sendJson(res, 400, {
             error: 'invalid_document_back',
-            message: 'Back side must be PNG, JPG, WEBP, or PDF up to 4 MB.',
+            message: 'Le verso doit être au format JPG, PNG, WEBP ou PDF (max 4 Mo).',
           });
         }
         if (facePhoto && !isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
           return sendJson(res, 400, {
             error: 'invalid_face_photo',
-            message: 'Selfie must be a PNG, JPG, or WEBP image up to 4 MB.',
+            message: 'Le selfie doit être une image JPG, PNG ou WEBP (max 4 Mo).',
           });
         }
+
+        const expectedFirstName = sanitizeText(body.firstName || cur.guest_first_name, 80);
+        const expectedLastName = sanitizeText(body.lastName || cur.guest_last_name, 80);
+        const expectedDob = sanitizeText(body.dob || cur.guest_dob, 16);
 
         const scanRes = await scanDocumentWithIdAnalyzer({
           contractId: String(cur.id),
           documentFront,
           documentBack: documentBack || undefined,
           facePhoto: facePhoto || undefined,
+          expectedFirstName: expectedFirstName || undefined,
+          expectedLastName: expectedLastName || undefined,
+          expectedDob: expectedDob || undefined,
         });
         if (!scanRes.ok) {
           return sendJson(res, scanRes.httpStatus === 503 ? 503 : 502, {
             error: scanRes.code,
-            message: scanRes.message,
+            message: localizeIdAnalyzerApiError(scanRes.code, scanRes.httpStatus),
           });
         }
 
@@ -588,13 +681,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'kyc.document_scanned',
           'client_contract',
           String(cur.id),
-          `Scanned attached ID via ID Analyzer status=${s.status} tx=${s.transactionId || '—'} (no raw ID image stored)`
+          `Scanned attached ID via ID Analyzer status=${s.status} issues=${scanRes.issues.length} tx=${s.transactionId || '—'} (no raw ID image stored)`
         );
 
         return sendJson(res, 200, {
           ok: true,
           status: s.status,
           warnings: scanRes.warnings,
+          issues: scanRes.issues,
           contract: mapPublicContract(updated[0]),
         });
       }

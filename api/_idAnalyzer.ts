@@ -349,9 +349,223 @@ function parseApiError(httpStatus: number, json: Record<string, unknown> | null)
   return { ok: false, httpStatus, code, message };
 }
 
+export interface KycIssue {
+  field: 'name' | 'dob' | 'document' | 'photo' | 'expiry' | 'face' | 'back' | 'system';
+  messageFr: string;
+  messageEn: string;
+  tipFr: string;
+  tipEn: string;
+}
+
+function normalizeNameTokens(raw: string): string[] {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2);
+}
+
+function normalizeDobIso(raw: string): string {
+  const s = raw.trim();
+  if (!s) return '';
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(s);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return '';
+}
+
+function formatDobForIdAnalyzer(isoDob: string): string {
+  const norm = normalizeDobIso(isoDob);
+  return norm ? norm.replace(/-/g, '/') : '';
+}
+
+export function buildPersonalizedKycIssues(params: {
+  warnings: string[];
+  summary: KycSummary;
+  expectedFirstName?: string;
+  expectedLastName?: string;
+  expectedDob?: string;
+}): KycIssue[] {
+  const issues: KycIssue[] = [];
+  const seen = new Set<string>();
+  const pushIssue = (issue: KycIssue) => {
+    const key = `${issue.field}:${issue.messageEn}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      issues.push(issue);
+    }
+  };
+
+  // 1. Direct name comparison against First Name + Last Name typed in Step 2
+  const expectedFull = [params.expectedFirstName || '', params.expectedLastName || ''].filter(Boolean).join(' ').trim();
+  if (expectedFull && params.summary.verifiedName) {
+    const expTokens = normalizeNameTokens(expectedFull);
+    const ocrTokens = normalizeNameTokens(params.summary.verifiedName);
+    if (expTokens.length > 0 && ocrTokens.length > 0) {
+      const missing = expTokens.filter(
+        (t) => !ocrTokens.some((o) => o === t || o.includes(t) || t.includes(o))
+      );
+      if (missing.length > 0) {
+        pushIssue({
+          field: 'name',
+          messageFr: `Le nom lu sur la pièce (« ${params.summary.verifiedName} ») ne correspond pas exactement à « ${expectedFull} ».`,
+          messageEn: `Name on the document ("${params.summary.verifiedName}") does not match "${expectedFull}".`,
+          tipFr: 'Revenez à l’étape précédente pour corriger l’orthographe exacte (comme sur votre CNIE / Passeport) ou vérifiez que vous importez votre propre pièce.',
+          tipEn: 'Go back to Step 2 to match the exact spelling on your CNIE / Passport, or upload your own document.',
+        });
+      }
+    }
+  }
+
+  // 2. Direct Date of Birth comparison
+  const expDob = normalizeDobIso(params.expectedDob || '');
+  const ocrDob = normalizeDobIso(params.summary.dob || '');
+  if (expDob && ocrDob && expDob !== ocrDob) {
+    pushIssue({
+      field: 'dob',
+      messageFr: `La date de naissance sur la pièce (${ocrDob}) ne correspond pas à celle saisie (${expDob}).`,
+      messageEn: `Date of birth on the document (${ocrDob}) does not match what you entered (${expDob}).`,
+      tipFr: 'Corrigez votre date de naissance à l’étape « Vos informations » puis relancez la vérification.',
+      tipEn: 'Update your date of birth in Step 2 and re-run verification.',
+    });
+  }
+
+  // 3. Liveness / face match checks
+  if (params.summary.liveness === 'fail') {
+    pushIssue({
+      field: 'face',
+      messageFr: 'Le contrôle du vivant sur le selfie a échoué.',
+      messageEn: 'Selfie liveness check did not pass.',
+      tipFr: 'Prenez une photo nette en direct, bien éclairée, sans utiliser un écran ou une autre photo.',
+      tipEn: 'Take a fresh, well-lit live selfie without photographing a screen or printout.',
+    });
+  }
+  if (params.summary.faceMatch !== null && params.summary.faceMatch < 60) {
+    pushIssue({
+      field: 'face',
+      messageFr: `La ressemblance faciale est trop faible (${Math.round(params.summary.faceMatch)} %).`,
+      messageEn: `Face match confidence is too low (${Math.round(params.summary.faceMatch)}%).`,
+      tipFr: 'Retirez lunettes de soleil ou casquette, placez-vous face à la lumière et réessayez.',
+      tipEn: 'Remove sunglasses or hats, face a bright light source, and try again.',
+    });
+  }
+
+  // 4. Localize ID Analyzer warning[] strings into crystal-clear FR / EN guidance
+  for (const raw of params.warnings) {
+    const w = raw.toLowerCase();
+    if (/expir/.test(w)) {
+      pushIssue({
+        field: 'expiry',
+        messageFr: 'Cette pièce d’identité semble expirée.',
+        messageEn: 'This identity document appears to be expired.',
+        tipFr: 'Importez un Passeport ou une CNIE en cours de validité.',
+        tipEn: 'Please upload a valid, unexpired Passport or national ID.',
+      });
+    } else if (/back|reverse|both side|rear/.test(w)) {
+      pushIssue({
+        field: 'back',
+        messageFr: 'Le verso de votre pièce est requis pour confirmer la validité.',
+        messageEn: 'The back side of your ID is required to complete verification.',
+        tipFr: 'Ajoutez la photo du verso dans la case prévue puis relancez.',
+        tipEn: 'Attach the back side photo and re-submit.',
+      });
+    } else if (/blur|dark|glare|quality|resolution|focus|crop|corner|cut|unable to read|ocr|unreadable/.test(w)) {
+      pushIssue({
+        field: 'photo',
+        messageFr: 'La photo est floue, trop sombre, coupée ou présente un reflet.',
+        messageEn: 'The photo is blurry, dark, cropped, or has glare.',
+        tipFr: 'Posez la pièce à plat sur une table en pleine lumière, cadrez les 4 coins sans flash.',
+        tipEn: 'Lay the document flat in bright light with all 4 corners visible and no flash glare.',
+      });
+    } else if (/screen|recapture|photocopy|fake|tamper|edited|spoof|forg|manipulat|printout|black.?and.?white|grayscale/.test(w)) {
+      pushIssue({
+        field: 'document',
+        messageFr: 'Le document original n’a pas pu être authentifié (reflet d’écran, photocopie ou retouche détectée).',
+        messageEn: 'Original document could not be authenticated (screen glare, photocopy, or edits detected).',
+        tipFr: 'Photographiez directement votre carte physique originale en couleur.',
+        tipEn: 'Photograph the original physical document directly in full color.',
+      });
+    } else if (/face|selfie|identical|portrait|head/.test(w)) {
+      pushIssue({
+        field: 'face',
+        messageFr: 'Problème détecté lors de la comparaison avec votre selfie.',
+        messageEn: 'Issue detected while matching your selfie to the document photo.',
+        tipFr: 'Prenez un selfie centré face à la caméra, visage bien visible et sans contre-jour.',
+        tipEn: 'Take a centered selfie facing the camera in even lighting.',
+      });
+    } else if (/name/.test(w)) {
+      pushIssue({
+        field: 'name',
+        messageFr: 'Le nom figurant sur la pièce ne correspond pas au nom saisi.',
+        messageEn: 'The name on the ID does not match the name entered.',
+        tipFr: 'Vérifiez votre prénom et nom à l’étape précédente.',
+        tipEn: 'Double-check your first and last name in Step 2.',
+      });
+    } else if (/birth|dob|age|minor|underage/.test(w)) {
+      pushIssue({
+        field: 'dob',
+        messageFr: 'La date de naissance ou l’âge minimum pose problème.',
+        messageEn: 'Date of birth mismatch or minimum age check failed.',
+        tipFr: 'Vérifiez la date de naissance saisie par rapport à votre pièce.',
+        tipEn: 'Confirm your entered date of birth matches your ID.',
+      });
+    } else if (/unsupported|unrecognized|not recognized|invalid document|country|document type/.test(w)) {
+      pushIssue({
+        field: 'document',
+        messageFr: 'Type de document non reconnu.',
+        messageEn: 'Document type was not recognized.',
+        tipFr: 'Envoyez une photo nette de votre Passeport ou Carte Nationale (CNIE).',
+        tipEn: 'Please upload a clear Passport or national ID card.',
+      });
+    } else {
+      pushIssue({
+        field: 'document',
+        messageFr: `Contrôle requis : ${raw}`,
+        messageEn: `Check needed: ${raw}`,
+        tipFr: 'Essayez une photo plus nette et complète, ou passez par « Scan caméra ».',
+        tipEn: 'Try a clearer, full-frame photo, or switch to "Live camera".',
+      });
+    }
+  }
+
+  // Fallback generic issue if declined with zero warnings
+  if (params.summary.status === 'declined' && issues.length === 0) {
+    pushIssue({
+      field: 'document',
+      messageFr: 'La vérification n’a pas pu valider ce document.',
+      messageEn: 'We could not validate this document automatically.',
+      tipFr: 'Vérifiez que la pièce est valide, non expirée, lisible sur les 4 coins et bien éclairée.',
+      tipEn: 'Make sure the ID is valid, unexpired, evenly lit, and all 4 corners are visible.',
+    });
+  }
+
+  return issues.slice(0, 4);
+}
+
+export function localizeIdAnalyzerApiError(code: string, httpStatus: number): string {
+  const c = code.toUpperCase();
+  if (httpStatus === 503 || c.includes('NOT_CONFIGURED')) {
+    return 'La vérification automatique est temporairement indisponible. Réessayez dans un instant.';
+  }
+  if (c.includes('TIMEOUT') || httpStatus === 504) {
+    return 'L’analyse a pris trop de temps. Réessayez avec une photo plus légère ou une meilleure connexion.';
+  }
+  if (c.includes('RATE') || httpStatus === 429) {
+    return 'Trop de tentatives en peu de temps. Patientez 30 secondes avant de réessayer.';
+  }
+  if (c.includes('INVALID_IMAGE') || c.includes('FILE') || c.includes('UNSUPPORTED')) {
+    return 'Format d’image non lisible. Utilisez une photo JPG, PNG ou un PDF clair (max 3 Mo).';
+  }
+  return 'Impossible d’analyser la pièce pour le moment. Vérifiez votre photo et réessayez.';
+}
+
 export async function createDocupassSession(input: {
   contractId: string;
   fullName?: string;
+  dob?: string;
   phone?: string;
   language?: 'fr' | 'en';
 }): Promise<DocupassSessionResult | IdAnalyzerApiFailure> {
@@ -376,6 +590,8 @@ export async function createDocupassSession(input: {
   };
   if (input.phone && input.phone.trim()) payload.userPhone = input.phone.trim().slice(0, 40);
   if (input.fullName && input.fullName.trim()) payload.verifyName = input.fullName.trim().slice(0, 120);
+  const formattedDob = input.dob ? formatDobForIdAnalyzer(input.dob) : '';
+  if (formattedDob) payload.verifyDOB = formattedDob;
 
   const resp = await fetch(`${cfg.baseUrl}/docupass`, {
     method: 'POST',
@@ -512,7 +728,7 @@ function extractScanWarnings(json: Record<string, unknown>): string[] {
     const rec = asRecord(item);
     const desc = sanitizeText(rec?.description || rec?.message || (typeof item === 'string' ? item : ''), 140);
     if (desc && !out.includes(desc)) out.push(desc);
-    if (out.length >= 3) break;
+    if (out.length >= 4) break;
   }
   return out;
 }
@@ -522,7 +738,10 @@ export async function scanDocumentWithIdAnalyzer(input: {
   documentFront: string;
   documentBack?: string;
   facePhoto?: string;
-}): Promise<{ ok: true; summary: KycSummary; warnings: string[] } | IdAnalyzerApiFailure> {
+  expectedFirstName?: string;
+  expectedLastName?: string;
+  expectedDob?: string;
+}): Promise<{ ok: true; summary: KycSummary; warnings: string[]; issues: KycIssue[] } | IdAnalyzerApiFailure> {
   const cfg = getIdAnalyzerConfig();
   if (!cfg.apiKey) {
     return {
@@ -577,9 +796,24 @@ export async function scanDocumentWithIdAnalyzer(input: {
   if (!summary.status) {
     summary.status = summary.transactionId ? 'review' : 'declined';
   }
+
+  const issues = buildPersonalizedKycIssues({
+    warnings,
+    summary,
+    expectedFirstName: input.expectedFirstName,
+    expectedLastName: input.expectedLastName,
+    expectedDob: input.expectedDob,
+  });
+
+  // If entered name or DOB disagrees with OCR, downgrade approved -> review so the guest gets a clear mismatch alert
+  const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
+  if (hasIdentityMismatch && summary.status === 'approved') {
+    summary.status = 'review';
+  }
+
   if (!summary.verifiedAt && (summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined')) {
     summary.verifiedAt = new Date().toISOString();
   }
-  return { ok: true, summary, warnings };
+  return { ok: true, summary, warnings, issues };
 }
 
