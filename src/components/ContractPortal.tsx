@@ -4,9 +4,7 @@ import {
   ArrowLeft,
   Ban,
   Camera,
-  Check,
   CheckCircle2,
-  Copy,
   Download,
   ExternalLink,
   FileCheck2,
@@ -134,17 +132,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [sigDataUrl, setSigDataUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<'addr' | 'maps' | null>(null);
 
   const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
   const sigStorageKey = `menzil_contract_sig_${token}`;
-
-  const copyText = (text: string, key: 'addr' | 'maps') => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2000);
-    });
-  };
 
   const applyKycContractUpdate = (updated: ClientContract) => {
     setContract(updated);
@@ -455,24 +445,64 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     setKycScanning(true);
     setKycError(null);
     setKycIssues([]);
+    const payloadStr = JSON.stringify({
+      kind: 'kyc.scan',
+      token,
+      documentFront: idDocDataUrl,
+      documentBack: idBackDataUrl || undefined,
+      facePhoto: faceDataUrl,
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      dob: dob.trim(),
+    });
     try {
-      const res = await fetch('/api/onboarding', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          kind: 'kyc.scan',
-          token,
-          documentFront: idDocDataUrl,
-          documentBack: idBackDataUrl || undefined,
-          facePhoto: faceDataUrl,
-          firstName: firstName.trim(),
-          lastName: lastName.trim(),
-          dob: dob.trim(),
-        }),
-      });
+      let res: Response | null = null;
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          res = await fetch('/api/onboarding', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: payloadStr,
+          });
+          if (res.status === 502 || res.status === 503 || res.status === 504) {
+            if (attempt === 0) {
+              await new Promise((r) => window.setTimeout(r, 1000));
+              continue;
+            }
+          }
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (attempt === 0) {
+            await new Promise((r) => window.setTimeout(r, 1000));
+            continue;
+          }
+        }
+      }
+      if (!res) {
+        throw lastErr || new Error('network_failed');
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 413) {
+          setKycError(
+            fr
+              ? 'Les photos sont trop volumineuses. Reprenez-les directement avec l’appareil photo ou retirez le verso.'
+              : 'Photos are too large. Retake directly with your camera or remove the back side.'
+          );
+          return;
+        }
+        if (res.status === 504 || res.status === 502 || res.status === 503) {
+          setKycError(
+            data.message ||
+              (fr
+                ? 'L’analyse a pris trop de temps. Vérifiez votre connexion et réessayez dans un instant.'
+                : 'Analysis timed out. Please check your connection and try again shortly.')
+          );
+          return;
+        }
         setKycError(
           data.message ||
             (fr
@@ -491,8 +521,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     } catch {
       setKycError(
         fr
-          ? 'Connexion interrompue pendant la vérification. Réessayez.'
-          : 'Connection lost during verification. Please retry.'
+          ? 'La connexion a été coupée pendant l’envoi. Vérifiez votre réseau et réessayez.'
+          : 'Connection dropped while uploading. Check your network and retry.'
       );
     } finally {
       setKycScanning(false);
@@ -881,20 +911,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </span>
                   </div>
                   {property?.address && (
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: 13.5 }}>{property.address}</strong>
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyText(property.address, 'addr')}>
-                        {copiedKey === 'addr' ? <Check size={13} color="#047857" /> : <Copy size={13} />}
-                        <span>{copiedKey === 'addr' ? (fr ? 'Copié' : 'Copied') : (fr ? 'Copier' : 'Copy')}</span>
-                      </button>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {property.address}
                     </div>
                   )}
                   {safeMaps && (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyText(safeMaps, 'maps')}>
-                        {copiedKey === 'maps' ? <Check size={13} color="#047857" /> : <Copy size={13} />}
-                        <span>{copiedKey === 'maps' ? (fr ? 'Lien copié !' : 'Copied!') : (fr ? 'Copier le lien Google Maps' : 'Copy Maps Link')}</span>
-                      </button>
                       <a href={safeMaps} target="_blank" rel="noreferrer noopener" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
                         <ExternalLink size={13} />
                         <span>{fr ? 'Ouvrir dans Google Maps' : 'Open in Google Maps'}</span>

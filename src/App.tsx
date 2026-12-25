@@ -96,7 +96,7 @@ function LoadingScreen({ dark = false, label = 'Menzil...' }: { dark?: boolean; 
 }
 
 export function App() {
-  const [language, setLanguageState] = useState<Language>(() => loadPref('menzil_lang', 'fr'));
+  const [language, setLanguageState] = useState<Language>(() => loadPref('menzil_lang_v2', 'fr'));
   const [currency, setCurrencyState] = useState<Currency>(() => loadPref('menzil_cur', 'MAD'));
   const [theme, setThemeState] = useState<Theme>(() => loadPref('menzil_theme', 'light'));
 
@@ -130,7 +130,7 @@ export function App() {
   const setLanguage = (next: Language) => {
     setLanguageState(next);
     try {
-      localStorage.setItem('menzil_lang', next);
+      localStorage.setItem('menzil_lang_v2', next);
     } catch {
       // ignore
     }

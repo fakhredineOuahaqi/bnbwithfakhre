@@ -479,7 +479,7 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
               <div className="legal-official-seal">
                 <span className="seal-top">MENZIL</span>
                 <span className="seal-mid">{fr ? 'VÉRIFIÉ' : 'VERIFIED'}</span>
-                <span className="seal-bot">{ice ? `ICE ${ice.slice(-6)}` : city.toUpperCase()}</span>
+                <span className="seal-bot">{city.toUpperCase()}</span>
               </div>
             </div>
           </div>

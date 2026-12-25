@@ -1,5 +1,9 @@
 {
   "regions": ["fra1"],
+  "functions": {
+    "api/onboarding.ts": { "maxDuration": 60 },
+    "api/client/hub.ts": { "maxDuration": 60 }
+  },
   "headers": [
     {
       "source": "/assets/(.*)",

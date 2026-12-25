@@ -3,9 +3,7 @@ import {
   AlertTriangle,
   Ban,
   Camera,
-  Check,
   CheckCircle2,
-  Copy,
   Download,
   Eraser,
   ExternalLink,
@@ -54,14 +52,6 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     ice: '',
   };
   const [active, setActive] = useState<ClientContract | null>(null);
-  const [copiedMapKey, setCopiedMapKey] = useState<string | null>(null);
-
-  const copyLocation = (text: string, key: string) => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopiedMapKey(key);
-      window.setTimeout(() => setCopiedMapKey((cur) => (cur === key ? null : cur)), 2000);
-    });
-  };
   const [idType, setIdType] = useState<'cin' | 'passport' | 'rc'>('cin');
   const [idNumber, setIdNumber] = useState('');
   const [idDocName, setIdDocName] = useState('');
@@ -121,20 +111,44 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     setKycBusy(true);
     setKycError(null);
     setKycWarnings([]);
+    const payloadStr = JSON.stringify({
+      kind: 'scan_contract_kyc',
+      id: c.id,
+      documentFront: idDocDataUrl,
+      facePhoto: faceDataUrl,
+    });
     try {
-      const res = await fetch('/api/client/hub', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          kind: 'scan_contract_kyc',
-          id: c.id,
-          documentFront: idDocDataUrl,
-          facePhoto: faceDataUrl,
-        }),
-      });
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          res = await fetch('/api/client/hub', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: payloadStr,
+          });
+          if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+            await new Promise((r) => window.setTimeout(r, 1000));
+            continue;
+          }
+          break;
+        } catch {
+          if (attempt === 0) {
+            await new Promise((r) => window.setTimeout(r, 1000));
+            continue;
+          }
+        }
+      }
+      if (!res) {
+        setKycError(fr ? 'Connexion coupée pendant l’envoi. Réessayez.' : 'Connection dropped. Please retry.');
+        return;
+      }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (res.status === 413) {
+          setKycError(fr ? 'Photos trop volumineuses. Reprenez une photo standard.' : 'Photos are too large.');
+          return;
+        }
         setKycError(data.message || (fr ? 'Vérification du document impossible.' : 'Could not verify document.'));
         return;
       }
@@ -560,7 +574,6 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                 active.propertyGoogleMapsUrl && /^https?:\/\//i.test(active.propertyGoogleMapsUrl)
                   ? active.propertyGoogleMapsUrl
                   : '';
-              const copyTarget = safeMaps || active.propertyAddress || '';
               return (
                 <div
                   className="no-print"
@@ -586,35 +599,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     </div>
                   )}
                   {safeMaps && (
-                    <div
-                      className="mono"
-                      style={{
-                        fontSize: 11.5,
-                        padding: '8px 10px',
-                        borderRadius: 9,
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        wordBreak: 'break-all',
-                        userSelect: 'all',
-                      }}
-                    >
-                      {safeMaps}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => copyLocation(copyTarget, active.id)}
-                    >
-                      {copiedMapKey === active.id ? <Check size={13} color="#047857" /> : <Copy size={13} />}
-                      <span>
-                        {copiedMapKey === active.id
-                          ? fr ? 'Copié !' : 'Copied!'
-                          : fr ? 'Copier le lien / l’adresse' : 'Copy Link / Address'}
-                      </span>
-                    </button>
-                    {safeMaps && (
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <a
                         href={safeMaps}
                         target="_blank"
@@ -625,8 +610,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                         <ExternalLink size={13} />
                         <span>{fr ? 'Ouvrir Google Maps' : 'Open Google Maps'}</span>
                       </a>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
