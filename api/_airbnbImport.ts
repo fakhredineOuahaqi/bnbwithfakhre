@@ -832,8 +832,8 @@ async function runApifyAirbnbActor(
         check_in: checkIn,
         check_out: checkOut,
         adults: 2,
-        currency: 'MAD',
-        locale: 'fr',
+        currency: 'EUR',
+        locale: 'fr-FR',
         calendar_months: 2,
         include_reviews: false,
         max_listings: Math.max(1, urls.length),
@@ -869,7 +869,7 @@ function parseQuoteFromApifyItem(
   if (!roomId) return null;
 
   const priceObj = item.price && typeof item.price === 'object' ? (item.price as Record<string, unknown>) : null;
-  const currency = String(item.currency || priceObj?.currency || 'MAD').toUpperCase();
+  const currency = String(item.currency || priceObj?.currency || 'EUR').toUpperCase();
   const rawNightly =
     parseNumericPrice(item.price_per_night) ??
     parseNumericPrice(item.pricePerNight) ??
@@ -886,6 +886,7 @@ function parseQuoteFromApifyItem(
   const nightlyRateMad = convertAmountToMad(rawNightly, currency);
   if (nightlyRateMad <= 0) return null;
 
+  const roundedOrig = Math.round(rawNightly * 100) / 100;
   const checkIn = typeof item.check_in === 'string' && item.check_in ? item.check_in.slice(0, 10) : fallbackCheckIn;
   const checkOut = typeof item.check_out === 'string' && item.check_out ? item.check_out.slice(0, 10) : fallbackCheckOut;
   return {
@@ -893,11 +894,11 @@ function parseQuoteFromApifyItem(
     url: rawUrl || `https://fr.airbnb.com/rooms/${roomId}`,
     nightlyRateMad,
     originalCurrency: currency,
-    originalNightlyRate: Math.round(rawNightly * 100) / 100,
+    originalNightlyRate: roundedOrig,
     checkIn,
     checkOut,
     available: item.available !== false,
-    sourceLabel: `${checkIn} → ${checkOut} (${currency})`,
+    sourceLabel: `${checkIn} → ${checkOut} (${roundedOrig} ${currency})`,
   };
 }
 
@@ -932,7 +933,7 @@ export async function fetchAirbnbPricesViaApify(
   const now = new Date();
   const primaryCheckIn = options?.checkIn || addDaysUtcIso(now, 30);
   const primaryCheckOut = options?.checkOut || addDaysUtcIso(now, 32);
-  const timeoutMs = options?.timeoutMs ?? 42_000;
+  const timeoutMs = options?.timeoutMs ?? 52_000;
 
   try {
     const primaryUrls = Array.from(roomToUrl.values());
