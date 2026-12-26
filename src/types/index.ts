@@ -307,6 +307,10 @@ export interface Property {
   imageUrl?: string;
   photos?: string[];
   airbnbUrl?: string;
+  airbnbLastSyncedAt?: string | null;
+  airbnbSyncStatus?: string;
+  airbnbSyncError?: string;
+  airbnbPriceSource?: string;
   googleMapsUrl?: string;
   estimatedValueMad?: number;
 }

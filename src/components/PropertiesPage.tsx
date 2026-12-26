@@ -18,6 +18,7 @@ import {
   Loader2,
   MapPin,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Star,
@@ -102,7 +103,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   onStartOnboarding,
   onLogMaintenance,
 }) => {
-  const { state, isBusy, addProperty, updateProperty, deleteProperty } = useApp();
+  const { state, isBusy, addProperty, updateProperty, deleteProperty, refreshPortfolio } = useApp();
   const t = getTranslations(state.language);
   const lang = state.language;
   const cur = state.currency;
@@ -119,9 +120,12 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const [editingProp, setEditingProp] = useState<Property | null>(null);
   const [savingProp, setSavingProp] = useState(false);
 
-  // Airbnb import state
+  // Airbnb import & live price sync state
   const [airbnbUrl, setAirbnbUrl] = useState('');
   const [importingAirbnb, setImportingAirbnb] = useState(false);
+  const [syncingAllPrices, setSyncingAllPrices] = useState(false);
+  const [syncingPropId, setSyncingPropId] = useState<string | null>(null);
+  const [priceSyncFeedback, setPriceSyncFeedback] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
   const [importStatus, setImportStatus] = useState<{
     kind: 'ok' | 'warn' | 'err';
     text: string;
@@ -531,6 +535,81 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     setDrawerActivePhoto(pics[0] || '');
   };
 
+  const handleSyncAirbnbPrices = async (propertyId?: string) => {
+    if (syncingAllPrices || syncingPropId) return;
+    setPriceSyncFeedback(null);
+    if (propertyId) setSyncingPropId(propertyId);
+    else setSyncingAllPrices(true);
+    try {
+      const res = await fetch('/api/admin/portfolio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(
+          propertyId
+            ? { action: 'airbnb.sync_price', id: propertyId }
+            : { action: 'airbnb.sync_all_prices' }
+        ),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.error === 'not_configured') {
+          setPriceSyncFeedback({
+            kind: 'warn',
+            text:
+              lang === 'fr'
+                ? 'Synchro auto prête : créez un compte gratuit sur apify.com (5 $/mois offerts, sans carte), copiez votre token API et ajoutez APIFY_API_TOKEN sur Vercel.'
+                : 'Auto-sync is wired! Create a free apify.com account ($5/mo free, no card) and add APIFY_API_TOKEN in Vercel env vars.',
+          });
+        } else {
+          setPriceSyncFeedback({
+            kind: 'err',
+            text:
+              data.message ||
+              (lang === 'fr'
+                ? 'Impossible de récupérer le prix Airbnb pour le moment.'
+                : 'Could not sync Airbnb price right now.'),
+          });
+        }
+        await refreshPortfolio();
+        return;
+      }
+      await refreshPortfolio();
+      const updatedList = Array.isArray(data.summary?.updated) ? data.summary.updated : [];
+      const failedCount = Number(data.summary?.failed ?? 0);
+      if (propertyId && updatedList[0]) {
+        setPriceSyncFeedback({
+          kind: 'ok',
+          text:
+            lang === 'fr'
+              ? `Prix mis à jour depuis Airbnb : ${updatedList[0].nightlyRateMad} MAD / nuit (${updatedList[0].sourceLabel}).`
+              : `Price synced from Airbnb: ${updatedList[0].nightlyRateMad} MAD / night (${updatedList[0].sourceLabel}).`,
+        });
+      } else {
+        setPriceSyncFeedback({
+          kind: failedCount > 0 ? 'warn' : 'ok',
+          text:
+            lang === 'fr'
+              ? `${updatedList.length} tarif(s) mis à jour depuis Airbnb${failedCount > 0 ? ` · ${failedCount} indisponible(s)` : ''}.`
+              : `Updated ${updatedList.length} Airbnb price(s)${failedCount > 0 ? ` · ${failedCount} unavailable` : ''}.`,
+        });
+      }
+    } catch {
+      setPriceSyncFeedback({
+        kind: 'err',
+        text: lang === 'fr' ? 'Erreur réseau pendant la synchronisation.' : 'Network error during sync.',
+      });
+    } finally {
+      setSyncingAllPrices(false);
+      setSyncingPropId(null);
+    }
+  };
+
+  const airbnbLinkedCount = useMemo(
+    () => state.properties.filter((p) => Boolean(p.airbnbUrl && /^https?:\/\//i.test(p.airbnbUrl))).length,
+    [state.properties]
+  );
+
   // Merge standard Airbnb pills + any custom imported amenities
   const displayedAmenityOptions = useMemo(() => {
     const list = [...QUICK_AMENITIES];
@@ -550,6 +629,26 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
           <p>{t.properties.subtitle}</p>
         </div>
         <div className="header-actions">
+          {airbnbLinkedCount > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={syncingAllPrices || Boolean(syncingPropId)}
+              onClick={() => void handleSyncAirbnbPrices()}
+              title={
+                lang === 'fr'
+                  ? 'Mettre à jour les tarifs par nuit depuis Airbnb pour tous les biens liés'
+                  : 'Refresh nightly rates from Airbnb for all linked properties'
+              }
+            >
+              <RefreshCw size={14} className={syncingAllPrices ? 'spin' : undefined} />
+              <span>
+                {syncingAllPrices
+                  ? lang === 'fr' ? 'Synchro...' : 'Syncing...'
+                  : lang === 'fr' ? 'Sync prix Airbnb' : 'Sync Airbnb Prices'}
+              </span>
+            </button>
+          )}
           <div className="segmented">
             <button
               type="button"
@@ -580,6 +679,50 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
           </button>
         </div>
       </div>
+
+      {priceSyncFeedback && (
+        <div
+          style={{
+            marginBottom: 14,
+            padding: '10px 14px',
+            borderRadius: 12,
+            fontSize: 12.6,
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            background:
+              priceSyncFeedback.kind === 'ok'
+                ? 'rgba(16, 185, 129, 0.1)'
+                : priceSyncFeedback.kind === 'warn'
+                  ? 'rgba(245, 158, 11, 0.12)'
+                  : 'rgba(239, 68, 68, 0.1)',
+            border:
+              priceSyncFeedback.kind === 'ok'
+                ? '1px solid rgba(16, 185, 129, 0.35)'
+                : priceSyncFeedback.kind === 'warn'
+                  ? '1px solid rgba(245, 158, 11, 0.4)'
+                  : '1px solid rgba(239, 68, 68, 0.35)',
+            color:
+              priceSyncFeedback.kind === 'ok'
+                ? '#047857'
+                : priceSyncFeedback.kind === 'warn'
+                  ? '#b45309'
+                  : '#b91c1c',
+          }}
+        >
+          <span>{priceSyncFeedback.text}</span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            style={{ padding: 2 }}
+            onClick={() => setPriceSyncFeedback(null)}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {/* Filters Toolbar */}
       <div className="toolbar">
@@ -951,17 +1094,46 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       </>
                     )}
                     {selectedProperty.airbnbUrl && /^https?:\/\//i.test(selectedProperty.airbnbUrl) && (
-                      <a
-                        href={selectedProperty.airbnbUrl}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="btn btn-secondary btn-sm"
-                        style={{ textDecoration: 'none' }}
-                      >
-                        <ExternalLink size={13} />
-                        <span>{lang === 'fr' ? 'Ouvrir sur Airbnb' : 'View on Airbnb'}</span>
-                      </a>
+                      <>
+                        <a
+                          href={selectedProperty.airbnbUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="btn btn-secondary btn-sm"
+                          style={{ textDecoration: 'none' }}
+                        >
+                          <ExternalLink size={13} />
+                          <span>{lang === 'fr' ? 'Ouvrir sur Airbnb' : 'View on Airbnb'}</span>
+                        </a>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={syncingAllPrices || Boolean(syncingPropId)}
+                          onClick={() => void handleSyncAirbnbPrices(selectedProperty.id)}
+                        >
+                          <RefreshCw
+                            size={13}
+                            className={syncingPropId === selectedProperty.id ? 'spin' : undefined}
+                          />
+                          <span>
+                            {syncingPropId === selectedProperty.id
+                              ? lang === 'fr' ? 'Synchro...' : 'Syncing...'
+                              : lang === 'fr' ? 'Sync prix' : 'Sync price'}
+                          </span>
+                        </button>
+                      </>
                     )}
+                  </div>
+                )}
+
+                {selectedProperty.airbnbUrl && selectedProperty.airbnbLastSyncedAt && (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: -4 }}>
+                    {lang === 'fr' ? 'Dernière synchro Airbnb :' : 'Last Airbnb sync:'}{' '}
+                    <strong>{new Date(selectedProperty.airbnbLastSyncedAt).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US')}</strong>
+                    {selectedProperty.airbnbPriceSource ? ` · ${selectedProperty.airbnbPriceSource}` : ''}
+                    {selectedProperty.airbnbSyncStatus && selectedProperty.airbnbSyncStatus !== 'ok' && selectedProperty.airbnbSyncError
+                      ? ` · (${selectedProperty.airbnbSyncError})`
+                      : ''}
                   </div>
                 )}
 

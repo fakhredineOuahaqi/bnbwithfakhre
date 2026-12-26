@@ -707,3 +707,298 @@ export async function importAirbnbListing(rawUrl: string): Promise<AirbnbImportR
 
   return lastResult;
 }
+
+// =========================================================================
+// Live Airbnb Nightly Price Sync via Apify (codepoetry/airbnb-scraper)
+// Free plan: $5/month recurring credits, no credit card required ($0.003/listing).
+// Set APIFY_API_TOKEN (and optional APIFY_AIRBNB_ACTOR) on Vercel to enable.
+// =========================================================================
+
+export interface AirbnbPriceQuote {
+  roomId: string;
+  url: string;
+  nightlyRateMad: number;
+  originalCurrency: string;
+  originalNightlyRate: number;
+  checkIn: string;
+  checkOut: string;
+  available: boolean;
+  sourceLabel: string;
+}
+
+export type AirbnbPriceSyncResult =
+  | {
+      ok: true;
+      quotesByRoomId: Record<string, AirbnbPriceQuote>;
+      missingRoomIds: string[];
+      windowLabel: string;
+    }
+  | {
+      ok: false;
+      code: 'not_configured' | 'invalid_urls' | 'provider_error' | 'timeout' | 'no_prices';
+      message: string;
+    };
+
+export function extractAirbnbRoomId(rawUrl: string): string | null {
+  const safe = normalizeAndValidateAirbnbUrl(rawUrl);
+  if (!safe) return null;
+  const match = safe.pathname.match(/\/rooms\/(\d{4,25})/);
+  return match?.[1] ?? null;
+}
+
+export function isAirbnbPriceSyncConfigured(): boolean {
+  return Boolean((process.env.APIFY_API_TOKEN || '').trim());
+}
+
+function addDaysUtcIso(base: Date, days: number): string {
+  const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + days));
+  return d.toISOString().slice(0, 10);
+}
+
+function convertAmountToMad(amount: number, currency: string): number {
+  const cur = currency.toUpperCase().trim();
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  if (cur === 'MAD') return Math.round(amount);
+  if (cur === 'EUR') return Math.round(amount * 10.85);
+  if (cur === 'USD') return Math.round(amount * 10);
+  if (cur === 'GBP') return Math.round(amount * 12.75);
+  return Math.round(amount);
+}
+
+function parseNumericPrice(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+  if (typeof val === 'string') {
+    const cleaned = val.replace(/\u00a0|\u202f|\s/g, '').replace(/,/g, '.');
+    const m = cleaned.match(/(\d+(?:\.\d{1,2})?)/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+  }
+  return null;
+}
+
+function findFirstAvailablePair(rawCalendar: unknown): { checkIn: string; checkOut: string } | null {
+  if (!Array.isArray(rawCalendar)) return null;
+  const days = rawCalendar
+    .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
+    .map((d) => ({
+      date: typeof d.date === 'string' ? d.date.slice(0, 10) : '',
+      available: d.available === true,
+      canCheckIn: d.available_for_checkin !== false,
+      minNights: Math.max(1, Math.min(7, Number(d.min_nights ?? 1) || 1)),
+    }))
+    .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.date))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  for (let i = 0; i < days.length; i++) {
+    if (!days[i].available || !days[i].canCheckIn) continue;
+    const span = Math.max(1, Math.min(3, days[i].minNights));
+    if (i + span >= days.length) break;
+    let allOpen = true;
+    for (let k = 0; k < span; k++) {
+      if (!days[i + k].available) {
+        allOpen = false;
+        break;
+      }
+    }
+    if (allOpen) {
+      return { checkIn: days[i].date, checkOut: days[i + span].date };
+    }
+  }
+  return null;
+}
+
+async function runApifyAirbnbActor(
+  urls: string[],
+  checkIn: string,
+  checkOut: string,
+  timeoutMs: number
+): Promise<Array<Record<string, unknown>>> {
+  const token = (process.env.APIFY_API_TOKEN || '').trim();
+  const actorRaw = (process.env.APIFY_AIRBNB_ACTOR || 'codepoetry~airbnb-scraper').trim();
+  const actorSlug = actorRaw.includes('/') ? actorRaw.replace('/', '~') : actorRaw;
+  const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(actorSlug)}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        start_urls: urls,
+        check_in: checkIn,
+        check_out: checkOut,
+        adults: 2,
+        currency: 'MAD',
+        locale: 'fr',
+        calendar_months: 2,
+        include_reviews: false,
+        max_listings: Math.max(1, urls.length),
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Apify HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    }
+    const json = (await res.json()) as unknown;
+    if (Array.isArray(json)) {
+      return json.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'));
+    }
+    if (json && typeof json === 'object' && Array.isArray((json as Record<string, unknown>).records)) {
+      return ((json as Record<string, unknown>).records as unknown[]).filter(
+        (item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')
+      );
+    }
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseQuoteFromApifyItem(
+  item: Record<string, unknown>,
+  fallbackCheckIn: string,
+  fallbackCheckOut: string
+): AirbnbPriceQuote | null {
+  const rawUrl = typeof item.url === 'string' ? item.url : '';
+  const rawId = item.id !== undefined && item.id !== null ? String(item.id).replace(/\D/g, '') : '';
+  const roomId = rawId || extractAirbnbRoomId(rawUrl) || '';
+  if (!roomId) return null;
+
+  const priceObj = item.price && typeof item.price === 'object' ? (item.price as Record<string, unknown>) : null;
+  const currency = String(item.currency || priceObj?.currency || 'MAD').toUpperCase();
+  const rawNightly =
+    parseNumericPrice(item.price_per_night) ??
+    parseNumericPrice(item.pricePerNight) ??
+    parseNumericPrice(priceObj?.nightly_rate) ??
+    (() => {
+      const total = parseNumericPrice(item.total_price) ?? parseNumericPrice(item.totalPrice);
+      const nights = Number(item.nights ?? 2);
+      if (total && Number.isFinite(nights) && nights > 0) return total / nights;
+      return null;
+    })() ??
+    parseNumericPrice(priceObj?.amount);
+
+  if (!rawNightly || rawNightly <= 0) return null;
+  const nightlyRateMad = convertAmountToMad(rawNightly, currency);
+  if (nightlyRateMad <= 0) return null;
+
+  const checkIn = typeof item.check_in === 'string' && item.check_in ? item.check_in.slice(0, 10) : fallbackCheckIn;
+  const checkOut = typeof item.check_out === 'string' && item.check_out ? item.check_out.slice(0, 10) : fallbackCheckOut;
+  return {
+    roomId,
+    url: rawUrl || `https://fr.airbnb.com/rooms/${roomId}`,
+    nightlyRateMad,
+    originalCurrency: currency,
+    originalNightlyRate: Math.round(rawNightly * 100) / 100,
+    checkIn,
+    checkOut,
+    available: item.available !== false,
+    sourceLabel: `${checkIn} → ${checkOut} (${currency})`,
+  };
+}
+
+export async function fetchAirbnbPricesViaApify(
+  rawUrls: string[],
+  options?: { checkIn?: string; checkOut?: string; timeoutMs?: number }
+): Promise<AirbnbPriceSyncResult> {
+  if (!isAirbnbPriceSyncConfigured()) {
+    return {
+      ok: false,
+      code: 'not_configured',
+      message:
+        'Airbnb auto-price sync needs APIFY_API_TOKEN on Vercel (free $5/month Apify plan, no credit card required).',
+    };
+  }
+
+  const roomToUrl = new Map<string, string>();
+  for (const raw of rawUrls) {
+    const id = extractAirbnbRoomId(raw);
+    if (id && !roomToUrl.has(id)) {
+      roomToUrl.set(id, `https://fr.airbnb.com/rooms/${id}`);
+    }
+  }
+  if (roomToUrl.size === 0) {
+    return {
+      ok: false,
+      code: 'invalid_urls',
+      message: 'No valid Airbnb /rooms/<id> URLs found on these properties.',
+    };
+  }
+
+  const now = new Date();
+  const primaryCheckIn = options?.checkIn || addDaysUtcIso(now, 30);
+  const primaryCheckOut = options?.checkOut || addDaysUtcIso(now, 32);
+  const timeoutMs = options?.timeoutMs ?? 42_000;
+
+  try {
+    const primaryUrls = Array.from(roomToUrl.values());
+    const primaryItems = await runApifyAirbnbActor(primaryUrls, primaryCheckIn, primaryCheckOut, timeoutMs);
+    const quotesByRoomId: Record<string, AirbnbPriceQuote> = {};
+    const retryPairs = new Map<string, { checkIn: string; checkOut: string; url: string }>();
+
+    for (const item of primaryItems) {
+      const q = parseQuoteFromApifyItem(item, primaryCheckIn, primaryCheckOut);
+      if (q) {
+        quotesByRoomId[q.roomId] = q;
+      } else {
+        const rid =
+          (item.id !== undefined && item.id !== null ? String(item.id).replace(/\D/g, '') : '') ||
+          extractAirbnbRoomId(typeof item.url === 'string' ? item.url : '') ||
+          '';
+        if (rid && roomToUrl.has(rid)) {
+          const openPair = findFirstAvailablePair(item.availability);
+          if (openPair) {
+            retryPairs.set(rid, { ...openPair, url: roomToUrl.get(rid)! });
+          }
+        }
+      }
+    }
+
+    // Retry any booked listings on their first open dates (capped at 3 to stay fast inside Vercel 60s)
+    const retries = Array.from(retryPairs.entries()).slice(0, 3);
+    for (const [rid, info] of retries) {
+      try {
+        const retryItems = await runApifyAirbnbActor([info.url], info.checkIn, info.checkOut, 16_000);
+        for (const it of retryItems) {
+          const q = parseQuoteFromApifyItem(it, info.checkIn, info.checkOut);
+          if (q && q.roomId === rid) {
+            quotesByRoomId[rid] = q;
+            break;
+          }
+        }
+      } catch {
+        // Non-fatal fallback retry
+      }
+    }
+
+    const missingRoomIds = Array.from(roomToUrl.keys()).filter((rid) => !quotesByRoomId[rid]);
+    if (Object.keys(quotesByRoomId).length === 0) {
+      return {
+        ok: false,
+        code: 'no_prices',
+        message: 'Apify ran but Airbnb returned no open-date price for this listing right now.',
+      };
+    }
+
+    return {
+      ok: true,
+      quotesByRoomId,
+      missingRoomIds,
+      windowLabel: `${primaryCheckIn} → ${primaryCheckOut}`,
+    };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    console.warn('fetchAirbnbPricesViaApify failed:', err instanceof Error ? err.message : String(err));
+    return {
+      ok: false,
+      code: isAbort ? 'timeout' : 'provider_error',
+      message: isAbort
+        ? 'Airbnb price sync timed out. Please retry.'
+        : 'Could not fetch live Airbnb prices from Apify right now.',
+    };
+  }
+}

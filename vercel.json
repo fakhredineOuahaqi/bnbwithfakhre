@@ -2,8 +2,15 @@
   "regions": ["fra1"],
   "functions": {
     "api/onboarding.ts": { "maxDuration": 60 },
-    "api/client/hub.ts": { "maxDuration": 60 }
+    "api/client/hub.ts": { "maxDuration": 60 },
+    "api/admin/portfolio.ts": { "maxDuration": 60 }
   },
+  "crons": [
+    {
+      "path": "/api/admin/portfolio?cron=airbnb_prices",
+      "schedule": "0 6 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",

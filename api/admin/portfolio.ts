@@ -12,7 +12,12 @@ import {
   requireAdmin,
   sendJson,
 } from '../_db.js';
-import { importAirbnbListing } from '../_airbnbImport.js';
+import {
+  extractAirbnbRoomId,
+  fetchAirbnbPricesViaApify,
+  importAirbnbListing,
+  isAirbnbPriceSyncConfigured,
+} from '../_airbnbImport.js';
 import { seedOwnerPortfolio } from '../_seedPortfolio.js';
 import {
   generateOpaqueToken,
@@ -143,6 +148,14 @@ function mapProperty(r: Record<string, unknown>) {
     imageUrl: imageUrl || photos[0] || undefined,
     photos,
     airbnbUrl: r.airbnb_url ? String(r.airbnb_url) : undefined,
+    airbnbLastSyncedAt: r.airbnb_last_synced_at
+      ? r.airbnb_last_synced_at instanceof Date
+        ? r.airbnb_last_synced_at.toISOString()
+        : String(r.airbnb_last_synced_at)
+      : null,
+    airbnbSyncStatus: r.airbnb_sync_status ? String(r.airbnb_sync_status) : undefined,
+    airbnbSyncError: r.airbnb_sync_error ? String(r.airbnb_sync_error) : undefined,
+    airbnbPriceSource: r.airbnb_price_source ? String(r.airbnb_price_source) : undefined,
     googleMapsUrl: r.google_maps_url ? String(r.google_maps_url) : undefined,
     estimatedValueMad:
       r.estimated_value_mad !== null && r.estimated_value_mad !== undefined
@@ -331,8 +344,124 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
   };
 }
 
+function isValidCronAuth(req: ApiRequest): boolean {
+  const secret = (process.env.CRON_SECRET || '').trim();
+  if (!secret) return false;
+  const authHeader = String(req.headers.authorization || '').trim();
+  const expected = `Bearer ${secret}`;
+  const a = Buffer.from(authHeader);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function syncPropertiesAirbnbPrices(
+  sql: ReturnType<typeof getSql>,
+  rows: Array<Record<string, unknown>>
+): Promise<{
+  ok: boolean;
+  code?: string;
+  message?: string;
+  updated: Array<{ id: string; name: string; nightlyRateMad: number; sourceLabel: string }>;
+  skipped: number;
+  failed: number;
+}> {
+  const targets = rows
+    .map((r) => ({
+      id: String(r.id),
+      name: String(r.name ?? ''),
+      airbnbUrl: String(r.airbnb_url ?? '').trim(),
+      roomId: extractAirbnbRoomId(String(r.airbnb_url ?? '').trim()),
+    }))
+    .filter((t) => Boolean(t.roomId));
+
+  if (targets.length === 0) {
+    return { ok: true, updated: [], skipped: rows.length, failed: 0 };
+  }
+
+  const syncRes = await fetchAirbnbPricesViaApify(targets.map((t) => t.airbnbUrl));
+  if (!syncRes.ok) {
+    const errCode = syncRes.code;
+    const errMsg = sanitizeText(syncRes.message, 260);
+    await Promise.all(
+      targets.map((t) =>
+        sql`
+          UPDATE properties
+          SET airbnb_sync_status = ${errCode},
+              airbnb_sync_error = ${errMsg},
+              updated_at = NOW()
+          WHERE id = ${t.id}
+        `
+      )
+    );
+    return { ok: false, code: errCode, message: syncRes.message, updated: [], skipped: 0, failed: targets.length };
+  }
+
+  const updated: Array<{ id: string; name: string; nightlyRateMad: number; sourceLabel: string }> = [];
+  let failed = 0;
+
+  await Promise.all(
+    targets.map(async (t) => {
+      const q = t.roomId ? syncRes.quotesByRoomId[t.roomId] : undefined;
+      if (!q) {
+        failed += 1;
+        await sql`
+          UPDATE properties
+          SET airbnb_sync_status = 'unavailable',
+              airbnb_sync_error = 'No open-date quote returned by Airbnb for this listing.',
+              airbnb_last_synced_at = NOW(),
+              updated_at = NOW()
+          WHERE id = ${t.id}
+        `;
+        return;
+      }
+      updated.push({
+        id: t.id,
+        name: t.name,
+        nightlyRateMad: q.nightlyRateMad,
+        sourceLabel: q.sourceLabel,
+      });
+      await sql`
+        UPDATE properties
+        SET nightly_rate_mad = ${q.nightlyRateMad},
+            airbnb_sync_status = 'ok',
+            airbnb_sync_error = '',
+            airbnb_price_source = ${q.sourceLabel},
+            airbnb_last_synced_at = NOW(),
+            updated_at = NOW()
+        WHERE id = ${t.id}
+      `;
+    })
+  );
+
+  return {
+    ok: true,
+    updated,
+    skipped: Math.max(0, rows.length - targets.length),
+    failed,
+  };
+}
+
 export default async function handler(req: ApiRequest, res: ApiResponse) {
   try {
+    // Vercel Cron (daily) or external scheduler (e.g. cron-job.org) for automatic Airbnb price sync
+    const cronParam = new URL(req.url || '/', 'http://localhost').searchParams.get('cron');
+    if (req.method === 'GET' && cronParam === 'airbnb_prices') {
+      if (!isValidCronAuth(req)) {
+        return sendJson(res, 401, { error: 'unauthorized_cron' });
+      }
+      const sql = getSql();
+      const rows = (await sql`
+        SELECT id, owner_id, name, airbnb_url
+        FROM properties
+        WHERE airbnb_url <> ''
+        ORDER BY updated_at ASC
+        LIMIT 50
+      `) as Array<Record<string, unknown>>;
+      const summary = await syncPropertiesAirbnbPrices(sql, rows);
+      return sendJson(res, summary.ok ? 200 : summary.code === 'not_configured' ? 503 : 502, summary);
+    }
+
     const admin = await requireAdmin(req, res);
     if (!admin) return;
     if (!enforceCsrf(req, res)) return;
@@ -460,14 +589,101 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: result.message,
           });
         }
+        // If Airbnb SSR HTML didn't include a nightly price and Apify is configured, fetch live price automatically
+        if (!result.listing.nightlyRateMad && isAirbnbPriceSyncConfigured()) {
+          const priceRes = await fetchAirbnbPricesViaApify([result.listing.sourceUrl || url], { timeoutMs: 25_000 });
+          const roomId = result.listing.roomId || extractAirbnbRoomId(result.listing.sourceUrl || url);
+          if (priceRes.ok && roomId && priceRes.quotesByRoomId[roomId]) {
+            result.listing.nightlyRateMad = priceRes.quotesByRoomId[roomId].nightlyRateMad;
+          }
+        }
         await logAudit(
           { id: admin.id, email: admin.email },
           'property.airbnb_import',
           'property',
           'import',
-          `Imported metadata from Airbnb listing "${result.listing.name}" (${result.listing.photos.length} photos)`
+          `Imported metadata from Airbnb listing "${result.listing.name}" (${result.listing.photos.length} photos${result.listing.nightlyRateMad ? `, ${result.listing.nightlyRateMad} MAD/night` : ''})`
         );
         return sendJson(res, 200, { listing: result.listing });
+      }
+
+      // Live Airbnb nightly price sync for a single property
+      if (action === 'airbnb.sync_price') {
+        if (!(await enforceRateLimit(req, res, 'airbnb:sync', admin.id, 20, 300))) return;
+        if (!id || !SAFE_ID_REGEX.test(id)) {
+          return sendJson(res, 400, { error: 'invalid_id', message: 'Invalid property ID.' });
+        }
+        const rows = (await sql`
+          SELECT id, name, airbnb_url
+          FROM properties
+          WHERE id = ${id} AND owner_id = ${ownerId}
+          LIMIT 1
+        `) as Array<Record<string, unknown>>;
+        if (!rows[0]) {
+          return sendJson(res, 404, { error: 'not_found', message: 'Property not found.' });
+        }
+        if (!String(rows[0].airbnb_url ?? '').trim()) {
+          return sendJson(res, 400, {
+            error: 'missing_airbnb_url',
+            message: 'Add an Airbnb room link on this property first.',
+          });
+        }
+        const summary = await syncPropertiesAirbnbPrices(sql, rows);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        if (!summary.ok) {
+          return sendJson(res, summary.code === 'not_configured' ? 503 : 502, {
+            error: summary.code,
+            message: summary.message,
+            summary,
+            state,
+          });
+        }
+        if (summary.updated.length > 0) {
+          await logAudit(
+            { id: admin.id, email: admin.email },
+            'property.airbnb_price_sync',
+            'property',
+            id,
+            `Synced Airbnb price for "${summary.updated[0].name}" -> ${summary.updated[0].nightlyRateMad} MAD/night (${summary.updated[0].sourceLabel})`
+          );
+        }
+        return sendJson(res, 200, { ok: true, summary, state });
+      }
+
+      // Live Airbnb nightly price sync for ALL owner properties linked to Airbnb
+      if (action === 'airbnb.sync_all_prices') {
+        if (!(await enforceRateLimit(req, res, 'airbnb:sync_all', admin.id, 6, 300))) return;
+        const rows = (await sql`
+          SELECT id, name, airbnb_url
+          FROM properties
+          WHERE owner_id = ${ownerId} AND airbnb_url <> ''
+          ORDER BY updated_at ASC
+          LIMIT 40
+        `) as Array<Record<string, unknown>>;
+        if (rows.length === 0) {
+          return sendJson(res, 400, {
+            error: 'no_airbnb_properties',
+            message: 'No properties have an Airbnb link yet.',
+          });
+        }
+        const summary = await syncPropertiesAirbnbPrices(sql, rows);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        if (!summary.ok) {
+          return sendJson(res, summary.code === 'not_configured' ? 503 : 502, {
+            error: summary.code,
+            message: summary.message,
+            summary,
+            state,
+          });
+        }
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'property.airbnb_price_sync_all',
+          'workspace',
+          ownerId,
+          `Synced ${summary.updated.length}/${rows.length} Airbnb property prices (${summary.failed} unavailable)`
+        );
+        return sendJson(res, 200, { ok: true, summary, state });
       }
 
       // ---- PROPERTIES ----
