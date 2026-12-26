@@ -135,6 +135,7 @@ function mapPublicContract(c: Record<string, unknown>) {
     kycLiveness: c.kyc_liveness ? String(c.kyc_liveness) : '',
     kycVerifiedAt: isoOrNull(c.kyc_verified_at),
     kycConfigured: isIdAnalyzerConfigured(),
+    hasKycTransaction: Boolean(c.kyc_transaction_id),
     sentAt: c.sent_at instanceof Date ? c.sent_at.toISOString() : String(c.sent_at),
     signedAt: isoOrNull(c.signed_at),
     tokenExpiresAt: isoOrNull(c.token_expires_at),
@@ -429,7 +430,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 kyc_reference = COALESCE(NULLIF(${s.reference}, ''), kyc_reference),
                 kyc_status = CASE
                   WHEN ${nextStatus} = '' OR ${nextStatus} = 'pending' THEN kyc_status
-                  WHEN kyc_status = 'approved' AND ${nextStatus} <> 'approved' THEN kyc_status
                   ELSE ${nextStatus}
                 END,
                 kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
@@ -742,10 +742,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const rows = await sql`SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1`;
         const cur = rows[0];
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
-        if (!cur.kyc_reference) {
-          return sendJson(res, 200, { ok: true, issues: parseKycIssuesJson(cur.kyc_issues_json), contract: mapPublicContract(cur) });
+        if (!cur.kyc_reference && !cur.kyc_transaction_id) {
+          return sendJson(res, 200, { ok: true, issues: [], contract: mapPublicContract(cur) });
         }
-        const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
+        const txOnly = !cur.kyc_reference && Boolean(cur.kyc_transaction_id);
+        const resSummary = cur.kyc_reference
+          ? await fetchDocupassSummary(String(cur.kyc_reference))
+          : await fetchTransactionSummary(String(cur.kyc_transaction_id));
         if (!resSummary.ok) {
           return sendJson(res, resSummary.httpStatus === 503 ? 503 : resSummary.httpStatus === 504 ? 504 : 502, {
             error: resSummary.code,
@@ -764,13 +767,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const s = evaluated.summary;
         const nextStatus = evaluated.nextStatus;
         const prevStatus = String(cur.kyc_status || '');
-        const statusChanged = Boolean(nextStatus && nextStatus !== 'pending' && nextStatus !== prevStatus && !(prevStatus === 'approved' && nextStatus !== 'approved'));
+        const statusChanged = Boolean(nextStatus && nextStatus !== 'pending' && nextStatus !== prevStatus);
+        const docupassCompleted = txOnly ? true : 'docupassCompleted' in resSummary ? Boolean(resSummary.docupassCompleted) : true;
+        const intermediateCount = 'intermediateCount' in resSummary ? Number(resSummary.intermediateCount) : 0;
         const [updated] = await Promise.all([
           sql`
             UPDATE client_contracts
             SET kyc_status = CASE
                   WHEN ${nextStatus} = '' OR ${nextStatus} = 'pending' THEN kyc_status
-                  WHEN kyc_status = 'approved' AND ${nextStatus} <> 'approved' THEN kyc_status
                   ELSE ${nextStatus}
                 END,
                 kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
@@ -794,10 +798,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           statusChanged
             ? logAudit(
                 { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
-                'kyc.docupass_synced',
+                'kyc.idanalyzer_synced',
                 'client_contract',
                 String(cur.id),
-                `DocuPass transitioned ${prevStatus || 'none'} -> ${nextStatus} face=${s.faceMatch ?? '—'}% warnings=${evaluated.warnings.join('|') || 'none'} ref=${String(cur.kyc_reference)} tx=${s.transactionId || '—'}`
+                `ID Analyzer transitioned ${prevStatus || 'none'} -> ${nextStatus} ref=${String(cur.kyc_reference || '')} tx=${String(cur.kyc_transaction_id || s.transactionId || '')}`
               )
             : Promise.resolve(),
           statusChanged && nextStatus === 'review' && cur.user_id
@@ -805,7 +809,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
                 VALUES (
                   ${String(cur.user_id)}, 'client', ${String(cur.user_name || 'Guest')}, 'contract',
-                  ${`⏳ Vérification KYC DocuPass envoyée à l’administrateur pour validation manuelle (« ${String(cur.title)} »${s.faceMatch !== null ? ` · Visage ${Math.round(s.faceMatch)}%` : ''}).`}
+                  ${`📄 Pièce d’identité en attente de validation manuelle (« ${String(cur.title)} »).`}
                 )
               `.catch(() => {})
             : Promise.resolve(),
@@ -814,9 +818,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           ok: true,
           issues: evaluated.issues,
           warnings: evaluated.warnings,
-          docupassCompleted: resSummary.docupassCompleted,
-          intermediateCount: resSummary.intermediateCount,
-          hasTransactionId: Boolean(s.transactionId),
+          docupassCompleted,
+          intermediateCount,
+          hasTransactionId: Boolean(s.transactionId || cur.kyc_transaction_id),
           contract: mapPublicContract(updated[0]),
         });
       }

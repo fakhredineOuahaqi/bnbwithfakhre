@@ -114,6 +114,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [kycScanning, setKycScanning] = useState(false);
   const [scanPhase, setScanPhase] = useState<0 | 1 | 2>(0);
   const [kycError, setKycError] = useState<string | null>(null);
+  const [syncingStatus, setSyncingStatus] = useState(false);
   const [kycRetryOpen, setKycRetryOpen] = useState(false);
 
   // Step 4: Signature (Paint-Box saved locally + in PostgreSQL)
@@ -302,7 +303,23 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   // Auto-poll ID Analyzer status while guest is completing DocuPass in Step 3 (+ instant sync on tab return)
   useEffect(() => {
-    if (step !== 3 || !contract?.kycReference || contract.kycStatus !== 'pending') return;
+    const canSyncIdAnalyzer = Boolean(
+      contract?.kycReference ||
+        contract?.hasKycTransaction ||
+        contract?.kycStatus === 'pending' ||
+        contract?.kycStatus === 'review' ||
+        contract?.kycStatus === 'declined'
+    );
+    if (
+      step !== 3 ||
+      !canSyncIdAnalyzer ||
+      !contract ||
+      contract.status === 'signed' ||
+      contract.status === 'declined' ||
+      contract.status === 'cancelled'
+    ) {
+      return;
+    }
     let active = true;
     const runSync = () => {
       void fetch('/api/onboarding', {
@@ -314,23 +331,26 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         .then(async (res) => {
           if (!res.ok || !active) return;
           const data = await res.json().catch(() => ({}));
-          if (!active) return;
-          if (data.contract) {
-            const updated = data.contract as ClientContract;
-            setContract(updated);
-            if (updated.kycDocType === 'passport' || updated.kycDocType === 'cin' || updated.kycDocType === 'rc') {
-              setIdType(updated.kycDocType);
-            }
-            if (updated.kycDocNumberMasked) {
-              setIdNumber((prev) => prev.trim() ? prev : (updated.kycDocNumberMasked || ''));
-            }
+          if (!active || !data.contract) return;
+          const updated = data.contract as ClientContract;
+          setContract(updated);
+          if (updated.kycStatus === 'approved' || updated.kycStatus === 'declined') {
+            setKycRetryOpen(false);
+            setKycError(null);
+          }
+          if (updated.kycDocType === 'passport' || updated.kycDocType === 'cin' || updated.kycDocType === 'rc') {
+            setIdType(updated.kycDocType);
+          }
+          if (updated.kycDocNumberMasked) {
+            setIdNumber((prev) => (prev.trim() ? prev : updated.kycDocNumberMasked || ''));
           }
         })
         .catch(() => {
           // Silent background polling ignores transient network hiccups
         });
     };
-    const timer = window.setInterval(runSync, 6000);
+    runSync();
+    const timer = window.setInterval(runSync, 8000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') runSync();
     };
@@ -342,39 +362,38 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       window.removeEventListener('focus', runSync);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [step, contract?.kycReference, contract?.kycStatus, token]);
+  }, [step, contract?.kycReference, contract?.hasKycTransaction, contract?.kycStatus, contract?.status, token]);
 
-  // Free DB-only auto-poll while waiting for Admin manual KYC approval (0 ID Analyzer credits!)
-  useEffect(() => {
-    if (step !== 3 || (contract?.kycStatus !== 'review' && contract?.kycStatus !== 'declined')) return;
-    let active = true;
-    const timer = window.setInterval(() => {
-      void fetch(`/api/onboarding?contract=${encodeURIComponent(token)}`, {
-        method: 'GET',
+  const refreshIdAnalyzerStatus = async () => {
+    if (syncingStatus) return;
+    setSyncingStatus(true);
+    setKycError(null);
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-      })
-        .then(async (res) => {
-          if (!res.ok || !active) return;
-          const data = await res.json().catch(() => ({}));
-          if (!active || !data.contract) return;
-          const updated = data.contract as ClientContract;
-          if (updated.kycStatus === 'approved') {
-            setContract(updated);
-            setKycRetryOpen(false);
-            setKycError(null);
-          } else if (updated.kycStatus !== contract.kycStatus) {
-            setContract(updated);
-          }
-        })
-        .catch(() => {
-          // Silent background check
-        });
-    }, 6000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [step, contract?.kycStatus, token]);
+        body: JSON.stringify({ kind: 'kyc.sync', token }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.contract) {
+        const updated = data.contract as ClientContract;
+        applyKycContractUpdate(updated);
+        if (updated.kycStatus === 'approved' || updated.kycStatus === 'declined') {
+          setKycRetryOpen(false);
+        }
+      } else {
+        setKycError(
+          (typeof data.message === 'string' && data.message) ||
+            (fr ? 'Impossible d’actualiser le statut.' : 'Could not refresh status.')
+        );
+      }
+    } catch {
+      setKycError(fr ? 'Erreur réseau.' : 'Network error.');
+    } finally {
+      setSyncingStatus(false);
+    }
+  };
 
   const persistProgress = async (
     targetStep: 1 | 2 | 3 | 4,
@@ -919,7 +938,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const hasRules = rules.length > 0 || Boolean(contract.customHouseRules?.trim());
   const canProceedStep1 = !hasRules || rulesAccepted;
   const kycApproved = contract.kycStatus === 'approved';
-  const kycReview = contract.kycStatus === 'review' || contract.kycStatus === 'declined';
+  const kycReview = contract.kycStatus === 'review';
+  const kycDeclined = contract.kycStatus === 'declined';
   const canProceedFromKyc = contract.kycConfigured
     ? kycApproved
     : idNumber.trim().length >= 3 && Boolean(idDocDataUrl || contract.hasGuestIdDoc);
@@ -1861,7 +1881,16 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       ? 'Merci ! Nous allons vérifier vos documents et vous envoyer un message dès qu’ils seront acceptés. La signature du contrat se débloquera automatiquement juste après.'
                       : 'Thank you! We will review your documents and send you a message as soon as they are accepted. Contract signing will unlock automatically right after.'}
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={syncingStatus}
+                      onClick={() => void refreshIdAnalyzerStatus()}
+                    >
+                      <RefreshCw size={13} className={syncingStatus ? 'spin' : undefined} />
+                      <span>{syncingStatus ? (fr ? 'Vérification...' : 'Checking...') : fr ? 'Actualiser' : 'Refresh'}</span>
+                    </button>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -1876,6 +1905,36 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </div>
               ) : contract.kycConfigured ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {kycDeclined && (
+                    <div
+                      role="alert"
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: 14,
+                        border: '1.5px solid rgba(220, 38, 38, 0.45)',
+                        background: 'rgba(239, 68, 68, 0.08)',
+                        color: '#991b1b',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14 }}>
+                          <AlertTriangle size={16} />
+                          <span>{fr ? 'Documents refusés' : 'Documents rejected'}</span>
+                        </strong>
+                        <span className="badge badge-danger">
+                          {fr ? 'Nouvelles photos requises' : 'New photos required'}
+                        </span>
+                      </div>
+                      <span style={{ fontSize: 12.4, lineHeight: 1.48 }}>
+                        {fr
+                          ? 'Votre pièce d’identité a été refusée. Merci d’ajouter de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet) pour une nouvelle vérification.'
+                          : 'Your ID document was rejected. Please upload new clear photos (all 4 corners visible, bright light, no glare) for a fresh review.'}
+                      </span>
+                    </div>
+                  )}
                   <div
                     style={{
                       padding: '10px 12px',
@@ -2095,16 +2154,20 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               )}
 
               {!canProceedFromKyc && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: '#b45309', fontWeight: 600, textAlign: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: kycDeclined ? '#991b1b' : '#b45309', fontWeight: 600, textAlign: 'center' }}>
                   <Lock size={13} />
                   <span>
-                    {kycReview
+                    {kycDeclined
                       ? fr
-                        ? 'Nous vérifions vos documents — vous recevrez un message dès acceptation pour signer.'
-                        : 'We are reviewing your documents — we will message you once accepted to sign.'
-                      : fr
-                        ? 'Scannez votre CNIE ou Passeport — la signature s’ouvrira dès acceptation par l’hôte.'
-                        : 'Scan your ID or Passport — signing unlocks once accepted by the host.'}
+                        ? 'Documents refusés — envoyez de nouvelles photos pour débloquer la signature.'
+                        : 'Documents rejected — upload new photos to unlock signing.'
+                      : kycReview
+                        ? fr
+                          ? 'Nous vérifions vos documents — vous recevrez un message dès acceptation pour signer.'
+                          : 'We are reviewing your documents — we will message you once accepted to sign.'
+                        : fr
+                          ? 'Scannez votre CNIE ou Passeport — la signature s’ouvrira dès acceptation par l’hôte.'
+                          : 'Scan your ID or Passport — signing unlocks once accepted by the host.'}
                   </span>
                 </div>
               )}

@@ -247,6 +247,7 @@ export interface ClientContract {
   kycLiveness?: string;
   kycVerifiedAt?: string | null;
   kycConfigured?: boolean;
+  hasKycTransaction?: boolean;
   sentAt: string;
   signedAt?: string | null;
   propertyAddress?: string;

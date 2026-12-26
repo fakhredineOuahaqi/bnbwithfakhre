@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -11,6 +11,7 @@ import {
   FileText,
   MapPin,
   Printer,
+  RefreshCw,
   ShieldCheck,
   UploadCloud,
   X,
@@ -140,6 +141,52 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       setKycBusy(false);
     }
   };
+
+  const syncKycStatus = async (c: ClientContract, silent = false) => {
+    if (!silent && kycBusy) return;
+    if (!silent) {
+      setKycBusy(true);
+      setKycError(null);
+    }
+    try {
+      const res = await fetch('/api/client/hub', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'sync_contract_kyc', id: c.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.contract) {
+        const updated = data.contract as ClientContract;
+        setActive(updated);
+        onUpdated(updated);
+        if (updated.kycDocNumberMasked) setIdNumber(updated.kycDocNumberMasked);
+      } else if (!silent) {
+        setKycError(data.message || (fr ? 'Actualisation impossible.' : 'Could not refresh status.'));
+      }
+    } finally {
+      if (!silent) setKycBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    const canSync = Boolean(
+      active.kycReference ||
+        active.kycTransactionId ||
+        active.kycStatus === 'pending' ||
+        active.kycStatus === 'review' ||
+        active.kycStatus === 'declined'
+    );
+    if (!canSync || active.status === 'signed' || active.status === 'declined' || active.status === 'cancelled') {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void syncKycStatus(active, true);
+    }, 8000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id, active?.kycReference, active?.kycTransactionId, active?.kycStatus, active?.status]);
 
   const openContract = (c: ClientContract) => {
     setActive(c);
@@ -630,7 +677,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                       color: '#92400e',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 4,
+                      gap: 6,
                     }}
                   >
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -642,12 +689,48 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                         ? 'Nous allons vérifier vos documents et vous envoyer un message dès qu’ils seront acceptés pour que vous puissiez signer le contrat.'
                         : 'We will review your documents and send you a message as soon as they are accepted so you can sign the contract.'}
                     </span>
-                    {active.kycDocNumberMasked && (
-                      <span style={{ fontSize: 11.8 }} className="mono">{active.kycDocNumberMasked}</span>
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      {active.kycDocNumberMasked ? (
+                        <span style={{ fontSize: 11.8 }} className="mono">{active.kycDocNumberMasked}</span>
+                      ) : <span />}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={kycBusy}
+                        onClick={() => void syncKycStatus(active)}
+                      >
+                        <RefreshCw size={12} className={kycBusy ? 'spin' : undefined} />
+                        <span>{kycBusy ? '...' : fr ? 'Actualiser' : 'Refresh'}</span>
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <>
+                    {active.kycStatus === 'declined' && (
+                      <div
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: 12,
+                          border: '1.5px solid rgba(220, 38, 38, 0.45)',
+                          background: 'rgba(239, 68, 68, 0.08)',
+                          fontSize: 12.5,
+                          color: '#991b1b',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                        }}
+                      >
+                        <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                          <AlertTriangle size={15} />
+                          {fr ? 'Documents refusés — merci d’envoyer de nouvelles photos' : 'Documents rejected — please upload new photos'}
+                        </strong>
+                        <span style={{ fontSize: 12, lineHeight: 1.45 }}>
+                          {fr
+                            ? 'Votre pièce d’identité a été refusée. Merci de reprendre une photo nette (4 coins visibles, sans reflet) et de la renvoyer.'
+                            : 'Your ID document was rejected. Please retake a clear photo (all 4 corners visible, no glare) and submit again.'}
+                        </span>
+                      </div>
+                    )}
                     {active.kycConfigured && (
                       <div
                         style={{

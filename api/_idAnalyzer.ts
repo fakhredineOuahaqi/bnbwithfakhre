@@ -297,7 +297,15 @@ export function extractVerifiedKycSummary(payload: Record<string, unknown>): Kyc
     readFieldString(nestedData, ['customData', 'custom_data']) ||
     readFieldString(nestedTransaction, ['customData', 'custom_data']);
 
+  const nestedReview =
+    asRecord(payload.review) ||
+    asRecord(nestedTransaction?.review) ||
+    asRecord(nestedFinalTx?.review);
+
   const decisionRaw =
+    readFieldString(payload, ['manualDecision', 'manual_decision', 'reviewDecision', 'review_decision']) ||
+    readFieldString(nestedTransaction, ['manualDecision', 'manual_decision', 'reviewDecision', 'review_decision']) ||
+    readFieldString(nestedReview, ['decision', 'status', 'result']) ||
     readFieldString(payload, ['decision', 'status', 'result', 'verificationStatus']) ||
     readFieldString(nestedFinalTx, ['decision', 'status']) ||
     readFieldString(nestedTransaction, ['decision', 'status']) ||
@@ -1195,22 +1203,19 @@ export function evaluateKycSummary(params: {
   fallbackWarnings?: string[];
 }): EvaluatedKycSync {
   const { summary } = params;
-  const hasTerminal =
-    summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined';
-  if (!hasTerminal && !summary.transactionId) {
-    return {
-      summary,
-      warnings: [],
-      issues: [],
-      nextStatus: summary.status,
-    };
-  }
-  const verifiedAt = summary.verifiedAt || new Date().toISOString();
+  const resolved: KycStatus =
+    summary.status === 'approved' || summary.status === 'declined' || summary.status === 'review'
+      ? summary.status
+      : summary.transactionId
+        ? 'review'
+        : summary.status;
+  const isTerminal = resolved === 'approved' || resolved === 'declined' || resolved === 'review';
+  const verifiedAt = isTerminal ? summary.verifiedAt || new Date().toISOString() : summary.verifiedAt;
   return {
-    summary: { ...summary, status: 'review', verifiedAt },
+    summary: { ...summary, status: resolved, verifiedAt },
     warnings: [],
     issues: [],
-    nextStatus: 'review',
+    nextStatus: resolved,
   };
 }
 

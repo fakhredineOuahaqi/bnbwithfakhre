@@ -30,6 +30,7 @@ import {
   createDocupassSession,
   evaluateKycSummary,
   fetchDocupassSummary,
+  fetchTransactionSummary,
   isIdAnalyzerConfigured,
   localizeIdAnalyzerApiError,
   parseKycIssuesJson,
@@ -592,10 +593,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         `;
         const cur = rows[0];
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
-        if (!cur.kyc_reference) {
+        if (!cur.kyc_reference && !cur.kyc_transaction_id) {
           return sendJson(res, 200, { ok: true, contract: mapClientContract(cur) });
         }
-        const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
+        const txOnly = !cur.kyc_reference && Boolean(cur.kyc_transaction_id);
+        const resSummary = cur.kyc_reference
+          ? await fetchDocupassSummary(String(cur.kyc_reference))
+          : await fetchTransactionSummary(String(cur.kyc_transaction_id));
         if (!resSummary.ok) {
           return sendJson(res, resSummary.httpStatus === 503 ? 503 : resSummary.httpStatus === 504 ? 504 : 502, {
             error: resSummary.code,
@@ -617,7 +621,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           UPDATE client_contracts
           SET kyc_status = CASE
                 WHEN ${nextStatus} = '' OR ${nextStatus} = 'pending' THEN kyc_status
-                WHEN kyc_status = 'approved' AND ${nextStatus} <> 'approved' THEN kyc_status
                 ELSE ${nextStatus}
               END,
               kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
@@ -642,8 +645,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           ok: true,
           issues: evaluated.issues,
           warnings: evaluated.warnings,
-          docupassCompleted: resSummary.docupassCompleted,
-          intermediateCount: resSummary.intermediateCount,
+          docupassCompleted: txOnly ? true : 'docupassCompleted' in resSummary ? Boolean(resSummary.docupassCompleted) : true,
+          intermediateCount: 'intermediateCount' in resSummary ? Number(resSummary.intermediateCount) : 0,
           contract: mapClientContract(updated[0]),
         });
       }

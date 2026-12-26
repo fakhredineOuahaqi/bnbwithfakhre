@@ -1237,7 +1237,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   )}
                 </div>
 
-                {c.kycStatus === 'pending' && c.kycReference && (c.status === 'sent' || c.status === 'viewed') && (
+                {(c.kycReference || c.kycTransactionId) && (c.status === 'sent' || c.status === 'viewed') && (
                   <div
                     style={{
                       display: 'flex',
@@ -1253,7 +1253,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     }}
                   >
                     <span style={{ color: '#92400e', fontWeight: 600 }}>
-                      {fr ? 'Session DocuPass ouverte' : 'DocuPass session active'}
+                      {c.kycTransactionId
+                        ? fr
+                          ? `ID Analyzer · ${c.kycTransactionId.slice(0, 10)}`
+                          : `ID Analyzer · ${c.kycTransactionId.slice(0, 10)}`
+                        : fr
+                          ? 'Session ID Analyzer ouverte'
+                          : 'ID Analyzer session active'}
                     </span>
                     <button
                       type="button"
@@ -1263,7 +1269,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       onClick={() => void syncContractKyc(c.id)}
                     >
                       <RefreshCw size={11} className={isKycBusy ? 'spin' : undefined} />
-                      <span>{isKycBusy ? (fr ? 'Sync...' : 'Syncing...') : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
+                      <span>{isKycBusy ? (fr ? 'Sync...' : 'Syncing...') : fr ? 'Sync ID Analyzer' : 'Sync ID Analyzer'}</span>
                     </button>
                   </div>
                 )}
@@ -2242,7 +2248,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     <span>{fr ? 'PDF Identité' : 'ID PDF'}</span>
                   </a>
                 )}
-                {inspecting.kycReference && (
+                {(inspecting.kycReference || inspecting.kycTransactionId) && (
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -2250,7 +2256,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     onClick={() => void syncContractKyc(inspecting.id)}
                   >
                     <RefreshCw size={13} className={busyContract?.id === inspecting.id && busyContract.action === 'kyc' ? 'spin' : undefined} />
-                    <span>{syncingKyc ? (fr ? 'Sync...' : 'Syncing...') : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
+                    <span>{syncingKyc ? (fr ? 'Sync...' : 'Syncing...') : fr ? 'Sync ID Analyzer' : 'Sync ID Analyzer'}</span>
                   </button>
                 )}
                 {inspecting.kycStatus !== 'approved' && (inspecting.status === 'sent' || inspecting.status === 'viewed') && (

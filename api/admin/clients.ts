@@ -33,6 +33,7 @@ import {
 import {
   evaluateKycSummary,
   fetchDocupassSummary,
+  fetchTransactionSummary,
   isIdAnalyzerConfigured,
   parseKycIssuesJson,
   parseKycWarningsJson,
@@ -939,10 +940,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const rows = await sql`SELECT * FROM client_contracts WHERE id = ${id} LIMIT 1`;
         const cur = rows[0];
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
-        if (!cur.kyc_reference) {
-          return sendJson(res, 400, { error: 'no_kyc_session', message: 'No ID Analyzer session started for this contract.' });
+        if (!cur.kyc_reference && !cur.kyc_transaction_id) {
+          return sendJson(res, 400, { error: 'no_kyc_session', message: 'No ID Analyzer session or transaction found for this contract.' });
         }
-        const resSummary = await fetchDocupassSummary(String(cur.kyc_reference));
+        const txOnly = !cur.kyc_reference && Boolean(cur.kyc_transaction_id);
+        const resSummary = cur.kyc_reference
+          ? await fetchDocupassSummary(String(cur.kyc_reference))
+          : await fetchTransactionSummary(String(cur.kyc_transaction_id));
         if (!resSummary.ok) {
           return sendJson(res, resSummary.httpStatus === 503 ? 503 : 502, {
             error: resSummary.code,
@@ -960,11 +964,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         });
         const s = evaluated.summary;
         const nextStatus = evaluated.nextStatus;
+        const docupassCompleted = txOnly ? true : 'docupassCompleted' in resSummary ? Boolean(resSummary.docupassCompleted) : true;
+        const intermediateCount = 'intermediateCount' in resSummary ? Number(resSummary.intermediateCount) : 0;
         const updated = await sql`
           UPDATE client_contracts
           SET kyc_status = CASE
                 WHEN ${nextStatus} = '' OR ${nextStatus} = 'pending' THEN kyc_status
-                WHEN kyc_status = 'approved' AND ${nextStatus} <> 'approved' THEN kyc_status
                 ELSE ${nextStatus}
               END,
               kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
@@ -990,13 +995,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'admin.contract_kyc_sync',
           'client_contract',
           id,
-          `Synced ID Analyzer KYC status=${nextStatus || 'pending'} completed=${resSummary.docupassCompleted ? '1' : '0'} attempts=${resSummary.intermediateCount} ref=${String(cur.kyc_reference)}`
+          `Synced ID Analyzer KYC status=${nextStatus || 'pending'} completed=${docupassCompleted ? '1' : '0'} attempts=${intermediateCount} ref=${String(cur.kyc_reference || '')} tx=${String(cur.kyc_transaction_id || s.transactionId || '')}`
         );
         return sendJson(res, 200, {
           ok: true,
-          docupassCompleted: resSummary.docupassCompleted,
-          intermediateCount: resSummary.intermediateCount,
-          hasTransactionId: Boolean(s.transactionId),
+          docupassCompleted,
+          intermediateCount,
+          hasTransactionId: Boolean(s.transactionId || cur.kyc_transaction_id),
           contract: mapContractSummary(updated[0], true),
         });
       }
