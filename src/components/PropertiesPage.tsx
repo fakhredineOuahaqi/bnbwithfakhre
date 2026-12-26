@@ -44,6 +44,7 @@ interface PropertiesPageProps {
 
 const PROPERTY_TYPES: PropertyType[] = [
   'apartment',
+  'private_room',
   'villa',
   'studio',
   'office',
@@ -77,6 +78,8 @@ function TypeIcon({ type, size = 22 }: { type: PropertyType; size?: number }) {
   switch (type) {
     case 'villa':
       return <Home size={size} />;
+    case 'private_room':
+      return <BedDouble size={size} />;
     case 'commercial':
       return <Store size={size} />;
     case 'warehouse':

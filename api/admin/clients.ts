@@ -43,7 +43,7 @@ const TICKET_STATUSES = ['submitted', 'assigned', 'scheduled', 'in_progress', 'r
 const RESERVATION_STATUSES = ['pending', 'confirmed', 'cancelled'];
 const EXP_CATEGORIES = ['desert', 'atlas', 'medina', 'air', 'wellness', 'event'];
 const PRICE_TIERS = ['$', '$$', '$$$'];
-const CONTRACT_TYPES = ['short_stay', 'villa_rental', 'long_term', 'commercial', 'custom'];
+const CONTRACT_TYPES = ['short_stay', 'villa_rental', 'private_room', 'long_term', 'commercial', 'custom'];
 
 const DEFAULT_AIRBNB_HOST_FEE_RATE = 15.5;
 const DEFAULT_AIRBNB_VAT_RATE = 20;
@@ -417,7 +417,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           LIMIT 100
         `,
         sql`
-          SELECT id, name, city, neighborhood, status, base_rent_mad, deposit_mad, nightly_rate_mad, is_public, airbnb_url
+          SELECT id, name, type, city, neighborhood, status, base_rent_mad, deposit_mad, nightly_rate_mad, is_public, airbnb_url
           FROM properties
           ORDER BY created_at DESC
           LIMIT 100
@@ -495,6 +495,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         propertiesList: propRows.map((p) => ({
           id: String(p.id),
           name: String(p.name),
+          type: String(p.type ?? 'apartment'),
           city: String(p.city),
           neighborhood: String(p.neighborhood ?? ''),
           status: String(p.status),

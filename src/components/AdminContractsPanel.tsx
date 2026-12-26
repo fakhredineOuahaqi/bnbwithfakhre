@@ -61,6 +61,7 @@ interface ClientRef {
 interface PropertyRef {
   id: string;
   name: string;
+  type?: string;
   city: string;
   neighborhood: string;
   status: string;
@@ -437,6 +438,9 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       const effNights = nextSlot ? computeNightsCount(nextSlot.startDate, nextSlot.endDate) || stayNights : stayNights;
       setRentMad(p.nightlyRateMad > 0 ? p.nightlyRateMad * effNights : p.baseRentMad);
       setDepositMad(p.depositMad);
+      if (p.type === 'private_room') {
+        setContractType('private_room');
+      }
       setTitle(fr ? `Contrat de séjour — ${p.name}` : `Stay Agreement — ${p.name}`);
       const isVilla = p.name.toLowerCase().includes('villa');
       if (isVilla) {
@@ -1634,6 +1638,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 <span className="label">Type</span>
                 <select className="select" value={contractType} onChange={(e) => setContractType(e.target.value as ClientContract['contractType'])}>
                   <option value="villa_rental">Villa Rental</option>
+                  <option value="private_room">{fr ? 'Chambre privée (appart. partagé)' : 'Private room (shared apt)'}</option>
                   <option value="short_stay">Short Stay</option>
                   <option value="long_term">Long-Term</option>
                   <option value="commercial">Commercial</option>

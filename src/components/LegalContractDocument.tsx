@@ -35,6 +35,8 @@ function getContractTypeLabel(type: ClientContract['contractType'], fr: boolean)
   switch (type) {
     case 'villa_rental':
       return fr ? 'Location saisonnière — Villa' : 'Short-Term Villa Rental';
+    case 'private_room':
+      return fr ? 'Chambre privée — Appartement partagé' : 'Private Room — Shared Apartment';
     case 'short_stay':
       return fr ? 'Séjour courte durée' : 'Short-Term Stay';
     case 'long_term':

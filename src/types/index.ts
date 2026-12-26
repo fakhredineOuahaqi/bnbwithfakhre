@@ -189,7 +189,7 @@ export interface ClientContract {
   userPhone?: string;
   propertyId: string;
   propertyName: string;
-  contractType: 'short_stay' | 'villa_rental' | 'long_term' | 'commercial' | 'custom';
+  contractType: 'short_stay' | 'villa_rental' | 'private_room' | 'long_term' | 'commercial' | 'custom';
   title: string;
   startDate: string;
   endDate: string;
@@ -273,6 +273,7 @@ export type NavTab =
 
 export type PropertyType =
   | 'apartment'
+  | 'private_room'
   | 'villa'
   | 'studio'
   | 'office'

@@ -173,7 +173,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const currentPhoto = GALLERY_PHOTOS[slideIdx];
   const filteredStays = useMemo(
-    () => (stayFilter === 'all' ? stays : stays.filter((s) => s.type === stayFilter)),
+    () =>
+      stayFilter === 'all'
+        ? stays
+        : stayFilter === 'studio'
+          ? stays.filter((s) => s.type === 'studio' || s.type === 'private_room')
+          : stays.filter((s) => s.type === stayFilter),
     [stays, stayFilter]
   );
 
@@ -597,6 +602,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
 
                       <h3>{stay.name}</h3>
+                      {stay.type === 'private_room' && (
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#FF385C', marginTop: -2, marginBottom: 2 }}>
+                          {fr ? 'Chambre privée · Appartement partagé' : 'Private room · Shared apartment'}
+                        </div>
+                      )}
                       <p>
                         {(fr ? stay.summaryFr : stay.summaryEn) ||
                           stay.amenities.slice(0, 4).join(' · ')}
@@ -914,12 +924,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 {fr
                   ? selectedStay.type === 'apartment'
                     ? 'Appartement'
-                    : selectedStay.type === 'villa'
-                      ? 'Villa'
-                      : selectedStay.type === 'studio'
-                        ? 'Chambre / Studio'
-                        : selectedStay.type
-                  : selectedStay.type}{' '}
+                    : selectedStay.type === 'private_room'
+                      ? 'Chambre privée · Appartement partagé'
+                      : selectedStay.type === 'villa'
+                        ? 'Villa'
+                        : selectedStay.type === 'studio'
+                          ? 'Chambre / Studio'
+                          : selectedStay.type
+                  : selectedStay.type === 'private_room'
+                    ? 'Private room · Shared apartment'
+                    : selectedStay.type}{' '}
                 · {selectedStay.city}
               </div>
               <h2 style={{ margin: 0, fontSize: 23, fontWeight: 800, letterSpacing: '-0.025em' }}>

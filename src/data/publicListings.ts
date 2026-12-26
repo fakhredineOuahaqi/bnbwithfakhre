@@ -6,7 +6,7 @@ import photo4 from '../assets/gallery/photo4.jpg';
 export interface PublicListing {
   id: string;
   name: string;
-  type: 'apartment' | 'villa' | 'studio' | 'office' | 'commercial' | 'warehouse';
+  type: 'apartment' | 'private_room' | 'villa' | 'studio' | 'office' | 'commercial' | 'warehouse';
   city: string;
   neighborhood: string;
   surfaceSqm: number;

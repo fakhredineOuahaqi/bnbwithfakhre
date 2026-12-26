@@ -76,7 +76,13 @@ export function parsePastedAirbnbText(raw: string, sourceUrl = ''): ParsedListin
   const firstTitle = lines[0]?.replace(/\s*[-|–]\s*Airbnb.*$/i, '').slice(0, 140);
 
   let type: PropertyType = 'apartment';
-  if (/\b(villa|riad|dar|maison|house|chalet)\b/i.test(clean)) type = 'villa';
+  if (
+    /(chambre\s+priv[eé]e|private\s+room|room\s+in\s+(?:a\s+)?(?:shared|apartment|flat|home|house)|chambre\s+(?:dans\s+un\s+)?appartement\s+partag[eé]|shared\s+apartment|colocation|logement\s+partag[eé])/i.test(
+      clean
+    )
+  ) {
+    type = 'private_room';
+  } else if (/\b(villa|riad|dar|maison|house|chalet)\b/i.test(clean)) type = 'villa';
   else if (/\b(studio|loft)\b/i.test(clean)) type = 'studio';
 
   let city: string | undefined;

@@ -539,6 +539,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   onChange={(e) => setNewPropType(e.target.value as PropertyType)}
                 >
                   <option value="apartment">Apartment</option>
+                  <option value="private_room">{fr ? 'Chambre privée (appartement partagé)' : 'Private room (shared apartment)'}</option>
                   <option value="villa">Villa</option>
                   <option value="studio">Studio</option>
                   <option value="office">Office</option>

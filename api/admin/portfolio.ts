@@ -32,7 +32,7 @@ import {
   sanitizeText,
 } from '../_security.js';
 
-const PROPERTY_TYPES = ['apartment', 'villa', 'studio', 'office', 'commercial', 'warehouse'];
+const PROPERTY_TYPES = ['apartment', 'private_room', 'villa', 'studio', 'office', 'commercial', 'warehouse'];
 const PROPERTY_STATUSES = ['occupied', 'vacant', 'maintenance'];
 const PAYMENT_STATUSES = ['paid', 'partial', 'pending', 'overdue'];
 const PAYMENT_METHODS = ['bank_transfer', 'cash', 'check', 'card'];

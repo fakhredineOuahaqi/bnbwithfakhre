@@ -108,6 +108,13 @@ function readMetaContent(html: string, key: string): string {
 
 function detectPropertyType(text: string): PropertyType {
   const low = text.toLowerCase();
+  if (
+    /(chambre\s+priv[eé]e|private\s+room|room\s+in\s+(?:a\s+)?(?:shared|apartment|flat|home|house)|chambre\s+(?:dans\s+un\s+)?appartement\s+partag[eé]|shared\s+apartment|colocation|logement\s+partag[eé])/i.test(
+      low
+    )
+  ) {
+    return 'private_room';
+  }
   if (/\b(villa|riad|dar|maison|house|chalet)\b/.test(low)) return 'villa';
   if (/\b(studio|loft)\b/.test(low)) return 'studio';
   if (/\b(office|bureau)\b/.test(low)) return 'office';

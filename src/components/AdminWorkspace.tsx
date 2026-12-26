@@ -48,6 +48,7 @@ interface HubState {
   propertiesList: {
     id: string;
     name: string;
+    type?: string;
     city: string;
     neighborhood: string;
     status: string;

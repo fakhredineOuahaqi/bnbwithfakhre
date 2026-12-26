@@ -54,6 +54,7 @@ export const TRANSLATIONS = {
     },
     propertyTypes: {
       apartment: 'Appartement',
+      private_room: 'Chambre privée (appartement partagé)',
       villa: 'Villa',
       studio: 'Studio',
       office: 'Bureau',
@@ -336,6 +337,7 @@ export const TRANSLATIONS = {
     },
     propertyTypes: {
       apartment: 'Apartment',
+      private_room: 'Private room (shared apartment)',
       villa: 'Villa',
       studio: 'Studio',
       office: 'Office',
