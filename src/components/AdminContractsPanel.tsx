@@ -35,6 +35,7 @@ import {
 import { formatDate, formatMoney } from '../utils/currency';
 import { buildWhatsAppUrl } from '../utils/metrics';
 import {
+  addDaysIso,
   BLOCKING_CONTRACT_STATUSES,
   computeContractEarnings,
   computeNightsCount,
@@ -67,6 +68,7 @@ interface PropertyRef {
   depositMad: number;
   nightlyRateMad: number;
   isPublic: boolean;
+  airbnbUrl?: string;
 }
 
 interface AdminContractsPanelProps {
@@ -242,6 +244,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [docName, setDocName] = useState('');
   const [docDataUrl, setDocDataUrl] = useState('');
   const [sending, setSending] = useState(false);
+  const [quotingAirbnb, setQuotingAirbnb] = useState(false);
+  const [airbnbQuoteNote, setAirbnbQuoteNote] = useState('');
 
   // Inspect Contract Modal & per-contract busy states
   const [inspecting, setInspecting] = useState<ClientContract | null>(null);
@@ -359,6 +363,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setCustomHouseRules('');
     setDocName('');
     setDocDataUrl('');
+    setAirbnbQuoteNote('');
     setExpiryDays(30);
     setComposeOpen(true);
   };
@@ -401,6 +406,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setRemoveExistingDoc(false);
     setDocName('');
     setDocDataUrl('');
+    setAirbnbQuoteNote('');
     setExpiryDays(30);
     setComposeOpen(true);
   };
@@ -417,6 +423,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 
   const handlePropertySelect = (nextPropId: string) => {
     setPropertyId(nextPropId);
+    setAirbnbQuoteNote('');
     const p = properties.find((x) => x.id === nextPropId);
     if (p) {
       const stayNights = Math.max(1, computeNightsCount(startDate, endDate) || 2);
@@ -439,6 +446,60 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         setSelectedRuleIds(HOUSE_RULE_PRESETS[1].ruleIds);
         setActivePreset(HOUSE_RULE_PRESETS[1].id);
       }
+    }
+  };
+
+  const handleDatesChange = (nextStart: string, nextEnd: string) => {
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
+    setAirbnbQuoteNote('');
+    if (selectedPropObj && selectedPropObj.nightlyRateMad > 0) {
+      const n = computeNightsCount(nextStart, nextEnd);
+      if (n > 0) setRentMad(selectedPropObj.nightlyRateMad * n);
+    }
+  };
+
+  const handleQuoteAirbnbDates = async () => {
+    if (!propertyId || !selectedPropObj?.airbnbUrl || quotingAirbnb) return;
+    const nights = computeNightsCount(startDate, endDate);
+    if (nights <= 0) {
+      toast.err(fr ? 'Choisissez des dates valides.' : 'Select valid check-in/check-out dates.');
+      return;
+    }
+    setQuotingAirbnb(true);
+    setAirbnbQuoteNote('');
+    try {
+      const res = await fetch('/api/admin/portfolio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'airbnb.quote_dates',
+          id: propertyId,
+          data: { checkIn: startDate, checkOut: endDate },
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.quote) {
+        toast.err(
+          json.message ||
+            (fr
+              ? 'Indisponible sur Airbnb pour ces dates exactes.'
+              : 'No open Airbnb price returned for those exact dates.')
+        );
+        return;
+      }
+      const q = json.quote as { nightlyRateMad: number; nights: number; totalMad: number; sourceLabel?: string };
+      setRentMad(q.totalMad);
+      const note = fr
+        ? `Airbnb exact : ${formatMoney(q.totalMad, 'MAD', language)} (${q.nights} nuit(s) × ${q.nightlyRateMad} DH)`
+        : `Exact Airbnb: ${formatMoney(q.totalMad, 'MAD', language)} (${q.nights} nights × ${q.nightlyRateMad} DH)`;
+      setAirbnbQuoteNote(note);
+      toast.ok(note);
+    } catch {
+      toast.err(fr ? 'Erreur réseau pendant la vérification Airbnb.' : 'Network error checking Airbnb price.');
+    } finally {
+      setQuotingAirbnb(false);
     }
   };
 
@@ -1580,12 +1641,22 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 </select>
               </label>
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Début' : 'Check-in'}</span>
-                <input type="date" className="input" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                <span className="label">{fr ? 'Arrivée (check-in)' : 'Check-in'}</span>
+                <input
+                  type="date"
+                  className="input"
+                  value={startDate}
+                  onChange={(e) => handleDatesChange(e.target.value, endDate)}
+                />
               </label>
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Fin' : 'Check-out'}</span>
-                <input type="date" className="input" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+                <span className="label">{fr ? 'Départ (check-out)' : 'Check-out'}</span>
+                <input
+                  type="date"
+                  className="input"
+                  value={endDate}
+                  onChange={(e) => handleDatesChange(startDate, e.target.value)}
+                />
               </label>
               <label className="form-group" style={{ margin: 0 }}>
                 <span className="label">{fr ? 'Montant (MAD)' : 'Amount (MAD)'}</span>
@@ -1669,20 +1740,67 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               </label>
             </div>
 
-            {selectedPropObj && selectedPropObj.nightlyRateMad > 0 && composeNights > 0 && (
+            {selectedPropObj && composeNights > 0 && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
                 <span style={{ color: 'var(--text-muted)' }}>
-                  {composeNights} {fr ? 'nuit(s)' : 'night(s)'} · {fr ? 'Tarif affiché' : 'Listed rate'} : <strong>{formatMoney(selectedPropObj.nightlyRateMad, 'MAD', language)}/{fr ? 'nuit' : 'night'}</strong>
+                  <strong>{composeNights} {fr ? 'nuit(s)' : 'night(s)'}</strong>{' '}
+                  ({fr ? 'du' : 'nights'}{' '}
+                  {formatDate(startDate, language)}{' '}
+                  {composeNights > 1 ? `${fr ? 'au' : '–'} ${formatDate(addDaysIso(endDate, -1), language)}` : ''}
+                  {' · '}
+                  {fr ? 'départ le' : 'check-out'} {formatDate(endDate, language)})
+                  {selectedPropObj.nightlyRateMad > 0 && (
+                    <>
+                      {' · '}
+                      {fr ? 'Tarif affiché' : 'Listed rate'} : <strong>{formatMoney(selectedPropObj.nightlyRateMad, 'MAD', language)}/{fr ? 'nuit' : 'night'}</strong>
+                    </>
+                  )}
                 </span>
-                {rentMad !== selectedPropObj.nightlyRateMad * composeNights && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    style={{ fontSize: 11.5, padding: '3px 9px', color: '#FF385C' }}
-                    onClick={() => setRentMad(selectedPropObj.nightlyRateMad * composeNights)}
+                    style={{ fontSize: 11.5, padding: '3px 9px' }}
+                    title={
+                      fr
+                        ? 'Astuce Airbnb : sur Airbnb, "4 – 7 janv." compte la nuit du 7 (départ le 8 janv. = 4 nuits).'
+                        : 'Airbnb tip: Airbnb’s calendar shows billed nights (e.g. "4 – 7 Jan" = check-out 8 Jan, 4 nights).'
+                    }
+                    onClick={() => handleDatesChange(startDate, addDaysIso(endDate, 1))}
                   >
-                    {fr ? `Appliquer ${formatMoney(selectedPropObj.nightlyRateMad * composeNights, 'MAD', language)}` : `Apply ${formatMoney(selectedPropObj.nightlyRateMad * composeNights, 'MAD', language)}`}
+                    {fr ? `+1 nuit (départ ${formatDate(addDaysIso(endDate, 1), language)})` : `+1 night (out ${formatDate(addDaysIso(endDate, 1), language)})`}
                   </button>
+                  {selectedPropObj.airbnbUrl && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ fontSize: 11.5, padding: '3px 9px' }}
+                      disabled={quotingAirbnb}
+                      onClick={() => void handleQuoteAirbnbDates()}
+                    >
+                      <RefreshCw size={12} className={quotingAirbnb ? 'spin' : undefined} />
+                      <span>
+                        {quotingAirbnb
+                          ? fr ? 'Vérif...' : 'Checking...'
+                          : fr ? 'Prix Airbnb exact' : 'Exact Airbnb price'}
+                      </span>
+                    </button>
+                  )}
+                  {selectedPropObj.nightlyRateMad > 0 && rentMad !== selectedPropObj.nightlyRateMad * composeNights && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ fontSize: 11.5, padding: '3px 9px', color: '#FF385C' }}
+                      onClick={() => setRentMad(selectedPropObj.nightlyRateMad * composeNights)}
+                    >
+                      {fr ? `Appliquer ${formatMoney(selectedPropObj.nightlyRateMad * composeNights, 'MAD', language)}` : `Apply ${formatMoney(selectedPropObj.nightlyRateMad * composeNights, 'MAD', language)}`}
+                    </button>
+                  )}
+                </div>
+                {airbnbQuoteNote && (
+                  <div style={{ width: '100%', fontSize: 11.5, fontWeight: 600, color: '#059669' }}>
+                    ✓ {airbnbQuoteNote}
+                  </div>
                 )}
               </div>
             )}
@@ -1730,14 +1848,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               propertyId={propertyId}
               startDate={startDate}
               endDate={endDate}
-              onSelectRange={(nextStart, nextEnd) => {
-                setStartDate(nextStart);
-                setEndDate(nextEnd);
-                if (selectedPropObj && selectedPropObj.nightlyRateMad > 0) {
-                  const n = computeNightsCount(nextStart, nextEnd);
-                  if (n > 0) setRentMad(selectedPropObj.nightlyRateMad * n);
-                }
-              }}
+              onSelectRange={handleDatesChange}
             />
 
             {/* Booking Source & Airbnb Host Fee Earnings Calculator */}
@@ -1784,7 +1895,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   {earningsTab === 'earn' ? (
                     <>
                       <div className="mh-airbnb-hero-num net num">
-                        {formatMoney(composeEarnings.netPayoutMad, 'MAD', language)}
+                        {formatMoney(composeEarnings.exactNetPayoutMad, 'MAD', language, { decimals: 2 })}
                       </div>
                       <div className="mh-airbnb-rows">
                         <div className="mh-airbnb-row">
@@ -1797,7 +1908,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                                 ? 'Montant brut séjour'
                                 : 'Gross stay fee'}
                           </span>
-                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language)}</span>
+                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language, { decimals: 2 })}</span>
                         </div>
                         <div className="mh-airbnb-row deduct">
                           <span>
@@ -1805,12 +1916,12 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                               ? `Frais service hôte (${composeEarnings.feeRatePct}% + TVA ${composeEarnings.vatRatePct}%)`
                               : `Host service fee (${composeEarnings.feeRatePct}% + VAT ${composeEarnings.vatRatePct}%)`}
                           </span>
-                          <span className="num">-{formatMoney(composeEarnings.totalFeeMad, 'MAD', language)}</span>
+                          <span className="num">-{formatMoney(composeEarnings.exactTotalFeeMad, 'MAD', language, { decimals: 2 })}</span>
                         </div>
                         <div className="mh-airbnb-row total">
                           <span>{fr ? 'Total net (MAD)' : 'Total (MAD)'}</span>
                           <span className="num" style={{ color: '#059669' }}>
-                            {formatMoney(composeEarnings.netPayoutMad, 'MAD', language)}
+                            {formatMoney(composeEarnings.exactNetPayoutMad, 'MAD', language, { decimals: 2 })}
                           </span>
                         </div>
                       </div>
@@ -1818,26 +1929,26 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   ) : (
                     <>
                       <div className="mh-airbnb-hero-num num">
-                        {formatMoney(composeEarnings.grossMad, 'MAD', language)}
+                        {formatMoney(composeEarnings.grossMad, 'MAD', language, { decimals: 2 })}
                       </div>
                       <div className="mh-airbnb-rows">
                         <div className="mh-airbnb-row">
                           <span>
                             {composeNights > 0
-                              ? `${formatMoney(Math.round(composeEarnings.grossMad / composeNights), 'MAD', language)} × ${composeNights} ${fr ? 'nuit(s)' : 'nights'}`
+                              ? `${formatMoney(composeEarnings.grossMad / composeNights, 'MAD', language, { decimals: 2 })} × ${composeNights} ${fr ? 'nuit(s)' : 'nights'}`
                               : fr
                                 ? 'Total séjour'
                                 : 'Room subtotal'}
                           </span>
-                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language)}</span>
+                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language, { decimals: 2 })}</span>
                         </div>
                         <div className="mh-airbnb-row">
                           <span>{fr ? 'Frais de service voyageur' : 'Guest service fee'}</span>
-                          <span className="num">{formatMoney(0, 'MAD', language)}</span>
+                          <span className="num">{formatMoney(0, 'MAD', language, { decimals: 2 })}</span>
                         </div>
                         <div className="mh-airbnb-row total">
                           <span>{fr ? 'Total payé par le client' : 'Total (MAD)'}</span>
-                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language)}</span>
+                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language, { decimals: 2 })}</span>
                         </div>
                       </div>
                     </>
@@ -1878,6 +1989,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       <span className="label" style={{ fontSize: 11 }}>{fr ? 'Frais exacts (MAD)' : 'Exact fee (MAD)'}</span>
                       <input
                         type="number"
+                        step="0.01"
                         min={0}
                         max={rentMad}
                         className="input"
@@ -1887,7 +1999,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                             bookingSource: 'airbnb',
                             feeRatePct,
                             vatRatePct,
-                          }).totalFeeMad
+                          }).exactTotalFeeMad
                         )}
                         value={feeOverrideMad}
                         onChange={(e) => setFeeOverrideMad(e.target.value)}

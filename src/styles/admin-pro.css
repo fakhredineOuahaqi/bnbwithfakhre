@@ -1999,13 +1999,20 @@
   border-color: rgba(255, 56, 92, 0.2);
 }
 
-.mh-cal-day.is-start,
-.mh-cal-day.is-end {
+.mh-cal-day.is-start {
   background: #FF385C !important;
   color: #ffffff !important;
   font-weight: 800;
   text-decoration: none !important;
   border-color: #FF385C !important;
+}
+
+.mh-cal-day.is-end {
+  background: rgba(255, 56, 92, 0.08) !important;
+  color: #e00b41 !important;
+  font-weight: 800;
+  text-decoration: none !important;
+  border: 1.5px dashed #FF385C !important;
 }
 
 .mh-cal-day.is-conflict {
@@ -2039,6 +2046,7 @@
 .mh-dot.signed { background: rgba(220, 38, 38, 0.55); }
 .mh-dot.pending { background: rgba(217, 119, 6, 0.6); }
 .mh-dot.sel { background: #FF385C; }
+.mh-dot.checkout { background: rgba(255, 56, 92, 0.08); border: 1.5px dashed #FF385C; }
 
 .mh-cal-blocklist {
   display: flex;

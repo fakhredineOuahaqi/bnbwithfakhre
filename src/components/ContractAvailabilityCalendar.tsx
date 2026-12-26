@@ -178,7 +178,11 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
                   ? fr ? 'Signé' : 'Signed'
                   : fr ? 'En attente' : 'Pending'
               }`
-            : undefined;
+            : isEnd && endDate > startDate
+              ? fr ? 'Départ (check-out, nuit non facturée)' : 'Check-out day (not billed)'
+              : isStart
+                ? fr ? 'Arrivée (check-in)' : 'Check-in day'
+                : undefined;
 
           return (
             <button
@@ -192,7 +196,7 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
                 isSignedBlock ? 'is-blocked-signed' : '',
                 isPendingBlock ? 'is-blocked-pending' : '',
                 isStart ? 'is-start' : '',
-                isEnd ? 'is-end' : '',
+                isEnd && endDate > startDate ? 'is-end' : '',
                 isInRange ? 'is-in-range' : '',
                 isInRange && blocker ? 'is-conflict' : '',
               ]
@@ -209,7 +213,8 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
         <span><i className="mh-dot free" />{fr ? 'Libre' : 'Free'}</span>
         <span><i className="mh-dot signed" />{fr ? 'Bloqué (Signé)' : 'Blocked (Signed)'}</span>
         <span><i className="mh-dot pending" />{fr ? 'Bloqué (Envoyé)' : 'Held (Sent)'}</span>
-        <span><i className="mh-dot sel" />{fr ? 'Sélection' : 'Selected'}</span>
+        <span><i className="mh-dot sel" />{fr ? 'Nuits sélectionnées' : 'Selected nights'}</span>
+        <span><i className="mh-dot checkout" />{fr ? 'Départ (non facturé)' : 'Check-out'}</span>
       </div>
 
       {blockers.length > 0 && (

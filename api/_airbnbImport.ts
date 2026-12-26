@@ -1073,7 +1073,7 @@ function finalizeQuote(raw: RawParsedQuote, liveRates?: Record<string, number>):
 
 export async function fetchAirbnbPricesViaApify(
   rawUrls: string[],
-  options?: { checkIn?: string; checkOut?: string; timeoutMs?: number }
+  options?: { checkIn?: string; checkOut?: string; timeoutMs?: number; disableFallback?: boolean }
 ): Promise<AirbnbPriceSyncResult> {
   if (!isAirbnbPriceSyncConfigured()) {
     return {
@@ -1123,7 +1123,7 @@ export async function fetchAirbnbPricesViaApify(
       const rq = extractRawQuoteFromApifyItem(item, primaryCheckIn, primaryCheckOut);
       if (rq) {
         rawQuotesByRoomId[rq.roomId] = rq;
-      } else {
+      } else if (!options?.disableFallback) {
         const rid =
           (item.id !== undefined && item.id !== null ? String(item.id).replace(/\D/g, '') : '') ||
           extractAirbnbRoomId(typeof item.url === 'string' ? item.url : '') ||
@@ -1139,7 +1139,9 @@ export async function fetchAirbnbPricesViaApify(
 
     // Retry booked listings: use calendar open pairs when available (codepoetry),
     // otherwise batch-retry missing rooms on fallback windows (istmobot ~3s/batch)
-    if (isCodepoetry) {
+    if (options?.disableFallback) {
+      // Exact-date quote requested: never substitute another date window
+    } else if (isCodepoetry) {
       for (const [rid, info] of Array.from(calendarRetryPairs.entries()).slice(0, 3)) {
         if (remainingMs() < 8_000) break;
         try {

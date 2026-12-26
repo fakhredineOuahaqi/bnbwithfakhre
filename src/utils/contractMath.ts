@@ -39,6 +39,8 @@ export interface AirbnbEarningsBreakdown {
   vatMad: number;
   totalFeeMad: number;
   netPayoutMad: number;
+  exactTotalFeeMad: number;
+  exactNetPayoutMad: number;
   effectiveFeePct: number;
 }
 
@@ -60,6 +62,8 @@ export function computeContractEarnings(params: {
       vatMad: 0,
       totalFeeMad: 0,
       netPayoutMad: grossMad,
+      exactTotalFeeMad: 0,
+      exactNetPayoutMad: grossMad,
       effectiveFeePct: 0,
     };
   }
@@ -68,6 +72,7 @@ export function computeContractEarnings(params: {
   const vatRatePct = Math.min(35, Math.max(0, Number(params.vatRatePct ?? DEFAULT_AIRBNB_VAT_PCT)));
   const rawBase = grossMad * (feeRatePct / 100);
   const rawVat = rawBase * (vatRatePct / 100);
+  const exactAutoFee = Math.min(grossMad, Math.round((rawBase + rawVat) * 100) / 100);
   const autoTotalFee = Math.min(grossMad, Math.round(rawBase + rawVat));
 
   const hasOverride =
@@ -76,12 +81,16 @@ export function computeContractEarnings(params: {
     Number.isFinite(Number(params.feeOverrideMad)) &&
     Number(params.feeOverrideMad) >= 0;
 
+  const exactTotalFeeMad = hasOverride
+    ? Math.min(grossMad, Math.round(Number(params.feeOverrideMad) * 100) / 100)
+    : exactAutoFee;
   const totalFeeMad = hasOverride
     ? Math.min(grossMad, Math.round(Number(params.feeOverrideMad)))
     : autoTotalFee;
 
+  const exactNetPayoutMad = Math.max(0, Math.round((grossMad - exactTotalFeeMad) * 100) / 100);
   const netPayoutMad = Math.max(0, grossMad - totalFeeMad);
-  const effectiveFeePct = grossMad > 0 ? Number(((totalFeeMad / grossMad) * 100).toFixed(1)) : 0;
+  const effectiveFeePct = grossMad > 0 ? Number(((exactTotalFeeMad / grossMad) * 100).toFixed(1)) : 0;
 
   return {
     bookingSource: 'airbnb',
@@ -92,6 +101,8 @@ export function computeContractEarnings(params: {
     vatMad: Math.round(rawVat),
     totalFeeMad,
     netPayoutMad,
+    exactTotalFeeMad,
+    exactNetPayoutMad,
     effectiveFeePct,
   };
 }

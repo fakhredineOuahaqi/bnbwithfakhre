@@ -417,7 +417,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           LIMIT 100
         `,
         sql`
-          SELECT id, name, city, neighborhood, status, base_rent_mad, deposit_mad, nightly_rate_mad, is_public
+          SELECT id, name, city, neighborhood, status, base_rent_mad, deposit_mad, nightly_rate_mad, is_public, airbnb_url
           FROM properties
           ORDER BY created_at DESC
           LIMIT 100
@@ -502,6 +502,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           depositMad: Number(p.deposit_mad ?? 0),
           nightlyRateMad: Number(p.nightly_rate_mad ?? 0),
           isPublic: Boolean(p.is_public),
+          airbnbUrl: String(p.airbnb_url ?? ''),
         })),
       });
     }

@@ -688,6 +688,69 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, summary, state });
       }
 
+      // Live exact-date Airbnb quote for contract composer (does NOT overwrite listing's default nightly rate)
+      if (action === 'airbnb.quote_dates') {
+        if (!(await enforceRateLimit(req, res, 'airbnb:quote_dates', admin.id, 20, 300))) return;
+        if (!id || !SAFE_ID_REGEX.test(id)) {
+          return sendJson(res, 400, { error: 'invalid_id', message: 'Invalid property ID.' });
+        }
+        const checkIn = sanitizeText(data.checkIn, 12);
+        const checkOut = sanitizeText(data.checkOut, 12);
+        const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+        if (!dateRe.test(checkIn) || !dateRe.test(checkOut) || checkOut <= checkIn) {
+          return sendJson(res, 400, {
+            error: 'invalid_dates',
+            message: 'Select a valid check-in and check-out date range.',
+          });
+        }
+        const rows = (await sql`
+          SELECT id, name, airbnb_url
+          FROM properties
+          WHERE id = ${id} AND owner_id = ${ownerId}
+          LIMIT 1
+        `) as Array<Record<string, unknown>>;
+        const airbnbUrl = String(rows[0]?.airbnb_url ?? '').trim();
+        const roomId = extractAirbnbRoomId(airbnbUrl);
+        if (!rows[0] || !roomId) {
+          return sendJson(res, 400, {
+            error: 'missing_airbnb_url',
+            message: 'This property has no linked Airbnb room URL.',
+          });
+        }
+        const quoteRes = await fetchAirbnbPricesViaApify([airbnbUrl], {
+          checkIn,
+          checkOut,
+          timeoutMs: 25_000,
+          disableFallback: true,
+        });
+        if (!quoteRes.ok) {
+          return sendJson(res, quoteRes.code === 'not_configured' ? 503 : 502, {
+            error: quoteRes.code,
+            message: quoteRes.message,
+          });
+        }
+        const q = quoteRes.quotesByRoomId[roomId];
+        if (!q) {
+          return sendJson(res, 404, {
+            error: 'unavailable',
+            message: 'Airbnb returned no open price for those exact dates.',
+          });
+        }
+        const nights = Math.max(
+          1,
+          Math.round((Date.parse(`${checkOut}T00:00:00Z`) - Date.parse(`${checkIn}T00:00:00Z`)) / 86_400_000)
+        );
+        const totalMad = Math.round(q.nightlyRateMad * nights);
+        return sendJson(res, 200, {
+          ok: true,
+          quote: {
+            ...q,
+            nights,
+            totalMad,
+          },
+        });
+      }
+
       // ---- PROPERTIES ----
       if (action === 'property.create') {
         const newId = makeId('prop', ownerId);

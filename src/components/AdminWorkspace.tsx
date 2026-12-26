@@ -55,6 +55,7 @@ interface HubState {
     depositMad: number;
     nightlyRateMad: number;
     isPublic: boolean;
+    airbnbUrl?: string;
   }[];
 }
 
