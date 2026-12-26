@@ -100,6 +100,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [coScanBusy, setCoScanBusy] = useState<Record<number, boolean>>({});
   const [coScanMsg, setCoScanMsg] = useState<Record<number, string>>({});
   const [coScanErr, setCoScanErr] = useState<Record<number, string>>({});
+  const [coDocType, setCoDocType] = useState<Record<number, 'cin' | 'passport'>>({});
+  const [coFrontDraft, setCoFrontDraft] = useState<Record<number, { url: string; name: string }>>({});
+  const [coBackDraft, setCoBackDraft] = useState<Record<number, { url: string; name: string }>>({});
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [savingIdentity, setSavingIdentity] = useState(false);
   const [identityError, setIdentityError] = useState<string | null>(null);
@@ -426,11 +429,24 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   const scanDocuments = async () => {
     if (!contract || kycScanning) return;
+    const selectedDocType: 'cin' | 'passport' = idType === 'passport' ? 'passport' : 'cin';
     if (!idDocDataUrl) {
       setKycError(
         fr
-          ? 'Veuillez d’abord ajouter la photo recto de votre CNIE ou Passeport.'
-          : 'Please attach the front photo of your ID or Passport first.'
+          ? selectedDocType === 'passport'
+            ? 'Veuillez d’abord ajouter la photo de votre Passeport.'
+            : 'Veuillez d’abord ajouter la photo recto de votre CNIE.'
+          : selectedDocType === 'passport'
+            ? 'Please attach the photo page of your Passport first.'
+            : 'Please attach the front photo of your CNIE first.'
+      );
+      return;
+    }
+    if (selectedDocType === 'cin' && !idBackDataUrl) {
+      setKycError(
+        fr
+          ? 'Pour une CNIE, le recto ET le verso sont obligatoires.'
+          : 'For a CNIE, both front and back sides are required.'
       );
       return;
     }
@@ -442,8 +458,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     const payloadStr = JSON.stringify({
       kind: 'kyc.scan',
       token,
+      docType: selectedDocType,
       documentFront: idDocDataUrl,
-      documentBack: idBackDataUrl || undefined,
+      documentBack: selectedDocType === 'passport' ? undefined : idBackDataUrl || undefined,
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       dob: dob.trim(),
@@ -649,19 +666,27 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   };
 
-  const handleCoGuestScan = async (
+  const submitCoGuestScan = async (
     guestIndex: number,
-    e: React.ChangeEvent<HTMLInputElement>
+    docType: 'cin' | 'passport',
+    documentFront: string,
+    documentBack?: string
   ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !contract) return;
+    if (!contract || !documentFront) return;
+    if (docType === 'cin' && !documentBack) {
+      setCoScanErr((prev) => ({
+        ...prev,
+        [guestIndex]: fr
+          ? 'Pour une CNIE, le recto ET le verso sont obligatoires.'
+          : 'For a CNIE, both front and back sides are required.',
+      }));
+      return;
+    }
 
     setCoScanErr((prev) => ({ ...prev, [guestIndex]: '' }));
     setCoScanMsg((prev) => ({ ...prev, [guestIndex]: '' }));
     setCoScanBusy((prev) => ({ ...prev, [guestIndex]: true }));
     try {
-      const optimized = await readAndOptimizeIdFile(file, { isSelfie: false });
       const res = await fetch('/api/onboarding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -670,7 +695,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           kind: 'kyc.co_guest_scan',
           token,
           guestIndex,
-          documentFront: optimized,
+          docType,
+          documentFront,
+          documentBack: docType === 'passport' ? undefined : documentBack || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -679,7 +706,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           ...prev,
           [guestIndex]:
             (typeof data.message === 'string' && data.message) ||
-            (fr ? 'Impossible d’analyser la pièce. Vous pouvez saisir manuellement.' : 'Could not scan document. You can fill fields manually.'),
+            (fr ? 'Impossible d’envoyer la pièce. Merci de réessayer.' : 'Could not upload document. Please retry.'),
         }));
         return;
       }
@@ -701,13 +728,23 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 fullName: ext.fullName || item.fullName,
                 nationality: ext.nationality || item.nationality,
                 dob: ext.dob || item.dob,
-                idType: ext.idNumberMasked || ext.fullName ? (ext.idType === 'passport' ? 'passport' : 'cin') : item.idType,
+                idType: ext.idNumberMasked || ext.fullName ? (ext.idType === 'passport' ? 'passport' : 'cin') : docType,
                 idNumber: ext.idNumberMasked || item.idNumber,
                 archivedAt: ext.archivedAt || new Date().toISOString(),
               }
             : item
         )
       );
+      setCoFrontDraft((prev) => {
+        const next = { ...prev };
+        delete next[guestIndex];
+        return next;
+      });
+      setCoBackDraft((prev) => {
+        const next = { ...prev };
+        delete next[guestIndex];
+        return next;
+      });
       if (data.contract) {
         setContract(data.contract as ClientContract);
       }
@@ -722,6 +759,39 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               ? 'Pièce archivée dans ID Analyzer — l’hôte vérifiera les détails.'
               : 'ID archived in ID Analyzer — the host will verify the details.',
       }));
+    } catch {
+      setCoScanErr((prev) => ({
+        ...prev,
+        [guestIndex]: fr ? 'Erreur réseau — merci de réessayer.' : 'Network error — please try again.',
+      }));
+    } finally {
+      setCoScanBusy((prev) => ({ ...prev, [guestIndex]: false }));
+    }
+  };
+
+  const handleCoGuestFilePick = async (
+    guestIndex: number,
+    slot: 'front' | 'back',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !contract) return;
+    setCoScanErr((prev) => ({ ...prev, [guestIndex]: '' }));
+    setCoScanMsg((prev) => ({ ...prev, [guestIndex]: '' }));
+    const activeDocType: 'cin' | 'passport' =
+      coDocType[guestIndex] || (coGuests[guestIndex]?.idType === 'passport' ? 'passport' : 'cin');
+    try {
+      const optimized = await readAndOptimizeIdFile(file, { isSelfie: false });
+      if (activeDocType === 'passport' && slot === 'front') {
+        await submitCoGuestScan(guestIndex, 'passport', optimized);
+        return;
+      }
+      if (slot === 'front') {
+        setCoFrontDraft((prev) => ({ ...prev, [guestIndex]: { url: optimized, name: file.name } }));
+      } else {
+        setCoBackDraft((prev) => ({ ...prev, [guestIndex]: { url: optimized, name: file.name } }));
+      }
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
       setCoScanErr((prev) => ({
@@ -740,11 +810,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   ? 'PDF trop volumineux (max 3 Mo).'
                   : 'PDF exceeds 3 MB.'
                 : fr
-                  ? 'Erreur réseau — merci de réessayer.'
-                  : 'Network error — please try again.',
+                  ? 'Erreur de lecture du fichier — réessayez.'
+                  : 'Could not read file — retry.',
       }));
-    } finally {
-      setCoScanBusy((prev) => ({ ...prev, [guestIndex]: false }));
     }
   };
 
@@ -1551,8 +1619,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: 11.8, lineHeight: 1.45, color: 'var(--text-muted)' }}>
                       {fr
-                        ? 'Scannez ou importez la photo de la CIN ou du Passeport de chaque accompagnant (sans selfie). Aucun formulaire à remplir — l’hôte vérifiera directement sur la plateforme.'
-                        : 'Scan or upload a photo of each accompanying guest’s ID or Passport (no selfie). No form to fill out — the host will verify on the platform.'}
+                        ? 'Choisissez le type de pièce pour chaque accompagnant : CNIE (recto + verso) ou Passeport (page photo uniquement). Sans selfie.'
+                        : 'Select each accompanying guest’s document type: CNIE (front + back) or Passport (photo page only). No selfie required.'}
                     </p>
                   </div>
 
@@ -1573,6 +1641,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                   ) : (
                     coGuests.map((guest, idx) => {
+                      const guestDocType: 'cin' | 'passport' =
+                        coDocType[idx] || (guest.idType === 'passport' ? 'passport' : 'cin');
+                      const frontDraft = coFrontDraft[idx];
+                      const backDraft = coBackDraft[idx];
                       const summaryParts = [
                         guest.fullName,
                         guest.nationality,
@@ -1630,78 +1702,228 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             )}
                           </div>
 
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                            <label
+                          {/* Document type toggle FIRST */}
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                            <button
+                              type="button"
+                              disabled={Boolean(coScanBusy[idx])}
+                              onClick={() => {
+                                setCoDocType((prev) => ({ ...prev, [idx]: 'cin' }));
+                                setCoScanErr((prev) => ({ ...prev, [idx]: '' }));
+                              }}
                               style={{
-                                flex: '1 1 160px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 6,
-                                padding: '9px 12px',
-                                borderRadius: 10,
-                                border: '1px solid rgba(255, 56, 92, 0.35)',
-                                background: 'rgba(255, 56, 92, 0.08)',
-                                color: '#e00b41',
-                                fontSize: 12.5,
+                                padding: '6px 9px',
+                                borderRadius: 9,
+                                border: guestDocType === 'cin' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
+                                background: guestDocType === 'cin' ? 'rgba(255, 56, 92, 0.08)' : 'var(--bg-subtle)',
+                                color: guestDocType === 'cin' ? '#be123c' : 'var(--text-secondary)',
+                                fontSize: 11.8,
                                 fontWeight: 700,
-                                cursor: coScanBusy[idx] ? 'wait' : 'pointer',
-                                opacity: coScanBusy[idx] ? 0.65 : 1,
+                                cursor: 'pointer',
                               }}
                             >
-                              {coScanBusy[idx] ? <Loader2 size={14} className="spin" /> : <Camera size={14} />}
-                              <span>
-                                {coScanBusy[idx]
-                                  ? fr
-                                    ? 'Envoi en cours...'
-                                    : 'Uploading...'
-                                  : guest.archivedAt
-                                    ? fr
-                                      ? 'Re-scanner'
-                                      : 'Rescan'
-                                    : fr
-                                      ? 'Scanner CIN / Passeport'
-                                      : 'Scan ID / Passport'}
-                              </span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                disabled={Boolean(coScanBusy[idx])}
-                                style={{ display: 'none' }}
-                                onChange={(e) => void handleCoGuestScan(idx, e)}
-                              />
-                            </label>
-
-                            <label
+                              CNIE · {fr ? 'Recto + Verso' : 'Front + Back'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(coScanBusy[idx])}
+                              onClick={() => {
+                                setCoDocType((prev) => ({ ...prev, [idx]: 'passport' }));
+                                setCoBackDraft((prev) => {
+                                  const next = { ...prev };
+                                  delete next[idx];
+                                  return next;
+                                });
+                                setCoScanErr((prev) => ({ ...prev, [idx]: '' }));
+                              }}
                               style={{
-                                flex: '1 1 130px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: 6,
-                                padding: '9px 12px',
-                                borderRadius: 10,
-                                border: '1px solid var(--border-subtle)',
-                                background: 'var(--bg-subtle)',
-                                color: 'var(--text-primary)',
-                                fontSize: 12.5,
-                                fontWeight: 600,
-                                cursor: coScanBusy[idx] ? 'wait' : 'pointer',
-                                opacity: coScanBusy[idx] ? 0.65 : 1,
+                                padding: '6px 9px',
+                                borderRadius: 9,
+                                border: guestDocType === 'passport' ? '1.5px solid #FF385C' : '1px solid var(--border-subtle)',
+                                background: guestDocType === 'passport' ? 'rgba(255, 56, 92, 0.08)' : 'var(--bg-subtle)',
+                                color: guestDocType === 'passport' ? '#be123c' : 'var(--text-secondary)',
+                                fontSize: 11.8,
+                                fontWeight: 700,
+                                cursor: 'pointer',
                               }}
                             >
-                              <UploadCloud size={14} />
-                              <span>{fr ? 'Importer photo' : 'Upload photo'}</span>
-                              <input
-                                type="file"
-                                accept="image/png,image/jpeg,image/webp,application/pdf"
-                                disabled={Boolean(coScanBusy[idx])}
-                                style={{ display: 'none' }}
-                                onChange={(e) => void handleCoGuestScan(idx, e)}
-                              />
-                            </label>
+                              {fr ? 'Passeport · Recto' : 'Passport · Front'}
+                            </button>
                           </div>
+
+                          {guestDocType === 'passport' ? (
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                              <label
+                                style={{
+                                  flex: '1 1 160px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: 6,
+                                  padding: '9px 12px',
+                                  borderRadius: 10,
+                                  border: '1px solid rgba(255, 56, 92, 0.35)',
+                                  background: 'rgba(255, 56, 92, 0.08)',
+                                  color: '#e00b41',
+                                  fontSize: 12.5,
+                                  fontWeight: 700,
+                                  cursor: coScanBusy[idx] ? 'wait' : 'pointer',
+                                  opacity: coScanBusy[idx] ? 0.65 : 1,
+                                }}
+                              >
+                                {coScanBusy[idx] ? <Loader2 size={14} className="spin" /> : <Camera size={14} />}
+                                <span>
+                                  {coScanBusy[idx]
+                                    ? fr
+                                      ? 'Envoi en cours...'
+                                      : 'Uploading...'
+                                    : guest.archivedAt
+                                      ? fr
+                                        ? 'Re-scanner Passeport'
+                                        : 'Rescan Passport'
+                                      : fr
+                                        ? 'Scanner Passeport'
+                                        : 'Scan Passport'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  capture="environment"
+                                  disabled={Boolean(coScanBusy[idx])}
+                                  style={{ display: 'none' }}
+                                  onChange={(e) => void handleCoGuestFilePick(idx, 'front', e)}
+                                />
+                              </label>
+
+                              <label
+                                style={{
+                                  flex: '1 1 130px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: 6,
+                                  padding: '9px 12px',
+                                  borderRadius: 10,
+                                  border: '1px solid var(--border-subtle)',
+                                  background: 'var(--bg-subtle)',
+                                  color: 'var(--text-primary)',
+                                  fontSize: 12.5,
+                                  fontWeight: 600,
+                                  cursor: coScanBusy[idx] ? 'wait' : 'pointer',
+                                  opacity: coScanBusy[idx] ? 0.65 : 1,
+                                }}
+                              >
+                                <UploadCloud size={14} />
+                                <span>{fr ? 'Importer photo' : 'Upload photo'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/png,image/jpeg,image/webp,application/pdf"
+                                  disabled={Boolean(coScanBusy[idx])}
+                                  style={{ display: 'none' }}
+                                  onChange={(e) => void handleCoGuestFilePick(idx, 'front', e)}
+                                />
+                              </label>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
+                                <div
+                                  style={{
+                                    padding: '8px 10px',
+                                    borderRadius: 10,
+                                    border: frontDraft ? '1px solid #16a34a' : '1px dashed var(--border-strong)',
+                                    background: frontDraft ? 'rgba(22, 163, 74, 0.06)' : 'var(--bg-subtle)',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.4, fontWeight: 700 }}>
+                                    <span>{frontDraft ? `✓ ${fr ? 'Recto prêt' : 'Front ready'}` : fr ? 'Recto CNIE *' : 'CNIE Front *'}</span>
+                                    {frontDraft && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        style={{ padding: 2 }}
+                                        onClick={() => setCoFrontDraft((prev) => { const n = { ...prev }; delete n[idx]; return n; })}
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 5 }}>
+                                    <label className="btn btn-secondary btn-sm" style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '5px 6px', cursor: 'pointer' }}>
+                                      <Camera size={12} />
+                                      <span>{fr ? 'Photo' : 'Cam'}</span>
+                                      <input type="file" accept="image/*" capture="environment" disabled={Boolean(coScanBusy[idx])} style={{ display: 'none' }} onChange={(e) => void handleCoGuestFilePick(idx, 'front', e)} />
+                                    </label>
+                                    <label className="btn btn-secondary btn-sm" style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '5px 6px', cursor: 'pointer' }}>
+                                      <UploadCloud size={12} />
+                                      <span>{fr ? 'Fichier' : 'File'}</span>
+                                      <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={Boolean(coScanBusy[idx])} style={{ display: 'none' }} onChange={(e) => void handleCoGuestFilePick(idx, 'front', e)} />
+                                    </label>
+                                  </div>
+                                </div>
+
+                                <div
+                                  style={{
+                                    padding: '8px 10px',
+                                    borderRadius: 10,
+                                    border: backDraft ? '1px solid #16a34a' : '1px dashed var(--border-strong)',
+                                    background: backDraft ? 'rgba(22, 163, 74, 0.06)' : 'var(--bg-subtle)',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.4, fontWeight: 700 }}>
+                                    <span>{backDraft ? `✓ ${fr ? 'Verso prêt' : 'Back ready'}` : fr ? 'Verso CNIE *' : 'CNIE Back *'}</span>
+                                    {backDraft && (
+                                      <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        style={{ padding: 2 }}
+                                        onClick={() => setCoBackDraft((prev) => { const n = { ...prev }; delete n[idx]; return n; })}
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 5 }}>
+                                    <label className="btn btn-secondary btn-sm" style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '5px 6px', cursor: 'pointer' }}>
+                                      <Camera size={12} />
+                                      <span>{fr ? 'Photo' : 'Cam'}</span>
+                                      <input type="file" accept="image/*" capture="environment" disabled={Boolean(coScanBusy[idx])} style={{ display: 'none' }} onChange={(e) => void handleCoGuestFilePick(idx, 'back', e)} />
+                                    </label>
+                                    <label className="btn btn-secondary btn-sm" style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '5px 6px', cursor: 'pointer' }}>
+                                      <UploadCloud size={12} />
+                                      <span>{fr ? 'Fichier' : 'File'}</span>
+                                      <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={Boolean(coScanBusy[idx])} style={{ display: 'none' }} onChange={(e) => void handleCoGuestFilePick(idx, 'back', e)} />
+                                    </label>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={!frontDraft || !backDraft || Boolean(coScanBusy[idx])}
+                                onClick={() => void submitCoGuestScan(idx, 'cin', frontDraft?.url || '', backDraft?.url)}
+                                style={{ justifyContent: 'center' }}
+                              >
+                                {coScanBusy[idx] ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
+                                <span>
+                                  {coScanBusy[idx]
+                                    ? fr
+                                      ? 'Envoi en cours...'
+                                      : 'Uploading...'
+                                    : fr
+                                      ? 'Envoyer CNIE (Recto + Verso)'
+                                      : 'Send CNIE (Front + Back)'}
+                                </span>
+                              </button>
+                            </div>
+                          )}
 
                           {guest.archivedAt && summaryParts.length > 0 && (
                             <div
@@ -1935,6 +2157,68 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       </span>
                     </div>
                   )}
+                  {/* 1. Document Type Selection FIRST */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ fontSize: 12.6, fontWeight: 800, color: 'var(--text-primary)' }}>
+                      {fr ? '1. Choisissez votre type de document *' : '1. Choose your document type *'}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIdType('cin');
+                          setKycError(null);
+                        }}
+                        style={{
+                          padding: '12px 13px',
+                          borderRadius: 13,
+                          border: idType !== 'passport' ? '2px solid #FF385C' : '1px solid var(--border-subtle)',
+                          background: idType !== 'passport' ? 'rgba(255, 56, 92, 0.08)' : 'var(--bg-subtle)',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 2,
+                        }}
+                      >
+                        <span style={{ fontSize: 13.5, fontWeight: 800, color: idType !== 'passport' ? '#be123c' : 'var(--text-primary)' }}>
+                          CNIE
+                        </span>
+                        <span style={{ fontSize: 11.4, color: 'var(--text-muted)' }}>
+                          {fr ? 'Recto + Verso obligatoires' : 'Front + Back required'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIdType('passport');
+                          setIdBackDataUrl('');
+                          setIdBackName('');
+                          setKycError(null);
+                        }}
+                        style={{
+                          padding: '12px 13px',
+                          borderRadius: 13,
+                          border: idType === 'passport' ? '2px solid #FF385C' : '1px solid var(--border-subtle)',
+                          background: idType === 'passport' ? 'rgba(255, 56, 92, 0.08)' : 'var(--bg-subtle)',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 2,
+                        }}
+                      >
+                        <span style={{ fontSize: 13.5, fontWeight: 800, color: idType === 'passport' ? '#be123c' : 'var(--text-primary)' }}>
+                          {fr ? 'Passeport' : 'Passport'}
+                        </span>
+                        <span style={{ fontSize: 11.4, color: 'var(--text-muted)' }}>
+                          {fr ? 'Page photo (recto) seule' : 'Photo page (front) only'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
                   <div
                     style={{
                       padding: '10px 12px',
@@ -1949,12 +2233,16 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     <strong style={{ color: 'var(--text-primary)' }}>
                       {fr ? 'Conseils scan :' : 'Scan tips:'}
                     </strong>{' '}
-                    {fr
-                      ? '4 coins visibles, bonne lumière, sans flash ni reflet. Pour une CNIE marocaine, ajoutez le verso (recommandé). Aucun selfie demandé.'
-                      : 'All 4 corners visible, bright light, no glare. For Moroccan CNIE, adding the back side is recommended. No selfie required.'}
+                    {idType === 'passport'
+                      ? fr
+                        ? 'Prenez uniquement la page photo du Passeport (4 coins visibles, bonne lumière, sans reflet). Aucun selfie demandé.'
+                        : 'Capture only the Passport photo page (all 4 corners visible, bright light, no glare). No selfie required.'
+                      : fr
+                        ? 'Prenez le Recto ET le Verso de votre CNIE (4 coins visibles, bonne lumière, sans reflet). Aucun selfie demandé.'
+                        : 'Capture BOTH the front and back of your CNIE (all 4 corners visible, bright light, no glare). No selfie required.'}
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: idType === 'passport' ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
                     {/* FRONT ID */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <div
@@ -1975,7 +2263,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           <Camera size={24} color={idDocDataUrl ? '#16a34a' : 'var(--accent)'} />
                         )}
                         <div style={{ fontWeight: 700, fontSize: 12.8, textAlign: 'center' }}>
-                          {idDocName || (fr ? 'Recto · CNIE / Passeport *' : 'Front · ID / Passport *')}
+                          {idDocName ||
+                            (idType === 'passport'
+                              ? fr ? '2. Page photo du Passeport *' : '2. Passport photo page *'
+                              : fr ? '2. Recto CNIE *' : '2. Front side CNIE *')}
                         </div>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                           <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
@@ -2021,83 +2312,85 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       )}
                     </div>
 
-                    {/* BACK ID (Optional) */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div
-                        className="upload-dropzone"
-                        style={{
-                          padding: '16px 12px',
-                          borderColor: idBackDataUrl ? '#16a34a' : undefined,
-                          background: idBackDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-subtle)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
-                      >
-                        {idBackDataUrl && idBackDataUrl.startsWith('data:image/') ? (
-                          <img src={idBackDataUrl} alt="Back ID" style={{ width: '100%', height: 108, objectFit: 'cover', borderRadius: 8 }} />
-                        ) : (
-                          <FileCheck2 size={24} color={idBackDataUrl ? '#16a34a' : 'var(--text-muted)'} />
-                        )}
-                        <div style={{ fontWeight: 700, fontSize: 12.8, textAlign: 'center' }}>
-                          {idBackName || (fr ? 'Verso CNIE (optionnel)' : 'Back side CNIE (optional)')}
-                        </div>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
-                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
-                            <Camera size={12} />
-                            <span>{fr ? 'Photo' : 'Camera'}</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              style={{ display: 'none' }}
-                              onChange={(e) => void handleFileUpload('back', e)}
-                            />
-                          </label>
-                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
-                            <UploadCloud size={12} />
-                            <span>{fr ? 'Fichier' : 'File'}</span>
-                            <input
-                              type="file"
-                              accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
-                              style={{ display: 'none' }}
-                              onChange={(e) => void handleFileUpload('back', e)}
-                            />
-                          </label>
-                        </div>
-                      </div>
-                      {idBackDataUrl && (
-                        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                          {idBackDataUrl.startsWith('data:image/') && (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              style={{ fontSize: 11.5 }}
-                              onClick={() => void rotateDataUrl90(idBackDataUrl).then(setIdBackDataUrl)}
-                              title={fr ? 'Pivoter 90°' : 'Rotate 90°'}
-                            >
-                              <RotateCw size={12} /> <span>{fr ? 'Pivoter' : 'Rotate'}</span>
-                            </button>
+                    {/* BACK ID (Required for CNIE, hidden for Passport) */}
+                    {idType !== 'passport' && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div
+                          className="upload-dropzone"
+                          style={{
+                            padding: '16px 12px',
+                            borderColor: idBackDataUrl ? '#16a34a' : undefined,
+                            background: idBackDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-subtle)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          {idBackDataUrl && idBackDataUrl.startsWith('data:image/') ? (
+                            <img src={idBackDataUrl} alt="Back ID" style={{ width: '100%', height: 108, objectFit: 'cover', borderRadius: 8 }} />
+                          ) : (
+                            <FileCheck2 size={24} color={idBackDataUrl ? '#16a34a' : 'var(--accent)'} />
                           )}
-                          <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 11.5 }} onClick={() => { setIdBackDataUrl(''); setIdBackName(''); }}>
-                            <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
-                          </button>
+                          <div style={{ fontWeight: 700, fontSize: 12.8, textAlign: 'center' }}>
+                            {idBackName || (fr ? '3. Verso CNIE *' : '3. Back side CNIE *')}
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                            <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
+                              <Camera size={12} />
+                              <span>{fr ? 'Prendre photo' : 'Camera'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                style={{ display: 'none' }}
+                                onChange={(e) => void handleFileUpload('back', e)}
+                              />
+                            </label>
+                            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
+                              <UploadCloud size={12} />
+                              <span>{fr ? 'Fichier' : 'File'}</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                                style={{ display: 'none' }}
+                                onChange={(e) => void handleFileUpload('back', e)}
+                              />
+                            </label>
+                          </div>
                         </div>
-                      )}
-                    </div>
+                        {idBackDataUrl && (
+                          <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                            {idBackDataUrl.startsWith('data:image/') && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{ fontSize: 11.5 }}
+                                onClick={() => void rotateDataUrl90(idBackDataUrl).then(setIdBackDataUrl)}
+                                title={fr ? 'Pivoter 90°' : 'Rotate 90°'}
+                              >
+                                <RotateCw size={12} /> <span>{fr ? 'Pivoter' : 'Rotate'}</span>
+                              </button>
+                            )}
+                            <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 11.5 }} onClick={() => { setIdBackDataUrl(''); setIdBackName(''); }}>
+                              <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {uploadError && <div className="auth-error-banner">{uploadError}</div>}
                   {kycError && <div className="auth-error-banner">{kycError}</div>}
 
-                  {idDocDataUrl && !kycScanning && (
+                  {idDocDataUrl && (idType === 'passport' || idBackDataUrl) && !kycScanning && (
                     <div style={{ fontSize: 11.4, color: 'var(--text-muted)', textAlign: 'center' }}>
                       {fr ? 'Taille optimisée' : 'Optimized size'}:{' '}
                       <strong>
                         {Math.round(
                           (estimateDataUrlBytes(idDocDataUrl) +
-                            (idBackDataUrl ? estimateDataUrlBytes(idBackDataUrl) : 0)) /
+                            (idType !== 'passport' && idBackDataUrl ? estimateDataUrlBytes(idBackDataUrl) : 0)) /
                             1024
                         )}{' '}
                         Ko
@@ -2106,7 +2399,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                   )}
 
-                  <button type="button" className="btn btn-primary btn-lg" disabled={!idDocDataUrl || kycScanning} onClick={() => void scanDocuments()}>
+                  {idType !== 'passport' && idDocDataUrl && !idBackDataUrl && (
+                    <div style={{ fontSize: 11.8, color: '#b45309', textAlign: 'center', fontWeight: 600 }}>
+                      {fr ? 'Ajoutez également le verso de votre CNIE pour continuer.' : 'Also attach the back side of your CNIE to continue.'}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-lg"
+                    disabled={!idDocDataUrl || (idType !== 'passport' && !idBackDataUrl) || kycScanning}
+                    onClick={() => void scanDocuments()}
+                  >
                     {kycScanning ? (
                       <>
                         <RefreshCw size={15} className="spin" />

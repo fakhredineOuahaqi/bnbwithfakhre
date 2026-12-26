@@ -667,14 +667,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           return sendJson(res, 409, { error: 'cannot_verify', message: 'Contract is already closed.' });
         }
 
+        const docType: 'cin' | 'passport' = body.docType === 'passport' ? 'passport' : 'cin';
         const documentFront = typeof body.documentFront === 'string' ? body.documentFront.trim() : '';
-        const documentBack = typeof body.documentBack === 'string' ? body.documentBack.trim() : '';
+        const rawDocumentBack = typeof body.documentBack === 'string' ? body.documentBack.trim() : '';
+        const documentBack = docType === 'passport' ? '' : rawDocumentBack;
         const facePhoto = typeof body.facePhoto === 'string' ? body.facePhoto.trim() : '';
 
         if (!documentFront || !isValidDocumentDataUrl(documentFront, 4 * 1024 * 1024, false)) {
           return sendJson(res, 400, {
             error: 'invalid_document',
             message: 'Please attach a valid front photo or PDF (PNG, JPG, WEBP, PDF up to 4 MB).',
+          });
+        }
+        if (docType === 'cin' && !documentBack) {
+          return sendJson(res, 400, {
+            error: 'missing_document_back',
+            message: 'Pour une CNIE, le recto ET le verso sont obligatoires.',
           });
         }
         if (documentBack && !isValidDocumentDataUrl(documentBack, 4 * 1024 * 1024, false)) {
@@ -707,6 +715,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
 
         const s = scanRes.summary;
+        const resolvedDocType = s.docType || docType;
         const updated = await sql`
           UPDATE client_contracts
           SET kyc_provider = 'idanalyzer',
@@ -714,7 +723,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_mode = 'upload',
               kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
               kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
-              kyc_doc_type = COALESCE(NULLIF(${s.docType}, ''), kyc_doc_type),
+              kyc_doc_type = COALESCE(NULLIF(${resolvedDocType}, ''), kyc_doc_type),
               kyc_doc_number_masked = COALESCE(NULLIF(${s.docNumberMasked}, ''), kyc_doc_number_masked),
               kyc_dob = COALESCE(NULLIF(${s.dob}, ''), kyc_dob),
               kyc_expiry = COALESCE(NULLIF(${s.expiry}, ''), kyc_expiry),
@@ -725,7 +734,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               kyc_issues_json = '[]'::jsonb,
               kyc_warnings_json = '[]'::jsonb,
               current_step = GREATEST(current_step, 3),
-              guest_id_type = COALESCE(NULLIF(${s.docType}, ''), guest_id_type),
+              guest_id_type = COALESCE(NULLIF(${resolvedDocType}, ''), guest_id_type),
               guest_id_number = COALESCE(NULLIF(${s.docNumberMasked}, ''), guest_id_number),
               updated_at = NOW()
           WHERE id = ${contractId} AND user_id = ${user.id}
