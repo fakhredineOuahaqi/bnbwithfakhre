@@ -453,6 +453,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const url = sanitizeText(data.url, 1000);
         const result = await importAirbnbListing(url);
         if (!result.ok) {
+          console.warn(`airbnb.import failed error=${result.error} blocked=${result.blocked} host=${(() => { try { return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname; } catch { return 'invalid'; } })()}`);
           return sendJson(res, result.blocked ? 422 : 400, {
             error: result.error,
             blocked: result.blocked,

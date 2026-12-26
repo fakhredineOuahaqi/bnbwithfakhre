@@ -1114,7 +1114,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         style={{ position: 'absolute', left: 11, color: 'var(--text-muted)' }}
                       />
                       <input
-                        type="url"
+                        type="text"
+                        inputMode="url"
                         className="input"
                         style={{ paddingLeft: 32, width: '100%' }}
                         placeholder="https://fr.airbnb.com/rooms/..."

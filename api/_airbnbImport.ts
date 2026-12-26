@@ -29,18 +29,25 @@ export type AirbnbImportResult =
   | { ok: false; blocked: boolean; error: string; message: string };
 
 const AIRBNB_HOST_REGEX =
-  /^(?:[a-z0-9-]+\.)?airbnb\.(?:com|fr|co\.uk|es|ma|de|it|nl|pt|be|ch|ca|com\.au|ie|ae|sa)$/i;
+  /^(?:[a-z0-9-]+\.)?airbnb\.(?:com|fr|co\.uk|es|ma|de|it|nl|pt|be|ch|ca|com\.au|ie|ae|sa|se|pl|jp|dk|no|fi|at|gr|mx|com\.br|com\.tr|com\.sg|co\.za|co\.in|co\.kr|co\.nz)$/i;
 const ABNB_SHORT_HOST_REGEX = /^(?:www\.)?abnb\.me$/i;
 const MUSCACHE_HOST_REGEX = /^a\d+\.muscache\.com$/i;
 
 const MAX_HTML_BYTES = 2.5 * 1024 * 1024;
-const MAX_REDIRECTS = 4;
-const FETCH_TIMEOUT_MS = 8500;
+const MAX_REDIRECTS = 6;
+const FETCH_TIMEOUT_MS = 7500;
 
 export function normalizeAndValidateAirbnbUrl(raw: string): URL | null {
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 1000) return null;
-  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  if (!trimmed || trimmed.length > 2000) return null;
+  // Support mobile share text containing an Airbnb link (e.g. "Check this stay https://abnb.me/...")
+  const embeddedMatch = trimmed.match(/https?:\/\/[^\s<>"']+/i);
+  const candidate = embeddedMatch
+    ? embeddedMatch[0].replace(/[),.;!?]+$/, '')
+    : /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+  if (candidate.length > 1000) return null;
   let parsed: URL;
   try {
     parsed = new URL(candidate);
@@ -290,12 +297,67 @@ async function readLimitedText(res: Response, maxBytes: number): Promise<string>
   return Buffer.concat(chunks).toString('utf8');
 }
 
+function extractDomainSwitchTarget(html: string, current: URL): URL | null {
+  if (!html.includes('domain_switch/handoff')) return null;
+  const actionMatch = html.match(/action=["'](https:\/\/[^"']+\/v2\/domain_switch\/handoff)["']/i);
+  if (!actionMatch?.[1]) return null;
+  const safeAction = normalizeAndValidateAirbnbUrl(actionMatch[1]);
+  if (!safeAction) return null;
+
+  let nextPath = current.pathname || '/';
+  let nextSearch = current.search || '';
+
+  // Also honor redirect_path from the handoff payload when present (no cookies replayed!)
+  const payloadMatch = html.match(/name=["']payload["']\s+value=["']([^"']+)["']/i);
+  if (payloadMatch?.[1]) {
+    try {
+      const jsonPart = payloadMatch[1].split('.')[0];
+      const decoded = JSON.parse(Buffer.from(jsonPart, 'base64').toString('utf8')) as {
+        redirect_path?: unknown;
+        redirect_query_raw?: unknown;
+      };
+      if (typeof decoded.redirect_path === 'string' && decoded.redirect_path.startsWith('/')) {
+        nextPath = decoded.redirect_path;
+      }
+      if (typeof decoded.redirect_query_raw === 'string' && decoded.redirect_query_raw) {
+        nextSearch = decoded.redirect_query_raw.startsWith('?')
+          ? decoded.redirect_query_raw
+          : `?${decoded.redirect_query_raw}`;
+      }
+    } catch {
+      // Keep original path/search if payload decoding fails
+    }
+  }
+
+  return normalizeAndValidateAirbnbUrl(`${safeAction.origin}${nextPath}${nextSearch}`);
+}
+
+function isDomainSwitchOrRedirectStub(html: string, title: string): boolean {
+  if (html.length < 25000 && html.includes('domain_switch/handoff')) return true;
+  if (/^(?:redirection\s+vers|redirecting\s+to|redirecci[oó]n\s+a|weiterleitung\s+zu|reindirizzamento\s+a)\b/i.test(title.trim())) {
+    return true;
+  }
+  return false;
+}
+
 async function fetchPublicAirbnbHtml(
-  initialUrl: URL
+  initialUrl: URL,
+  acceptLanguage = 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7'
 ): Promise<{ html: string; finalUrl: string; status: number } | { blocked: true; status: number }> {
   let current = initialUrl;
+  let currentLang = acceptLanguage;
+  const visitedTargets = new Set<string>();
+
+  // airbnb.ma frequently times out on TCP 443; route directly to fr.airbnb.com keeping path & query
+  if (/(?:^|\.)airbnb\.ma$/i.test(current.hostname)) {
+    const rewritten = normalizeAndValidateAirbnbUrl(`https://fr.airbnb.com${current.pathname}${current.search}`);
+    if (rewritten) current = rewritten;
+  }
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const visitKey = `${current.hostname.toLowerCase()}|${currentLang}`;
+    visitedTargets.add(visitKey);
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
     try {
@@ -307,7 +369,7 @@ async function fetchPublicAirbnbHtml(
           'User-Agent':
             'Mozilla/5.0 (compatible; MarrakechHostListingPreview/1.0; +https://marrakechhost.com)',
           Accept: 'text/html,application/xhtml+xml',
-          'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7',
+          'Accept-Language': currentLang,
         },
       });
 
@@ -330,6 +392,23 @@ async function fetchPublicAirbnbHtml(
       }
 
       const html = await readLimitedText(res, MAX_HTML_BYTES);
+
+      // Follow Airbnb's client-side regional domain_switch/handoff HTML form via clean GET (no cookies replayed!)
+      const switchTarget = extractDomainSwitchTarget(html, current);
+      if (switchTarget) {
+        const nextKey = `${switchTarget.hostname.toLowerCase()}|${currentLang}`;
+        if (!visitedTargets.has(nextKey)) {
+          current = switchTarget;
+          continue;
+        }
+        // Avoid domain-switch loop by retrying with en-US Accept-Language
+        if (!currentLang.startsWith('en-US')) {
+          currentLang = 'en-US,en;q=0.9';
+          continue;
+        }
+        return { blocked: true, status: 310 };
+      }
+
       return { html, finalUrl: current.toString(), status: res.status };
     } finally {
       clearTimeout(timer);
@@ -361,6 +440,11 @@ function parseJsonLd(html: string): Record<string, unknown>[] {
 }
 
 export function extractAirbnbListingFromHtml(html: string, sourceUrl: string): ImportedAirbnbListing | null {
+  const pageTitle = decodeHtmlEntities(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
+  if (isDomainSwitchOrRedirectStub(html, pageTitle)) {
+    return null;
+  }
+
   const jsonLdBlocks = parseJsonLd(html);
   const ldMain =
     jsonLdBlocks.find((b) =>
@@ -370,10 +454,13 @@ export function extractAirbnbListingFromHtml(html: string, sourceUrl: string): I
   const ogTitle = readMetaContent(html, 'og:title') || readMetaContent(html, 'twitter:title');
   const ogDesc = readMetaContent(html, 'og:description') || readMetaContent(html, 'twitter:description') || readMetaContent(html, 'description');
   const ogImage = readMetaContent(html, 'og:image') || readMetaContent(html, 'twitter:image');
-  const pageTitle = decodeHtmlEntities(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
 
   const rawTitle = String(ldMain?.name || ogTitle || pageTitle || '').trim();
   const rawDesc = String(ldMain?.description || ogDesc || '').trim();
+
+  if (isDomainSwitchOrRedirectStub(html, rawTitle)) {
+    return null;
+  }
 
   if (!rawTitle && !rawDesc && !ogImage) {
     return null;
@@ -536,58 +623,87 @@ export async function importAirbnbListing(rawUrl: string): Promise<AirbnbImportR
     };
   }
 
-  try {
-    const fetched = await fetchPublicAirbnbHtml(safeUrl);
-    if ('blocked' in fetched) {
-      return {
-        ok: false,
-        blocked: true,
-        error: 'airbnb_blocked',
-        message:
-          'Airbnb blocked automated fetching on this listing (no public API). Paste the listing text copied from your browser below to auto-fill instantly.',
-      };
+  const roomIdMatch = safeUrl.pathname.match(/\/rooms\/(\d{4,25})/);
+  const attempts: { url: URL; lang: string }[] = [
+    { url: safeUrl, lang: 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7' },
+  ];
+  if (roomIdMatch?.[1]) {
+    const frFallback = normalizeAndValidateAirbnbUrl(`https://fr.airbnb.com/rooms/${roomIdMatch[1]}`);
+    if (frFallback && frFallback.hostname.toLowerCase() !== safeUrl.hostname.toLowerCase()) {
+      attempts.push({ url: frFallback, lang: 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7' });
     }
-
-    if (isBotBlockedResponse(fetched.status, fetched.html, fetched.finalUrl)) {
-      return {
-        ok: false,
-        blocked: true,
-        error: 'airbnb_blocked',
-        message:
-          'Airbnb returned a verification / access block (no public API). Paste the listing text copied from your browser below to auto-fill instantly.',
-      };
+    const enFallback = normalizeAndValidateAirbnbUrl(`https://www.airbnb.com/rooms/${roomIdMatch[1]}`);
+    if (enFallback) {
+      attempts.push({ url: enFallback, lang: 'en-US,en;q=0.9' });
     }
-
-    if (fetched.status >= 400) {
-      return {
-        ok: false,
-        blocked: false,
-        error: 'not_found',
-        message: `Airbnb returned HTTP ${fetched.status} for this link.`,
-      };
-    }
-
-    const listing = extractAirbnbListingFromHtml(fetched.html, fetched.finalUrl);
-    if (!listing || !listing.name || listing.name.toLowerCase() === 'airbnb') {
-      return {
-        ok: false,
-        blocked: true,
-        error: 'no_metadata',
-        message:
-          'Airbnb served a dynamic page without readable listing metadata. Paste the listing text copied from your browser below to auto-fill instantly.',
-      };
-    }
-
-    return { ok: true, listing };
-  } catch (err) {
-    const isAbort = err instanceof Error && err.name === 'AbortError';
-    return {
-      ok: false,
-      blocked: true,
-      error: isAbort ? 'timeout' : 'fetch_failed',
-      message: isAbort
-        ? 'Airbnb took too long to respond. Paste the listing text below to auto-fill instantly.'
-        : 'Could not reach Airbnb directly from the server. Paste the listing text below to auto-fill instantly.',
-    };
   }
+
+  let lastResult: AirbnbImportResult = {
+    ok: false,
+    blocked: true,
+    error: 'fetch_failed',
+    message: 'Could not reach Airbnb directly from the server. Paste the listing text below to auto-fill instantly.',
+  };
+
+  for (const attempt of attempts) {
+    try {
+      const fetched = await fetchPublicAirbnbHtml(attempt.url, attempt.lang);
+      if ('blocked' in fetched) {
+        lastResult = {
+          ok: false,
+          blocked: true,
+          error: `airbnb_blocked_${fetched.status}`,
+          message:
+            'Airbnb blocked automated fetching on this listing (no public API). Paste the listing text copied from your browser below to auto-fill instantly.',
+        };
+        continue;
+      }
+
+      if (isBotBlockedResponse(fetched.status, fetched.html, fetched.finalUrl)) {
+        lastResult = {
+          ok: false,
+          blocked: true,
+          error: `airbnb_challenge_${fetched.status}`,
+          message:
+            'Airbnb returned a verification / access block (no public API). Paste the listing text copied from your browser below to auto-fill instantly.',
+        };
+        continue;
+      }
+
+      if (fetched.status >= 400) {
+        return {
+          ok: false,
+          blocked: false,
+          error: 'not_found',
+          message: `Airbnb returned HTTP ${fetched.status} for this link.`,
+        };
+      }
+
+      const listing = extractAirbnbListingFromHtml(fetched.html, fetched.finalUrl);
+      if (!listing || !listing.name || listing.name.toLowerCase() === 'airbnb') {
+        lastResult = {
+          ok: false,
+          blocked: true,
+          error: 'no_metadata',
+          message:
+            'Airbnb served a dynamic page without readable listing metadata. Paste the listing text copied from your browser below to auto-fill instantly.',
+        };
+        continue;
+      }
+
+      return { ok: true, listing };
+    } catch (err) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      lastResult = {
+        ok: false,
+        blocked: true,
+        error: isAbort ? 'timeout' : 'fetch_failed',
+        message: isAbort
+          ? 'Airbnb took too long to respond. Paste the listing text below to auto-fill instantly.'
+          : 'Could not reach Airbnb directly from the server. Paste the listing text below to auto-fill instantly.',
+      };
+    }
+  }
+
+  return lastResult;
 }
