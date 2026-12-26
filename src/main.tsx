@@ -9,9 +9,12 @@ import './index.css';
 import './styles/marrakech.css';
 import './styles/admin-pro.css';
 import App from './App.tsx';
+import { ToastProvider } from './components/ToastSystem.tsx';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <ToastProvider>
+      <App />
+    </ToastProvider>
   </StrictMode>
 );

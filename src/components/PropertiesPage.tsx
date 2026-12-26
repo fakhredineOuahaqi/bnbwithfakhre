@@ -102,7 +102,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   onStartOnboarding,
   onLogMaintenance,
 }) => {
-  const { state, addProperty, updateProperty, deleteProperty } = useApp();
+  const { state, isBusy, addProperty, updateProperty, deleteProperty } = useApp();
   const t = getTranslations(state.language);
   const lang = state.language;
   const cur = state.currency;
@@ -117,6 +117,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const [drawerActivePhoto, setDrawerActivePhoto] = useState<string>('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProp, setEditingProp] = useState<Property | null>(null);
+  const [savingProp, setSavingProp] = useState(false);
 
   // Airbnb import state
   const [airbnbUrl, setAirbnbUrl] = useState('');
@@ -456,9 +457,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     });
   };
 
-  const handleSaveProperty = (e: React.FormEvent) => {
+  const handleSaveProperty = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
+    if (!form.name.trim() || savingProp) return;
     const cleanPhotos = form.photos.filter(Boolean);
     const cover = form.imageUrl.trim() || cleanPhotos[0] || undefined;
     const orderedPhotos =
@@ -497,12 +498,15 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       summaryFr: form.description.trim() || undefined,
       summaryEn: form.summaryEn.trim() || form.description.trim() || undefined,
     };
-    if (editingProp) {
-      updateProperty(editingProp.id, payload);
-    } else {
-      addProperty(payload);
+    setSavingProp(true);
+    try {
+      const ok = editingProp
+        ? await updateProperty(editingProp.id, payload)
+        : await addProperty(payload);
+      if (ok) setModalOpen(false);
+    } finally {
+      setSavingProp(false);
     }
-    setModalOpen(false);
   };
 
   const statusBadgeClass = (s: PropertyStatus) =>
@@ -650,10 +654,12 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
             const pics = getPropertyPhotos(prop);
             const active = getActiveTenantForProp(prop.id);
             const hasNightly = (prop.nightlyRateMad ?? 0) > 0;
+            const deleting = isBusy(`property.delete:${prop.id}`);
+            const busy = deleting || isBusy(`property.update:${prop.id}`) || isBusy(`property.duplicate:${prop.id}`);
             return (
               <article
                 key={prop.id}
-                className="property-card"
+                className={`property-card ${deleting ? 'mh-item-deleting' : busy ? 'mh-item-busy' : ''}`}
                 onClick={() => openDrawer(prop)}
               >
                 <div className="property-media">
@@ -729,8 +735,15 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {active ? active.tenant.fullName : prop.isPublic !== false ? (lang === 'fr' ? 'En ligne' : 'Published') : t.properties.noTenant}
                     </span>
-                    <span style={{ color: 'var(--accent)', fontWeight: 600, flexShrink: 0 }}>
-                      {t.common.view} →
+                    <span style={{ color: deleting ? '#dc2626' : 'var(--accent)', fontWeight: 600, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      {deleting ? (
+                        <>
+                          <Loader2 size={12} className="spin" />
+                          <span>{lang === 'fr' ? 'Suppression...' : 'Deleting...'}</span>
+                        </>
+                      ) : (
+                        `${t.common.view} →`
+                      )}
                     </span>
                   </div>
                 </div>
@@ -756,14 +769,20 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
               <tbody>
                 {filtered.map((prop) => {
                   const pics = getPropertyPhotos(prop);
+                  const deleting = isBusy(`property.delete:${prop.id}`);
+                  const busy = deleting || isBusy(`property.update:${prop.id}`) || isBusy(`property.duplicate:${prop.id}`);
                   return (
                     <tr
                       key={prop.id}
+                      className={deleting ? 'mh-item-deleting' : busy ? 'mh-item-busy' : undefined}
                       style={{ cursor: 'pointer' }}
                       onClick={() => openDrawer(prop)}
                     >
                       <td>
-                        <div style={{ fontWeight: 600 }}>{prop.name}</div>
+                        <div style={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          {deleting && <Loader2 size={13} className="spin" />}
+                          <span>{prop.name}</span>
+                        </div>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                           {prop.city} · {prop.neighborhood}
                         </div>
@@ -1003,41 +1022,51 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
               </div>
 
               <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
-                <button
-                  type="button"
-                  className="btn btn-danger-soft btn-sm"
-                  onClick={() => {
-                    deleteProperty(selectedProperty.id);
-                    setSelectedPropertyId(null);
-                  }}
-                >
-                  <Trash2 size={14} />
-                  <span>{t.common.delete}</span>
-                </button>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      setSelectedPropertyId(null);
-                      onLogMaintenance(selectedProperty.id);
-                    }}
-                  >
-                    <Wrench size={14} />
-                    <span>{t.properties.logMaintenance}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      openEditModal(selectedProperty);
-                      setSelectedPropertyId(null);
-                    }}
-                  >
+                {(() => {
+                  const deleting = isBusy(`property.delete:${selectedProperty.id}`);
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-danger-soft btn-sm"
+                        disabled={deleting}
+                        onClick={async () => {
+                          const ok = await deleteProperty(selectedProperty.id);
+                          if (ok) setSelectedPropertyId(null);
+                        }}
+                      >
+                        {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                        <span>{deleting ? (lang === 'fr' ? 'Suppression...' : 'Deleting...') : t.common.delete}</span>
+                      </button>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={deleting}
+                          onClick={() => {
+                            setSelectedPropertyId(null);
+                            onLogMaintenance(selectedProperty.id);
+                          }}
+                        >
+                          <Wrench size={14} />
+                          <span>{t.properties.logMaintenance}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={deleting}
+                          onClick={() => {
+                            openEditModal(selectedProperty);
+                            setSelectedPropertyId(null);
+                          }}
+                        >
                     <Edit3 size={14} />
                     <span>{t.common.edit}</span>
                   </button>
                 </div>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -1707,18 +1736,30 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 <button
                   type="button"
                   className="btn btn-secondary"
+                  disabled={savingProp}
                   onClick={() => setModalOpen(false)}
                 >
                   {t.common.cancel}
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  {editingProp
-                    ? lang === 'fr'
-                      ? 'Enregistrer'
-                      : 'Save Changes'
-                    : lang === 'fr'
-                      ? 'Publier le logement'
-                      : 'Save Listing'}
+                <button type="submit" className="btn btn-primary" disabled={savingProp}>
+                  {savingProp && <Loader2 size={14} className="spin" />}
+                  <span>
+                    {savingProp
+                      ? editingProp
+                        ? lang === 'fr'
+                          ? 'Enregistrement...'
+                          : 'Saving...'
+                        : lang === 'fr'
+                          ? 'Publication...'
+                          : 'Publishing...'
+                      : editingProp
+                        ? lang === 'fr'
+                          ? 'Enregistrer'
+                          : 'Save Changes'
+                        : lang === 'fr'
+                          ? 'Publier le logement'
+                          : 'Save Listing'}
+                  </span>
                 </button>
               </div>
             </form>

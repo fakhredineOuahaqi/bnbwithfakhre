@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Edit3,
+  Loader2,
   Phone,
   Plus,
   Trash2,
@@ -45,6 +46,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
 }) => {
   const {
     state,
+    isBusy,
     addMaintenanceTicket,
     updateMaintenanceTicket,
     deleteMaintenanceTicket,
@@ -298,8 +300,13 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
         ) : (
           filtered.map((ticket) => {
             const prop = state.properties.find((p) => p.id === ticket.propertyId);
+            const deleting = isBusy(`maintenance.delete:${ticket.id}`);
+            const updating = isBusy(`maintenance.update:${ticket.id}`);
             return (
-              <div key={ticket.id} className="card card-pad">
+              <div
+                key={ticket.id}
+                className={`card card-pad ${deleting ? 'mh-item-deleting' : updating ? 'mh-item-busy' : ''}`}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
                   <div style={{ flex: 1, minWidth: 260 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
@@ -364,6 +371,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
+                          disabled={deleting || updating}
                           onClick={() =>
                             updateMaintenanceTicket(ticket.id, {
                               status: 'in_progress',
@@ -377,6 +385,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
+                          disabled={deleting || updating}
                           onClick={() =>
                             updateMaintenanceTicket(ticket.id, {
                               status: 'resolved',
@@ -392,6 +401,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                         type="button"
                         className="icon-btn"
                         style={{ width: 30, height: 30 }}
+                        disabled={deleting}
                         onClick={() => openEditModal(ticket)}
                         title={t.common.edit}
                       >
@@ -401,10 +411,11 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                         type="button"
                         className="icon-btn"
                         style={{ width: 30, height: 30 }}
-                        onClick={() => deleteMaintenanceTicket(ticket.id)}
+                        disabled={deleting}
+                        onClick={() => void deleteMaintenanceTicket(ticket.id)}
                         title={t.common.delete}
                       >
-                        <Trash2 size={13} />
+                        {deleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
                       </button>
                     </div>
                   </div>

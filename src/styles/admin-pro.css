@@ -1368,3 +1368,336 @@
   object-fit: cover;
   display: block;
 }
+
+/* ============================================================
+   Global Animated CRUD Toasts & Busy Card/Row States
+   ============================================================ */
+.mh-toast-stack {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(372px, calc(100vw - 28px));
+  pointer-events: none;
+}
+
+.mh-toast {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px 15px;
+  border-radius: 16px;
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.94);
+  color: #18181b;
+  border: 1px solid rgba(24, 24, 27, 0.09);
+  box-shadow:
+    0 18px 40px -14px rgba(15, 23, 42, 0.24),
+    0 4px 14px -4px rgba(15, 23, 42, 0.1);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  animation: mhToastIn 0.34s cubic-bezier(0.21, 1.02, 0.32, 1) both;
+  transition:
+    border-color 0.24s ease,
+    background-color 0.24s ease,
+    box-shadow 0.24s ease;
+}
+
+[data-theme="dark"] .mh-toast {
+  background: rgba(24, 24, 29, 0.93);
+  color: #f4f4f5;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 20px 44px -14px rgba(0, 0, 0, 0.62),
+    0 4px 16px -4px rgba(0, 0, 0, 0.36);
+}
+
+.mh-toast.is-exiting {
+  animation: mhToastOut 0.25s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.mh-toast-loading {
+  border-color: rgba(255, 56, 92, 0.34);
+  box-shadow:
+    0 18px 40px -14px rgba(255, 56, 92, 0.22),
+    0 4px 14px -4px rgba(15, 23, 42, 0.12);
+}
+
+.mh-toast-loading.mh-toast-delete {
+  border-color: rgba(220, 38, 38, 0.38);
+  box-shadow:
+    0 18px 40px -14px rgba(220, 38, 38, 0.24),
+    0 4px 14px -4px rgba(15, 23, 42, 0.12);
+}
+
+.mh-toast-ok {
+  border-color: rgba(16, 185, 129, 0.4);
+  animation: mhToastIn 0.34s cubic-bezier(0.21, 1.02, 0.32, 1) both;
+}
+
+.mh-toast-err {
+  border-color: rgba(220, 38, 38, 0.45);
+  animation: mhToastShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.mh-toast-info {
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+.mh-toast-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  animation: mhToastPop 0.32s cubic-bezier(0.2, 1.25, 0.4, 1) both;
+}
+
+.mh-toast-loading .mh-toast-icon {
+  background: rgba(255, 56, 92, 0.11);
+  color: #FF385C;
+}
+
+.mh-toast-loading.mh-toast-delete .mh-toast-icon {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+}
+
+.mh-toast-ok .mh-toast-icon {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+}
+
+[data-theme="dark"] .mh-toast-ok .mh-toast-icon {
+  color: #34d399;
+}
+
+.mh-toast-err .mh-toast-icon {
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+}
+
+[data-theme="dark"] .mh-toast-err .mh-toast-icon {
+  color: #f87171;
+}
+
+.mh-toast-info .mh-toast-icon {
+  background: rgba(59, 130, 246, 0.14);
+  color: #2563eb;
+}
+
+[data-theme="dark"] .mh-toast-info .mh-toast-icon {
+  color: #60a5fa;
+}
+
+.mh-toast-del-spin {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+}
+
+.mh-toast-del-inner {
+  position: absolute;
+  opacity: 0.92;
+}
+
+.mh-toast-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mh-toast-text {
+  font-size: 13.2px;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+}
+
+.mh-toast-subtext {
+  font-size: 11.6px;
+  color: var(--text-muted);
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mh-toast-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.mh-toast-close:hover {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--text-primary);
+}
+
+[data-theme="dark"] .mh-toast-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mh-toast-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+[data-theme="dark"] .mh-toast-track {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.mh-toast-shimmer {
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #FF385C, #ff7e94, transparent);
+  animation: mhToastShimmer 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.mh-toast-delete .mh-toast-shimmer {
+  background: linear-gradient(90deg, transparent, #dc2626, #f87171, transparent);
+}
+
+.mh-toast-countdown {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  animation-name: mhToastCountdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.mh-toast-ok .mh-toast-countdown {
+  background: linear-gradient(90deg, #059669, #34d399);
+}
+
+.mh-toast-err .mh-toast-countdown {
+  background: linear-gradient(90deg, #dc2626, #f87171);
+}
+
+.mh-toast-info .mh-toast-countdown {
+  background: linear-gradient(90deg, #2563eb, #60a5fa);
+}
+
+/* Inline CRUD busy / deleting visual pulse for cards & table rows */
+.mh-item-busy {
+  opacity: 0.56 !important;
+  pointer-events: none !important;
+  transform: scale(0.985);
+  filter: grayscale(0.35);
+  transition: opacity 0.22s ease, transform 0.22s ease, filter 0.22s ease;
+  animation: mhItemPulse 1.15s ease-in-out infinite;
+}
+
+.mh-item-deleting {
+  opacity: 0.48 !important;
+  pointer-events: none !important;
+  transform: scale(0.975);
+  filter: grayscale(0.5);
+  border-color: rgba(220, 38, 38, 0.42) !important;
+  background-color: rgba(220, 38, 38, 0.04) !important;
+  transition: opacity 0.22s ease, transform 0.22s ease, filter 0.22s ease;
+  animation: mhItemPulse 1s ease-in-out infinite;
+}
+
+@keyframes mhToastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mhToastOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.94);
+  }
+}
+
+@keyframes mhToastPop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes mhToastShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-6px, 0, 0); }
+  36% { transform: translate3d(5px, 0, 0); }
+  54% { transform: translate3d(-4px, 0, 0); }
+  72% { transform: translate3d(3px, 0, 0); }
+}
+
+@keyframes mhToastShimmer {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(320%); }
+}
+
+@keyframes mhToastCountdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes mhItemPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.34; }
+}
+
+@media (max-width: 640px) {
+  .mh-toast-stack {
+    left: 14px;
+    right: 14px;
+    bottom: 14px;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mh-toast,
+  .mh-toast-icon,
+  .mh-toast-shimmer,
+  .mh-item-busy,
+  .mh-item-deleting {
+    animation: none !important;
+  }
+}
+

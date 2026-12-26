@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   CheckCircle2,
   Compass,
+  Loader2,
   Lock,
   MapPin,
   Plus,
@@ -20,6 +21,7 @@ import type {
 import { formatDate, formatMoney } from '../utils/currency';
 import { MARRAKECH_MEDIA_OPTIONS } from '../data/marrakechSeed';
 import { resolvePropertyImage } from '../utils/propertyAssets';
+import { useToast } from './ToastSystem';
 
 interface AdminClientRef {
   id: string;
@@ -35,7 +37,7 @@ interface AdminMarrakechPanelProps {
   bookings: ExperienceBooking[];
   clients: AdminClientRef[];
   onReload: () => Promise<void>;
-  onNotify: (kind: 'ok' | 'err', text: string) => void;
+  onNotify?: (kind: 'ok' | 'err', text: string) => void;
 }
 
 export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
@@ -46,9 +48,10 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
   bookings,
   clients,
   onReload,
-  onNotify,
 }) => {
   const fr = language === 'fr';
+  const toast = useToast();
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // New Experience form state
   const [eTitleFr, setETitleFr] = useState('');
@@ -79,156 +82,249 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
 
   const createExperience = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!eTitleFr.trim()) return;
-    const res = await fetch('/api/admin/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        kind: 'experience.create',
-        data: {
-          titleFr: eTitleFr.trim(),
-          titleEn: (eTitleEn || eTitleFr).trim(),
-          category: eCat,
-          neighborhood: eHood.trim(),
-          durationLabel: eDuration.trim(),
-          priceMad: Number(ePrice) || 0,
-          imageUrl: eImage,
-          summaryFr: eSummary.trim(),
-          summaryEn: eSummary.trim(),
-          availableTimes: ['09:30', '16:30'],
-        },
-      }),
+    if (!eTitleFr.trim() || busyKey) return;
+    setBusyKey('exp:create');
+    const tid = toast.loading(fr ? `Ajout de « ${eTitleFr.trim()} »...` : `Adding "${eTitleFr.trim()}"...`, {
+      variant: 'create',
     });
-    if (res.ok) {
-      setETitleFr('');
-      setETitleEn('');
-      setESummary('');
-      onNotify('ok', fr ? 'Excursion ajoutée !' : 'Experience created!');
-      await onReload();
-    } else {
-      onNotify('err', fr ? 'Erreur création excursion.' : 'Failed to create experience.');
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'experience.create',
+          data: {
+            titleFr: eTitleFr.trim(),
+            titleEn: (eTitleEn || eTitleFr).trim(),
+            category: eCat,
+            neighborhood: eHood.trim(),
+            durationLabel: eDuration.trim(),
+            priceMad: Number(ePrice) || 0,
+            imageUrl: eImage,
+            summaryFr: eSummary.trim(),
+            summaryEn: eSummary.trim(),
+            availableTimes: ['09:30', '16:30'],
+          },
+        }),
+      });
+      if (res.ok) {
+        setETitleFr('');
+        setETitleEn('');
+        setESummary('');
+        toast.update(tid, 'ok', fr ? 'Excursion ajoutée !' : 'Experience created!', { variant: 'create' });
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Erreur création excursion.' : 'Failed to create experience.', { variant: 'create' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'create' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
-  const deleteExperience = async (id: string) => {
+  const deleteExperience = async (exp: MarrakechExperience) => {
     if (!window.confirm(fr ? 'Supprimer cette expérience ?' : 'Delete this experience?')) return;
-    const res = await fetch('/api/admin/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'experience.delete', id }),
+    if (busyKey) return;
+    setBusyKey(`exp:del:${exp.id}`);
+    const label = fr ? exp.titleFr : exp.titleEn;
+    const tid = toast.loading(fr ? `Suppression de « ${label} »...` : `Deleting "${label}"...`, {
+      variant: 'delete',
     });
-    if (res.ok) {
-      onNotify('ok', fr ? 'Supprimée.' : 'Deleted.');
-      await onReload();
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'experience.delete', id: exp.id }),
+      });
+      if (res.ok) {
+        toast.update(tid, 'ok', fr ? `Excursion supprimée.` : 'Experience deleted.', { variant: 'delete' });
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Impossible de supprimer.' : 'Failed to delete.', { variant: 'delete' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'delete' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const updateBookingStatus = async (id: string, status: ExperienceBooking['status']) => {
-    const res = await fetch('/api/admin/clients', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'experience_booking', id, status }),
+    if (busyKey) return;
+    setBusyKey(`expb:${id}`);
+    const tid = toast.loading(fr ? 'Mise à jour de la réservation...' : 'Updating booking...', {
+      variant: 'update',
     });
-    if (res.ok) {
-      onNotify('ok', `Booking → ${status}`);
-      await onReload();
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'experience_booking', id, status }),
+      });
+      if (res.ok) {
+        toast.update(tid, 'ok', fr ? `Réservation → ${status}` : `Booking → ${status}`, { variant: 'update' });
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Échec de mise à jour.' : 'Update failed.', { variant: 'update' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const createRestaurant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rName.trim()) return;
-    const res = await fetch('/api/admin/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        kind: 'restaurant.create',
-        data: {
-          name: rName.trim(),
-          cuisine: rCuisine.trim(),
-          priceTier: rTier,
-          neighborhood: rHood.trim(),
-          address: rAddress.trim(),
-          googleMapsUrl: rMaps.trim(),
-          hours: rHours.trim(),
-          tipFr: rTip.trim(),
-          tipEn: rTip.trim(),
-          imageUrl: rImage,
-          vipOnly: rVip,
-          pinX: Math.round(25 + Math.random() * 52),
-          pinY: Math.round(24 + Math.random() * 50),
-        },
-      }),
+    if (!rName.trim() || busyKey) return;
+    setBusyKey('rest:create');
+    const tid = toast.loading(fr ? `Ajout de « ${rName.trim()} »...` : `Adding "${rName.trim()}"...`, {
+      variant: 'create',
     });
-    if (res.ok) {
-      setRName('');
-      setRAddress('');
-      setRMaps('');
-      setRTip('');
-      onNotify('ok', fr ? 'Restaurant ajouté à la carte !' : 'Restaurant added to map!');
-      await onReload();
-    } else {
-      onNotify('err', fr ? 'Erreur ajout restaurant.' : 'Failed to create restaurant.');
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'restaurant.create',
+          data: {
+            name: rName.trim(),
+            cuisine: rCuisine.trim(),
+            priceTier: rTier,
+            neighborhood: rHood.trim(),
+            address: rAddress.trim(),
+            googleMapsUrl: rMaps.trim(),
+            hours: rHours.trim(),
+            tipFr: rTip.trim(),
+            tipEn: rTip.trim(),
+            imageUrl: rImage,
+            vipOnly: rVip,
+            pinX: Math.round(25 + Math.random() * 52),
+            pinY: Math.round(24 + Math.random() * 50),
+          },
+        }),
+      });
+      if (res.ok) {
+        setRName('');
+        setRAddress('');
+        setRMaps('');
+        setRTip('');
+        toast.update(tid, 'ok', fr ? 'Restaurant ajouté à la carte !' : 'Restaurant added to map!', { variant: 'create' });
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Erreur ajout restaurant.' : 'Failed to create restaurant.', { variant: 'create' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'create' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const toggleVip = async (rest: MarrakechRestaurant) => {
-    const res = await fetch('/api/admin/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        kind: 'restaurant.update',
-        id: rest.id,
-        data: { vipOnly: !rest.vipOnly },
-      }),
+    if (busyKey) return;
+    setBusyKey(`rest:vip:${rest.id}`);
+    const tid = toast.loading(fr ? 'Mise à jour du pin...' : 'Updating pin visibility...', {
+      variant: 'update',
     });
-    if (res.ok) {
-      onNotify('ok', !rest.vipOnly ? 'Set to VIP-only pin' : 'Set to public pin');
-      await onReload();
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'restaurant.update',
+          id: rest.id,
+          data: { vipOnly: !rest.vipOnly },
+        }),
+      });
+      if (res.ok) {
+        toast.update(
+          tid,
+          'ok',
+          !rest.vipOnly ? (fr ? 'Pin verrouillé VIP' : 'Set to VIP-only pin') : fr ? 'Pin rendu public' : 'Set to public pin',
+          { variant: 'update' }
+        );
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Échec de mise à jour.' : 'Update failed.', { variant: 'update' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
-  const deleteRestaurant = async (id: string) => {
+  const deleteRestaurant = async (rest: MarrakechRestaurant) => {
     if (!window.confirm(fr ? 'Supprimer ce restaurant ?' : 'Delete this restaurant?')) return;
-    const res = await fetch('/api/admin/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'restaurant.delete', id }),
+    if (busyKey) return;
+    setBusyKey(`rest:del:${rest.id}`);
+    const tid = toast.loading(fr ? `Suppression de « ${rest.name} »...` : `Deleting "${rest.name}"...`, {
+      variant: 'delete',
     });
-    if (res.ok) {
-      onNotify('ok', fr ? 'Supprimé.' : 'Deleted.');
-      await onReload();
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'restaurant.delete', id: rest.id }),
+      });
+      if (res.ok) {
+        toast.update(tid, 'ok', fr ? `Restaurant supprimé.` : 'Restaurant deleted.', { variant: 'delete' });
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Impossible de supprimer.' : 'Failed to delete.', { variant: 'delete' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'delete' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const sendRestaurantToGuest = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetUser = shareUserId || clients[0]?.id;
-    if (!shareTarget || !targetUser) return;
-    const res = await fetch('/api/admin/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        kind: 'share_restaurant',
-        userId: targetUser,
-        restaurantId: shareTarget.id,
-        note: shareNote.trim(),
-      }),
+    if (!shareTarget || !targetUser || busyKey) return;
+    setBusyKey('rest:share');
+    const tid = toast.loading(fr ? 'Envoi du pin Google Maps...' : 'Sending Google Maps pin...', {
+      variant: 'sync',
     });
-    if (res.ok) {
-      onNotify('ok', fr ? 'Localisation envoyée dans le chat du client !' : 'Google Maps pin sent to guest inbox!');
-      setShareTarget(null);
-      setShareNote('');
-      await onReload();
-    } else {
-      onNotify('err', fr ? 'Impossible d’envoyer le pin.' : 'Failed to send pin.');
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'share_restaurant',
+          userId: targetUser,
+          restaurantId: shareTarget.id,
+          note: shareNote.trim(),
+        }),
+      });
+      if (res.ok) {
+        toast.update(
+          tid,
+          'ok',
+          fr ? 'Localisation envoyée dans le chat du client !' : 'Google Maps pin sent to guest inbox!',
+          { variant: 'sync' }
+        );
+        setShareTarget(null);
+        setShareNote('');
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Impossible d’envoyer le pin.' : 'Failed to send pin.', { variant: 'sync' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'sync' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -256,40 +352,45 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
                   </td>
                 </tr>
               ) : (
-                bookings.map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{b.userName}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{b.userEmail}</div>
-                    </td>
-                    <td style={{ fontWeight: 600 }}>{b.experienceTitle}</td>
-                    <td>{formatDate(b.bookingDate, language)} · {b.timeSlot}</td>
-                    <td>{b.guests}</td>
-                    <td className="text-right num">{formatMoney(b.totalMad, 'MAD', language)}</td>
-                    <td>
-                      <span className={`badge ${b.status === 'confirmed' ? 'badge-success' : b.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
-                        {b.status}
-                      </span>
-                    </td>
-                    <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        style={{ marginRight: 5 }}
-                        onClick={() => void updateBookingStatus(b.id, 'confirmed')}
-                      >
-                        Confirm
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger-soft btn-sm"
-                        onClick={() => void updateBookingStatus(b.id, 'cancelled')}
-                      >
-                        Cancel
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                bookings.map((b) => {
+                  const busy = busyKey === `expb:${b.id}`;
+                  return (
+                    <tr key={b.id} className={busy ? 'mh-item-busy' : undefined}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{b.userName}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{b.userEmail}</div>
+                      </td>
+                      <td style={{ fontWeight: 600 }}>{b.experienceTitle}</td>
+                      <td>{formatDate(b.bookingDate, language)} · {b.timeSlot}</td>
+                      <td>{b.guests}</td>
+                      <td className="text-right num">{formatMoney(b.totalMad, 'MAD', language)}</td>
+                      <td>
+                        <span className={`badge ${b.status === 'confirmed' ? 'badge-success' : b.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
+                          {b.status}
+                        </span>
+                      </td>
+                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ marginRight: 5 }}
+                          disabled={busy}
+                          onClick={() => void updateBookingStatus(b.id, 'confirmed')}
+                        >
+                          {busy ? <Loader2 size={12} className="spin" /> : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger-soft btn-sm"
+                          disabled={busy}
+                          onClick={() => void updateBookingStatus(b.id, 'cancelled')}
+                        >
+                          Cancel
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -328,9 +429,9 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <input className="input" style={{ flex: 1 }} placeholder={fr ? 'Courte description...' : 'Short description...'} value={eSummary} onChange={(e) => setESummary(e.target.value)} />
-            <button type="submit" className="btn btn-primary">
-              <Plus size={14} />
-              <span>{fr ? 'Ajouter' : 'Add'}</span>
+            <button type="submit" className="btn btn-primary" disabled={busyKey === 'exp:create'}>
+              {busyKey === 'exp:create' ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+              <span>{busyKey === 'exp:create' ? (fr ? 'Ajout...' : 'Adding...') : fr ? 'Ajouter' : 'Add'}</span>
             </button>
           </div>
         </form>
@@ -348,31 +449,39 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {experiences.map((exp) => (
-                  <tr key={exp.id}>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <img
-                          src={resolvePropertyImage(exp.imageUrl) || exp.imageUrl}
-                          alt={exp.titleEn}
-                          style={{ width: 42, height: 32, borderRadius: 8, objectFit: 'cover' }}
-                        />
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{fr ? exp.titleFr : exp.titleEn}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{exp.neighborhood}</div>
+                {experiences.map((exp) => {
+                  const deleting = busyKey === `exp:del:${exp.id}`;
+                  return (
+                    <tr key={exp.id} className={deleting ? 'mh-item-deleting' : undefined}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <img
+                            src={resolvePropertyImage(exp.imageUrl) || exp.imageUrl}
+                            alt={exp.titleEn}
+                            style={{ width: 42, height: 32, borderRadius: 8, objectFit: 'cover' }}
+                          />
+                          <div>
+                            <div style={{ fontWeight: 600 }}>{fr ? exp.titleFr : exp.titleEn}</div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{exp.neighborhood}</div>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td><span className="badge badge-neutral">{exp.category}</span></td>
-                    <td>{exp.durationLabel}</td>
-                    <td className="text-right num">{formatMoney(exp.priceMad, 'MAD', language)}</td>
-                    <td className="text-right">
-                      <button type="button" className="btn btn-danger-soft btn-sm" onClick={() => void deleteExperience(exp.id)}>
-                        <Trash2 size={13} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td><span className="badge badge-neutral">{exp.category}</span></td>
+                      <td>{exp.durationLabel}</td>
+                      <td className="text-right num">{formatMoney(exp.priceMad, 'MAD', language)}</td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          className="btn btn-danger-soft btn-sm"
+                          disabled={deleting}
+                          onClick={() => void deleteExperience(exp)}
+                        >
+                          {deleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -413,9 +522,9 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
             <input type="checkbox" checked={rVip} onChange={(e) => setRVip(e.target.checked)} />
             <span>{fr ? 'Pin VIP (réservés)' : 'VIP-only pin'}</span>
           </label>
-          <button type="submit" className="btn btn-primary">
-            <Plus size={14} />
-            <span>{fr ? 'Ajouter' : 'Add'}</span>
+          <button type="submit" className="btn btn-primary" disabled={busyKey === 'rest:create'}>
+            {busyKey === 'rest:create' ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+            <span>{busyKey === 'rest:create' ? (fr ? 'Ajout...' : 'Adding...') : fr ? 'Ajouter' : 'Add'}</span>
           </button>
         </div>
       </form>
@@ -432,57 +541,64 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
               </tr>
             </thead>
             <tbody>
-              {restaurants.map((rest) => (
-                <tr key={rest.id}>
-                  <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <img
-                        src={resolvePropertyImage(rest.imageUrl) || rest.imageUrl}
-                        alt={rest.name}
-                        style={{ width: 42, height: 32, borderRadius: 8, objectFit: 'cover' }}
-                      />
-                      <div>
-                        <div style={{ fontWeight: 600 }}>{rest.name}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{rest.cuisine} · {rest.priceTier}</div>
+              {restaurants.map((rest) => {
+                const deleting = busyKey === `rest:del:${rest.id}`;
+                const vipBusy = busyKey === `rest:vip:${rest.id}`;
+                return (
+                  <tr key={rest.id} className={deleting ? 'mh-item-deleting' : vipBusy ? 'mh-item-busy' : undefined}>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <img
+                          src={resolvePropertyImage(rest.imageUrl) || rest.imageUrl}
+                          alt={rest.name}
+                          style={{ width: 42, height: 32, borderRadius: 8, objectFit: 'cover' }}
+                        />
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{rest.name}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{rest.cuisine} · {rest.priceTier}</div>
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td>{rest.neighborhood}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className={`badge ${rest.vipOnly ? 'badge-warning' : 'badge-success'}`}
-                      style={{ border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                      onClick={() => void toggleVip(rest)}
-                      title="Toggle VIP lock"
-                    >
-                      {rest.vipOnly ? <Lock size={11} /> : <Unlock size={11} />}
-                      <span>{rest.vipOnly ? 'VIP Only' : 'Public'}</span>
-                    </button>
-                  </td>
-                  <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ marginRight: 5 }}
-                      onClick={() => {
-                        setShareTarget(rest);
-                        setShareUserId(clients[0]?.id ?? '');
-                      }}
-                    >
-                      <Send size={12} />
-                      <span>{fr ? 'Partager Pin' : 'Share Pin'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger-soft btn-sm"
-                      onClick={() => void deleteRestaurant(rest.id)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td>{rest.neighborhood}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className={`badge ${rest.vipOnly ? 'badge-warning' : 'badge-success'}`}
+                        style={{ border: 'none', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        disabled={vipBusy || deleting}
+                        onClick={() => void toggleVip(rest)}
+                        title="Toggle VIP lock"
+                      >
+                        {vipBusy ? <Loader2 size={11} className="spin" /> : rest.vipOnly ? <Lock size={11} /> : <Unlock size={11} />}
+                        <span>{rest.vipOnly ? 'VIP Only' : 'Public'}</span>
+                      </button>
+                    </td>
+                    <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ marginRight: 5 }}
+                        disabled={deleting}
+                        onClick={() => {
+                          setShareTarget(rest);
+                          setShareUserId(clients[0]?.id ?? '');
+                        }}
+                      >
+                        <Send size={12} />
+                        <span>{fr ? 'Partager Pin' : 'Share Pin'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger-soft btn-sm"
+                        disabled={deleting}
+                        onClick={() => void deleteRestaurant(rest)}
+                      >
+                        {deleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -527,9 +643,9 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
               <button type="button" className="btn btn-secondary" onClick={() => setShareTarget(null)}>
                 {fr ? 'Annuler' : 'Cancel'}
               </button>
-              <button type="submit" className="btn btn-primary" disabled={!clients.length}>
-                <CheckCircle2 size={14} />
-                <span>{fr ? 'Envoyer le Pin' : 'Send Pin'}</span>
+              <button type="submit" className="btn btn-primary" disabled={!clients.length || busyKey === 'rest:share'}>
+                {busyKey === 'rest:share' ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
+                <span>{busyKey === 'rest:share' ? (fr ? 'Envoi...' : 'Sending...') : fr ? 'Envoyer le Pin' : 'Send Pin'}</span>
               </button>
             </div>
           </form>

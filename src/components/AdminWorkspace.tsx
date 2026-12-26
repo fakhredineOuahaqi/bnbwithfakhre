@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import type {
   AuthConfig,
   AuthUser,
@@ -25,6 +25,7 @@ import { AdminMarrakechPanel } from './AdminMarrakechPanel';
 import { AdminContractsPanel } from './AdminContractsPanel';
 import { CommandPalette } from './CommandPalette';
 import { ContractPortal } from './ContractPortal';
+import { useToast } from './ToastSystem';
 import { formatDate } from '../utils/currency';
 
 interface AdminWorkspaceProps {
@@ -77,6 +78,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   onLogout,
 }) => {
   const { state, dbLoading, dbError, refreshPortfolio } = useApp();
+  const toast = useToast();
   const fr = state.language === 'fr';
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -86,12 +88,13 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
   // Shared live hospitality hub state from /api/admin/clients
   const [hub, setHub] = useState<HubState>(EMPTY_HUB);
-  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const notify = useCallback((kind: 'ok' | 'err', text: string) => {
-    setToast({ kind, text });
-    window.setTimeout(() => setToast(null), 3500);
-  }, []);
+  const notify = useCallback(
+    (kind: 'ok' | 'err', text: string) => {
+      toast.notify(kind, text);
+    },
+    [toast]
+  );
 
   const refreshHub = useCallback(async () => {
     try {
@@ -135,34 +138,50 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   };
 
   const updateReservationStatus = async (id: string, status: ClientReservation['status']) => {
-    const res = await fetch('/api/admin/clients', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'reservation', id, status }),
-    });
-    if (res.ok) {
+    const isCancel = status === 'cancelled';
+    const tid = toast.loading(
+      fr ? (isCancel ? 'Annulation de la réservation...' : 'Confirmation de la réservation...') : (isCancel ? 'Cancelling reservation...' : 'Confirming reservation...'),
+      { variant: isCancel ? 'delete' : 'update' }
+    );
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'reservation', id, status }),
+      });
+      if (!res.ok) throw new Error('failed');
       setHub((prev) => ({
         ...prev,
         reservations: prev.reservations.map((r) => (r.id === id ? { ...r, status } : r)),
       }));
-      notify('ok', `Reservation → ${status}`);
+      toast.update(tid, 'ok', fr ? `Réservation → ${status}` : `Reservation → ${status}`, { variant: isCancel ? 'delete' : 'update' });
+    } catch {
+      toast.update(tid, 'err', fr ? 'Échec de mise à jour de la réservation.' : 'Failed to update reservation.');
     }
   };
 
   const updateExpBookingStatus = async (id: string, status: ExperienceBooking['status']) => {
-    const res = await fetch('/api/admin/clients', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'experience_booking', id, status }),
-    });
-    if (res.ok) {
+    const isCancel = status === 'cancelled';
+    const tid = toast.loading(
+      fr ? (isCancel ? 'Annulation de l’excursion...' : 'Mise à jour de la réservation...') : (isCancel ? 'Cancelling booking...' : 'Updating booking...'),
+      { variant: isCancel ? 'delete' : 'update' }
+    );
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'experience_booking', id, status }),
+      });
+      if (!res.ok) throw new Error('failed');
       setHub((prev) => ({
         ...prev,
         experienceBookings: prev.experienceBookings.map((b) => (b.id === id ? { ...b, status } : b)),
       }));
-      notify('ok', `Tour booking → ${status}`);
+      toast.update(tid, 'ok', fr ? `Excursion → ${status}` : `Tour booking → ${status}`, { variant: isCancel ? 'delete' : 'update' });
+    } catch {
+      toast.update(tid, 'err', fr ? 'Échec de mise à jour.' : 'Failed to update booking.');
     }
   };
 
@@ -189,13 +208,6 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         onLogout={onLogout}
         onOpenCommandPalette={() => setCommandOpen(true)}
       >
-        {toast && (
-          <div className={`admin-banner ${toast.kind}`} role="status" style={{ marginBottom: 14 }}>
-            {toast.kind === 'ok' && <CheckCircle2 size={15} />}
-            <span>{toast.text}</span>
-          </div>
-        )}
-
         {dbError && (
           <div
             className="admin-banner err"

@@ -9,6 +9,7 @@ import {
   Eye,
   FileSignature,
   FileText,
+  Loader2,
   Mail,
   MessageCircle,
   Plus,
@@ -32,6 +33,7 @@ import { formatDate, formatMoney } from '../utils/currency';
 import { buildWhatsAppUrl } from '../utils/metrics';
 import { useApp } from '../context/AppContext';
 import { LegalContractDocument } from './LegalContractDocument';
+import { useToast } from './ToastSystem';
 
 interface ClientRef {
   id: string;
@@ -58,7 +60,7 @@ interface AdminContractsPanelProps {
   clients: ClientRef[];
   properties: PropertyRef[];
   onReload: () => Promise<void>;
-  onNotify: (kind: 'ok' | 'err', text: string) => void;
+  onNotify?: (kind: 'ok' | 'err', text: string) => void;
   onPreviewContract?: (shareToken: string) => void;
 }
 
@@ -157,10 +159,10 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   clients,
   properties,
   onReload,
-  onNotify,
   onPreviewContract,
 }) => {
   const { state } = useApp();
+  const toast = useToast();
   const fr = language === 'fr';
   const platformLegal = {
     company: state.landlord.company || 'Menzil',
@@ -205,10 +207,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [docDataUrl, setDocDataUrl] = useState('');
   const [sending, setSending] = useState(false);
 
-  // Inspect Contract Modal
+  // Inspect Contract Modal & per-contract busy states
   const [inspecting, setInspecting] = useState<ClientContract | null>(null);
   const [loadingInspect, setLoadingInspect] = useState(false);
   const [syncingKyc, setSyncingKyc] = useState(false);
+  const [busyContract, setBusyContract] = useState<{ id: string; action: 'delete' | 'reopen' | 'kyc' } | null>(null);
 
   const counts = useMemo(() => {
     return {
@@ -307,8 +310,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     if (!ALLOWED_DOC_TYPES.has(file.type.toLowerCase())) {
-      onNotify(
-        'err',
+      toast.err(
         fr
           ? 'Formats autorisés : PDF, PNG, JPG, WEBP uniquement.'
           : 'Allowed formats: PDF, PNG, JPG, WEBP only.'
@@ -317,7 +319,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
-      onNotify('err', fr ? 'Taille maximale : 4 Mo.' : 'Maximum file size is 4 MB.');
+      toast.err(fr ? 'Taille maximale : 4 Mo.' : 'Maximum file size is 4 MB.');
       e.target.value = '';
       return;
     }
@@ -334,10 +336,10 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     try {
       await navigator.clipboard.writeText(getContractShareUrl(contract.shareToken));
       setCopiedId(contract.id);
-      onNotify('ok', fr ? 'Lien du contrat copié !' : 'Contract link copied!');
+      toast.ok(fr ? 'Lien du contrat copié !' : 'Contract link copied!');
       window.setTimeout(() => setCopiedId(null), 1800);
     } catch {
-      onNotify('err', fr ? 'Copie impossible.' : 'Could not copy link.');
+      toast.err(fr ? 'Copie impossible.' : 'Could not copy link.');
     }
   };
 
@@ -348,17 +350,16 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       recipientMode === 'registered' ? clients.find((c) => c.id === userId) : undefined;
 
     if (title.trim().length < 3) {
-      onNotify('err', fr ? 'Indiquez un titre pour le contrat.' : 'Please enter a contract title.');
+      toast.err(fr ? 'Indiquez un titre pour le contrat.' : 'Please enter a contract title.');
       return;
     }
     if (recipientMode === 'direct') {
       if (guestName.trim().length < 2) {
-        onNotify('err', fr ? 'Entrez le nom complet du client.' : 'Enter the guest full name.');
+        toast.err(fr ? 'Entrez le nom complet du client.' : 'Enter the guest full name.');
         return;
       }
       if (!guestPhone.trim() && !guestEmail.trim()) {
-        onNotify(
-          'err',
+        toast.err(
           fr
             ? 'Saisissez un numéro WhatsApp ou une adresse email.'
             : 'Provide a WhatsApp phone number or email address.'
@@ -366,11 +367,15 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         return;
       }
     } else if (!chosenClient) {
-      onNotify('err', fr ? 'Sélectionnez un client inscrit.' : 'Select a registered guest.');
+      toast.err(fr ? 'Sélectionnez un client inscrit.' : 'Select a registered guest.');
       return;
     }
 
     setSending(true);
+    const tid = toast.loading(
+      fr ? 'Création du contrat sécurisé...' : 'Creating secure contract...',
+      { variant: 'create' }
+    );
     try {
       const res = await fetch('/api/admin/clients', {
         method: 'POST',
@@ -400,34 +405,58 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
-        onNotify('err', data.message || (fr ? 'Création impossible.' : 'Could not create contract.'));
+        toast.update(tid, 'err', data.message || (fr ? 'Création impossible.' : 'Could not create contract.'), {
+          variant: 'create',
+        });
         return;
       }
       const created = data.contract as ClientContract;
       setComposeOpen(false);
       setShareTarget(created);
-      onNotify(
+      toast.update(
+        tid,
         'ok',
         fr
           ? 'Contrat créé ! Envoyez le lien au client par WhatsApp ou Email.'
-          : 'Contract ready! Share the secure link via WhatsApp or Email.'
+          : 'Contract ready! Share the secure link via WhatsApp or Email.',
+        { variant: 'create' }
       );
       await onReload();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'create' });
     } finally {
       setSending(false);
     }
   };
 
   const reopenContract = async (id: string) => {
-    const res = await fetch('/api/admin/clients', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'contract.status', id, status: 'sent' }),
+    if (busyContract) return;
+    setBusyContract({ id, action: 'reopen' });
+    const tid = toast.loading(fr ? 'Réouverture du contrat...' : 'Reopening contract...', {
+      variant: 'update',
     });
-    if (res.ok) {
-      onNotify('ok', fr ? 'Contrat réouvert et lien prolongé de 30 jours.' : 'Contract reopened with a fresh 30-day link.');
-      await onReload();
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'contract.status', id, status: 'sent' }),
+      });
+      if (res.ok) {
+        toast.update(
+          tid,
+          'ok',
+          fr ? 'Contrat réouvert et lien prolongé de 30 jours.' : 'Contract reopened with a fresh 30-day link.',
+          { variant: 'update' }
+        );
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Réouverture impossible.' : 'Could not reopen contract.', { variant: 'update' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+    } finally {
+      setBusyContract(null);
     }
   };
 
@@ -441,30 +470,50 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       if (res.ok && data.contract) {
         setInspecting(data.contract as ClientContract);
       } else {
-        onNotify('err', fr ? 'Impossible de charger le contrat.' : 'Could not load contract.');
+        toast.err(fr ? 'Impossible de charger le contrat.' : 'Could not load contract.');
       }
     } finally {
       setLoadingInspect(false);
     }
   };
 
-  const deleteContract = async (id: string) => {
+  const deleteContract = async (contract: ClientContract) => {
     if (!window.confirm(fr ? 'Supprimer définitivement ce contrat ?' : 'Permanently delete this contract?')) return;
-    const res = await fetch('/api/admin/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'contract.delete', id }),
-    });
-    if (res.ok) {
-      onNotify('ok', fr ? 'Contrat supprimé.' : 'Contract deleted.');
-      await onReload();
+    if (busyContract) return;
+    setBusyContract({ id: contract.id, action: 'delete' });
+    const tid = toast.loading(
+      fr ? `Suppression de « ${contract.title} »...` : `Deleting "${contract.title}"...`,
+      { variant: 'delete' }
+    );
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'contract.delete', id: contract.id }),
+      });
+      if (res.ok) {
+        toast.update(tid, 'ok', fr ? 'Contrat supprimé.' : 'Contract deleted.', { variant: 'delete' });
+        await onReload();
+      } else {
+        toast.update(tid, 'err', fr ? 'Impossible de supprimer le contrat.' : 'Failed to delete contract.', {
+          variant: 'delete',
+        });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'delete' });
+    } finally {
+      setBusyContract(null);
     }
   };
 
   const syncContractKyc = async (contractId: string) => {
     if (syncingKyc) return;
     setSyncingKyc(true);
+    setBusyContract({ id: contractId, action: 'kyc' });
+    const tid = toast.loading(fr ? 'Synchronisation ID Analyzer...' : 'Syncing KYC status...', {
+      variant: 'sync',
+    });
     try {
       const res = await fetch('/api/admin/clients', {
         method: 'POST',
@@ -474,34 +523,43 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
-        onNotify('err', data.message || (fr ? 'Impossible d’actualiser le KYC.' : 'Could not sync KYC status.'));
+        toast.update(tid, 'err', data.message || (fr ? 'Impossible d’actualiser le KYC.' : 'Could not sync KYC status.'), {
+          variant: 'sync',
+        });
         return;
       }
       const updatedContract = data.contract as ClientContract;
       setInspecting((cur) => (cur && cur.id === contractId ? updatedContract : cur));
       if (updatedContract.kycStatus === 'pending' && !data.docupassCompleted) {
         const attempts = Number(data.intermediateCount ?? 0);
-        onNotify(
-          'ok',
+        toast.update(
+          tid,
+          'info',
           fr
             ? attempts > 0
-              ? `ID Analyzer : toujours en attente (${attempts} tentative(s) en cours non finalisée(s)).`
-              : 'ID Analyzer : toujours en attente (le client n’a pas encore terminé le scan).'
+              ? `ID Analyzer : toujours en attente (${attempts} tentative(s) en cours).`
+              : 'ID Analyzer : toujours en attente (scan non finalisé).'
             : attempts > 0
               ? `ID Analyzer: still pending (${attempts} incomplete attempt(s)).`
-              : 'ID Analyzer: still pending (guest has not finished the scan yet).'
+              : 'ID Analyzer: still pending (scan not completed yet).',
+          { variant: 'sync' }
         );
       } else {
-        onNotify(
+        toast.update(
+          tid,
           'ok',
           fr
             ? `Statut KYC actualisé : ${updatedContract.kycStatus || 'pending'}`
-            : `KYC status updated: ${updatedContract.kycStatus || 'pending'}`
+            : `KYC status updated: ${updatedContract.kycStatus || 'pending'}`,
+          { variant: 'sync' }
         );
       }
       await onReload();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'sync' });
     } finally {
       setSyncingKyc(false);
+      setBusyContract(null);
     }
   };
 
@@ -517,6 +575,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
           : 'Mark this guest KYC as declined?';
     if (!window.confirm(msg)) return;
     setSyncingKyc(true);
+    setBusyContract({ id: contractId, action: 'kyc' });
+    const tid = toast.loading(
+      decision === 'approved'
+        ? fr ? 'Validation manuelle du KYC...' : 'Approving KYC...'
+        : fr ? 'Refus du KYC...' : 'Declining KYC...',
+      { variant: 'update' }
+    );
     try {
       const res = await fetch('/api/admin/clients', {
         method: 'POST',
@@ -526,11 +591,14 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
-        onNotify('err', data.message || (fr ? 'Impossible de mettre à jour le KYC.' : 'Could not update KYC status.'));
+        toast.update(tid, 'err', data.message || (fr ? 'Impossible de mettre à jour le KYC.' : 'Could not update KYC status.'), {
+          variant: 'update',
+        });
         return;
       }
       setInspecting((cur) => (cur && cur.id === contractId ? (data.contract as ClientContract) : cur));
-      onNotify(
+      toast.update(
+        tid,
         'ok',
         decision === 'approved'
           ? fr
@@ -538,11 +606,15 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             : 'KYC manually approved — guest can now sign.'
           : fr
             ? 'KYC marqué comme refusé.'
-            : 'KYC marked as declined.'
+            : 'KYC marked as declined.',
+        { variant: 'update' }
       );
       await onReload();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
     } finally {
       setSyncingKyc(false);
+      setBusyContract(null);
     }
   };
 
@@ -622,8 +694,14 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             const waUrl = c.shareToken
               ? buildContractWhatsAppMessage(c, language)
               : '';
+            const isDeleting = busyContract?.id === c.id && busyContract.action === 'delete';
+            const isReopening = busyContract?.id === c.id && busyContract.action === 'reopen';
+            const isKycBusy = busyContract?.id === c.id && busyContract.action === 'kyc';
             return (
-              <article key={c.id} className="pro-contract-card">
+              <article
+                key={c.id}
+                className={`pro-contract-card ${isDeleting ? 'mh-item-deleting' : isReopening || isKycBusy ? 'mh-item-busy' : ''}`}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: 15.5 }}>{c.title}</div>
@@ -779,8 +857,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       disabled={syncingKyc}
                       onClick={() => void syncContractKyc(c.id)}
                     >
-                      <RefreshCw size={11} />
-                      <span>{syncingKyc ? '...' : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
+                      <RefreshCw size={11} className={isKycBusy ? 'spin' : undefined} />
+                      <span>{isKycBusy ? (fr ? 'Sync...' : 'Syncing...') : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
                     </button>
                   </div>
                 )}
@@ -813,7 +891,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                         disabled={syncingKyc}
                         onClick={() => void manualContractKyc(c.id, 'approved')}
                       >
-                        <ShieldCheck size={12} />
+                        {isKycBusy ? <Loader2 size={12} className="spin" /> : <ShieldCheck size={12} />}
                         <span>{fr ? 'Valider KYC' : 'Approve KYC'}</span>
                       </button>
                       {c.kycStatus === 'review' && (
@@ -883,16 +961,17 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        disabled={isDeleting || isReopening}
                         onClick={() => void reopenContract(c.id)}
                         title={fr ? 'Réouvrir' : 'Reopen'}
                       >
-                        <RotateCcw size={13} />
+                        {isReopening ? <Loader2 size={13} className="spin" /> : <RotateCcw size={13} />}
                       </button>
                     )}
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
-                      disabled={loadingInspect}
+                      disabled={loadingInspect || isDeleting}
                       onClick={() => void openInspect(c.id)}
                     >
                       <Eye size={13} />
@@ -901,9 +980,10 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     <button
                       type="button"
                       className="btn btn-danger-soft btn-sm"
-                      onClick={() => void deleteContract(c.id)}
+                      disabled={isDeleting}
+                      onClick={() => void deleteContract(c)}
                     >
-                      <Trash2 size={13} />
+                      {isDeleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
                     </button>
                   </div>
                 </div>
@@ -1268,10 +1348,12 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 {fr ? 'Annuler' : 'Cancel'}
               </button>
               <button type="submit" className="btn btn-primary" disabled={sending}>
-                <Send size={14} />
+                {sending ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
                 <span>
                   {sending
-                    ? '...'
+                    ? fr
+                      ? 'Création...'
+                      : 'Creating...'
                     : fr
                       ? 'Créer & obtenir le lien WhatsApp / Email'
                       : 'Create & Get WhatsApp / Email Link'}
@@ -1430,8 +1512,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     disabled={syncingKyc}
                     onClick={() => void syncContractKyc(inspecting.id)}
                   >
-                    <RefreshCw size={13} />
-                    <span>{syncingKyc ? '...' : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
+                    <RefreshCw size={13} className={busyContract?.id === inspecting.id && busyContract.action === 'kyc' ? 'spin' : undefined} />
+                    <span>{syncingKyc ? (fr ? 'Sync...' : 'Syncing...') : fr ? 'Actualiser KYC' : 'Sync KYC'}</span>
                   </button>
                 )}
                 {inspecting.kycStatus !== 'approved' && (inspecting.status === 'sent' || inspecting.status === 'viewed') && (
@@ -1442,7 +1524,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     disabled={syncingKyc}
                     onClick={() => void manualContractKyc(inspecting.id, 'approved')}
                   >
-                    <ShieldCheck size={13} />
+                    {syncingKyc ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
                     <span>{fr ? 'Valider KYC' : 'Approve KYC'}</span>
                   </button>
                 )}

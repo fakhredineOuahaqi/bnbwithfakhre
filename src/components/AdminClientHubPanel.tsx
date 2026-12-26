@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarCheck2,
-  CheckCircle2,
   Compass,
+  Loader2,
   MessageCircle,
   RefreshCw,
   Send,
@@ -20,6 +20,7 @@ import type {
 } from '../types';
 import { formatDate } from '../utils/currency';
 import { AdminMarrakechPanel } from './AdminMarrakechPanel';
+import { useToast } from './ToastSystem';
 
 const TICKET_STATUSES: ClientTicket['status'][] = [
   'submitted',
@@ -37,6 +38,7 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
   language,
 }) => {
   const fr = language === 'fr';
+  const toast = useToast();
   const [section, setSection] = useState<
     'reservations' | 'exp_bookings' | 'experiences' | 'restaurants' | 'tickets' | 'messages'
   >('reservations');
@@ -48,7 +50,7 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
   const [expBookings, setExpBookings] = useState<ExperienceBooking[]>([]);
   const [clients, setClients] = useState<{ id: string; fullName: string; email: string }[]>([]);
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [activeClientId, setActiveClientId] = useState<string>('');
   const [replyText, setReplyText] = useState('');
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
@@ -58,7 +60,7 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
     try {
       const res = await fetch('/api/admin/clients', { credentials: 'same-origin' });
       if (!res.ok) {
-        setFeedback({ kind: 'err', text: `HTTP ${res.status}` });
+        toast.err(`HTTP ${res.status}`);
         setLoading(false);
         return;
       }
@@ -75,11 +77,11 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
         setActiveClientId(loadedMsgs[0].userId);
       }
     } catch {
-      setFeedback({ kind: 'err', text: fr ? 'Erreur chargement hub client.' : 'Failed to load client hub.' });
+      toast.err(fr ? 'Erreur chargement hub client.' : 'Failed to load client hub.');
     } finally {
       setLoading(false);
     }
-  }, [fr, activeClientId]);
+  }, [fr, activeClientId, toast]);
 
   useEffect(() => {
     void loadData();
@@ -101,45 +103,83 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
   }, [messages]);
 
   const updateResStatus = async (id: string, status: ClientReservation['status']) => {
-    const res = await fetch('/api/admin/clients', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'reservation', id, status }),
+    if (busyKey) return;
+    setBusyKey(`res:${id}`);
+    const tid = toast.loading(fr ? 'Mise à jour de la réservation...' : 'Updating reservation...', {
+      variant: 'update',
     });
-    if (res.ok) {
-      setReservations((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
-      setFeedback({ kind: 'ok', text: `Reservation → ${status}` });
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'reservation', id, status }),
+      });
+      if (res.ok) {
+        setReservations((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+        toast.update(tid, 'ok', fr ? `Réservation → ${status}` : `Reservation → ${status}`, { variant: 'update' });
+      } else {
+        toast.update(tid, 'err', fr ? 'Échec de mise à jour.' : 'Update failed.', { variant: 'update' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const updateTicket = async (id: string, status: ClientTicket['status'], adminNote: string) => {
-    const res = await fetch('/api/admin/clients', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'ticket', id, status, adminNote }),
+    if (busyKey) return;
+    setBusyKey(`tkt:${id}`);
+    const tid = toast.loading(fr ? 'Sauvegarde du ticket...' : 'Updating ticket...', {
+      variant: 'update',
     });
-    if (res.ok) {
-      setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, status, adminNote } : t)));
-      setFeedback({ kind: 'ok', text: `Ticket → ${status}` });
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'ticket', id, status, adminNote }),
+      });
+      if (res.ok) {
+        setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, status, adminNote } : t)));
+        toast.update(tid, 'ok', fr ? `Ticket → ${status}` : `Ticket → ${status}`, { variant: 'update' });
+      } else {
+        toast.update(tid, 'err', fr ? 'Échec de sauvegarde.' : 'Update failed.', { variant: 'update' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
   const sendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeClientId || !replyText.trim()) return;
-    const res = await fetch('/api/admin/clients', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ userId: activeClientId, body: replyText.trim() }),
+    if (!activeClientId || !replyText.trim() || busyKey) return;
+    setBusyKey('msg:send');
+    const tid = toast.loading(fr ? 'Envoi de la réponse...' : 'Sending reply...', {
+      variant: 'sync',
     });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.message) {
-      setMessages((prev) => [data.message as ClientMessage, ...prev]);
-      setReplyText('');
-      setFeedback({ kind: 'ok', text: fr ? 'Réponse envoyée.' : 'Reply sent.' });
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ userId: activeClientId, body: replyText.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.message) {
+        setMessages((prev) => [data.message as ClientMessage, ...prev]);
+        setReplyText('');
+        toast.update(tid, 'ok', fr ? 'Réponse envoyée.' : 'Reply sent.', { variant: 'sync' });
+      } else {
+        toast.update(tid, 'err', fr ? 'Envoi impossible.' : 'Failed to send reply.', { variant: 'sync' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'sync' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -147,13 +187,6 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {feedback && (
-        <div className={`admin-banner ${feedback.kind}`}>
-          {feedback.kind === 'ok' && <CheckCircle2 size={15} />}
-          <span>{feedback.text}</span>
-        </div>
-      )}
-
       <div className="toolbar" style={{ marginBottom: 0 }}>
         <div className="tabs-bar" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
           <button
@@ -212,8 +245,8 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
           onClick={() => void loadData()}
           disabled={loading}
         >
-          <RefreshCw size={13} />
-          <span>{loading ? '...' : fr ? 'Actualiser' : 'Refresh'}</span>
+          <RefreshCw size={13} className={loading ? 'spin' : undefined} />
+          <span>{loading ? (fr ? 'Chargement...' : 'Loading...') : fr ? 'Actualiser' : 'Refresh'}</span>
         </button>
       </div>
 
@@ -226,7 +259,7 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
           bookings={expBookings}
           clients={clients}
           onReload={loadData}
-          onNotify={(kind, text) => setFeedback({ kind, text })}
+          onNotify={(kind, text) => toast.notify(kind, text)}
         />
       )}
 
@@ -252,39 +285,44 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  reservations.map((r) => (
-                    <tr key={r.id}>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{r.userName}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.userEmail}</div>
-                      </td>
-                      <td style={{ fontWeight: 600 }}>{r.propertyName}</td>
-                      <td><span className="badge badge-neutral">{r.reservationType}</span></td>
-                      <td style={{ fontSize: 12 }}>{formatDate(r.checkIn, language)}{r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}</td>
-                      <td>
-                        <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : r.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
-                          {r.status}
-                        </span>
-                      </td>
-                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          style={{ marginRight: 5 }}
-                          onClick={() => void updateResStatus(r.id, 'confirmed')}
-                        >
-                          Confirm
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger-soft btn-sm"
-                          onClick={() => void updateResStatus(r.id, 'cancelled')}
-                        >
-                          Cancel
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  reservations.map((r) => {
+                    const busy = busyKey === `res:${r.id}`;
+                    return (
+                      <tr key={r.id} className={busy ? 'mh-item-busy' : undefined}>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{r.userName}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.userEmail}</div>
+                        </td>
+                        <td style={{ fontWeight: 600 }}>{r.propertyName}</td>
+                        <td><span className="badge badge-neutral">{r.reservationType}</span></td>
+                        <td style={{ fontSize: 12 }}>{formatDate(r.checkIn, language)}{r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}</td>
+                        <td>
+                          <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : r.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
+                            {r.status}
+                          </span>
+                        </td>
+                        <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ marginRight: 5 }}
+                            disabled={busy}
+                            onClick={() => void updateResStatus(r.id, 'confirmed')}
+                          >
+                            {busy ? <Loader2 size={12} className="spin" /> : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger-soft btn-sm"
+                            disabled={busy}
+                            onClick={() => void updateResStatus(r.id, 'cancelled')}
+                          >
+                            Cancel
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -299,48 +337,57 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
               {fr ? 'Aucun ticket client.' : 'No client repair tickets yet.'}
             </div>
           ) : (
-            tickets.map((tkt) => (
-              <div key={tkt.id} className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-                  <div>
-                    <strong>{tkt.title}</strong> · <span style={{ color: 'var(--text-muted)' }}>{tkt.userEmail}</span>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                      {tkt.propertyName} · {tkt.category} · {tkt.priority}
+            tickets.map((tkt) => {
+              const busy = busyKey === `tkt:${tkt.id}`;
+              return (
+                <div
+                  key={tkt.id}
+                  className={`card card-pad ${busy ? 'mh-item-busy' : ''}`}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <div>
+                      <strong>{tkt.title}</strong> · <span style={{ color: 'var(--text-muted)' }}>{tkt.userEmail}</span>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        {tkt.propertyName} · {tkt.category} · {tkt.priority}
+                      </div>
                     </div>
+                    <select
+                      className="control-select"
+                      disabled={busy}
+                      value={tkt.status}
+                      onChange={(e) =>
+                        void updateTicket(
+                          tkt.id,
+                          e.target.value as ClientTicket['status'],
+                          noteDrafts[tkt.id] ?? tkt.adminNote
+                        )
+                      }
+                    >
+                      {TICKET_STATUSES.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
                   </div>
-                  <select
-                    className="control-select"
-                    value={tkt.status}
-                    onChange={(e) =>
-                      void updateTicket(
-                        tkt.id,
-                        e.target.value as ClientTicket['status'],
-                        noteDrafts[tkt.id] ?? tkt.adminNote
-                      )
-                    }
-                  >
-                    {TICKET_STATUSES.map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="input"
+                      placeholder={fr ? 'Note visible par le client...' : 'Update note visible to client...'}
+                      value={noteDrafts[tkt.id] ?? tkt.adminNote}
+                      onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [tkt.id]: e.target.value }))}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy}
+                      onClick={() => void updateTicket(tkt.id, tkt.status, noteDrafts[tkt.id] ?? tkt.adminNote)}
+                    >
+                      {busy ? <Loader2 size={12} className="spin" /> : 'Save'}
+                    </button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input
-                    className="input"
-                    placeholder={fr ? 'Note visible par le client...' : 'Update note visible to client...'}
-                    value={noteDrafts[tkt.id] ?? tkt.adminNote}
-                    onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [tkt.id]: e.target.value }))}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => void updateTicket(tkt.id, tkt.status, noteDrafts[tkt.id] ?? tkt.adminNote)}
-                  >
-                    Save
-                  </button>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -393,9 +440,9 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
                 />
-                <button type="submit" className="btn btn-primary" disabled={!replyText.trim()}>
-                  <Send size={14} />
-                  <span>{fr ? 'Répondre' : 'Reply'}</span>
+                <button type="submit" className="btn btn-primary" disabled={!replyText.trim() || busyKey === 'msg:send'}>
+                  {busyKey === 'msg:send' ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
+                  <span>{busyKey === 'msg:send' ? (fr ? 'Envoi...' : 'Sending...') : fr ? 'Répondre' : 'Reply'}</span>
                 </button>
               </form>
             )}

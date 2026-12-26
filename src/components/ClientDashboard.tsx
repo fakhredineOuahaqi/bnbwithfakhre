@@ -11,6 +11,7 @@ import {
   FileText,
   Home,
   KeyRound,
+  Loader2,
   LogOut,
   Mail,
   MapPin,
@@ -57,6 +58,7 @@ import { resolvePropertyImage } from '../utils/propertyAssets';
 import { MenzilLogo } from './MenzilLogo';
 import { ClientDiningTab, ClientExperiencesTab } from './ClientMarrakechSection';
 import { ClientContractsTab } from './ClientContractsTab';
+import { useToast } from './ToastSystem';
 
 type ClientTab =
   | 'home'
@@ -110,6 +112,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 }) => {
   const fr = language === 'fr';
   const cur = currency;
+  const toastApi = useToast();
 
   const [tab, setTab] = useState<ClientTab>('home');
   const [reservations, setReservations] = useState<ClientReservation[]>([]);
@@ -123,7 +126,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [listings, setListings] = useState<PublicListing[]>(PUBLIC_LISTINGS);
   const [host, setHost] = useState(PUBLIC_HOST);
   const [loading, setLoading] = useState(true);
-  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [cityFilter, setCityFilter] = useState('all');
   const [copiedWifi, setCopiedWifi] = useState(false);
 
@@ -160,8 +162,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [summaryRes, setSummaryRes] = useState<ClientReservation | null>(null);
 
   const notify = (kind: 'ok' | 'err', text: string) => {
-    setToast({ kind, text });
-    window.setTimeout(() => setToast(null), 3600);
+    toastApi.notify(kind, text);
   };
 
   const fetchHub = useCallback(async () => {
@@ -285,6 +286,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     e.preventDefault();
     if (!bookingProp) return;
     setSubmitting(true);
+    const tid = toastApi.loading(fr ? 'Envoi de votre demande...' : 'Sending reservation request...', {
+      variant: 'create',
+    });
     try {
       const amountMad = estimateBookingAmount(bookingProp);
       const res = await fetch('/api/client/hub', {
@@ -305,19 +309,28 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        notify('err', data.message || (fr ? 'Erreur lors de la réservation.' : 'Could not save reservation.'));
+        toastApi.update(
+          tid,
+          'err',
+          data.message || (fr ? 'Erreur lors de la réservation.' : 'Could not save reservation.'),
+          { variant: 'create' }
+        );
         return;
       }
       setReservations((prev) => [data.reservation as ClientReservation, ...prev]);
       setBookingProp(null);
       setBookNotes('');
       setTab('reservations');
-      notify(
+      toastApi.update(
+        tid,
         'ok',
         fr
           ? 'Demande envoyée à Menzil Concierge ! Suivez son statut ici.'
-          : 'Request sent to Menzil Concierge! Track confirmation status here.'
+          : 'Request sent to Menzil Concierge! Track confirmation status here.',
+        { variant: 'create' }
       );
+    } catch {
+      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'create' });
     } finally {
       setSubmitting(false);
     }
@@ -325,27 +338,41 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
   const handleCancelReservation = async (id: string) => {
     if (!window.confirm(fr ? 'Annuler cette demande ?' : 'Cancel this reservation request?')) return;
-    const res = await fetch('/api/client/hub', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'cancel_reservation', id }),
+    const tid = toastApi.loading(fr ? 'Annulation en cours...' : 'Cancelling reservation...', {
+      variant: 'delete',
     });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.reservation) {
-      setReservations((prev) =>
-        prev.map((r) => (r.id === id ? (data.reservation as ClientReservation) : r))
-      );
-      notify('ok', fr ? 'Réservation annulée.' : 'Reservation cancelled.');
+    try {
+      const res = await fetch('/api/client/hub', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'cancel_reservation', id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.reservation) {
+        setReservations((prev) =>
+          prev.map((r) => (r.id === id ? (data.reservation as ClientReservation) : r))
+        );
+        toastApi.update(tid, 'ok', fr ? 'Réservation annulée.' : 'Reservation cancelled.', { variant: 'delete' });
+      } else {
+        toastApi.update(tid, 'err', data.message || (fr ? 'Annulation impossible.' : 'Could not cancel.'), {
+          variant: 'delete',
+        });
+      }
+    } catch {
+      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'delete' });
     }
   };
 
   const handleCreateTicket = async () => {
     if (repairTitle.trim().length < 3) {
-      notify('err', fr ? 'Ajoutez un titre court.' : 'Please enter a short issue title.');
+      toastApi.err(fr ? 'Ajoutez un titre court.' : 'Please enter a short issue title.');
       return;
     }
     setSubmitting(true);
+    const tid = toastApi.loading(fr ? 'Envoi de la demande...' : 'Submitting repair request...', {
+      variant: 'create',
+    });
     try {
       const res = await fetch('/api/client/hub', {
         method: 'POST',
@@ -363,7 +390,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        notify('err', data.message || 'Error');
+        toastApi.update(tid, 'err', data.message || 'Error', { variant: 'create' });
         return;
       }
       setTickets((prev) => [data.ticket as ClientTicket, ...prev]);
@@ -372,23 +399,36 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       setRepairTitle('');
       setRepairDesc('');
       setTab('repairs');
-      notify('ok', fr ? 'Demande d’intervention envoyée !' : 'Repair request submitted!');
+      toastApi.update(tid, 'ok', fr ? 'Demande d’intervention envoyée !' : 'Repair request submitted!', {
+        variant: 'create',
+      });
+    } catch {
+      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'create' });
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleRateTicket = async (id: string, rating: number) => {
-    const res = await fetch('/api/client/hub', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'rate_ticket', id, rating }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.ticket) {
-      setTickets((prev) => prev.map((t) => (t.id === id ? (data.ticket as ClientTicket) : t)));
-      notify('ok', fr ? 'Merci pour votre avis !' : 'Thanks for rating the repair!');
+    const tid = toastApi.loading(fr ? 'Envoi de votre note...' : 'Saving rating...', { variant: 'save' });
+    try {
+      const res = await fetch('/api/client/hub', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'rate_ticket', id, rating }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ticket) {
+        setTickets((prev) => prev.map((t) => (t.id === id ? (data.ticket as ClientTicket) : t)));
+        toastApi.update(tid, 'ok', fr ? 'Merci pour votre avis !' : 'Thanks for rating the repair!', {
+          variant: 'save',
+        });
+      } else {
+        toastApi.update(tid, 'err', fr ? 'Erreur.' : 'Error.', { variant: 'save' });
+      }
+    } catch {
+      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'save' });
     }
   };
 
@@ -396,41 +436,52 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     e.preventDefault();
     const text = (overrideText ?? msgInput).trim();
     if (!text) return;
-    const res = await fetch('/api/client/hub', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({ kind: 'message', topic: msgTopic, body: text }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.message) {
-      setMessages((prev) => [...prev, data.message as ClientMessage]);
-      if (!overrideText) setMsgInput('');
-      window.setTimeout(() => chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 40);
-    } else {
-      notify('err', data.message || 'Error');
+    const tid = toastApi.loading(fr ? 'Envoi du message...' : 'Sending message...', { variant: 'sync' });
+    try {
+      const res = await fetch('/api/client/hub', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'message', topic: msgTopic, body: text }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.message) {
+        setMessages((prev) => [...prev, data.message as ClientMessage]);
+        if (!overrideText) setMsgInput('');
+        toastApi.update(tid, 'ok', fr ? 'Message envoyé.' : 'Message sent.', { variant: 'sync' });
+        window.setTimeout(() => chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 40);
+      } else {
+        toastApi.update(tid, 'err', data.message || 'Error', { variant: 'sync' });
+      }
+    } catch {
+      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'sync' });
     }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/client/hub', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        kind: 'profile',
-        fullName: profName.trim(),
-        countryCode: profCode,
-        phone: profPhone.trim(),
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.user) {
-      onUserUpdate(data.user as AuthUser);
-      notify('ok', fr ? 'Profil mis à jour.' : 'Profile updated.');
-    } else {
-      notify('err', data.message || 'Error');
+    const tid = toastApi.loading(fr ? 'Mise à jour du profil...' : 'Saving profile...', { variant: 'save' });
+    try {
+      const res = await fetch('/api/client/hub', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'profile',
+          fullName: profName.trim(),
+          countryCode: profCode,
+          phone: profPhone.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.user) {
+        onUserUpdate(data.user as AuthUser);
+        toastApi.update(tid, 'ok', fr ? 'Profil mis à jour.' : 'Profile updated.', { variant: 'save' });
+      } else {
+        toastApi.update(tid, 'err', data.message || 'Error', { variant: 'save' });
+      }
+    } catch {
+      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'save' });
     }
   };
 
@@ -639,13 +690,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         </header>
 
         <main className="page-content">
-          {toast && (
-            <div className={`admin-banner ${toast.kind}`} style={{ marginBottom: 16 }} role="status">
-              {toast.kind === 'ok' && <CheckCircle2 size={15} />}
-              <span>{toast.text}</span>
-            </div>
-          )}
-
           {/* ============ TAB 1: HOME / MY STAY ============ */}
           {tab === 'home' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
@@ -1524,7 +1568,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   {fr ? 'Annuler' : 'Cancel'}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={submitting}>
-                  {submitting ? '...' : fr ? 'Envoyer la demande' : 'Send Request'}
+                  {submitting && <Loader2 size={14} className="spin" />}
+                  <span>{submitting ? (fr ? 'Envoi...' : 'Sending...') : fr ? 'Envoyer la demande' : 'Send Request'}</span>
                 </button>
               </div>
             </form>
@@ -1621,7 +1666,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 </button>
               ) : (
                 <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => void handleCreateTicket()}>
-                  {submitting ? '...' : fr ? 'Envoyer la demande' : 'Submit Repair'}
+                  {submitting && <Loader2 size={14} className="spin" />}
+                  <span>{submitting ? (fr ? 'Envoi...' : 'Submitting...') : fr ? 'Envoyer la demande' : 'Submit Repair'}</span>
                 </button>
               )}
             </div>

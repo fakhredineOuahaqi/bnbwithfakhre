@@ -11,6 +11,7 @@ import {
   Database,
   Download,
   FileSignature,
+  Loader2,
   Plus,
   Receipt,
   RotateCcw,
@@ -44,6 +45,7 @@ import { DEFAULT_MAD_TO_CURRENCY, formatMoney } from '../utils/currency';
 import { computeMonthSummary } from '../utils/metrics';
 import { AdminUsersPanel } from './AdminUsersPanel';
 import { AdminClientHubPanel } from './AdminClientHubPanel';
+import { useToast } from './ToastSystem';
 
 interface AdminPageProps {
   authUser: AuthUser;
@@ -68,6 +70,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 }) => {
   const {
     state,
+    isBusy,
     availableMonths,
     setSelectedMonth,
     updateLandlord,
@@ -100,12 +103,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     updateOnboardingInvite,
     deleteOnboardingInvite,
   } = useApp();
+  const toastApi = useToast();
 
   const fr = state.language === 'fr';
   const cur = state.currency;
   const [tab, setTab] = useState<AdminTab>('command');
   const [entityTab, setEntityTab] = useState<EntityTab>('properties');
-  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [selectedPropIds, setSelectedPropIds] = useState<string[]>([]);
   const [newMonthInput, setNewMonthInput] = useState(() => {
     const [y, m] = state.selectedMonth.split('-').map(Number);
@@ -169,8 +172,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [rawJson, setRawJson] = useState(() => JSON.stringify(state, null, 2));
 
   const notify = (kind: 'ok' | 'err', text: string) => {
-    setToast({ kind, text });
-    window.setTimeout(() => setToast(null), 3500);
+    toastApi.notify(kind, text);
   };
 
   const summary = useMemo(
@@ -281,13 +283,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             type="button"
             className="btn btn-primary"
             onClick={() => {
-              const count = generateMonthPayments(newMonthInput);
-              notify(
-                'ok',
-                fr
-                  ? `${count} échéance(s) générée(s) pour ${newMonthInput}`
-                  : `Generated ${count} rent row(s) for ${newMonthInput}`
-              );
+              generateMonthPayments(newMonthInput);
             }}
           >
             <CalendarPlus size={14} />
@@ -295,13 +291,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </button>
         </div>
       </div>
-
-      {toast && (
-        <div className={`admin-banner ${toast.kind}`} role="status">
-          {toast.kind === 'ok' && <Check size={15} />}
-          <span>{toast.text}</span>
-        </div>
-      )}
 
       {/* Main Admin Tabs */}
       <div className="admin-tabs-scroll">
@@ -368,13 +357,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="button"
                   className="admin-action-tile"
                   onClick={() => {
-                    const count = bulkMarkMonthPaymentsPaid(state.selectedMonth);
-                    notify(
-                      'ok',
-                      fr
-                        ? `${count} loyer(s) marqué(s) encaissés pour ${state.selectedMonth}.`
-                        : `Marked ${count} payment(s) collected for ${state.selectedMonth}.`
-                    );
+                    bulkMarkMonthPaymentsPaid(state.selectedMonth);
                   }}
                 >
                   <CheckCheck size={18} color="var(--success)" />
@@ -386,13 +369,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="button"
                   className="admin-action-tile"
                   onClick={() => {
-                    const count = generateMonthPayments(newMonthInput);
-                    notify(
-                      'ok',
-                      fr
-                        ? `${count} ligne(s) ajoutée(s) pour ${newMonthInput}.`
-                        : `Generated ${count} rows for ${newMonthInput}.`
-                    );
+                    generateMonthPayments(newMonthInput);
                   }}
                 >
                   <CalendarPlus size={18} color="var(--info)" />
@@ -404,13 +381,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="button"
                   className="admin-action-tile"
                   onClick={() => {
-                    const count = bulkResolveMaintenance();
-                    notify(
-                      'ok',
-                      fr
-                        ? `${count} ticket(s) marqué(s) résolus.`
-                        : `Resolved ${count} ticket(s).`
-                    );
+                    bulkResolveMaintenance();
                   }}
                 >
                   <Wrench size={18} color="var(--warning)" />
@@ -453,7 +424,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       )
                     ) {
                       resetDemoData();
-                      notify('ok', fr ? 'Données réinitialisées.' : 'Workspace reset.');
                     }
                   }}
                 >
@@ -549,7 +519,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     notes: '',
                   });
                   setNewPropName('');
-                  notify('ok', fr ? 'Bien ajouté.' : 'Property created.');
                 }}
               >
                 <input
@@ -600,9 +569,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => {
-                        bulkUpdatePropertyStatus(selectedPropIds, st);
+                        void bulkUpdatePropertyStatus(selectedPropIds, st);
                         setSelectedPropIds([]);
-                        notify('ok', `Updated status → ${st}`);
                       }}
                     >
                       Set {st}
@@ -644,64 +612,73 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {state.properties.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            checked={selectedPropIds.includes(p.id)}
-                            onChange={() => togglePropSelect(p.id)}
-                          />
-                        </td>
-                        <td>
-                          <div style={{ fontWeight: 600 }}>{p.name}</div>
-                          <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            {p.id} · {p.type}
-                          </div>
-                        </td>
-                        <td>{p.city}</td>
-                        <td>
-                          <select
-                            className="control-select"
-                            value={p.status}
-                            onChange={(e) =>
-                              updateProperty(p.id, { status: e.target.value as PropertyStatus })
-                            }
-                          >
-                            <option value="occupied">occupied</option>
-                            <option value="vacant">vacant</option>
-                            <option value="maintenance">maintenance</option>
-                          </select>
-                        </td>
-                        <td className="text-right num">
-                          <input
-                            type="number"
-                            className="admin-inline-num"
-                            value={p.baseRentMad}
-                            onChange={(e) =>
-                              updateProperty(p.id, { baseRentMad: Number(e.target.value) || 0 })
-                            }
-                          />
-                        </td>
-                        <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            style={{ marginRight: 5 }}
-                            onClick={() => duplicateProperty(p.id)}
-                          >
-                            <Copy size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger-soft btn-sm"
-                            onClick={() => deleteProperty(p.id)}
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {state.properties.map((p) => {
+                      const deleting = isBusy(`property.delete:${p.id}`);
+                      const duplicating = isBusy(`property.duplicate:${p.id}`);
+                      const updating = isBusy(`property.update:${p.id}`);
+                      return (
+                        <tr key={p.id} className={deleting ? 'mh-item-deleting' : updating || duplicating ? 'mh-item-busy' : undefined}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              checked={selectedPropIds.includes(p.id)}
+                              onChange={() => togglePropSelect(p.id)}
+                            />
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600 }}>{p.name}</div>
+                            <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              {p.id} · {p.type}
+                            </div>
+                          </td>
+                          <td>{p.city}</td>
+                          <td>
+                            <select
+                              className="control-select"
+                              disabled={deleting || updating}
+                              value={p.status}
+                              onChange={(e) =>
+                                void updateProperty(p.id, { status: e.target.value as PropertyStatus })
+                              }
+                            >
+                              <option value="occupied">occupied</option>
+                              <option value="vacant">vacant</option>
+                              <option value="maintenance">maintenance</option>
+                            </select>
+                          </td>
+                          <td className="text-right num">
+                            <input
+                              type="number"
+                              className="admin-inline-num"
+                              disabled={deleting}
+                              value={p.baseRentMad}
+                              onChange={(e) =>
+                                void updateProperty(p.id, { baseRentMad: Number(e.target.value) || 0 })
+                              }
+                            />
+                          </td>
+                          <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ marginRight: 5 }}
+                              disabled={deleting || duplicating}
+                              onClick={() => void duplicateProperty(p.id)}
+                            >
+                              {duplicating ? <Loader2 size={12} className="spin" /> : <Copy size={12} />}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger-soft btn-sm"
+                              disabled={deleting}
+                              onClick={() => void deleteProperty(p.id)}
+                            >
+                              {deleting ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -727,7 +704,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   setNewTenantName('');
                   setNewTenantEmail('');
                   setNewTenantIdNum('');
-                  notify('ok', fr ? 'Locataire créé.' : 'Tenant added.');
                 }}
               >
                 <input
@@ -780,25 +756,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {state.tenants.map((t) => (
-                      <tr key={t.id}>
-                        <td style={{ fontWeight: 600 }}>{t.fullName}</td>
-                        <td>{t.email}</td>
-                        <td>{t.phone}</td>
-                        <td className="mono">
-                          {t.idType.toUpperCase()} {t.idNumber}
-                        </td>
-                        <td className="text-right">
-                          <button
-                            type="button"
-                            className="btn btn-danger-soft btn-sm"
-                            onClick={() => deleteTenant(t.id)}
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {state.tenants.map((t) => {
+                      const deleting = isBusy(`tenant.delete:${t.id}`);
+                      return (
+                        <tr key={t.id} className={deleting ? 'mh-item-deleting' : undefined}>
+                          <td style={{ fontWeight: 600 }}>{t.fullName}</td>
+                          <td>{t.email}</td>
+                          <td>{t.phone}</td>
+                          <td className="mono">
+                            {t.idType.toUpperCase()} {t.idNumber}
+                          </td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              className="btn btn-danger-soft btn-sm"
+                              disabled={deleting}
+                              onClick={() => void deleteTenant(t.id)}
+                            >
+                              {deleting ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -825,7 +805,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     dueDay: 5,
                     status: 'active',
                   });
-                  notify('ok', fr ? 'Bail créé.' : 'Lease created.');
                 }}
               >
                 <select className="select" value={newLeasePropId} onChange={(e) => setNewLeasePropId(e.target.value)}>
@@ -867,13 +846,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {state.leases.map((l) => {
                       const prop = state.properties.find((p) => p.id === l.propertyId);
                       const ten = state.tenants.find((t) => t.id === l.tenantId);
+                      const deleting = isBusy(`lease.delete:${l.id}`);
+                      const updating = isBusy(`lease.update:${l.id}`);
                       return (
-                        <tr key={l.id}>
+                        <tr key={l.id} className={deleting ? 'mh-item-deleting' : updating ? 'mh-item-busy' : undefined}>
                           <td style={{ fontWeight: 600 }}>{prop?.name ?? l.propertyId}</td>
                           <td>{ten?.fullName ?? l.tenantId}</td>
                           <td>
                             <select
                               className="control-select"
+                              disabled={deleting || updating}
                               value={l.status}
                               onChange={(e) => updateLease(l.id, { status: e.target.value as LeaseStatus })}
                             >
@@ -887,6 +869,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               type="button"
                               className={`badge ${l.depositPaid ? 'badge-success' : 'badge-warning'}`}
                               style={{ border: 'none', cursor: 'pointer' }}
+                              disabled={deleting || updating}
                               onClick={() => updateLease(l.id, { depositPaid: !l.depositPaid })}
                             >
                               {l.depositPaid ? 'PAID' : 'UNPAID'}
@@ -894,8 +877,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           </td>
                           <td className="text-right num">{l.baseRentMad + l.syndicMad}</td>
                           <td className="text-right">
-                            <button type="button" className="btn btn-danger-soft btn-sm" onClick={() => deleteLease(l.id)}>
-                              <Trash2 size={12} />
+                            <button
+                              type="button"
+                              className="btn btn-danger-soft btn-sm"
+                              disabled={deleting}
+                              onClick={() => void deleteLease(l.id)}
+                            >
+                              {deleting ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
                             </button>
                           </td>
                         </tr>
@@ -925,7 +913,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     paymentMethod: 'bank_transfer' as PaymentMethod,
                     paidDate: newPayStatus === 'paid' ? new Date().toISOString().slice(0, 10) : undefined,
                   });
-                  notify('ok', fr ? 'Paiement ajouté.' : 'Payment added.');
                 }}
               >
                 <select className="select" value={newPayPropId} onChange={(e) => setNewPayPropId(e.target.value)}>
@@ -967,13 +954,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       .map((p) => {
                         const prop = state.properties.find((x) => x.id === p.propertyId);
                         const expected = p.expectedBaseMad + p.expectedSyndicMad;
+                        const deleting = isBusy(`payment.delete:${p.id}`);
+                        const updating = isBusy(`payment.update:${p.id}`);
                         return (
-                          <tr key={p.id}>
+                          <tr key={p.id} className={deleting ? 'mh-item-deleting' : updating ? 'mh-item-busy' : undefined}>
                             <td className="mono">{p.month}</td>
                             <td style={{ fontWeight: 600 }}>{prop?.name ?? p.propertyId}</td>
                             <td>
                               <select
                                 className="control-select"
+                                disabled={deleting || updating}
                                 value={p.status}
                                 onChange={(e) => {
                                   const next = e.target.value as PaymentStatus;
@@ -993,8 +983,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               {p.paidAmountMad} / {expected} MAD
                             </td>
                             <td className="text-right">
-                              <button type="button" className="btn btn-danger-soft btn-sm" onClick={() => deletePayment(p.id)}>
-                                <Trash2 size={12} />
+                              <button
+                                type="button"
+                                className="btn btn-danger-soft btn-sm"
+                                disabled={deleting}
+                                onClick={() => void deletePayment(p.id)}
+                              >
+                                {deleting ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
                               </button>
                             </td>
                           </tr>
@@ -1023,7 +1018,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     vendor: 'Admin entry',
                   });
                   setNewExpTitle('');
-                  notify('ok', fr ? 'Dépense ajoutée.' : 'Expense added.');
                 }}
               >
                 <select className="select" value={newExpPropId} onChange={(e) => setNewExpPropId(e.target.value)}>
@@ -1059,19 +1053,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {state.expenses.map((e) => (
-                      <tr key={e.id}>
-                        <td className="mono">{e.date}</td>
-                        <td style={{ fontWeight: 600 }}>{e.title}</td>
-                        <td><span className="badge badge-neutral">{e.category}</span></td>
-                        <td className="text-right num">-{e.amountMad}</td>
-                        <td className="text-right">
-                          <button type="button" className="btn btn-danger-soft btn-sm" onClick={() => deleteExpense(e.id)}>
-                            <Trash2 size={12} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {state.expenses.map((e) => {
+                      const deleting = isBusy(`expense.delete:${e.id}`);
+                      return (
+                        <tr key={e.id} className={deleting ? 'mh-item-deleting' : undefined}>
+                          <td className="mono">{e.date}</td>
+                          <td style={{ fontWeight: 600 }}>{e.title}</td>
+                          <td><span className="badge badge-neutral">{e.category}</span></td>
+                          <td className="text-right num">-{e.amountMad}</td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              className="btn btn-danger-soft btn-sm"
+                              disabled={deleting}
+                              onClick={() => void deleteExpense(e.id)}
+                            >
+                              {deleting ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1096,7 +1098,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     costMad: Number(newMtCost) || 0,
                   });
                   setNewMtTitle('');
-                  notify('ok', fr ? 'Ticket ajouté.' : 'Ticket added.');
                 }}
               >
                 <select className="select" value={newMtPropId} onChange={(e) => setNewMtPropId(e.target.value)}>
@@ -1136,31 +1137,41 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {state.maintenance.map((m) => (
-                      <tr key={m.id}>
-                        <td style={{ fontWeight: 600 }}>{m.title}</td>
-                        <td><span className="badge badge-warning">{m.priority}</span></td>
-                        <td>
-                          <select
-                            className="control-select"
-                            value={m.status}
-                            onChange={(e) =>
-                              updateMaintenanceTicket(m.id, { status: e.target.value as MaintenanceStatus })
-                            }
-                          >
-                            <option value="open">open</option>
-                            <option value="in_progress">in_progress</option>
-                            <option value="resolved">resolved</option>
-                          </select>
-                        </td>
-                        <td className="text-right num">{m.costMad}</td>
-                        <td className="text-right">
-                          <button type="button" className="btn btn-danger-soft btn-sm" onClick={() => deleteMaintenanceTicket(m.id)}>
-                            <Trash2 size={12} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {state.maintenance.map((m) => {
+                      const deleting = isBusy(`maintenance.delete:${m.id}`);
+                      const updating = isBusy(`maintenance.update:${m.id}`);
+                      return (
+                        <tr key={m.id} className={deleting ? 'mh-item-deleting' : updating ? 'mh-item-busy' : undefined}>
+                          <td style={{ fontWeight: 600 }}>{m.title}</td>
+                          <td><span className="badge badge-warning">{m.priority}</span></td>
+                          <td>
+                            <select
+                              className="control-select"
+                              disabled={deleting || updating}
+                              value={m.status}
+                              onChange={(e) =>
+                                updateMaintenanceTicket(m.id, { status: e.target.value as MaintenanceStatus })
+                              }
+                            >
+                              <option value="open">open</option>
+                              <option value="in_progress">in_progress</option>
+                              <option value="resolved">resolved</option>
+                            </select>
+                          </td>
+                          <td className="text-right num">{m.costMad}</td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              className="btn btn-danger-soft btn-sm"
+                              disabled={deleting}
+                              onClick={() => void deleteMaintenanceTicket(m.id)}
+                            >
+                              {deleting ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1189,7 +1200,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     durationMonths: 12,
                   });
                   setNewInvName('');
-                  notify('ok', fr ? 'Invitation créée.' : 'Invite generated.');
                 }}
               >
                 <select className="select" value={newInvPropId} onChange={(e) => setNewInvPropId(e.target.value)}>
@@ -1215,35 +1225,41 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </tr>
                   </thead>
                   <tbody>
-                    {state.onboardingInvites.map((inv) => (
-                      <tr key={inv.token}>
-                        <td className="mono">{inv.token}</td>
-                        <td style={{ fontWeight: 600 }}>{inv.tenantName}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className={`badge ${inv.status === 'completed' ? 'badge-success' : 'badge-warning'}`}
-                            style={{ border: 'none', cursor: 'pointer' }}
-                            onClick={() =>
-                              updateOnboardingInvite(inv.token, {
-                                status: inv.status === 'completed' ? 'pending' : 'completed',
-                              })
-                            }
-                          >
-                            {inv.status}
-                          </button>
-                        </td>
-                        <td className="text-right">
-                          <button
-                            type="button"
-                            className="btn btn-danger-soft btn-sm"
-                            onClick={() => deleteOnboardingInvite(inv.token)}
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {state.onboardingInvites.map((inv) => {
+                      const deleting = isBusy(`invite.delete:${inv.token}`);
+                      const updating = isBusy(`invite.update:${inv.token}`);
+                      return (
+                        <tr key={inv.token} className={deleting ? 'mh-item-deleting' : updating ? 'mh-item-busy' : undefined}>
+                          <td className="mono">{inv.token}</td>
+                          <td style={{ fontWeight: 600 }}>{inv.tenantName}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className={`badge ${inv.status === 'completed' ? 'badge-success' : 'badge-warning'}`}
+                              style={{ border: 'none', cursor: 'pointer' }}
+                              disabled={deleting || updating}
+                              onClick={() =>
+                                updateOnboardingInvite(inv.token, {
+                                  status: inv.status === 'completed' ? 'pending' : 'completed',
+                                })
+                              }
+                            >
+                              {inv.status}
+                            </button>
+                          </td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              className="btn btn-danger-soft btn-sm"
+                              disabled={deleting}
+                              onClick={() => void deleteOnboardingInvite(inv.token)}
+                            >
+                              {deleting ? <Loader2 size={12} className="spin" /> : <Trash2 size={12} />}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1367,7 +1383,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   className="btn btn-primary"
                   onClick={() => {
                     updateLandlord(landlordDraft);
-                    notify('ok', fr ? 'Profil bailleur enregistré.' : 'Landlord profile saved.');
                   }}
                 >
                   <Save size={14} />
@@ -1427,7 +1442,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       GBP: fxDraft.madPerGbp > 0 ? 1 / fxDraft.madPerGbp : DEFAULT_MAD_TO_CURRENCY.GBP,
                     };
                     updateExchangeRates(next);
-                    notify('ok', fr ? 'Taux mis à jour.' : 'Exchange rates updated.');
                   }}
                 >
                   Save FX
@@ -1442,7 +1456,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       madPerUsd: 10.0,
                       madPerGbp: 12.75,
                     });
-                    notify('ok', 'FX reset.');
                   }}
                 >
                   Reset
@@ -1480,7 +1493,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   className="btn btn-secondary"
                   onClick={() => {
                     addCustomMonth(newMonthInput);
-                    notify('ok', `Added ${newMonthInput}`);
                   }}
                 >
                   Add Month
@@ -1489,8 +1501,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="button"
                   className="btn btn-primary"
                   onClick={() => {
-                    const count = generateMonthPayments(newMonthInput);
-                    notify('ok', `Generated ${count} payments for ${newMonthInput}`);
+                    generateMonthPayments(newMonthInput);
                   }}
                 >
                   + Ledger

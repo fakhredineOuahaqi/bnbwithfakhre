@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   CreditCard,
   FileText,
+  Loader2,
   MessageCircle,
   Plus,
   Receipt,
@@ -38,7 +39,7 @@ const EXPENSE_CATEGORIES: ExpenseCategory[] = [
 ];
 
 export const FinancialsPage: React.FC = () => {
-  const { state, recordPayment, addExpense, deleteExpense } = useApp();
+  const { state, isBusy, recordPayment, addExpense, deleteExpense } = useApp();
   const t = getTranslations(state.language);
   const lang = state.language;
   const cur = state.currency;
@@ -437,8 +438,9 @@ export const FinancialsPage: React.FC = () => {
                 ) : (
                   monthExpenses.map((exp) => {
                     const prop = state.properties.find((p) => p.id === exp.propertyId);
+                    const deleting = isBusy(`expense.delete:${exp.id}`);
                     return (
-                      <tr key={exp.id}>
+                      <tr key={exp.id} className={deleting ? 'mh-item-deleting' : undefined}>
                         <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                           {formatDate(exp.date, lang)}
                         </td>
@@ -469,10 +471,11 @@ export const FinancialsPage: React.FC = () => {
                               type="button"
                               className="icon-btn"
                               style={{ marginLeft: 'auto' }}
-                              onClick={() => deleteExpense(exp.id)}
+                              disabled={deleting}
+                              onClick={() => void deleteExpense(exp.id)}
                               title={t.common.delete}
                             >
-                              <Trash2 size={14} />
+                              {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
                             </button>
                           )}
                         </td>

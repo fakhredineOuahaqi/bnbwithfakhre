@@ -19,6 +19,7 @@ import type {
 import { AVAILABLE_MONTHS } from '../data/seedData';
 import { applyExchangeRates, DEFAULT_MAD_TO_CURRENCY } from '../utils/currency';
 import { resolvePropertyImage } from '../utils/propertyAssets';
+import { useToast, type ToastVariant } from '../components/ToastSystem';
 
 interface CompleteOnboardingPayload {
   token: string;
@@ -38,6 +39,7 @@ interface AppContextValue {
   availableMonths: string[];
   dbLoading: boolean;
   dbError: string | null;
+  isBusy: (key: string) => boolean;
   refreshPortfolio: () => Promise<void>;
   setLanguage: (lang: Language) => void;
   setCurrency: (currency: Currency) => void;
@@ -55,26 +57,26 @@ interface AppContextValue {
   clearLocalAuditLog: () => void;
 
   // Properties
-  addProperty: (prop: Omit<Property, 'id'>) => void;
-  updateProperty: (id: string, patch: Partial<Property>) => void;
-  deleteProperty: (id: string) => void;
-  duplicateProperty: (id: string) => void;
-  bulkUpdatePropertyStatus: (ids: string[], status: PropertyStatus) => void;
+  addProperty: (prop: Omit<Property, 'id'>) => Promise<boolean>;
+  updateProperty: (id: string, patch: Partial<Property>) => Promise<boolean>;
+  deleteProperty: (id: string) => Promise<boolean>;
+  duplicateProperty: (id: string) => Promise<boolean>;
+  bulkUpdatePropertyStatus: (ids: string[], status: PropertyStatus) => Promise<boolean>;
 
   // Tenants
   addTenant: (tenant: Omit<Tenant, 'id' | 'createdAt'>) => Tenant;
   updateTenant: (id: string, patch: Partial<Tenant>) => void;
-  deleteTenant: (id: string) => void;
+  deleteTenant: (id: string) => Promise<boolean>;
 
   // Leases
   addLease: (lease: Omit<Lease, 'id'>) => Lease;
   updateLease: (id: string, patch: Partial<Lease>) => void;
-  deleteLease: (id: string) => void;
+  deleteLease: (id: string) => Promise<boolean>;
 
   // Payments
   addPayment: (payment: Omit<RentPayment, 'id'>) => void;
   updatePayment: (id: string, patch: Partial<RentPayment>) => void;
-  deletePayment: (id: string) => void;
+  deletePayment: (id: string) => Promise<boolean>;
   recordPayment: (
     paymentId: string,
     payload: {
@@ -90,12 +92,12 @@ interface AppContextValue {
   // Expenses
   addExpense: (expense: Omit<Expense, 'id'>) => void;
   updateExpense: (id: string, patch: Partial<Expense>) => void;
-  deleteExpense: (id: string) => void;
+  deleteExpense: (id: string) => Promise<boolean>;
 
   // Maintenance (auto-synced with expenses in PostgreSQL!)
   addMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id'>) => void;
   updateMaintenanceTicket: (id: string, patch: Partial<MaintenanceTicket>) => void;
-  deleteMaintenanceTicket: (id: string) => void;
+  deleteMaintenanceTicket: (id: string) => Promise<boolean>;
   bulkResolveMaintenance: () => number;
 
   // Onboarding
@@ -103,7 +105,7 @@ interface AppContextValue {
     invite: Omit<OnboardingInvite, 'token' | 'status' | 'createdAt'>
   ) => OnboardingInvite;
   updateOnboardingInvite: (token: string, patch: Partial<OnboardingInvite>) => void;
-  deleteOnboardingInvite: (token: string) => void;
+  deleteOnboardingInvite: (token: string) => Promise<boolean>;
   completeOnboarding: (payload: CompleteOnboardingPayload) => {
     tenant: Tenant;
     lease: Lease;
@@ -154,10 +156,219 @@ function hydrateSnapshot(raw: AppState): AppState {
   };
 }
 
+function getActionToastLabels(
+  action: string,
+  lang: Language,
+  itemLabel?: string
+): { loading: string; ok: string; err: string; variant: ToastVariant } {
+  const fr = lang === 'fr';
+  const suffix = itemLabel ? ` « ${itemLabel} »` : '';
+  const map: Record<string, { loading: [string, string]; ok: [string, string]; err: [string, string]; variant: ToastVariant }> = {
+    'property.create': {
+      loading: [`Ajout du logement${suffix}...`, `Adding listing${suffix}...`],
+      ok: [`Logement ajouté${suffix} !`, `Listing added${suffix}!`],
+      err: ['Impossible d’ajouter le logement.', 'Failed to add listing.'],
+      variant: 'create',
+    },
+    'property.update': {
+      loading: [`Mise à jour du logement${suffix}...`, `Updating listing${suffix}...`],
+      ok: [`Logement mis à jour${suffix} !`, `Listing updated${suffix}!`],
+      err: ['Impossible de mettre à jour le logement.', 'Failed to update listing.'],
+      variant: 'update',
+    },
+    'property.delete': {
+      loading: [`Suppression du logement${suffix}...`, `Deleting listing${suffix}...`],
+      ok: [`Logement supprimé${suffix}.`, `Listing deleted${suffix}.`],
+      err: ['Impossible de supprimer le logement.', 'Failed to delete listing.'],
+      variant: 'delete',
+    },
+    'property.duplicate': {
+      loading: [`Duplication du logement${suffix}...`, `Duplicating listing${suffix}...`],
+      ok: [`Logement dupliqué${suffix} !`, `Listing duplicated${suffix}!`],
+      err: ['Impossible de dupliquer le logement.', 'Failed to duplicate listing.'],
+      variant: 'create',
+    },
+    'property.bulk_status': {
+      loading: ['Mise à jour groupée des logements...', 'Updating selected listings...'],
+      ok: ['Statuts mis à jour !', 'Statuses updated!'],
+      err: ['Échec de la mise à jour groupée.', 'Bulk update failed.'],
+      variant: 'update',
+    },
+    'tenant.create': {
+      loading: [`Ajout du locataire${suffix}...`, `Adding tenant${suffix}...`],
+      ok: [`Locataire ajouté${suffix} !`, `Tenant added${suffix}!`],
+      err: ['Impossible d’ajouter le locataire.', 'Failed to add tenant.'],
+      variant: 'create',
+    },
+    'tenant.update': {
+      loading: [`Mise à jour du locataire${suffix}...`, `Updating tenant${suffix}...`],
+      ok: [`Locataire mis à jour${suffix} !`, `Tenant updated${suffix}!`],
+      err: ['Impossible de mettre à jour le locataire.', 'Failed to update tenant.'],
+      variant: 'update',
+    },
+    'tenant.delete': {
+      loading: [`Suppression du locataire${suffix}...`, `Deleting tenant${suffix}...`],
+      ok: [`Locataire supprimé${suffix}.`, `Tenant deleted${suffix}.`],
+      err: ['Impossible de supprimer le locataire.', 'Failed to delete tenant.'],
+      variant: 'delete',
+    },
+    'lease.create': {
+      loading: ['Création du bail...', 'Creating lease...'],
+      ok: ['Bail créé !', 'Lease created!'],
+      err: ['Impossible de créer le bail.', 'Failed to create lease.'],
+      variant: 'create',
+    },
+    'lease.update': {
+      loading: ['Mise à jour du bail...', 'Updating lease...'],
+      ok: ['Bail mis à jour !', 'Lease updated!'],
+      err: ['Impossible de mettre à jour le bail.', 'Failed to update lease.'],
+      variant: 'update',
+    },
+    'lease.delete': {
+      loading: ['Suppression du bail...', 'Deleting lease...'],
+      ok: ['Bail supprimé.', 'Lease deleted.'],
+      err: ['Impossible de supprimer le bail.', 'Failed to delete lease.'],
+      variant: 'delete',
+    },
+    'payment.create': {
+      loading: ['Enregistrement du loyer...', 'Adding payment...'],
+      ok: ['Paiement ajouté !', 'Payment added!'],
+      err: ['Impossible d’ajouter le paiement.', 'Failed to add payment.'],
+      variant: 'create',
+    },
+    'payment.update': {
+      loading: ['Mise à jour du paiement...', 'Updating payment...'],
+      ok: ['Paiement mis à jour !', 'Payment updated!'],
+      err: ['Impossible de mettre à jour le paiement.', 'Failed to update payment.'],
+      variant: 'update',
+    },
+    'payment.delete': {
+      loading: ['Suppression du paiement...', 'Deleting payment...'],
+      ok: ['Paiement supprimé.', 'Payment deleted.'],
+      err: ['Impossible de supprimer le paiement.', 'Failed to delete payment.'],
+      variant: 'delete',
+    },
+    'payment.record': {
+      loading: ['Validation de l’encaissement...', 'Recording payment...'],
+      ok: ['Paiement encaissé !', 'Payment recorded!'],
+      err: ['Impossible d’enregistrer le paiement.', 'Failed to record payment.'],
+      variant: 'save',
+    },
+    'payment.bulk_collect': {
+      loading: ['Encaissement groupé en cours...', 'Collecting payments...'],
+      ok: ['Tous les loyers marqués payés !', 'All payments marked paid!'],
+      err: ['Échec de l’encaissement groupé.', 'Bulk collection failed.'],
+      variant: 'save',
+    },
+    'ledger.generate_month': {
+      loading: ['Génération des loyers du mois...', 'Generating monthly ledger...'],
+      ok: ['Loyers générés !', 'Monthly ledger generated!'],
+      err: ['Impossible de générer le mois.', 'Failed to generate month.'],
+      variant: 'create',
+    },
+    'expense.create': {
+      loading: [`Ajout de la dépense${suffix}...`, `Adding expense${suffix}...`],
+      ok: [`Dépense ajoutée${suffix} !`, `Expense added${suffix}!`],
+      err: ['Impossible d’ajouter la dépense.', 'Failed to add expense.'],
+      variant: 'create',
+    },
+    'expense.update': {
+      loading: [`Mise à jour de la dépense${suffix}...`, `Updating expense${suffix}...`],
+      ok: [`Dépense mise à jour${suffix} !`, `Expense updated${suffix}!`],
+      err: ['Impossible de mettre à jour la dépense.', 'Failed to update expense.'],
+      variant: 'update',
+    },
+    'expense.delete': {
+      loading: [`Suppression de la dépense${suffix}...`, `Deleting expense${suffix}...`],
+      ok: [`Dépense supprimée${suffix}.`, `Expense deleted${suffix}.`],
+      err: ['Impossible de supprimer la dépense.', 'Failed to delete expense.'],
+      variant: 'delete',
+    },
+    'maintenance.create': {
+      loading: [`Création du ticket${suffix}...`, `Creating ticket${suffix}...`],
+      ok: [`Ticket créé${suffix} !`, `Ticket created${suffix}!`],
+      err: ['Impossible de créer le ticket.', 'Failed to create ticket.'],
+      variant: 'create',
+    },
+    'maintenance.update': {
+      loading: [`Mise à jour du ticket${suffix}...`, `Updating ticket${suffix}...`],
+      ok: [`Ticket mis à jour${suffix} !`, `Ticket updated${suffix}!`],
+      err: ['Impossible de mettre à jour le ticket.', 'Failed to update ticket.'],
+      variant: 'update',
+    },
+    'maintenance.delete': {
+      loading: [`Suppression du ticket${suffix}...`, `Deleting ticket${suffix}...`],
+      ok: [`Ticket supprimé${suffix}.`, `Ticket deleted${suffix}.`],
+      err: ['Impossible de supprimer le ticket.', 'Failed to delete ticket.'],
+      variant: 'delete',
+    },
+    'maintenance.bulk_resolve': {
+      loading: ['Clôture des tickets en cours...', 'Resolving tickets...'],
+      ok: ['Tickets résolus !', 'Tickets resolved!'],
+      err: ['Impossible de résoudre les tickets.', 'Failed to resolve tickets.'],
+      variant: 'update',
+    },
+    'invite.create': {
+      loading: ['Création de l’invitation...', 'Creating invite...'],
+      ok: ['Invitation créée !', 'Invite created!'],
+      err: ['Impossible de créer l’invitation.', 'Failed to create invite.'],
+      variant: 'create',
+    },
+    'invite.update': {
+      loading: ['Mise à jour de l’invitation...', 'Updating invite...'],
+      ok: ['Invitation mise à jour !', 'Invite updated!'],
+      err: ['Impossible de mettre à jour l’invitation.', 'Failed to update invite.'],
+      variant: 'update',
+    },
+    'invite.delete': {
+      loading: ['Suppression de l’invitation...', 'Deleting invite...'],
+      ok: ['Invitation supprimée.', 'Invite deleted.'],
+      err: ['Impossible de supprimer l’invitation.', 'Failed to delete invite.'],
+      variant: 'delete',
+    },
+    reset_demo: {
+      loading: ['Réinitialisation des données...', 'Resetting demo data...'],
+      ok: ['Données réinitialisées !', 'Demo data reset!'],
+      err: ['Échec de la réinitialisation.', 'Reset failed.'],
+      variant: 'update',
+    },
+  };
+  const entry = map[action];
+  if (!entry) {
+    return {
+      loading: fr ? 'Enregistrement...' : 'Saving...',
+      ok: fr ? 'Enregistré !' : 'Saved!',
+      err: fr ? 'Action échouée.' : 'Action failed.',
+      variant: 'save',
+    };
+  }
+  const idx = fr ? 0 : 1;
+  return {
+    loading: entry.loading[idx],
+    ok: entry.ok[idx],
+    err: entry.err[idx],
+    variant: entry.variant,
+  };
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const toast = useToast();
   const [state, setState] = useState<AppState>(() => emptyState());
   const [dbLoading, setDbLoading] = useState<boolean>(true);
   const [dbError, setDbError] = useState<string | null>(null);
+  const [busyKeys, setBusyKeys] = useState<Record<string, boolean>>({});
+
+  const setBusy = useCallback((key: string, active: boolean) => {
+    setBusyKeys((prev) => {
+      if (active) return { ...prev, [key]: true };
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  const isBusy = useCallback((key: string) => Boolean(busyKeys[key]), [busyKeys]);
 
   const availableMonths = Array.from(
     new Set([...AVAILABLE_MONTHS, ...(state.customMonths ?? [])])
@@ -206,7 +417,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [state.exchangeRates]);
 
   const mutateSettings = useCallback(
-    (patch: Record<string, unknown>) => {
+    (patch: Record<string, unknown>, toastMessages?: { loading: string; ok: string; err: string }) => {
+      const tid = toastMessages
+        ? toast.loading(toastMessages.loading, { variant: 'save' })
+        : null;
       void fetch('/api/admin/portfolio', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -217,38 +431,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
           if (data?.state) applyServerState(data.state as AppState);
+          if (tid) toast.update(tid, 'ok', toastMessages!.ok, { variant: 'save' });
         })
         .catch((err) => {
           console.error('Settings sync failed:', err);
           setDbError('Failed to save settings to PostgreSQL.');
+          if (tid) toast.update(tid, 'err', toastMessages!.err, { variant: 'save' });
         });
     },
-    [applyServerState]
+    [applyServerState, toast]
   );
 
   const mutateEntity = useCallback(
-    (action: string, payload?: { id?: string; data?: Record<string, unknown> }) => {
-      void fetch('/api/admin/portfolio', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ action, id: payload?.id, data: payload?.data ?? {} }),
-      })
-        .then(async (res) => {
-          if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            throw new Error(errData.message || `HTTP ${res.status}`);
-          }
-          const data = await res.json();
-          if (data?.state) applyServerState(data.state as AppState);
-        })
-        .catch((err) => {
-          console.error(`Portfolio mutation failed (${action}):`, err);
-          setDbError(`Sync failed (${action}). Refreshing...`);
-          void refreshPortfolio();
+    async (
+      action: string,
+      payload?: { id?: string; data?: Record<string, unknown>; itemLabel?: string }
+    ): Promise<boolean> => {
+      const busyKey = payload?.id ? `${action}:${payload.id}` : action;
+      const labels = getActionToastLabels(action, state.language, payload?.itemLabel);
+      setBusy(busyKey, true);
+      const tid = toast.loading(labels.loading, { variant: labels.variant });
+      try {
+        const res = await fetch('/api/admin/portfolio', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ action, id: payload?.id, data: payload?.data ?? {} }),
         });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.message || `HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        if (data?.state) applyServerState(data.state as AppState);
+        toast.update(tid, 'ok', labels.ok, { variant: labels.variant });
+        return true;
+      } catch (err) {
+        console.error(`Portfolio mutation failed (${action}):`, err);
+        const detail = err instanceof Error && err.message ? err.message : labels.err;
+        toast.update(tid, 'err', labels.err, { subtext: detail !== labels.err ? detail : undefined, variant: labels.variant });
+        setDbError(`Sync failed (${action}). Refreshing...`);
+        void refreshPortfolio();
+        return false;
+      } finally {
+        setBusy(busyKey, false);
+      }
     },
-    [applyServerState, refreshPortfolio]
+    [applyServerState, refreshPortfolio, setBusy, state.language, toast]
   );
 
   // Settings & preferences persisted to PostgreSQL
@@ -281,33 +510,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resetDemoData = () => {
-    mutateEntity('reset_demo');
+    void mutateEntity('reset_demo');
   };
 
   const updateLandlord = (patch: Partial<LandlordProfile>) => {
+    const fr = state.language === 'fr';
     setState((prev) => ({ ...prev, landlord: { ...prev.landlord, ...patch } }));
-    mutateSettings({ landlord: patch });
+    mutateSettings(
+      { landlord: patch },
+      {
+        loading: fr ? 'Enregistrement des paramètres...' : 'Saving host settings...',
+        ok: fr ? 'Paramètres enregistrés !' : 'Settings saved!',
+        err: fr ? 'Échec de la sauvegarde.' : 'Failed to save settings.',
+      }
+    );
   };
 
   const updateExchangeRates = (rates: Record<Currency, number>) => {
+    const fr = state.language === 'fr';
     applyExchangeRates(rates);
     const next = { ...rates, MAD: 1 };
     setState((prev) => ({ ...prev, exchangeRates: next }));
-    mutateSettings({ exchangeRates: next });
+    mutateSettings(
+      { exchangeRates: next },
+      {
+        loading: fr ? 'Mise à jour des taux...' : 'Updating exchange rates...',
+        ok: fr ? 'Taux mis à jour !' : 'Exchange rates updated!',
+        err: fr ? 'Échec mise à jour des taux.' : 'Failed to update rates.',
+      }
+    );
   };
 
   const resetExchangeRates = () => {
+    const fr = state.language === 'fr';
     applyExchangeRates(undefined);
     const next = { ...DEFAULT_MAD_TO_CURRENCY };
     setState((prev) => ({ ...prev, exchangeRates: next }));
-    mutateSettings({ exchangeRates: next });
+    mutateSettings(
+      { exchangeRates: next },
+      {
+        loading: fr ? 'Réinitialisation des taux...' : 'Resetting rates...',
+        ok: fr ? 'Taux réinitialisés !' : 'Rates reset!',
+        err: fr ? 'Échec de réinitialisation.' : 'Reset failed.',
+      }
+    );
   };
 
   const addCustomMonth = (month: string) => {
     if (!/^\d{4}-\d{2}$/.test(month)) return;
+    const fr = state.language === 'fr';
     const next = Array.from(new Set([...(state.customMonths ?? []), month])).sort();
     setState((prev) => ({ ...prev, customMonths: next, selectedMonth: month }));
-    mutateSettings({ customMonths: next, selectedMonth: month });
+    mutateSettings(
+      { customMonths: next, selectedMonth: month },
+      {
+        loading: fr ? `Ajout de la période ${month}...` : `Adding period ${month}...`,
+        ok: fr ? `Période ${month} ajoutée !` : `Period ${month} added!`,
+        err: fr ? 'Échec ajout période.' : 'Failed to add period.',
+      }
+    );
   };
 
   const importFullState = (_nextState: AppState) => {
@@ -320,27 +581,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDbError('Security audit logs are append-only in PostgreSQL and cannot be cleared.');
   };
 
-  // Properties
-  const addProperty = (prop: Omit<Property, 'id'>) => {
-    mutateEntity('property.create', { data: prop as unknown as Record<string, unknown> });
-  };
+  // Properties (server-confirmed delete so deleting animation stays visible until confirmed!)
+  const addProperty = (prop: Omit<Property, 'id'>) =>
+    mutateEntity('property.create', { data: prop as unknown as Record<string, unknown>, itemLabel: prop.name });
 
   const updateProperty = (id: string, patch: Partial<Property>) => {
-    mutateEntity('property.update', { id, data: patch as unknown as Record<string, unknown> });
+    const existingName = patch.name || state.properties.find((p) => p.id === id)?.name;
+    return mutateEntity('property.update', { id, data: patch as unknown as Record<string, unknown>, itemLabel: existingName });
   };
 
   const deleteProperty = (id: string) => {
-    setState((prev) => ({ ...prev, properties: prev.properties.filter((p) => p.id !== id) }));
-    mutateEntity('property.delete', { id });
+    const existingName = state.properties.find((p) => p.id === id)?.name;
+    return mutateEntity('property.delete', { id, itemLabel: existingName });
   };
 
   const duplicateProperty = (id: string) => {
-    mutateEntity('property.duplicate', { id });
+    const existingName = state.properties.find((p) => p.id === id)?.name;
+    return mutateEntity('property.duplicate', { id, itemLabel: existingName });
   };
 
-  const bulkUpdatePropertyStatus = (ids: string[], status: PropertyStatus) => {
+  const bulkUpdatePropertyStatus = (ids: string[], status: PropertyStatus) =>
     mutateEntity('property.bulk_status', { data: { ids, status } });
-  };
 
   // Tenants
   const addTenant = (tenant: Omit<Tenant, 'id' | 'createdAt'>): Tenant => {
@@ -349,51 +610,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       id: `pending-${Date.now()}`,
       createdAt: new Date().toISOString().slice(0, 10),
     };
-    mutateEntity('tenant.create', { data: tenant as unknown as Record<string, unknown> });
+    void mutateEntity('tenant.create', { data: tenant as unknown as Record<string, unknown>, itemLabel: tenant.fullName });
     return temp;
   };
 
   const updateTenant = (id: string, patch: Partial<Tenant>) => {
-    mutateEntity('tenant.update', { id, data: patch as unknown as Record<string, unknown> });
+    const label = patch.fullName || state.tenants.find((t) => t.id === id)?.fullName;
+    void mutateEntity('tenant.update', { id, data: patch as unknown as Record<string, unknown>, itemLabel: label });
   };
 
   const deleteTenant = (id: string) => {
-    setState((prev) => ({ ...prev, tenants: prev.tenants.filter((t) => t.id !== id) }));
-    mutateEntity('tenant.delete', { id });
+    const label = state.tenants.find((t) => t.id === id)?.fullName;
+    return mutateEntity('tenant.delete', { id, itemLabel: label });
   };
 
   // Leases
   const addLease = (lease: Omit<Lease, 'id'>): Lease => {
     const temp: Lease = { ...lease, id: `pending-${Date.now()}` };
-    mutateEntity('lease.create', { data: lease as unknown as Record<string, unknown> });
+    void mutateEntity('lease.create', { data: lease as unknown as Record<string, unknown> });
     return temp;
   };
 
   const updateLease = (id: string, patch: Partial<Lease>) => {
-    mutateEntity('lease.update', { id, data: patch as unknown as Record<string, unknown> });
+    void mutateEntity('lease.update', { id, data: patch as unknown as Record<string, unknown> });
   };
 
-  const deleteLease = (id: string) => {
-    setState((prev) => ({ ...prev, leases: prev.leases.filter((l) => l.id !== id) }));
-    mutateEntity('lease.delete', { id });
-  };
+  const deleteLease = (id: string) => mutateEntity('lease.delete', { id });
 
   // Payments
   const addPayment = (payment: Omit<RentPayment, 'id'>) => {
-    mutateEntity('payment.create', { data: payment as unknown as Record<string, unknown> });
+    void mutateEntity('payment.create', { data: payment as unknown as Record<string, unknown> });
   };
 
   const updatePayment = (id: string, patch: Partial<RentPayment>) => {
-    mutateEntity('payment.update', { id, data: patch as unknown as Record<string, unknown> });
+    void mutateEntity('payment.update', { id, data: patch as unknown as Record<string, unknown> });
   };
 
-  const deletePayment = (id: string) => {
-    setState((prev) => ({ ...prev, payments: prev.payments.filter((p) => p.id !== id) }));
-    mutateEntity('payment.delete', { id });
-  };
+  const deletePayment = (id: string) => mutateEntity('payment.delete', { id });
 
   const recordPayment: AppContextValue['recordPayment'] = (paymentId, payload) => {
-    mutateEntity('payment.record', {
+    void mutateEntity('payment.record', {
       id: paymentId,
       data: payload as unknown as Record<string, unknown>,
     });
@@ -405,7 +661,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ): number => {
     const count = state.payments.filter((p) => p.month === month && p.status !== 'paid').length;
     if (count > 0) {
-      mutateEntity('payment.bulk_collect', { data: { month, method } });
+      void mutateEntity('payment.bulk_collect', { data: { month, method } });
     }
     return count;
   };
@@ -413,46 +669,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const generateMonthPayments = (month: string): number => {
     if (!/^\d{4}-\d{2}$/.test(month)) return 0;
     const activeCount = state.leases.filter((l) => l.status === 'active').length;
-    mutateEntity('ledger.generate_month', { data: { month } });
+    void mutateEntity('ledger.generate_month', { data: { month } });
     return activeCount;
   };
 
   // Expenses
   const addExpense = (expense: Omit<Expense, 'id'>) => {
-    mutateEntity('expense.create', { data: expense as unknown as Record<string, unknown> });
+    void mutateEntity('expense.create', { data: expense as unknown as Record<string, unknown>, itemLabel: expense.title });
   };
 
   const updateExpense = (id: string, patch: Partial<Expense>) => {
-    mutateEntity('expense.update', { id, data: patch as unknown as Record<string, unknown> });
+    const label = patch.title || state.expenses.find((e) => e.id === id)?.title;
+    void mutateEntity('expense.update', { id, data: patch as unknown as Record<string, unknown>, itemLabel: label });
   };
 
   const deleteExpense = (id: string) => {
-    setState((prev) => ({ ...prev, expenses: prev.expenses.filter((e) => e.id !== id) }));
-    mutateEntity('expense.delete', { id });
+    const label = state.expenses.find((e) => e.id === id)?.title;
+    return mutateEntity('expense.delete', { id, itemLabel: label });
   };
 
   // Maintenance (auto-synced with expenses server-side in PostgreSQL)
   const addMaintenanceTicket = (ticket: Omit<MaintenanceTicket, 'id'>) => {
-    mutateEntity('maintenance.create', { data: ticket as unknown as Record<string, unknown> });
+    void mutateEntity('maintenance.create', { data: ticket as unknown as Record<string, unknown>, itemLabel: ticket.title });
   };
 
   const updateMaintenanceTicket = (id: string, patch: Partial<MaintenanceTicket>) => {
-    mutateEntity('maintenance.update', { id, data: patch as unknown as Record<string, unknown> });
+    const label = patch.title || state.maintenance.find((t) => t.id === id)?.title;
+    void mutateEntity('maintenance.update', { id, data: patch as unknown as Record<string, unknown>, itemLabel: label });
   };
 
   const deleteMaintenanceTicket = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      maintenance: prev.maintenance.filter((t) => t.id !== id),
-      expenses: prev.expenses.filter((e) => e.maintenanceTicketId !== id),
-    }));
-    mutateEntity('maintenance.delete', { id });
+    const label = state.maintenance.find((t) => t.id === id)?.title;
+    return mutateEntity('maintenance.delete', { id, itemLabel: label });
   };
 
   const bulkResolveMaintenance = (): number => {
     const count = state.maintenance.filter((m) => m.status !== 'resolved').length;
     if (count > 0) {
-      mutateEntity('maintenance.bulk_resolve');
+      void mutateEntity('maintenance.bulk_resolve');
     }
     return count;
   };
@@ -465,21 +719,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'pending',
       createdAt: new Date().toISOString().slice(0, 10),
     };
-    mutateEntity('invite.create', { data: invite as unknown as Record<string, unknown> });
+    void mutateEntity('invite.create', { data: invite as unknown as Record<string, unknown> });
     return temp;
   };
 
   const updateOnboardingInvite = (token: string, patch: Partial<OnboardingInvite>) => {
-    mutateEntity('invite.update', { id: token, data: patch as unknown as Record<string, unknown> });
+    void mutateEntity('invite.update', { id: token, data: patch as unknown as Record<string, unknown> });
   };
 
-  const deleteOnboardingInvite = (token: string) => {
-    setState((prev) => ({
-      ...prev,
-      onboardingInvites: prev.onboardingInvites.filter((inv) => inv.token !== token),
-    }));
-    mutateEntity('invite.delete', { id: token });
-  };
+  const deleteOnboardingInvite = (token: string) => mutateEntity('invite.delete', { id: token });
 
   // Preview onboarding completion refreshes from Postgres directly (OnboardingPortal posts to /api/onboarding)
   const completeOnboarding: AppContextValue['completeOnboarding'] = () => {
@@ -494,6 +742,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         availableMonths,
         dbLoading,
         dbError,
+        isBusy,
         refreshPortfolio,
         setLanguage,
         setCurrency,

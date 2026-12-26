@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  CheckCircle2,
   KeyRound,
+  Loader2,
   RefreshCw,
   Search,
   Shield,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser, Language } from '../types';
 import { formatDate } from '../utils/currency';
+import { useToast } from './ToastSystem';
 
 interface AdminUserRow extends AuthUser {
   activeSessions: number;
@@ -68,13 +69,14 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
   currentUser,
 }) => {
   const fr = language === 'fr';
+  const toast = useToast();
   const [section, setSection] = useState<'users' | 'sessions' | 'audit'>('users');
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [sessions, setSessions] = useState<AdminSessionRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'user'>('all');
 
@@ -83,7 +85,6 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
   const loadAll = useCallback(async () => {
     if (!isAdmin) return;
     setLoading(true);
-    setFeedback(null);
     try {
       const [ovRes, uRes, sRes, aRes] = await Promise.all([
         fetch('/api/admin/overview', { credentials: 'same-origin' }),
@@ -94,10 +95,7 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
 
       if (!ovRes.ok) {
         const errData = await ovRes.json().catch(() => ({}));
-        setFeedback({
-          kind: 'err',
-          text: errData.message || `HTTP ${ovRes.status}`,
-        });
+        toast.err(errData.message || `HTTP ${ovRes.status}`);
         setLoading(false);
         return;
       }
@@ -114,36 +112,44 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
       setSessions(Array.isArray(sData.sessions) ? sData.sessions : []);
       setAuditLogs(Array.isArray(aData.logs) ? aData.logs : []);
     } catch {
-      setFeedback({
-        kind: 'err',
-        text: fr
+      toast.err(
+        fr
           ? 'Impossible de contacter les endpoints /api/admin/*.'
-          : 'Failed to reach /api/admin/* endpoints.',
-      });
+          : 'Failed to reach /api/admin/* endpoints.'
+      );
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, fr]);
+  }, [isAdmin, fr, toast]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
   const patchUser = async (payload: Record<string, unknown>, successMsg: string) => {
-    setFeedback(null);
-    const res = await fetch('/api/admin/users', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setFeedback({ kind: 'err', text: data.message || data.error || 'Error' });
-      return;
+    if (busyKey) return;
+    const key = `user:patch:${String(payload.id ?? '')}`;
+    setBusyKey(key);
+    const tid = toast.loading(fr ? 'Mise à jour du compte...' : 'Updating user...', { variant: 'update' });
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.update(tid, 'err', data.message || data.error || 'Error', { variant: 'update' });
+        return;
+      }
+      toast.update(tid, 'ok', successMsg, { variant: 'update' });
+      await loadAll();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+    } finally {
+      setBusyKey(null);
     }
-    setFeedback({ kind: 'ok', text: successMsg });
-    await loadAll();
   };
 
   const deleteUser = async (user: AdminUserRow) => {
@@ -152,52 +158,87 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
         ? `Supprimer définitivement le compte ${user.email} et toutes ses sessions ?`
         : `Permanently delete ${user.email} and all their sessions?`
     );
-    if (!confirmed) return;
-    setFeedback(null);
-    const res = await fetch(`/api/admin/users?id=${encodeURIComponent(user.id)}`, {
-      method: 'DELETE',
-      credentials: 'same-origin',
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setFeedback({ kind: 'err', text: data.message || data.error || 'Error' });
-      return;
+    if (!confirmed || busyKey) return;
+    setBusyKey(`user:del:${user.id}`);
+    const tid = toast.loading(
+      fr ? `Suppression de ${user.email}...` : `Deleting ${user.email}...`,
+      { variant: 'delete' }
+    );
+    try {
+      const res = await fetch(`/api/admin/users?id=${encodeURIComponent(user.id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.update(tid, 'err', data.message || data.error || 'Error', { variant: 'delete' });
+        return;
+      }
+      toast.update(
+        tid,
+        'ok',
+        fr ? `Compte ${user.email} supprimé.` : `Deleted ${user.email}.`,
+        { variant: 'delete' }
+      );
+      await loadAll();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'delete' });
+    } finally {
+      setBusyKey(null);
     }
-    setFeedback({
-      kind: 'ok',
-      text: fr ? `Compte ${user.email} supprimé.` : `Deleted ${user.email}.`,
-    });
-    await loadAll();
   };
 
   const revokeSession = async (id: string) => {
-    setFeedback(null);
-    const res = await fetch(`/api/admin/sessions?id=${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-      credentials: 'same-origin',
-    });
-    if (!res.ok) {
-      setFeedback({ kind: 'err', text: fr ? 'Échec révocation session.' : 'Failed to revoke session.' });
-      return;
+    if (busyKey) return;
+    setBusyKey(`sess:del:${id}`);
+    const tid = toast.loading(fr ? 'Révocation de la session...' : 'Revoking session...', { variant: 'delete' });
+    try {
+      const res = await fetch(`/api/admin/sessions?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        toast.update(tid, 'err', fr ? 'Échec révocation session.' : 'Failed to revoke session.', { variant: 'delete' });
+        return;
+      }
+      toast.update(tid, 'ok', fr ? 'Session révoquée.' : 'Session revoked.', { variant: 'delete' });
+      await loadAll();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'delete' });
+    } finally {
+      setBusyKey(null);
     }
-    setFeedback({ kind: 'ok', text: fr ? 'Session révoquée.' : 'Session revoked.' });
-    await loadAll();
   };
 
   const purgeExpired = async () => {
-    const res = await fetch('/api/admin/sessions?mode=expired', {
-      method: 'DELETE',
-      credentials: 'same-origin',
+    if (busyKey) return;
+    setBusyKey('sess:purge');
+    const tid = toast.loading(fr ? 'Purge des sessions expirées...' : 'Purging expired sessions...', {
+      variant: 'delete',
     });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      setFeedback({
-        kind: 'ok',
-        text: fr
-          ? `${data.deletedCount ?? 0} session(s) expirée(s) purgée(s).`
-          : `Purged ${data.deletedCount ?? 0} expired session(s).`,
+    try {
+      const res = await fetch('/api/admin/sessions?mode=expired', {
+        method: 'DELETE',
+        credentials: 'same-origin',
       });
-      await loadAll();
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.update(
+          tid,
+          'ok',
+          fr
+            ? `${data.deletedCount ?? 0} session(s) expirée(s) purgée(s).`
+            : `Purged ${data.deletedCount ?? 0} expired session(s).`,
+          { variant: 'delete' }
+        );
+        await loadAll();
+      } else {
+        toast.update(tid, 'err', fr ? 'Échec de la purge.' : 'Purge failed.', { variant: 'delete' });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'delete' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -300,16 +341,6 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
         </div>
       </div>
 
-      {feedback && (
-        <div
-          className={`admin-banner ${feedback.kind === 'ok' ? 'ok' : 'err'}`}
-          role="status"
-        >
-          {feedback.kind === 'ok' && <CheckCircle2 size={15} />}
-          <span>{feedback.text}</span>
-        </div>
-      )}
-
       {/* Sub-navigation */}
       <div className="toolbar" style={{ marginBottom: 0 }}>
         <div className="tabs-bar" style={{ marginBottom: 0 }}>
@@ -351,8 +382,8 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
           onClick={() => void loadAll()}
           disabled={loading}
         >
-          <RefreshCw size={13} />
-          <span>{loading ? '...' : fr ? 'Actualiser' : 'Refresh'}</span>
+          <RefreshCw size={13} className={loading ? 'spin' : undefined} />
+          <span>{loading ? (fr ? 'Chargement...' : 'Loading...') : fr ? 'Actualiser' : 'Refresh'}</span>
         </button>
       </div>
 
@@ -398,8 +429,10 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
               <tbody>
                 {filteredUsers.map((u) => {
                   const isSelf = u.id === currentUser.id;
+                  const deleting = busyKey === `user:del:${u.id}`;
+                  const patching = busyKey === `user:patch:${u.id}`;
                   return (
-                    <tr key={u.id}>
+                    <tr key={u.id} className={deleting ? 'mh-item-deleting' : patching ? 'mh-item-busy' : undefined}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                           {u.avatarUrl ? (
@@ -456,6 +489,7 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
                               type="button"
                               className="btn btn-secondary btn-sm"
                               title="Demote to user"
+                              disabled={deleting || patching}
                               onClick={() =>
                                 void patchUser(
                                   { id: u.id, role: 'user' },
@@ -471,6 +505,7 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
                               type="button"
                               className="btn btn-secondary btn-sm"
                               title={u.isActive !== false ? 'Suspend user' : 'Reactivate user'}
+                              disabled={deleting || patching}
                               onClick={() =>
                                 void patchUser(
                                   { id: u.id, isActive: u.isActive === false },
@@ -485,6 +520,7 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
                             type="button"
                             className="btn btn-secondary btn-sm"
                             title="Revoke all sessions"
+                            disabled={deleting || patching}
                             onClick={() =>
                               void patchUser(
                                 { id: u.id, action: 'revoke_sessions' },
@@ -492,16 +528,17 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
                               )
                             }
                           >
-                            <KeyRound size={13} />
+                            {patching ? <Loader2 size={13} className="spin" /> : <KeyRound size={13} />}
                           </button>
                           {!isSelf && (
                             <button
                               type="button"
                               className="btn btn-danger-soft btn-sm"
                               title="Delete user"
+                              disabled={deleting || patching}
                               onClick={() => void deleteUser(u)}
                             >
-                              <Trash2 size={13} />
+                              {deleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
                             </button>
                           )}
                         </div>
@@ -519,9 +556,14 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
         <div className="card">
           <div className="card-pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h3 className="card-title">{fr ? 'Sessions PostgreSQL' : 'PostgreSQL Sessions'}</h3>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void purgeExpired()}>
-              <Trash2 size={13} />
-              <span>{fr ? 'Purger expirées' : 'Purge expired'}</span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={busyKey === 'sess:purge'}
+              onClick={() => void purgeExpired()}
+            >
+              {busyKey === 'sess:purge' ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
+              <span>{busyKey === 'sess:purge' ? (fr ? 'Purge...' : 'Purging...') : fr ? 'Purger expirées' : 'Purge expired'}</span>
             </button>
           </div>
           <div className="table-wrap">
@@ -536,33 +578,37 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {sessions.map((s) => (
-                  <tr key={s.id}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>
-                        {s.fullName}{' '}
-                        {s.isCurrent && <span className="badge badge-info">CURRENT</span>}
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{s.email}</div>
-                    </td>
-                    <td>
-                      <span className={`badge ${s.isExpired ? 'badge-warning' : 'badge-success'}`}>
-                        {s.isExpired ? 'EXPIRED' : 'ACTIVE'}
-                      </span>
-                    </td>
-                    <td style={{ fontSize: 12 }}>{formatDate(s.createdAt, language)}</td>
-                    <td style={{ fontSize: 12 }}>{formatDate(s.expiresAt, language)}</td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        className="btn btn-danger-soft btn-sm"
-                        onClick={() => void revokeSession(s.id)}
-                      >
-                        {fr ? 'Révoquer' : 'Revoke'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {sessions.map((s) => {
+                  const revoking = busyKey === `sess:del:${s.id}`;
+                  return (
+                    <tr key={s.id} className={revoking ? 'mh-item-deleting' : undefined}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>
+                          {s.fullName}{' '}
+                          {s.isCurrent && <span className="badge badge-info">CURRENT</span>}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{s.email}</div>
+                      </td>
+                      <td>
+                        <span className={`badge ${s.isExpired ? 'badge-warning' : 'badge-success'}`}>
+                          {s.isExpired ? 'EXPIRED' : 'ACTIVE'}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: 12 }}>{formatDate(s.createdAt, language)}</td>
+                      <td style={{ fontSize: 12 }}>{formatDate(s.expiresAt, language)}</td>
+                      <td className="text-right">
+                        <button
+                          type="button"
+                          className="btn btn-danger-soft btn-sm"
+                          disabled={revoking}
+                          onClick={() => void revokeSession(s.id)}
+                        >
+                          {revoking ? <Loader2 size={12} className="spin" /> : fr ? 'Révoquer' : 'Revoke'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
