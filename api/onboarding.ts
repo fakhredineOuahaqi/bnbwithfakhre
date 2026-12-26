@@ -622,37 +622,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const guestsCount = safeInt(cur.guests_count, 1, 1, 30);
         const existingCoGuests = normalizeCoGuests(cur.co_guests_json, {
           maskId: false,
-          maxItems: 29,
-          keepEmptySlots: true,
-        });
-        const incomingCoGuests = normalizeCoGuests(body.coGuests, {
-          maskId: false,
           maxItems: Math.max(0, guestsCount - 1),
           keepEmptySlots: true,
         });
-        const mergedCoGuests = incomingCoGuests.map((g, idx) => {
-          const prev = existingCoGuests[idx];
-          const looksMasked = /^•+/.test(g.idNumber);
-          const merged = {
-            ...g,
-            idNumber: (looksMasked || !g.idNumber) && prev?.idNumber ? prev.idNumber : g.idNumber,
-          };
-          if (prev?.transactionId) merged.transactionId = prev.transactionId;
-          if (prev?.archivedAt) merged.archivedAt = prev.archivedAt;
-          return merged;
-        });
-        if (guestsCount > 1 && mergedCoGuests.length > 0) {
-          for (let i = 0; i < mergedCoGuests.length; i++) {
-            const g = mergedCoGuests[i];
-            if (g.fullName.length < 2 || !g.nationality || !g.dob || !g.idNumber) {
-              return sendJson(res, 400, {
-                error: 'invalid_co_guest',
-                message: `Veuillez compléter les informations de l’accompagnant ${i + 2} (nom, nationalité, date de naissance et n° CIN/Passeport).`,
-              });
-            }
-          }
-        }
-        const coGuestsToStore = guestsCount > 1 ? mergedCoGuests : [];
+        const coGuestsToStore = guestsCount > 1 ? existingCoGuests : [];
 
         const acceptedRulesNow = body.houseRulesAccepted === true;
         const acceptedPrivacyNow = body.privacyConsentAccepted === true;

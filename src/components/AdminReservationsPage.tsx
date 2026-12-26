@@ -1198,7 +1198,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                           >
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                               <strong>
-                                #{idx + 2} {g.fullName || '—'}
+                                #{idx + 2} {g.fullName || (g.transactionId || g.archivedAt ? (fr ? 'Pièce archivée (à vérifier)' : 'Archived ID (to review)') : '—')}
                               </strong>
                               {g.transactionId && (
                                 <span

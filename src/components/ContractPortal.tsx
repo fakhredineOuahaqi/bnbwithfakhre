@@ -702,27 +702,6 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       );
       return;
     }
-    const extraNeeded = Math.max(0, (contract.guestsCount ?? 1) - 1);
-    const activeCoGuests = coGuests.slice(0, extraNeeded).map((g) => ({
-      fullName: g.fullName.trim(),
-      nationality: g.nationality.trim(),
-      dob: g.dob.trim(),
-      idType: g.idType === 'passport' ? 'passport' as const : 'cin' as const,
-      idNumber: g.idNumber.trim(),
-      ...(g.archivedAt ? { archivedAt: g.archivedAt } : {}),
-    }));
-    for (let i = 0; i < activeCoGuests.length; i++) {
-      const g = activeCoGuests[i];
-      if (g.fullName.length < 2 || !g.nationality || !/^\d{4}-\d{2}-\d{2}$/.test(g.dob) || !g.idNumber) {
-        setIdentityError(
-          fr
-            ? `Veuillez compléter les informations de l’accompagnant #${i + 2} (nom complet, nationalité, date de naissance et n° CIN / Passeport).`
-            : `Please complete details for accompanying guest #${i + 2} (full name, nationality, DOB, and ID/Passport number).`
-        );
-        return;
-      }
-    }
-
     setSavingIdentity(true);
     try {
       const res = await fetch('/api/onboarding', {
@@ -737,7 +716,6 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           dob: dob.trim(),
           phone: phone.trim(),
           email: email.trim(),
-          coGuests: activeCoGuests,
           houseRulesAccepted: rulesAccepted,
           privacyConsentAccepted: privacyConsent,
         }),
@@ -890,11 +868,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         [guestIndex]:
           found > 0
             ? fr
-              ? `Archivé dans ID Analyzer (sans selfie) · ${found} champ(s) pré-rempli(s). Vérifiez avant de continuer.`
-              : `Archived in ID Analyzer (no selfie) · ${found} field(s) auto-filled. Please verify.`
+              ? 'Pièce enregistrée dans ID Analyzer (sans selfie).'
+              : 'ID saved to ID Analyzer (no selfie).'
             : fr
-              ? 'Archivé dans ID Analyzer (sans selfie). Complétez les champs manuellement.'
-              : 'Archived in ID Analyzer (no selfie). Please complete fields manually.',
+              ? 'Pièce archivée dans ID Analyzer — l’hôte vérifiera les détails.'
+              : 'ID archived in ID Analyzer — the host will verify the details.',
       }));
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
@@ -903,7 +881,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         [guestIndex]:
           code === 'heic_unsupported'
             ? fr
-              ? 'Format HEIC non pris en charge — utilisez « Photo caméra » ou un JPG.'
+              ? 'Format HEIC non pris en charge — utilisez « Scanner » ou un JPG.'
               : 'HEIC not supported — use Camera or JPG.'
             : code === 'unsupported_type'
               ? fr
@@ -914,8 +892,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   ? 'PDF trop volumineux (max 3 Mo).'
                   : 'PDF exceeds 3 MB.'
                 : fr
-                  ? 'Erreur réseau — réessayez ou saisissez manuellement.'
-                  : 'Network error — retry or fill manually.',
+                  ? 'Erreur réseau — merci de réessayer.'
+                  : 'Network error — please try again.',
       }));
     } finally {
       setCoScanBusy((prev) => ({ ...prev, [guestIndex]: false }));
@@ -1732,76 +1710,117 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: 11.8, lineHeight: 1.45, color: 'var(--text-muted)' }}>
                       {fr
-                        ? 'Optionnel : scannez la photo de la CIN / Passeport (sans selfie) pour archiver dans ID Analyzer et pré-remplir automatiquement la fiche, ou saisissez les informations manuellement (Loi 80-14).'
-                        : 'Optional: scan a photo of the ID / Passport (no selfie) to archive in ID Analyzer and auto-fill the form, or type the details manually (Law 80-14).'}
+                        ? 'Scannez ou importez la photo de la CIN ou du Passeport de chaque accompagnant (sans selfie). Aucun formulaire à remplir — l’hôte vérifiera directement sur la plateforme.'
+                        : 'Scan or upload a photo of each accompanying guest’s ID or Passport (no selfie). No form to fill out — the host will verify on the platform.'}
                     </p>
                   </div>
 
-                  {coGuests.map((guest, idx) => (
+                  {!contract.kycConfigured ? (
                     <div
-                      key={idx}
                       style={{
-                        padding: '11px 12px',
+                        padding: '10px 12px',
                         borderRadius: 12,
-                        border: guest.archivedAt ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border-subtle)',
+                        border: '1px solid var(--border-subtle)',
                         background: 'var(--bg-surface)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 8,
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#e00b41' }}>
-                          {fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}
-                        </div>
-                        {guest.archivedAt && (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              color: '#047857',
-                              background: 'rgba(16, 185, 129, 0.12)',
-                              padding: '2px 8px',
-                              borderRadius: 999,
-                            }}
-                          >
-                            <CheckCircle2 size={12} />
-                            {fr ? 'Archivé · sans selfie' : 'Archived · no selfie'}
-                          </span>
-                        )}
-                      </div>
+                      {fr
+                        ? 'Les pièces d’identité des accompagnants seront vérifiées directement à l’arrivée.'
+                        : 'Accompanying guests’ ID documents will be verified at check-in.'}
+                    </div>
+                  ) : (
+                    coGuests.map((guest, idx) => {
+                      const summaryParts = [
+                        guest.fullName,
+                        guest.nationality,
+                        guest.dob,
+                        guest.idNumber ? `${(guest.idType || 'cin').toUpperCase()} ${guest.idNumber}` : '',
+                      ].filter(Boolean);
 
-                      {contract.kycConfigured && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            padding: '11px 12px',
+                            borderRadius: 12,
+                            border: guest.archivedAt ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border-subtle)',
+                            background: 'var(--bg-surface)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                            <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#e00b41' }}>
+                              {fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}
+                            </div>
+                            {guest.archivedAt ? (
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  color: '#047857',
+                                  background: 'rgba(16, 185, 129, 0.12)',
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                }}
+                              >
+                                <CheckCircle2 size={12} />
+                                {fr ? 'Archivé · sans selfie' : 'Archived · no selfie'}
+                              </span>
+                            ) : (
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  color: 'var(--text-muted)',
+                                  background: 'var(--bg-subtle)',
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                }}
+                              >
+                                {fr ? 'En attente' : 'Pending'}
+                              </span>
+                            )}
+                          </div>
+
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <label
                               style={{
+                                flex: '1 1 160px',
                                 display: 'inline-flex',
                                 alignItems: 'center',
+                                justifyContent: 'center',
                                 gap: 6,
-                                padding: '6px 11px',
+                                padding: '9px 12px',
                                 borderRadius: 10,
                                 border: '1px solid rgba(255, 56, 92, 0.35)',
                                 background: 'rgba(255, 56, 92, 0.08)',
                                 color: '#e00b41',
-                                fontSize: 12,
+                                fontSize: 12.5,
                                 fontWeight: 700,
                                 cursor: coScanBusy[idx] ? 'wait' : 'pointer',
                                 opacity: coScanBusy[idx] ? 0.65 : 1,
                               }}
                             >
-                              {coScanBusy[idx] ? <Loader2 size={13} className="spin" /> : <Camera size={13} />}
+                              {coScanBusy[idx] ? <Loader2 size={14} className="spin" /> : <Camera size={14} />}
                               <span>
                                 {coScanBusy[idx]
                                   ? fr
-                                    ? 'Scan en cours...'
-                                    : 'Scanning...'
-                                  : fr
-                                    ? 'Scanner CIN / Passeport'
-                                    : 'Scan ID / Passport'}
+                                    ? 'Envoi en cours...'
+                                    : 'Uploading...'
+                                  : guest.archivedAt
+                                    ? fr
+                                      ? 'Re-scanner'
+                                      : 'Rescan'
+                                    : fr
+                                      ? 'Scanner CIN / Passeport'
+                                      : 'Scan ID / Passport'}
                               </span>
                               <input
                                 type="file"
@@ -1815,21 +1834,23 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
                             <label
                               style={{
+                                flex: '1 1 130px',
                                 display: 'inline-flex',
                                 alignItems: 'center',
+                                justifyContent: 'center',
                                 gap: 6,
-                                padding: '6px 11px',
+                                padding: '9px 12px',
                                 borderRadius: 10,
                                 border: '1px solid var(--border-subtle)',
                                 background: 'var(--bg-subtle)',
                                 color: 'var(--text-primary)',
-                                fontSize: 12,
+                                fontSize: 12.5,
                                 fontWeight: 600,
                                 cursor: coScanBusy[idx] ? 'wait' : 'pointer',
                                 opacity: coScanBusy[idx] ? 0.65 : 1,
                               }}
                             >
-                              <UploadCloud size={13} />
+                              <UploadCloud size={14} />
                               <span>{fr ? 'Importer photo' : 'Upload photo'}</span>
                               <input
                                 type="file"
@@ -1840,6 +1861,26 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                               />
                             </label>
                           </div>
+
+                          {guest.archivedAt && summaryParts.length > 0 && (
+                            <div
+                              style={{
+                                fontSize: 11.8,
+                                color: 'var(--text-secondary)',
+                                background: 'var(--bg-subtle)',
+                                padding: '6px 10px',
+                                borderRadius: 8,
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                gap: 6,
+                                alignItems: 'center',
+                              }}
+                            >
+                              <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                                {summaryParts.join(' · ')}
+                              </span>
+                            </div>
+                          )}
 
                           {coScanMsg[idx] && (
                             <div style={{ fontSize: 11.4, color: '#047857', fontWeight: 600 }}>
@@ -1852,87 +1893,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             </div>
                           )}
                         </div>
-                      )}
-                      <div className="form-grid" style={{ gap: 8 }}>
-                        <div className="form-field">
-                          <label>{fr ? 'Nom complet *' : 'Full name *'}</label>
-                          <input
-                            className="input"
-                            required
-                            placeholder={fr ? 'Ex : Sara Benali' : 'e.g. Sara Benali'}
-                            value={guest.fullName}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setCoGuests((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, fullName: val } : item))
-                              );
-                            }}
-                          />
-                        </div>
-                        <div className="form-field">
-                          <label>{fr ? 'Nationalité *' : 'Nationality *'}</label>
-                          <input
-                            className="input"
-                            required
-                            placeholder={fr ? 'Ex : Marocaine, Française...' : 'e.g. Moroccan, French...'}
-                            value={guest.nationality}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setCoGuests((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, nationality: val } : item))
-                              );
-                            }}
-                          />
-                        </div>
-                        <div className="form-field">
-                          <label>{fr ? 'Date de naissance *' : 'Date of birth *'}</label>
-                          <input
-                            type="date"
-                            className="input"
-                            required
-                            value={guest.dob}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setCoGuests((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, dob: val } : item))
-                              );
-                            }}
-                          />
-                        </div>
-                        <div className="form-field">
-                          <label>{fr ? 'Pièce *' : 'ID Type *'}</label>
-                          <select
-                            className="select"
-                            value={guest.idType}
-                            onChange={(e) => {
-                              const val = e.target.value === 'passport' ? 'passport' : 'cin';
-                              setCoGuests((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, idType: val } : item))
-                              );
-                            }}
-                          >
-                            <option value="cin">CIN</option>
-                            <option value="passport">{fr ? 'Passeport' : 'Passport'}</option>
-                          </select>
-                        </div>
-                        <div className="form-field full">
-                          <label>{fr ? 'N° CIN ou Passeport *' : 'CIN or Passport Number *'}</label>
-                          <input
-                            className="input mono"
-                            required
-                            placeholder={guest.idType === 'passport' ? 'Ex : AB1234567' : 'Ex : EE482910'}
-                            value={guest.idNumber}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setCoGuests((prev) =>
-                                prev.map((item, i) => (i === idx ? { ...item, idNumber: val } : item))
-                              );
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                      );
+                    })
+                  )}
                 </div>
               )}
 
