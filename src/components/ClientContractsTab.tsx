@@ -53,6 +53,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   };
   const [active, setActive] = useState<ClientContract | null>(null);
   const [idType, setIdType] = useState<'cin' | 'passport' | 'rc'>('cin');
+  const [scanDocChoice, setScanDocChoice] = useState<'' | 'cin' | 'passport'>('');
   const [idNumber, setIdNumber] = useState('');
   const [idDocName, setIdDocName] = useState('');
   const [idDocDataUrl, setIdDocDataUrl] = useState('');
@@ -71,10 +72,22 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   const drawingRef = useRef(false);
 
   const scanKyc = async (c: ClientContract) => {
-    const selectedDocType: 'cin' | 'passport' = idType === 'passport' ? 'passport' : 'cin';
+    if (!scanDocChoice) {
+      setKycError(fr ? 'Veuillez d’abord sélectionner CNIE ou Passeport.' : 'Please select CNIE or Passport first.');
+      return;
+    }
+    const selectedDocType: 'cin' | 'passport' = scanDocChoice;
     if (kycBusy || !idDocDataUrl || (selectedDocType === 'cin' && !idBackDataUrl)) {
       if (!idDocDataUrl) {
-        setKycError(fr ? 'Ajoutez d’abord la photo recto de votre pièce.' : 'Please attach the front photo first.');
+        setKycError(
+          fr
+            ? selectedDocType === 'passport'
+              ? 'Ajoutez d’abord la page photo de votre Passeport.'
+              : 'Ajoutez d’abord la photo recto de votre CNIE.'
+            : selectedDocType === 'passport'
+              ? 'Please attach the photo page of your Passport first.'
+              : 'Please attach the front photo of your CNIE first.'
+        );
       } else if (selectedDocType === 'cin' && !idBackDataUrl) {
         setKycError(fr ? 'Pour une CNIE, le recto ET le verso sont obligatoires.' : 'For a CNIE, both front and back sides are required.');
       }
@@ -198,6 +211,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   const openContract = (c: ClientContract) => {
     setActive(c);
     setIdType((c.guestIdType as 'cin' | 'passport' | 'rc') || 'cin');
+    setScanDocChoice('');
     setIdNumber(c.kycDocNumberMasked || c.guestIdNumber || '');
     setKycError(null);
     setIdDocName('');
@@ -760,73 +774,64 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                           gap: 10,
                         }}
                       >
-                        <strong style={{ fontSize: 13 }}>
-                          {fr ? '1. Choisissez votre type de pièce (sans selfie)' : '1. Choose your document type (no selfie)'}
-                        </strong>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                          <button
-                            type="button"
-                            onClick={() => { setIdType('cin'); setKycError(null); }}
-                            style={{
-                              padding: '9px 10px',
-                              borderRadius: 10,
-                              border: idType !== 'passport' ? '2px solid #FF385C' : '1px solid var(--border-subtle)',
-                              background: idType !== 'passport' ? 'rgba(255, 56, 92, 0.08)' : 'var(--bg-surface)',
-                              color: idType !== 'passport' ? '#be123c' : 'var(--text-primary)',
-                              textAlign: 'left',
-                              cursor: 'pointer',
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: 0 }}>
+                          <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)' }}>
+                            {fr ? '1. Type de document *' : '1. Document type *'}
+                          </span>
+                          <select
+                            className="select"
+                            value={scanDocChoice}
+                            onChange={(e) => {
+                              const next = e.target.value as '' | 'cin' | 'passport';
+                              setScanDocChoice(next);
+                              if (next) setIdType(next);
+                              setIdDocDataUrl('');
+                              setIdDocName('');
+                              setIdBackDataUrl('');
+                              setIdBackName('');
+                              setKycError(null);
                             }}
                           >
-                            <div style={{ fontSize: 12.6, fontWeight: 800 }}>CNIE</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              {fr ? 'Recto + Verso' : 'Front + Back'}
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setIdType('passport'); setIdBackDataUrl(''); setIdBackName(''); setKycError(null); }}
-                            style={{
-                              padding: '9px 10px',
-                              borderRadius: 10,
-                              border: idType === 'passport' ? '2px solid #FF385C' : '1px solid var(--border-subtle)',
-                              background: idType === 'passport' ? 'rgba(255, 56, 92, 0.08)' : 'var(--bg-surface)',
-                              color: idType === 'passport' ? '#be123c' : 'var(--text-primary)',
-                              textAlign: 'left',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <div style={{ fontSize: 12.6, fontWeight: 800 }}>{fr ? 'Passeport' : 'Passport'}</div>
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              {fr ? 'Recto uniquement' : 'Front page only'}
-                            </div>
-                          </button>
-                        </div>
+                            <option value="">
+                              {fr ? '— Choisir CNIE ou Passeport —' : '— Select CNIE or Passport —'}
+                            </option>
+                            <option value="cin">
+                              {fr ? 'CNIE (Carte Nationale)' : 'CNIE (National ID Card)'}
+                            </option>
+                            <option value="passport">
+                              {fr ? 'Passeport' : 'Passport'}
+                            </option>
+                          </select>
+                        </label>
 
-                        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                          {idType === 'passport'
-                            ? fr ? '2. Page photo du Passeport *' : '2. Passport photo page *'
-                            : fr ? '2. Recto *' : '2. Front side *'}
-                        </div>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
-                            <Camera size={14} />
-                            <span>{fr ? 'Prendre photo' : 'Take photo'}</span>
-                            <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
-                          </label>
-                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
-                            <UploadCloud size={14} />
-                            <span>{idDocName || (fr ? 'Importer photo / PDF' : 'Upload photo / PDF')}</span>
-                            <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
-                          </label>
-                        </div>
-                        {idDocName && (
-                          <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }}>
-                            ✓ {idDocName}
-                          </div>
-                        )}
-
-                        {idType !== 'passport' && (
+                        {scanDocChoice === 'cin' && (
                           <>
+                            <div style={{ fontSize: 11.8, color: 'var(--text-muted)' }}>
+                              {fr
+                                ? 'CNIE sélectionnée : merci d’ajouter le recto et le verso.'
+                                : 'CNIE selected: please upload both front and back sides.'}
+                            </div>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
+                              {fr ? '2. Recto de la CNIE *' : '2. CNIE front side *'}
+                            </div>
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
+                                <Camera size={14} />
+                                <span>{fr ? 'Prendre recto' : 'Take front'}</span>
+                                <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
+                              </label>
+                              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
+                                <UploadCloud size={14} />
+                                <span>{idDocName || (fr ? 'Importer recto / PDF' : 'Upload front / PDF')}</span>
+                                <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
+                              </label>
+                            </div>
+                            {idDocName && (
+                              <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }}>
+                                ✓ {idDocName}
+                              </div>
+                            )}
+
                             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
                               {fr ? '3. Verso de la CNIE *' : '3. CNIE back side *'}
                             </div>
@@ -838,7 +843,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                               </label>
                               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
                                 <UploadCloud size={14} />
-                                <span>{idBackName || (fr ? 'Importer verso' : 'Upload back')}</span>
+                                <span>{idBackName || (fr ? 'Importer verso / PDF' : 'Upload back / PDF')}</span>
                                 <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('back', e)} />
                               </label>
                             </div>
@@ -850,18 +855,56 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                           </>
                         )}
 
+                        {scanDocChoice === 'passport' && (
+                          <>
+                            <div style={{ fontSize: 11.8, color: 'var(--text-muted)' }}>
+                              {fr
+                                ? 'Passeport sélectionné : ajoutez uniquement la page photo.'
+                                : 'Passport selected: upload the photo page only.'}
+                            </div>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
+                              {fr ? '2. Page photo du Passeport *' : '2. Passport photo page *'}
+                            </div>
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
+                                <Camera size={14} />
+                                <span>{fr ? 'Prendre photo' : 'Take photo'}</span>
+                                <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
+                              </label>
+                              <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
+                                <UploadCloud size={14} />
+                                <span>{idDocName || (fr ? 'Importer photo / PDF' : 'Upload photo / PDF')}</span>
+                                <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
+                              </label>
+                            </div>
+                            {idDocName && (
+                              <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }}>
+                                ✓ {idDocName}
+                              </div>
+                            )}
+                          </>
+                        )}
+
                         {kycError && <div className="auth-error-banner">{kycError}</div>}
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            disabled={!idDocDataUrl || (idType !== 'passport' && !idBackDataUrl) || kycBusy}
-                            onClick={() => void scanKyc(active)}
-                          >
-                            <ShieldCheck size={13} />
-                            <span>{kycBusy ? (fr ? 'Envoi...' : 'Sending...') : fr ? 'Envoyer le scan' : 'Send Scan'}</span>
-                          </button>
-                        </div>
+                        {scanDocChoice && (
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={!idDocDataUrl || (scanDocChoice === 'cin' && !idBackDataUrl) || kycBusy}
+                              onClick={() => void scanKyc(active)}
+                            >
+                              <ShieldCheck size={13} />
+                              <span>
+                                {kycBusy
+                                  ? fr ? 'Envoi...' : 'Sending...'
+                                  : scanDocChoice === 'passport'
+                                    ? fr ? 'Envoyer le Passeport' : 'Send Passport'
+                                    : fr ? 'Envoyer la CNIE (Recto + Verso)' : 'Send CNIE (Front + Back)'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
 
