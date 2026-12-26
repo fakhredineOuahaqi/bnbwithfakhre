@@ -10,6 +10,7 @@ export interface IdAnalyzerConfig {
   region: IdAnalyzerRegion;
   baseUrl: string;
   profileId: string;
+  coGuestProfileId: string;
   webhookSecret: string;
 }
 
@@ -51,6 +52,7 @@ export interface IdAnalyzerApiFailure {
 }
 
 const MAX_WEBHOOK_AGE_SECONDS = 300;
+const DEFAULT_COGUEST_PROFILE_ID = '3b7840ded05343148d130edd8106c003';
 const REGION_BASE_URLS: Record<IdAnalyzerRegion, string> = {
   us: 'https://api2.idanalyzer.com',
   eu: 'https://api2-eu.idanalyzer.com',
@@ -61,12 +63,16 @@ export function getIdAnalyzerConfig(): IdAnalyzerConfig {
   const rawRegion = (process.env.IDANALYZER_REGION || 'us').trim().toLowerCase();
   const region: IdAnalyzerRegion = rawRegion === 'eu' ? 'eu' : 'us';
   const profileId = (process.env.IDANALYZER_PROFILE_ID || 'security_medium').trim() || 'security_medium';
+  const coGuestProfileId =
+    (process.env.IDANALYZER_COGUEST_PROFILE_ID || DEFAULT_COGUEST_PROFILE_ID).trim() ||
+    DEFAULT_COGUEST_PROFILE_ID;
   const webhookSecret = (process.env.IDANALYZER_WEBHOOK_SECRET || '').trim();
   return {
     apiKey,
     region,
     baseUrl: REGION_BASE_URLS[region],
     profileId,
+    coGuestProfileId,
     webhookSecret,
   };
 }
@@ -1307,4 +1313,139 @@ export async function scanDocumentWithIdAnalyzer(input: {
   }
   return { ok: true, summary, warnings, issues };
 }
+
+export interface CoGuestScanResult {
+  ok: true;
+  transactionId: string;
+  fullName: string;
+  nationality: string;
+  dob: string;
+  idType: 'cin' | 'passport';
+  idNumber: string;
+  idNumberMasked: string;
+  archivedAt: string;
+  ocrFieldsFound: number;
+}
+
+/**
+ * OCR + Transaction Vault archive-only scan for accompanying guests.
+ * Uses the dedicated lightweight profile (no selfie / no liveness / no face match).
+ * Raw ID photos stay inside ID Analyzer's Transaction Vault — never stored in MarrakechHost DB.
+ */
+export async function scanCoGuestArchiveWithIdAnalyzer(input: {
+  contractId: string;
+  guestIndex: number;
+  documentFront: string;
+  documentBack?: string;
+}): Promise<CoGuestScanResult | IdAnalyzerApiFailure> {
+  const cfg = getIdAnalyzerConfig();
+  if (!cfg.apiKey) {
+    return {
+      ok: false,
+      httpStatus: 503,
+      code: 'kyc_not_configured',
+      message: 'ID Analyzer API key is not configured on the server.',
+    };
+  }
+
+  const frontB64 = stripDataUrlPrefix(input.documentFront);
+  if (!frontB64 || frontB64.length < 100) {
+    return {
+      ok: false,
+      httpStatus: 400,
+      code: 'invalid_document',
+      message: 'Please attach a valid ID photo or PDF.',
+    };
+  }
+
+  const payload: Record<string, unknown> = {
+    profile: cfg.coGuestProfileId,
+    document: frontB64,
+    customData: `contract:${input.contractId}:guest:${input.guestIndex + 2}`,
+  };
+  if (input.documentBack && input.documentBack.trim()) {
+    const backB64 = stripDataUrlPrefix(input.documentBack);
+    if (backB64.length >= 100) payload.documentBack = backB64;
+  }
+
+  const res = await idAnalyzerFetchJson(`${cfg.baseUrl}/scan`, {
+    method: 'POST',
+    apiKey: cfg.apiKey,
+    body: JSON.stringify(payload),
+    timeoutMs: 45_000,
+    retryOnTimeout: false,
+    retryOn504: false,
+  });
+  if (!res.ok) return res;
+
+  const json = res.json;
+  const nestedFinalTx = asRecord(json.finalTransaction) || asRecord(json.final_transaction);
+  const nestedData = asRecord(json.data);
+  const nestedResult = asRecord(json.result);
+  const nestedTransaction = asRecord(json.transaction);
+  const ocrData =
+    asRecord(nestedFinalTx?.data) ||
+    asRecord(nestedResult?.data) ||
+    asRecord(nestedTransaction?.data) ||
+    asRecord(nestedData?.data) ||
+    nestedData ||
+    nestedResult ||
+    nestedFinalTx ||
+    json;
+
+  const transactionId = sanitizeText(
+    readFieldString(json, ['transactionId', 'transaction_id']) ||
+      readFieldString(nestedFinalTx, ['id', 'transactionId', 'transaction_id']) ||
+      readFieldString(nestedData, ['transactionId', 'transaction_id']) ||
+      readFieldString(nestedResult, ['transactionId', 'transaction_id']) ||
+      readFieldString(nestedTransaction, ['id', 'transactionId', 'transaction_id']) ||
+      readFieldString(json, ['id']),
+    120
+  );
+
+  const fullNameDirect = readFieldString(ocrData, ['fullName', 'fullname', 'full_name', 'name']);
+  const firstName = readFieldString(ocrData, ['firstName', 'firstname', 'first_name', 'givenNames']);
+  const lastName = readFieldString(ocrData, ['lastName', 'lastname', 'last_name', 'surname']);
+  const fullName = sanitizeText(fullNameDirect || [firstName, lastName].filter(Boolean).join(' '), 120);
+
+  const nationality = sanitizeText(
+    readFieldString(ocrData, ['nationalityFull', 'nationality', 'issuerOrg_full', 'issuerOrg_iso3', 'country']),
+    80
+  );
+
+  const dobRaw = readFieldString(ocrData, ['dob', 'dateOfBirth', 'date_of_birth', 'birthDate']);
+  const dob = normalizeDobIso(dobRaw);
+
+  const rawDocType =
+    readFieldString(ocrData, ['documentType', 'document_type', 'docType']) ||
+    readFieldString(nestedData, ['documentType', 'document_type']) ||
+    readFieldString(json, ['documentType', 'document_type']);
+  const idType: 'cin' | 'passport' = normalizeDocType(rawDocType) === 'passport' ? 'passport' : 'cin';
+
+  const rawDocNumber = readFieldString(ocrData, [
+    'documentNumber',
+    'document_number',
+    'idNumber',
+    'id_number',
+    'personalNumber',
+  ]);
+  const idNumber = sanitizeText(rawDocNumber ? rawDocNumber.toUpperCase() : '', 60);
+  const idNumberMasked = idNumber ? maskIdNumber(idNumber) : '';
+
+  const ocrFieldsFound = [fullName, nationality, dob, idNumber].filter(Boolean).length;
+
+  return {
+    ok: true,
+    transactionId,
+    fullName,
+    nationality,
+    dob,
+    idType,
+    idNumber,
+    idNumberMasked,
+    archivedAt: new Date().toISOString(),
+    ocrFieldsFound,
+  };
+}
+
 

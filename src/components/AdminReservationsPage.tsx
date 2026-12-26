@@ -1162,7 +1162,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               `1. ${c.userName} | ${c.kycNationality || '—'} | ${c.kycDob || c.guestDob || '—'} | ${(c.guestIdType || c.kycDocType || 'CIN').toUpperCase()} ${c.guestIdNumber || c.guestIdNumberMasked || c.kycDocNumberMasked || '—'}`,
                               ...(c.coGuests ?? []).map(
                                 (g, i) =>
-                                  `${i + 2}. ${g.fullName} | ${g.nationality || '—'} | ${g.dob || '—'} | ${(g.idType || 'cin').toUpperCase()} ${g.idNumber || '—'}`
+                                  `${i + 2}. ${g.fullName} | ${g.nationality || '—'} | ${g.dob || '—'} | ${(g.idType || 'cin').toUpperCase()} ${g.idNumber || '—'}${g.transactionId ? ` [ID Analyzer: ${g.transactionId}]` : ''}`
                               ),
                             ];
                             void navigator.clipboard?.writeText(lines.join('\n'));
@@ -1196,9 +1196,31 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               alignItems: 'center',
                             }}
                           >
-                            <strong>
-                              #{idx + 2} {g.fullName || '—'}
-                            </strong>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                              <strong>
+                                #{idx + 2} {g.fullName || '—'}
+                              </strong>
+                              {g.transactionId && (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    width: 'fit-content',
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    color: '#047857',
+                                    background: 'rgba(16, 185, 129, 0.12)',
+                                    padding: '1px 6px',
+                                    borderRadius: 999,
+                                  }}
+                                  title={`ID Analyzer Vault: ${g.transactionId}`}
+                                >
+                                  <ShieldCheck size={10} />
+                                  <span className="mono">ID Analyzer · {g.transactionId.slice(0, 10)}</span>
+                                </span>
+                              )}
+                            </div>
                             <span style={{ color: 'var(--text-secondary)' }}>{g.nationality || '—'}</span>
                             <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                               {g.dob || '—'}

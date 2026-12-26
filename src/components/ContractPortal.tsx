@@ -10,6 +10,7 @@ import {
   FileCheck2,
   FileSignature,
   Globe,
+  Loader2,
   Lock,
   MapPin,
   Printer,
@@ -107,6 +108,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [coGuests, setCoGuests] = useState<CoGuestInfo[]>([]);
+  const [coScanBusy, setCoScanBusy] = useState<Record<number, boolean>>({});
+  const [coScanMsg, setCoScanMsg] = useState<Record<number, string>>({});
+  const [coScanErr, setCoScanErr] = useState<Record<number, string>>({});
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [savingIdentity, setSavingIdentity] = useState(false);
   const [identityError, setIdentityError] = useState<string | null>(null);
@@ -236,6 +240,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             dob: savedCo[idx]?.dob || '',
             idType: savedCo[idx]?.idType === 'passport' ? 'passport' : 'cin',
             idNumber: savedCo[idx]?.idNumber || '',
+            archivedAt: savedCo[idx]?.archivedAt,
           }))
         );
         setRulesAccepted(Boolean(c.houseRulesAccepted));
@@ -704,6 +709,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       dob: g.dob.trim(),
       idType: g.idType === 'passport' ? 'passport' as const : 'cin' as const,
       idNumber: g.idNumber.trim(),
+      ...(g.archivedAt ? { archivedAt: g.archivedAt } : {}),
     }));
     for (let i = 0; i < activeCoGuests.length; i++) {
       const g = activeCoGuests[i];
@@ -814,6 +820,105 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 : 'Could not read this file (max 20 MB).'
       );
       e.target.value = '';
+    }
+  };
+
+  const handleCoGuestScan = async (
+    guestIndex: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !contract) return;
+
+    setCoScanErr((prev) => ({ ...prev, [guestIndex]: '' }));
+    setCoScanMsg((prev) => ({ ...prev, [guestIndex]: '' }));
+    setCoScanBusy((prev) => ({ ...prev, [guestIndex]: true }));
+    try {
+      const optimized = await readAndOptimizeIdFile(file, { isSelfie: false });
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'kyc.co_guest_scan',
+          token,
+          guestIndex,
+          documentFront: optimized,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCoScanErr((prev) => ({
+          ...prev,
+          [guestIndex]:
+            (typeof data.message === 'string' && data.message) ||
+            (fr ? 'Impossible d’analyser la pièce. Vous pouvez saisir manuellement.' : 'Could not scan document. You can fill fields manually.'),
+        }));
+        return;
+      }
+
+      const ext = (data.extracted || {}) as {
+        fullName?: string;
+        nationality?: string;
+        dob?: string;
+        idType?: 'cin' | 'passport';
+        idNumberMasked?: string;
+        archivedAt?: string;
+      };
+      const found = Number(data.ocrFieldsFound ?? 0);
+      setCoGuests((prev) =>
+        prev.map((item, i) =>
+          i === guestIndex
+            ? {
+                ...item,
+                fullName: ext.fullName || item.fullName,
+                nationality: ext.nationality || item.nationality,
+                dob: ext.dob || item.dob,
+                idType: ext.idNumberMasked || ext.fullName ? (ext.idType === 'passport' ? 'passport' : 'cin') : item.idType,
+                idNumber: ext.idNumberMasked || item.idNumber,
+                archivedAt: ext.archivedAt || new Date().toISOString(),
+              }
+            : item
+        )
+      );
+      if (data.contract) {
+        setContract(data.contract as ClientContract);
+      }
+      setCoScanMsg((prev) => ({
+        ...prev,
+        [guestIndex]:
+          found > 0
+            ? fr
+              ? `Archivé dans ID Analyzer (sans selfie) · ${found} champ(s) pré-rempli(s). Vérifiez avant de continuer.`
+              : `Archived in ID Analyzer (no selfie) · ${found} field(s) auto-filled. Please verify.`
+            : fr
+              ? 'Archivé dans ID Analyzer (sans selfie). Complétez les champs manuellement.'
+              : 'Archived in ID Analyzer (no selfie). Please complete fields manually.',
+      }));
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      setCoScanErr((prev) => ({
+        ...prev,
+        [guestIndex]:
+          code === 'heic_unsupported'
+            ? fr
+              ? 'Format HEIC non pris en charge — utilisez « Photo caméra » ou un JPG.'
+              : 'HEIC not supported — use Camera or JPG.'
+            : code === 'unsupported_type'
+              ? fr
+                ? 'Format non accepté (JPG, PNG, WEBP ou PDF).'
+                : 'Unsupported format (JPG, PNG, WEBP, or PDF).'
+              : code === 'pdf_too_large'
+                ? fr
+                  ? 'PDF trop volumineux (max 3 Mo).'
+                  : 'PDF exceeds 3 MB.'
+                : fr
+                  ? 'Erreur réseau — réessayez ou saisissez manuellement.'
+                  : 'Network error — retry or fill manually.',
+      }));
+    } finally {
+      setCoScanBusy((prev) => ({ ...prev, [guestIndex]: false }));
     }
   };
 
@@ -1627,8 +1732,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: 11.8, lineHeight: 1.45, color: 'var(--text-muted)' }}>
                       {fr
-                        ? 'Aucun scan photo ni selfie requis pour les accompagnants (Loi 80-14). Saisissez simplement leurs informations exactes — leurs pièces originales seront vérifiées à l’arrivée.'
-                        : 'No photo scan or selfie required for accompanying guests (Law 80-14). Simply enter their details — original IDs will be checked at arrival.'}
+                        ? 'Optionnel : scannez la photo de la CIN / Passeport (sans selfie) pour archiver dans ID Analyzer et pré-remplir automatiquement la fiche, ou saisissez les informations manuellement (Loi 80-14).'
+                        : 'Optional: scan a photo of the ID / Passport (no selfie) to archive in ID Analyzer and auto-fill the form, or type the details manually (Law 80-14).'}
                     </p>
                   </div>
 
@@ -1638,16 +1743,116 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       style={{
                         padding: '11px 12px',
                         borderRadius: 12,
-                        border: '1px solid var(--border-subtle)',
+                        border: guest.archivedAt ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border-subtle)',
                         background: 'var(--bg-surface)',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 8,
                       }}
                     >
-                      <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#e00b41' }}>
-                        {fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#e00b41' }}>
+                          {fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}
+                        </div>
+                        {guest.archivedAt && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              color: '#047857',
+                              background: 'rgba(16, 185, 129, 0.12)',
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                            }}
+                          >
+                            <CheckCircle2 size={12} />
+                            {fr ? 'Archivé · sans selfie' : 'Archived · no selfie'}
+                          </span>
+                        )}
                       </div>
+
+                      {contract.kycConfigured && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                padding: '6px 11px',
+                                borderRadius: 10,
+                                border: '1px solid rgba(255, 56, 92, 0.35)',
+                                background: 'rgba(255, 56, 92, 0.08)',
+                                color: '#e00b41',
+                                fontSize: 12,
+                                fontWeight: 700,
+                                cursor: coScanBusy[idx] ? 'wait' : 'pointer',
+                                opacity: coScanBusy[idx] ? 0.65 : 1,
+                              }}
+                            >
+                              {coScanBusy[idx] ? <Loader2 size={13} className="spin" /> : <Camera size={13} />}
+                              <span>
+                                {coScanBusy[idx]
+                                  ? fr
+                                    ? 'Scan en cours...'
+                                    : 'Scanning...'
+                                  : fr
+                                    ? 'Scanner CIN / Passeport'
+                                    : 'Scan ID / Passport'}
+                              </span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                disabled={Boolean(coScanBusy[idx])}
+                                style={{ display: 'none' }}
+                                onChange={(e) => void handleCoGuestScan(idx, e)}
+                              />
+                            </label>
+
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                padding: '6px 11px',
+                                borderRadius: 10,
+                                border: '1px solid var(--border-subtle)',
+                                background: 'var(--bg-subtle)',
+                                color: 'var(--text-primary)',
+                                fontSize: 12,
+                                fontWeight: 600,
+                                cursor: coScanBusy[idx] ? 'wait' : 'pointer',
+                                opacity: coScanBusy[idx] ? 0.65 : 1,
+                              }}
+                            >
+                              <UploadCloud size={13} />
+                              <span>{fr ? 'Importer photo' : 'Upload photo'}</span>
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,application/pdf"
+                                disabled={Boolean(coScanBusy[idx])}
+                                style={{ display: 'none' }}
+                                onChange={(e) => void handleCoGuestScan(idx, e)}
+                              />
+                            </label>
+                          </div>
+
+                          {coScanMsg[idx] && (
+                            <div style={{ fontSize: 11.4, color: '#047857', fontWeight: 600 }}>
+                              {coScanMsg[idx]}
+                            </div>
+                          )}
+                          {coScanErr[idx] && (
+                            <div style={{ fontSize: 11.4, color: '#be123c', fontWeight: 600 }}>
+                              {coScanErr[idx]}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="form-grid" style={{ gap: 8 }}>
                         <div className="form-field">
                           <label>{fr ? 'Nom complet *' : 'Full name *'}</label>

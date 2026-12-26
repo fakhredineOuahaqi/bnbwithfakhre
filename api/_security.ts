@@ -170,6 +170,8 @@ export interface CoGuestRecord {
   dob: string;
   idType: 'cin' | 'passport';
   idNumber: string;
+  transactionId?: string;
+  archivedAt?: string;
 }
 
 export function maskDocNumber(raw: string): string {
@@ -181,10 +183,11 @@ export function maskDocNumber(raw: string): string {
 
 export function normalizeCoGuests(
   raw: unknown,
-  options?: { maskId?: boolean; maxItems?: number }
+  options?: { maskId?: boolean; maxItems?: number; keepEmptySlots?: boolean }
 ): CoGuestRecord[] {
   const maxItems = options?.maxItems ?? 29;
   const maskId = options?.maskId === true;
+  const keepEmptySlots = options?.keepEmptySlots === true;
   let arr: unknown[] = [];
   if (Array.isArray(raw)) {
     arr = raw;
@@ -199,21 +202,31 @@ export function normalizeCoGuests(
   const out: CoGuestRecord[] = [];
   for (const item of arr) {
     if (out.length >= maxItems) break;
-    if (!item || typeof item !== 'object') continue;
+    if (!item || typeof item !== 'object') {
+      if (keepEmptySlots) {
+        out.push({ fullName: '', nationality: '', dob: '', idType: 'cin', idNumber: '' });
+      }
+      continue;
+    }
     const rec = item as Record<string, unknown>;
     const fullName = sanitizeText(rec.fullName, 120);
     const nationality = sanitizeText(rec.nationality, 80);
     const dob = sanitizeText(rec.dob, 16);
     const idType = rec.idType === 'passport' ? 'passport' : 'cin';
     const rawId = sanitizeText(rec.idNumber, 60);
-    if (!fullName && !rawId && !dob) continue;
-    out.push({
+    const transactionId = sanitizeText(rec.transactionId, 120);
+    const archivedAt = sanitizeText(rec.archivedAt, 40);
+    if (!keepEmptySlots && !fullName && !rawId && !dob && !transactionId && !archivedAt) continue;
+    const entry: CoGuestRecord = {
       fullName,
       nationality,
       dob: isValidIsoDate(dob) ? dob : '',
       idType,
       idNumber: maskId ? maskDocNumber(rawId) : rawId,
-    });
+    };
+    if (!maskId && transactionId) entry.transactionId = transactionId;
+    if (archivedAt) entry.archivedAt = archivedAt;
+    out.push(entry);
   }
   return out;
 }

@@ -175,6 +175,8 @@ export interface CoGuestInfo {
   dob: string;
   idType: 'cin' | 'passport';
   idNumber: string;
+  transactionId?: string;
+  archivedAt?: string;
 }
 
 export interface ClientContract {

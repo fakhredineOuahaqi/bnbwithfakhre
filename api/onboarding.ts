@@ -39,6 +39,7 @@ import {
   localizeIdAnalyzerApiError,
   parseKycIssuesJson,
   parseKycWarningsJson,
+  scanCoGuestArchiveWithIdAnalyzer,
   scanDocumentWithIdAnalyzer,
   verifyIdAnalyzerWebhookSignature,
 } from './_idAnalyzer.js';
@@ -95,7 +96,7 @@ function mapPublicContract(c: Record<string, unknown>) {
     rentMad: Number(c.rent_mad ?? 0),
     depositMad: Number(c.deposit_mad ?? 0),
     guestsCount: Math.max(1, Number(c.guests_count ?? 1)),
-    coGuests: normalizeCoGuests(c.co_guests_json, { maskId: true }),
+    coGuests: normalizeCoGuests(c.co_guests_json, { maskId: true, keepEmptySlots: true }),
     termsText: String(c.terms_text ?? ''),
     houseRules: normalizeStoredHouseRules(c.house_rules),
     customHouseRules: String(c.custom_house_rules ?? ''),
@@ -480,6 +481,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!(await enforceRateLimit(req, res, `onboarding:${kind}:ip`, ip, 180, 900))) return;
       } else if (kind === 'kyc.start' || kind === 'kyc.scan') {
         if (!(await enforceRateLimit(req, res, `onboarding:${kind}:ip`, ip, 30, 900))) return;
+      } else if (kind === 'kyc.co_guest_scan') {
+        if (!(await enforceRateLimit(req, res, 'onboarding:kyc.co_guest_scan:ip', ip, 60, 900))) return;
       } else {
         if (!(await enforceRateLimit(req, res, 'onboarding:post:ip', ip, 45, 900))) return;
       }
@@ -617,18 +620,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
         const fullName = `${firstName} ${lastName}`.trim();
         const guestsCount = safeInt(cur.guests_count, 1, 1, 30);
-        const existingCoGuests = normalizeCoGuests(cur.co_guests_json, { maskId: false, maxItems: 29 });
+        const existingCoGuests = normalizeCoGuests(cur.co_guests_json, {
+          maskId: false,
+          maxItems: 29,
+          keepEmptySlots: true,
+        });
         const incomingCoGuests = normalizeCoGuests(body.coGuests, {
           maskId: false,
           maxItems: Math.max(0, guestsCount - 1),
+          keepEmptySlots: true,
         });
         const mergedCoGuests = incomingCoGuests.map((g, idx) => {
           const prev = existingCoGuests[idx];
           const looksMasked = /^•+/.test(g.idNumber);
-          return {
+          const merged = {
             ...g,
-            idNumber: looksMasked && prev ? prev.idNumber : g.idNumber,
+            idNumber: (looksMasked || !g.idNumber) && prev?.idNumber ? prev.idNumber : g.idNumber,
           };
+          if (prev?.transactionId) merged.transactionId = prev.transactionId;
+          if (prev?.archivedAt) merged.archivedAt = prev.archivedAt;
+          return merged;
         });
         if (guestsCount > 1 && mergedCoGuests.length > 0) {
           for (let i = 0; i < mergedCoGuests.length; i++) {
@@ -952,6 +963,118 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           status: s.status,
           warnings: scanRes.warnings,
           issues: scanRes.issues,
+          contract: mapPublicContract(updated[0]),
+        });
+      }
+
+      // ---- Branch A0-coguest-scan: OCR + ID Analyzer Vault archive ONLY for accompanying guests (NO selfie / NO verification) ----
+      if (kind === 'kyc.co_guest_scan') {
+        const shareToken = sanitizeText(body.token, 120);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+
+        const rows = await sql`SELECT * FROM client_contracts WHERE share_token = ${shareToken} LIMIT 1`;
+        const cur = rows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (cur.status !== 'sent' && cur.status !== 'viewed') {
+          return sendJson(res, 409, { error: 'contract_closed', message: 'Ce contrat est déjà clôturé.' });
+        }
+        if (cur.token_expires_at && new Date(String(cur.token_expires_at)).getTime() <= Date.now()) {
+          return sendJson(res, 410, { error: 'expired', message: 'Ce lien de contrat a expiré.' });
+        }
+
+        const guestsCount = safeInt(cur.guests_count, 1, 1, 30);
+        const maxExtra = Math.max(0, guestsCount - 1);
+        const guestIndex = Math.floor(Number(body.guestIndex));
+        if (!Number.isFinite(guestIndex) || guestIndex < 0 || guestIndex >= maxExtra) {
+          return sendJson(res, 400, {
+            error: 'invalid_guest_index',
+            message: 'Accompagnant invalide pour ce contrat.',
+          });
+        }
+
+        const documentFront = typeof body.documentFront === 'string' ? body.documentFront.trim() : '';
+        const documentBack = typeof body.documentBack === 'string' ? body.documentBack.trim() : '';
+        if (!documentFront || !isValidDocumentDataUrl(documentFront, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document',
+            message: 'Merci d’importer une photo ou PDF valide (JPG, PNG, WEBP ou PDF, max 4 Mo).',
+          });
+        }
+        if (documentBack && !isValidDocumentDataUrl(documentBack, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document_back',
+            message: 'Le verso doit être au format JPG, PNG, WEBP ou PDF (max 4 Mo).',
+          });
+        }
+
+        const scanRes = await scanCoGuestArchiveWithIdAnalyzer({
+          contractId: String(cur.id),
+          guestIndex,
+          documentFront,
+          documentBack: documentBack || undefined,
+        });
+        if (!scanRes.ok) {
+          return sendJson(res, scanRes.httpStatus === 503 ? 503 : scanRes.httpStatus === 504 ? 504 : 502, {
+            error: scanRes.code,
+            message: localizeIdAnalyzerApiError(scanRes.code, scanRes.httpStatus),
+          });
+        }
+
+        const existingCoGuests = normalizeCoGuests(cur.co_guests_json, {
+          maskId: false,
+          maxItems: maxExtra,
+          keepEmptySlots: true,
+        });
+        const paddedLen = Math.max(existingCoGuests.length, guestIndex + 1);
+        const nextCoGuests = Array.from({ length: paddedLen }, (_, i) => {
+          const prev = existingCoGuests[i];
+          return prev
+            ? { ...prev }
+            : { fullName: '', nationality: '', dob: '', idType: 'cin' as const, idNumber: '' };
+        });
+
+        const prevSlot = nextCoGuests[guestIndex];
+        nextCoGuests[guestIndex] = {
+          fullName: scanRes.fullName || prevSlot.fullName,
+          nationality: scanRes.nationality || prevSlot.nationality,
+          dob: scanRes.dob || prevSlot.dob,
+          idType: scanRes.idNumber || scanRes.fullName ? scanRes.idType : prevSlot.idType,
+          idNumber: scanRes.idNumber || prevSlot.idNumber,
+          transactionId: scanRes.transactionId || prevSlot.transactionId,
+          archivedAt: scanRes.archivedAt,
+        };
+
+        const [updated] = await Promise.all([
+          sql`
+            UPDATE client_contracts
+            SET co_guests_json = ${JSON.stringify(nextCoGuests)}::jsonb,
+                updated_at = NOW()
+            WHERE id = ${String(cur.id)}
+            RETURNING *
+          `,
+          logAudit(
+            { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
+            'kyc.co_guest_archived',
+            'client_contract',
+            String(cur.id),
+            `Archived co-guest #${guestIndex + 2} via ID Analyzer OCR-only profile ocrFields=${scanRes.ocrFieldsFound} tx=${scanRes.transactionId || '—'} (no selfie, no raw ID image stored)`
+          ),
+        ]);
+
+        return sendJson(res, 200, {
+          ok: true,
+          guestIndex,
+          ocrFieldsFound: scanRes.ocrFieldsFound,
+          extracted: {
+            fullName: scanRes.fullName,
+            nationality: scanRes.nationality,
+            dob: scanRes.dob,
+            idType: scanRes.idType,
+            idNumberMasked: scanRes.idNumberMasked,
+            archivedAt: scanRes.archivedAt,
+          },
           contract: mapPublicContract(updated[0]),
         });
       }
