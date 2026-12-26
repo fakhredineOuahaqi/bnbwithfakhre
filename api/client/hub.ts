@@ -776,11 +776,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
+        const kycCleared = cur.kyc_status === 'approved';
         if (isIdAnalyzerConfigured() && !kycCleared) {
           return sendJson(res, 400, {
-            error: 'kyc_required',
-            message: 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer le contrat.',
+            error: cur.kyc_status === 'review' ? 'kyc_pending_review' : 'kyc_required',
+            message:
+              cur.kyc_status === 'review'
+                ? 'Nous vérifions vos documents. Vous recevrez un message dès leur acceptation pour pouvoir signer.'
+                : 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer le contrat.',
           });
         }
         const guestIdTypeRaw = sanitizeText(body.guestIdType || cur.kyc_doc_type, 20) || 'cin';

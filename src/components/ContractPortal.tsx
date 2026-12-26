@@ -243,9 +243,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           const hasSavedIdentity = Boolean(
             (c.guestFirstName || '').trim() && (c.guestLastName || '').trim() && (c.guestDob || '').trim()
           );
-          const kycOk = c.kycConfigured
-            ? c.kycStatus === 'approved' || c.kycStatus === 'review'
-            : true;
+          const kycOk = c.kycConfigured ? c.kycStatus === 'approved' : true;
           let resumeStep: 1 | 2 | 3 | 4 =
             c.currentStep === 2 || c.currentStep === 3 || c.currentStep === 4 ? c.currentStep : 1;
           if (resumeStep >= 2 && hasContractRules && !c.houseRulesAccepted) resumeStep = 1;
@@ -824,12 +822,16 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   const handleSign = async () => {
     if (!sigDataUrl || !hasStroke || !finalConfirm || submitting || !contract) return;
-    const kycCleared = contract.kycStatus === 'approved' || contract.kycStatus === 'review';
+    const kycCleared = contract.kycStatus === 'approved';
     if (contract.kycConfigured && !kycCleared) {
       setSubmitError(
-        fr
-          ? 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.'
-          : 'Please scan your ID or Passport before signing.'
+        contract.kycStatus === 'review'
+          ? fr
+            ? 'Nous vérifions vos documents. Vous recevrez un message dès leur acceptation pour pouvoir signer.'
+            : 'We are reviewing your documents. You will receive a message once accepted so you can sign.'
+          : fr
+            ? 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.'
+            : 'Please scan your ID or Passport before signing.'
       );
       setStep(3);
       return;
@@ -919,7 +921,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const kycApproved = contract.kycStatus === 'approved';
   const kycReview = contract.kycStatus === 'review' || contract.kycStatus === 'declined';
   const canProceedFromKyc = contract.kycConfigured
-    ? kycApproved || contract.kycStatus === 'review'
+    ? kycApproved
     : idNumber.trim().length >= 3 && Boolean(idDocDataUrl || contract.hasGuestIdDoc);
 
   const coverImage = property?.imageUrl || fallbackPhoto;
@@ -1829,24 +1831,24 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   style={{
                     padding: '16px 18px',
                     borderRadius: 16,
-                    border: '1.5px solid rgba(16, 185, 129, 0.4)',
-                    background: 'rgba(16, 185, 129, 0.07)',
+                    border: '1.5px solid rgba(217, 119, 6, 0.45)',
+                    background: 'rgba(245, 158, 11, 0.08)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 10,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <strong style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#047857', fontSize: 14.5 }}>
-                      <CheckCircle2 size={18} />
+                    <strong style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b45309', fontSize: 14.5 }}>
+                      <ShieldCheck size={18} />
                       <span>
                         {fr
-                          ? 'Pièce d’identité enregistrée !'
-                          : 'ID document saved!'}
+                          ? 'Documents reçus — vérification en cours'
+                          : 'Documents received — under review'}
                       </span>
                     </strong>
-                    <span className="badge badge-success">
-                      {fr ? 'Vérification hôte' : 'Host review'}
+                    <span className="badge badge-warning">
+                      {fr ? 'En attente d’acceptation' : 'Pending approval'}
                     </span>
                   </div>
                   <div style={{ fontSize: 12.6, color: 'var(--text-secondary)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -1854,10 +1856,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
                     {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
                   </div>
-                  <div style={{ fontSize: 12.2, color: '#065f46', lineHeight: 1.45 }}>
+                  <div style={{ fontSize: 12.4, color: '#92400e', lineHeight: 1.5 }}>
                     {fr
-                      ? 'Votre scan a été archivé dans ID Analyzer (sans selfie) pour vérification manuelle par l’hôte. Vous pouvez passer directement à la signature.'
-                      : 'Your scan has been archived in ID Analyzer (no selfie) for manual host review. You can proceed straight to signing.'}
+                      ? 'Merci ! Nous allons vérifier vos documents et vous envoyer un message dès qu’ils seront acceptés. La signature du contrat se débloquera automatiquement juste après.'
+                      : 'Thank you! We will review your documents and send you a message as soon as they are accepted. Contract signing will unlock automatically right after.'}
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                     <button
@@ -2096,9 +2098,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: 12, color: '#b45309', fontWeight: 600, textAlign: 'center' }}>
                   <Lock size={13} />
                   <span>
-                    {fr
-                      ? 'Ajoutez et enregistrez votre scan CNIE / Passeport pour débloquer la signature.'
-                      : 'Upload and save your ID / Passport scan to unlock signing.'}
+                    {kycReview
+                      ? fr
+                        ? 'Nous vérifions vos documents — vous recevrez un message dès acceptation pour signer.'
+                        : 'We are reviewing your documents — we will message you once accepted to sign.'
+                      : fr
+                        ? 'Scannez votre CNIE ou Passeport — la signature s’ouvrira dès acceptation par l’hôte.'
+                        : 'Scan your ID or Passport — signing unlocks once accepted by the host.'}
                   </span>
                 </div>
               )}

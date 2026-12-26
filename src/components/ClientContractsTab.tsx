@@ -296,13 +296,17 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       onNotify('err', fr ? 'Veuillez signer dans la zone prévue.' : 'Please draw your signature first.');
       return;
     }
-    const kycCleared = active.kycStatus === 'approved' || active.kycStatus === 'review';
+    const kycCleared = active.kycStatus === 'approved';
     if (active.kycConfigured && !kycCleared) {
       onNotify(
         'err',
-        fr
-          ? 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.'
-          : 'Please scan your ID or Passport before signing.'
+        active.kycStatus === 'review'
+          ? fr
+            ? 'Nous vérifions vos documents. Vous recevrez un message dès leur acceptation pour pouvoir signer.'
+            : 'We are reviewing your documents. You will receive a message once accepted so you can sign.'
+          : fr
+            ? 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.'
+            : 'Please scan your ID or Passport before signing.'
       );
       return;
     }
@@ -631,8 +635,13 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   >
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                       <ShieldCheck size={15} />
-                      {fr ? 'Pièce enregistrée — en attente de vérification manuelle par l’hôte. Vous pouvez signer.' : 'ID saved — pending manual host review. You may sign now.'}
+                      {fr ? 'Documents en cours de vérification par l’hôte' : 'Documents under host review'}
                     </strong>
+                    <span style={{ fontSize: 12, lineHeight: 1.45 }}>
+                      {fr
+                        ? 'Nous allons vérifier vos documents et vous envoyer un message dès qu’ils seront acceptés pour que vous puissiez signer le contrat.'
+                        : 'We will review your documents and send you a message as soon as they are accepted so you can sign the contract.'}
+                    </span>
                     {active.kycDocNumberMasked && (
                       <span style={{ fontSize: 11.8 }} className="mono">{active.kycDocNumberMasked}</span>
                     )}
@@ -773,9 +782,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   className="btn btn-primary"
                   disabled={
                     submitting ||
-                    (Boolean(active.kycConfigured) &&
-                      active.kycStatus !== 'approved' &&
-                      active.kycStatus !== 'review')
+                    (Boolean(active.kycConfigured) && active.kycStatus !== 'approved')
                   }
                 >
                   <FileSignature size={15} />

@@ -523,7 +523,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (safeStep >= 3 && (!String(cur.guest_first_name || '').trim() || !String(cur.guest_last_name || '').trim() || !String(cur.guest_dob || '').trim())) {
           safeStep = Math.min(safeStep, 2);
         }
-        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
+        const kycCleared = cur.kyc_status === 'approved';
         if (safeStep >= 4 && isIdAnalyzerConfigured() && !kycCleared) {
           safeStep = 3;
         }
@@ -1134,11 +1134,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
+        const kycCleared = cur.kyc_status === 'approved';
         if (isIdAnalyzerConfigured() && !kycCleared) {
           return sendJson(res, 400, {
-            error: 'kyc_required',
-            message: 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer le contrat.',
+            error: cur.kyc_status === 'review' ? 'kyc_pending_review' : 'kyc_required',
+            message:
+              cur.kyc_status === 'review'
+                ? 'Nous vérifions vos documents. Vous recevrez un message dès leur acceptation pour pouvoir signer.'
+                : 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer le contrat.',
           });
         }
         const fullName = sanitizeText(body.fullName || cur.kyc_verified_name || cur.user_name, 160);
