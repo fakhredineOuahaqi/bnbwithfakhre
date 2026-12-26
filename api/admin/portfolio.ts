@@ -4,6 +4,7 @@ import {
   type ApiResponse,
   enforceCsrf,
   enforceRateLimit,
+  ensureSchema,
   getSql,
   InvalidJsonError,
   logAudit,
@@ -450,6 +451,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (!isValidCronAuth(req)) {
         return sendJson(res, 401, { error: 'unauthorized_cron' });
       }
+      await ensureSchema();
       const sql = getSql();
       const rows = (await sql`
         SELECT id, owner_id, name, airbnb_url
