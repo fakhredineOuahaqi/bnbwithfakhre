@@ -709,8 +709,9 @@ export async function importAirbnbListing(rawUrl: string): Promise<AirbnbImportR
 }
 
 // =========================================================================
-// Live Airbnb Nightly Price Sync via Apify (codepoetry/airbnb-scraper)
-// Free plan: $5/month recurring credits, no credit card required ($0.003/listing).
+// Live Airbnb Nightly Price Sync via Apify (istmobot/airbnb-rooms-cheap)
+// Native MAD currency directly from Airbnb (~3s for 2 listings, ~$0.005 +
+// $0.00165/room on Apify's free $5/month plan, no credit card required).
 // Set APIFY_API_TOKEN (and optional APIFY_AIRBNB_ACTOR) on Vercel to enable.
 // =========================================================================
 
@@ -755,27 +756,82 @@ function addDaysUtcIso(base: Date, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function convertAmountToMad(amount: number, currency: string): number {
+function daysBetweenIso(checkIn: string, checkOut: string): number {
+  const a = Date.parse(`${checkIn}T00:00:00Z`);
+  const b = Date.parse(`${checkOut}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return 2;
+  return Math.max(1, Math.min(30, Math.round((b - a) / 86_400_000)));
+}
+
+function detectCurrencyFromText(text: string): string | null {
+  if (/\b(?:DH|MAD)\b|د\.م/i.test(text)) return 'MAD';
+  if (/€|\bEUR\b/i.test(text)) return 'EUR';
+  if (/£|\bGBP\b/i.test(text)) return 'GBP';
+  if (/\$|\bUSD\b/i.test(text)) return 'USD';
+  return null;
+}
+
+async function fetchLiveToMadRates(): Promise<Record<string, number>> {
+  const fallback: Record<string, number> = { MAD: 1, EUR: 11.01, USD: 10.0, GBP: 12.75 };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch('https://open.er-api.com/v6/latest/EUR', {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return fallback;
+    const json = (await res.json()) as { rates?: Record<string, unknown> };
+    const eurToMad = Number(json.rates?.MAD ?? 0);
+    const eurToUsd = Number(json.rates?.USD ?? 0);
+    const eurToGbp = Number(json.rates?.GBP ?? 0);
+    if (!Number.isFinite(eurToMad) || eurToMad <= 0) return fallback;
+    return {
+      MAD: 1,
+      EUR: eurToMad,
+      USD: eurToUsd > 0 ? eurToMad / eurToUsd : fallback.USD,
+      GBP: eurToGbp > 0 ? eurToMad / eurToGbp : fallback.GBP,
+    };
+  } catch {
+    return fallback;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function convertAmountToMad(amount: number, currency: string, liveRates?: Record<string, number>): number {
   const cur = currency.toUpperCase().trim();
   if (!Number.isFinite(amount) || amount <= 0) return 0;
   if (cur === 'MAD') return Math.round(amount);
-  if (cur === 'EUR') return Math.round(amount * 10.85);
-  if (cur === 'USD') return Math.round(amount * 10);
-  if (cur === 'GBP') return Math.round(amount * 12.75);
-  return Math.round(amount);
+  const rate = liveRates?.[cur] ?? (cur === 'EUR' ? 11.01 : cur === 'USD' ? 10.0 : cur === 'GBP' ? 12.75 : 1);
+  return Math.round(amount * rate);
 }
 
 function parseNumericPrice(val: unknown): number | null {
   if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
-  if (typeof val === 'string') {
-    const cleaned = val.replace(/\u00a0|\u202f|\s/g, '').replace(/,/g, '.');
-    const m = cleaned.match(/(\d+(?:\.\d{1,2})?)/);
-    if (m) {
-      const n = Number(m[1]);
-      if (Number.isFinite(n) && n > 0) return n;
+  if (typeof val !== 'string') return null;
+  const compact = val.replace(/[\u00a0\u202f\s]/g, '');
+  const m = compact.match(/(\d[\d.,]*)/);
+  if (!m) return null;
+  let numStr = m[1];
+  const lastComma = numStr.lastIndexOf(',');
+  const lastDot = numStr.lastIndexOf('.');
+  if (lastComma >= 0 && lastDot >= 0) {
+    if (lastComma > lastDot) {
+      // European format: 1.134,50
+      numStr = numStr.replace(/\./g, '').replace(',', '.');
+    } else {
+      // US format: 1,134.50
+      numStr = numStr.replace(/,/g, '');
     }
+  } else if (lastComma >= 0) {
+    // French decimal comma (279,00) vs US thousands separator (1,134)
+    if (/,\d{1,2}$/.test(numStr)) numStr = numStr.replace(',', '.');
+    else numStr = numStr.replace(/,/g, '');
   }
-  return null;
+  const n = Number(numStr);
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 function findFirstAvailablePair(rawCalendar: unknown): { checkIn: string; checkOut: string } | null {
@@ -809,6 +865,11 @@ function findFirstAvailablePair(rawCalendar: unknown): { checkIn: string; checkO
   return null;
 }
 
+function getConfiguredActorSlug(): string {
+  const actorRaw = (process.env.APIFY_AIRBNB_ACTOR || 'istmobot~airbnb-rooms-cheap').trim();
+  return actorRaw.includes('/') ? actorRaw.replace('/', '~') : actorRaw;
+}
+
 async function runApifyAirbnbActor(
   urls: string[],
   checkIn: string,
@@ -816,18 +877,12 @@ async function runApifyAirbnbActor(
   timeoutMs: number
 ): Promise<Array<Record<string, unknown>>> {
   const token = (process.env.APIFY_API_TOKEN || '').trim();
-  const actorRaw = (process.env.APIFY_AIRBNB_ACTOR || 'codepoetry~airbnb-scraper').trim();
-  const actorSlug = actorRaw.includes('/') ? actorRaw.replace('/', '~') : actorRaw;
+  const actorSlug = getConfiguredActorSlug();
+  const isCodepoetry = /codepoetry/i.test(actorSlug);
   const endpoint = `https://api.apify.com/v2/acts/${encodeURIComponent(actorSlug)}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
+  const payload = isCodepoetry
+    ? {
         start_urls: urls,
         check_in: checkIn,
         check_out: checkOut,
@@ -837,7 +892,24 @@ async function runApifyAirbnbActor(
         calendar_months: 2,
         include_reviews: false,
         max_listings: Math.max(1, urls.length),
-      }),
+      }
+    : {
+        startUrls: urls.map((url) => ({ url })),
+        checkIn,
+        checkOut,
+        adults: 2,
+        currency: 'MAD',
+        locale: 'fr-FR',
+      };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -858,47 +930,144 @@ async function runApifyAirbnbActor(
   }
 }
 
-function parseQuoteFromApifyItem(
+interface RawParsedQuote {
+  roomId: string;
+  url: string;
+  rawNightly: number;
+  originalNightlyBeforePromo: number | null;
+  currency: string;
+  checkIn: string;
+  checkOut: string;
+  available: boolean;
+}
+
+function extractRawQuoteFromApifyItem(
   item: Record<string, unknown>,
   fallbackCheckIn: string,
   fallbackCheckOut: string
-): AirbnbPriceQuote | null {
+): RawParsedQuote | null {
   const rawUrl = typeof item.url === 'string' ? item.url : '';
   const rawId = item.id !== undefined && item.id !== null ? String(item.id).replace(/\D/g, '') : '';
   const roomId = rawId || extractAirbnbRoomId(rawUrl) || '';
   if (!roomId) return null;
 
+  if (item.isAvailable === false || item.available === false) return null;
+
   const priceObj = item.price && typeof item.price === 'object' ? (item.price as Record<string, unknown>) : null;
-  const currency = String(item.currency || priceObj?.currency || 'EUR').toUpperCase();
-  const rawNightly =
-    parseNumericPrice(item.price_per_night) ??
-    parseNumericPrice(item.pricePerNight) ??
-    parseNumericPrice(priceObj?.nightly_rate) ??
-    (() => {
-      const total = parseNumericPrice(item.total_price) ?? parseNumericPrice(item.totalPrice);
-      const nights = Number(item.nights ?? 2);
-      if (total && Number.isFinite(nights) && nights > 0) return total / nights;
-      return null;
-    })() ??
-    parseNumericPrice(priceObj?.amount);
+  const breakDown =
+    priceObj?.breakDown && typeof priceObj.breakDown === 'object'
+      ? (priceObj.breakDown as Record<string, unknown>)
+      : null;
+  const basePrice =
+    breakDown?.basePrice && typeof breakDown.basePrice === 'object'
+      ? (breakDown.basePrice as Record<string, unknown>)
+      : null;
 
-  if (!rawNightly || rawNightly <= 0) return null;
-  const nightlyRateMad = convertAmountToMad(rawNightly, currency);
-  if (nightlyRateMad <= 0) return null;
-
-  const roundedOrig = Math.round(rawNightly * 100) / 100;
   const checkIn = typeof item.check_in === 'string' && item.check_in ? item.check_in.slice(0, 10) : fallbackCheckIn;
   const checkOut = typeof item.check_out === 'string' && item.check_out ? item.check_out.slice(0, 10) : fallbackCheckOut;
+  const fallbackNights = daysBetweenIso(checkIn, checkOut);
+
+  let rawNightly: number | null = null;
+  let nights = Number(item.nights ?? 0);
+  let detectedCurrency = '';
+  let originalNightlyBeforePromo: number | null = null;
+
+  // 1) istmobot~airbnb-rooms-cheap format (native MAD from Airbnb, e.g. "2 nuits x 279,00 DH")
+  if (basePrice && typeof basePrice.description === 'string') {
+    const multMatch = basePrice.description.match(/(\d+)\s*(?:nuits?|nights?)\s*[x×]\s*(.+)$/i);
+    if (multMatch) {
+      const parsedNights = Number(multMatch[1]);
+      if (Number.isFinite(parsedNights) && parsedNights > 0) nights = parsedNights;
+      rawNightly = parseNumericPrice(multMatch[2]);
+      detectedCurrency = detectCurrencyFromText(multMatch[2]) || '';
+    }
+  }
+  if (!rawNightly && priceObj) {
+    const qualStr = typeof priceObj.qualifier === 'string' ? priceObj.qualifier : '';
+    const qualMatch = qualStr.match(/(\d+)\s*(?:nuits?|nights?)/i);
+    if (qualMatch) {
+      const qn = Number(qualMatch[1]);
+      if (Number.isFinite(qn) && qn > 0) nights = qn;
+    }
+    const effNights = Number.isFinite(nights) && nights > 0 ? nights : fallbackNights;
+    const totalStr =
+      (typeof basePrice?.price === 'string' ? basePrice.price : '') ||
+      (typeof priceObj.amount === 'string' ? priceObj.amount : '');
+    const totalParsed = parseNumericPrice(totalStr);
+    if (totalParsed) {
+      rawNightly = totalParsed / effNights;
+      detectedCurrency = detectCurrencyFromText(totalStr) || '';
+    }
+  }
+  if (priceObj && typeof priceObj.originalPrice === 'string') {
+    const origTotal = parseNumericPrice(priceObj.originalPrice);
+    const effNights = Number.isFinite(nights) && nights > 0 ? nights : fallbackNights;
+    if (origTotal && effNights > 0) {
+      originalNightlyBeforePromo = origTotal / effNights;
+    }
+  }
+
+  // 2) codepoetry~airbnb-scraper format fallback
+  if (!rawNightly) {
+    const effNights = Number.isFinite(nights) && nights > 0 ? nights : fallbackNights;
+    rawNightly =
+      parseNumericPrice(item.price_per_night) ??
+      parseNumericPrice(item.pricePerNight) ??
+      parseNumericPrice(priceObj?.nightly_rate) ??
+      (() => {
+        const total = parseNumericPrice(item.total_price) ?? parseNumericPrice(item.totalPrice);
+        if (total && effNights > 0) return total / effNights;
+        return null;
+      })() ??
+      parseNumericPrice(priceObj?.amount);
+  }
+
+  if (!rawNightly || rawNightly <= 0) return null;
+
+  const currency =
+    detectedCurrency ||
+    (typeof item.currency === 'string' && item.currency.trim() ? item.currency.trim().toUpperCase() : '') ||
+    (typeof priceObj?.currency === 'string' && priceObj.currency.trim() ? priceObj.currency.trim().toUpperCase() : '') ||
+    (typeof priceObj?.label === 'string' ? detectCurrencyFromText(priceObj.label) || '' : '') ||
+    'EUR';
+
   return {
     roomId,
     url: rawUrl || `https://fr.airbnb.com/rooms/${roomId}`,
-    nightlyRateMad,
-    originalCurrency: currency,
-    originalNightlyRate: roundedOrig,
+    rawNightly,
+    originalNightlyBeforePromo,
+    currency,
     checkIn,
     checkOut,
-    available: item.available !== false,
-    sourceLabel: `${checkIn} → ${checkOut} (${roundedOrig} ${currency})`,
+    available: true,
+  };
+}
+
+function finalizeQuote(raw: RawParsedQuote, liveRates?: Record<string, number>): AirbnbPriceQuote | null {
+  const nightlyRateMad = convertAmountToMad(raw.rawNightly, raw.currency, liveRates);
+  if (nightlyRateMad <= 0) return null;
+  const roundedOrig = Math.round(raw.rawNightly * 100) / 100;
+  const curLabel = raw.currency === 'MAD' ? 'DH' : raw.currency;
+  const promoBeforeMad = raw.originalNightlyBeforePromo
+    ? convertAmountToMad(raw.originalNightlyBeforePromo, raw.currency, liveRates)
+    : 0;
+  const promoSuffix =
+    promoBeforeMad > nightlyRateMad ? ` (promo, avant ${promoBeforeMad} DH)` : '';
+  const rateSuffix =
+    raw.currency === 'MAD'
+      ? `${nightlyRateMad} DH/nuit${promoSuffix}`
+      : `${roundedOrig} ${curLabel}/nuit${promoSuffix}`;
+
+  return {
+    roomId: raw.roomId,
+    url: raw.url,
+    nightlyRateMad,
+    originalCurrency: raw.currency,
+    originalNightlyRate: roundedOrig,
+    checkIn: raw.checkIn,
+    checkOut: raw.checkOut,
+    available: raw.available,
+    sourceLabel: `${raw.checkIn} → ${raw.checkOut} · ${rateSuffix}`,
   };
 }
 
@@ -933,18 +1102,27 @@ export async function fetchAirbnbPricesViaApify(
   const now = new Date();
   const primaryCheckIn = options?.checkIn || addDaysUtcIso(now, 30);
   const primaryCheckOut = options?.checkOut || addDaysUtcIso(now, 32);
-  const timeoutMs = options?.timeoutMs ?? 52_000;
+  const totalBudgetMs = options?.timeoutMs ?? 50_000;
+  const startedAt = Date.now();
+  const remainingMs = () => totalBudgetMs - (Date.now() - startedAt);
+  const isCodepoetry = /codepoetry/i.test(getConfiguredActorSlug());
 
   try {
+    const rawQuotesByRoomId: Record<string, RawParsedQuote> = {};
+    const calendarRetryPairs = new Map<string, { checkIn: string; checkOut: string; url: string }>();
+
     const primaryUrls = Array.from(roomToUrl.values());
-    const primaryItems = await runApifyAirbnbActor(primaryUrls, primaryCheckIn, primaryCheckOut, timeoutMs);
-    const quotesByRoomId: Record<string, AirbnbPriceQuote> = {};
-    const retryPairs = new Map<string, { checkIn: string; checkOut: string; url: string }>();
+    const primaryItems = await runApifyAirbnbActor(
+      primaryUrls,
+      primaryCheckIn,
+      primaryCheckOut,
+      Math.max(8_000, Math.min(totalBudgetMs, 35_000))
+    );
 
     for (const item of primaryItems) {
-      const q = parseQuoteFromApifyItem(item, primaryCheckIn, primaryCheckOut);
-      if (q) {
-        quotesByRoomId[q.roomId] = q;
+      const rq = extractRawQuoteFromApifyItem(item, primaryCheckIn, primaryCheckOut);
+      if (rq) {
+        rawQuotesByRoomId[rq.roomId] = rq;
       } else {
         const rid =
           (item.id !== undefined && item.id !== null ? String(item.id).replace(/\D/g, '') : '') ||
@@ -953,27 +1131,68 @@ export async function fetchAirbnbPricesViaApify(
         if (rid && roomToUrl.has(rid)) {
           const openPair = findFirstAvailablePair(item.availability);
           if (openPair) {
-            retryPairs.set(rid, { ...openPair, url: roomToUrl.get(rid)! });
+            calendarRetryPairs.set(rid, { ...openPair, url: roomToUrl.get(rid)! });
           }
         }
       }
     }
 
-    // Retry any booked listings on their first open dates (capped at 3 to stay fast inside Vercel 60s)
-    const retries = Array.from(retryPairs.entries()).slice(0, 3);
-    for (const [rid, info] of retries) {
-      try {
-        const retryItems = await runApifyAirbnbActor([info.url], info.checkIn, info.checkOut, 16_000);
-        for (const it of retryItems) {
-          const q = parseQuoteFromApifyItem(it, info.checkIn, info.checkOut);
-          if (q && q.roomId === rid) {
-            quotesByRoomId[rid] = q;
-            break;
+    // Retry booked listings: use calendar open pairs when available (codepoetry),
+    // otherwise batch-retry missing rooms on fallback windows (istmobot ~3s/batch)
+    if (isCodepoetry) {
+      for (const [rid, info] of Array.from(calendarRetryPairs.entries()).slice(0, 3)) {
+        if (remainingMs() < 8_000) break;
+        try {
+          const retryItems = await runApifyAirbnbActor(
+            [info.url],
+            info.checkIn,
+            info.checkOut,
+            Math.min(16_000, remainingMs())
+          );
+          for (const it of retryItems) {
+            const rq = extractRawQuoteFromApifyItem(it, info.checkIn, info.checkOut);
+            if (rq && rq.roomId === rid) {
+              rawQuotesByRoomId[rid] = rq;
+              break;
+            }
           }
+        } catch {
+          // Non-fatal fallback retry
         }
-      } catch {
-        // Non-fatal fallback retry
       }
+    } else {
+      const fallbackOffsets = [14, 45, 60];
+      for (const offsetDays of fallbackOffsets) {
+        const missingIds = Array.from(roomToUrl.keys()).filter((rid) => !rawQuotesByRoomId[rid]);
+        if (missingIds.length === 0 || remainingMs() < 6_000) break;
+        const ci = addDaysUtcIso(now, offsetDays);
+        const co = addDaysUtcIso(now, offsetDays + 2);
+        try {
+          const retryItems = await runApifyAirbnbActor(
+            missingIds.map((rid) => roomToUrl.get(rid)!),
+            ci,
+            co,
+            Math.min(12_000, remainingMs())
+          );
+          for (const it of retryItems) {
+            const rq = extractRawQuoteFromApifyItem(it, ci, co);
+            if (rq && !rawQuotesByRoomId[rq.roomId]) {
+              rawQuotesByRoomId[rq.roomId] = rq;
+            }
+          }
+        } catch {
+          // Non-fatal fallback retry
+        }
+      }
+    }
+
+    const needsFxConversion = Object.values(rawQuotesByRoomId).some((q) => q.currency !== 'MAD');
+    const liveRates = needsFxConversion ? await fetchLiveToMadRates() : undefined;
+
+    const quotesByRoomId: Record<string, AirbnbPriceQuote> = {};
+    for (const [rid, rq] of Object.entries(rawQuotesByRoomId)) {
+      const finalized = finalizeQuote(rq, liveRates);
+      if (finalized) quotesByRoomId[rid] = finalized;
     }
 
     const missingRoomIds = Array.from(roomToUrl.keys()).filter((rid) => !quotesByRoomId[rid]);
