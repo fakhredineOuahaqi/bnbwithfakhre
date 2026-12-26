@@ -523,7 +523,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (safeStep >= 3 && (!String(cur.guest_first_name || '').trim() || !String(cur.guest_last_name || '').trim() || !String(cur.guest_dob || '').trim())) {
           safeStep = Math.min(safeStep, 2);
         }
-        const kycCleared = cur.kyc_status === 'approved';
+        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
         if (safeStep >= 4 && isIdAnalyzerConfigured() && !kycCleared) {
           safeStep = 3;
         }
@@ -854,13 +854,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: 'Le verso doit être au format JPG, PNG, WEBP ou PDF (max 4 Mo).',
           });
         }
-        if (!facePhoto) {
-          return sendJson(res, 400, {
-            error: 'missing_face_photo',
-            message: 'Le selfie est obligatoire pour vérifier votre identité.',
-          });
-        }
-        if (!isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
+        if (facePhoto && !isValidDocumentDataUrl(facePhoto, 4 * 1024 * 1024, true)) {
           return sendJson(res, 400, {
             error: 'invalid_face_photo',
             message: 'Le selfie doit être une image JPG, PNG ou WEBP valide (max 4 Mo).',
@@ -875,7 +869,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           contractId: String(cur.id),
           documentFront,
           documentBack: documentBack || undefined,
-          facePhoto,
+          facePhoto: facePhoto || undefined,
           expectedFirstName: expectedFirstName || undefined,
           expectedLastName: expectedLastName || undefined,
           expectedDob: expectedDob || undefined,
@@ -892,7 +886,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           sql`
             UPDATE client_contracts
             SET kyc_provider = 'idanalyzer',
-                kyc_status = ${s.status || 'review'},
+                kyc_status = CASE WHEN kyc_status = 'approved' THEN 'approved' ELSE 'review' END,
                 kyc_mode = 'upload',
                 kyc_transaction_id = COALESCE(NULLIF(${s.transactionId}, ''), kyc_transaction_id),
                 kyc_verified_name = COALESCE(NULLIF(${s.verifiedName}, ''), kyc_verified_name),
@@ -904,8 +898,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
                 kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
                 kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, NOW()),
-                kyc_issues_json = ${JSON.stringify(scanRes.issues)}::jsonb,
-                kyc_warnings_json = ${JSON.stringify(scanRes.warnings)}::jsonb,
+                kyc_issues_json = '[]'::jsonb,
+                kyc_warnings_json = '[]'::jsonb,
                 current_step = GREATEST(current_step, 3),
                 guest_id_type = COALESCE(NULLIF(${s.docType}, ''), guest_id_type),
                 guest_id_number = COALESCE(NULLIF(${s.docNumberMasked}, ''), guest_id_number),
@@ -918,14 +912,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             'kyc.document_scanned',
             'client_contract',
             String(cur.id),
-            `Scanned attached ID via ID Analyzer status=${s.status} face=${s.faceMatch ?? '—'}% liveness=${s.liveness || '—'} issues=${scanRes.issues.length} warnings=${scanRes.warnings.join('|') || 'none'} tx=${s.transactionId || '—'} (no raw ID image stored)`
+            `Scanned ID via unified manual-review profile tx=${s.transactionId || '—'} (no selfie, no raw ID image stored)`
           ),
-          s.status === 'review' && cur.user_id
+          cur.user_id
             ? sql`
                 INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
                 VALUES (
                   ${String(cur.user_id)}, 'client', ${String(cur.user_name || 'Guest')}, 'contract',
-                  ${`⏳ Vérification KYC envoyée à l’administrateur pour validation manuelle (« ${String(cur.title)} »${s.faceMatch !== null ? ` · Visage ${Math.round(s.faceMatch)}%` : ''}).`}
+                  ${`📄 Pièce d’identité scannée & archivée dans ID Analyzer — en attente de vérification manuelle (« ${String(cur.title)} »).`}
                 )
               `.catch(() => {})
             : Promise.resolve(),
@@ -1140,14 +1134,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           });
         }
 
-        const kycApproved = cur.kyc_status === 'approved';
-        if (isIdAnalyzerConfigured() && !kycApproved) {
+        const kycCleared = cur.kyc_status === 'approved' || cur.kyc_status === 'review';
+        if (isIdAnalyzerConfigured() && !kycCleared) {
           return sendJson(res, 400, {
             error: 'kyc_required',
-            message: 'Vous devez compléter la vérification complète d’identité (KYC approuvé) avant de signer le contrat.',
+            message: 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer le contrat.',
           });
         }
-        const kycCleared = kycApproved;
         const fullName = sanitizeText(body.fullName || cur.kyc_verified_name || cur.user_name, 160);
         const phone = sanitizeText(body.phone || cur.user_phone, 40);
         const email = sanitizeText(body.email || cur.user_email, 254).toLowerCase();

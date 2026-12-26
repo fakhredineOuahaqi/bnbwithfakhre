@@ -11,7 +11,6 @@ import {
   FileText,
   MapPin,
   Printer,
-  RefreshCw,
   ShieldCheck,
   UploadCloud,
   X,
@@ -56,8 +55,6 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   const [idNumber, setIdNumber] = useState('');
   const [idDocName, setIdDocName] = useState('');
   const [idDocDataUrl, setIdDocDataUrl] = useState('');
-  const [faceName, setFaceName] = useState('');
-  const [faceDataUrl, setFaceDataUrl] = useState('');
   const [rulesAccepted, setRulesAccepted] = useState(false);
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [showDeclineBox, setShowDeclineBox] = useState(false);
@@ -67,55 +64,22 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [kycBusy, setKycBusy] = useState(false);
   const [kycError, setKycError] = useState<string | null>(null);
-  const [kycWarnings, setKycWarnings] = useState<string[]>([]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
 
-  const startKyc = async (c: ClientContract, forceNew = false) => {
-    if (kycBusy) return;
-    setKycBusy(true);
-    setKycError(null);
-    setKycWarnings([]);
-    try {
-      const res = await fetch('/api/client/hub', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ kind: 'start_contract_kyc', id: c.id, language, forceNew }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setKycError(data.message || (fr ? 'Vérification indisponible.' : 'Verification unavailable.'));
-        return;
-      }
-      if (data.contract) {
-        const updated = data.contract as ClientContract;
-        setActive(updated);
-        onUpdated(updated);
-      }
-      if (typeof data.kycUrl === 'string' && data.kycUrl.startsWith('https://')) {
-        window.open(data.kycUrl, '_blank', 'noopener,noreferrer');
-      }
-    } finally {
-      setKycBusy(false);
-    }
-  };
-
   const scanKyc = async (c: ClientContract) => {
-    if (kycBusy || !idDocDataUrl || !faceDataUrl) {
-      if (!faceDataUrl) {
-        setKycError(fr ? 'Le selfie est obligatoire pour vérifier votre identité.' : 'A selfie is required for identity verification.');
+    if (kycBusy || !idDocDataUrl) {
+      if (!idDocDataUrl) {
+        setKycError(fr ? 'Ajoutez d’abord la photo de votre CNIE ou Passeport.' : 'Please attach your ID or Passport photo first.');
       }
       return;
     }
     setKycBusy(true);
     setKycError(null);
-    setKycWarnings([]);
     const payloadStr = JSON.stringify({
       kind: 'scan_contract_kyc',
       id: c.id,
       documentFront: idDocDataUrl,
-      facePhoto: faceDataUrl,
     });
     if (payloadStr.length > 3.8 * 1024 * 1024) {
       setKycError(
@@ -166,9 +130,6 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
         setKycError(data.message || (fr ? 'Vérification du document impossible.' : 'Could not verify document.'));
         return;
       }
-      if (Array.isArray(data.warnings)) {
-        setKycWarnings(data.warnings.map(String).filter(Boolean));
-      }
       if (data.contract) {
         const updated = data.contract as ClientContract;
         setActive(updated);
@@ -180,51 +141,13 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     }
   };
 
-  const syncKyc = async (c: ClientContract) => {
-    if (kycBusy) return;
-    setKycBusy(true);
-    setKycError(null);
-    try {
-      const res = await fetch('/api/client/hub', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ kind: 'sync_contract_kyc', id: c.id }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.contract) {
-        const updated = data.contract as ClientContract;
-        setActive(updated);
-        onUpdated(updated);
-        if (Array.isArray(data.warnings)) setKycWarnings(data.warnings.map(String).filter(Boolean));
-        if (updated.kycDocNumberMasked) setIdNumber(updated.kycDocNumberMasked);
-        if (updated.kycStatus === 'pending' && !data.docupassCompleted) {
-          setKycError(
-            fr
-              ? Number(data.intermediateCount ?? 0) > 0
-                ? 'ID Analyzer : vérification encore en cours. Terminez la dernière étape (selfie / bouton Terminer) puis actualisez.'
-                : 'ID Analyzer indique toujours « en attente ». Terminez le parcours dans la fenêtre DocuPass puis cliquez Actualiser.'
-              : 'ID Analyzer still reports pending. Finish all DocuPass steps (including final selfie/Finish), then refresh.'
-          );
-        }
-      } else {
-        setKycError(data.message || (fr ? 'Actualisation impossible.' : 'Could not refresh status.'));
-      }
-    } finally {
-      setKycBusy(false);
-    }
-  };
-
   const openContract = (c: ClientContract) => {
     setActive(c);
     setIdType((c.guestIdType as 'cin' | 'passport' | 'rc') || 'cin');
     setIdNumber(c.kycDocNumberMasked || c.guestIdNumber || '');
     setKycError(null);
-    setKycWarnings([]);
     setIdDocName('');
     setIdDocDataUrl('');
-    setFaceName('');
-    setFaceDataUrl('');
     setRulesAccepted(Boolean(c.houseRulesAccepted));
     setPrivacyConsent(Boolean(c.privacyConsentAccepted));
     setShowDeclineBox(false);
@@ -312,25 +235,6 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     }
   };
 
-  const handleSelfieUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if ((file.type || '').toLowerCase() === 'application/pdf') {
-      onNotify('err', fr ? 'Le selfie doit être une image (JPG, PNG ou WEBP).' : 'Selfie must be an image (JPG, PNG, or WEBP).');
-      e.target.value = '';
-      return;
-    }
-    try {
-      const optimized = await readAndOptimizeIdFile(file, { isSelfie: true });
-      setFaceDataUrl(optimized);
-      setFaceName(file.name);
-      setKycError(null);
-    } catch {
-      onNotify('err', fr ? 'Impossible de lire ce selfie.' : 'Could not read selfie image.');
-      e.target.value = '';
-    }
-  };
-
   const handleDecline = async () => {
     if (!active || declining) return;
     setDeclining(true);
@@ -392,17 +296,16 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       onNotify('err', fr ? 'Veuillez signer dans la zone prévue.' : 'Please draw your signature first.');
       return;
     }
-    const kycApproved = active.kycStatus === 'approved';
-    if (active.kycConfigured && !kycApproved) {
+    const kycCleared = active.kycStatus === 'approved' || active.kycStatus === 'review';
+    if (active.kycConfigured && !kycCleared) {
       onNotify(
         'err',
         fr
-          ? 'La vérification complète d’identité (KYC approuvé) est obligatoire avant de signer.'
-          : 'Full approved identity verification (KYC) is required before signing.'
+          ? 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.'
+          : 'Please scan your ID or Passport before signing.'
       );
       return;
     }
-    const kycCleared = kycApproved;
     if (!kycCleared && idNumber.trim().length < 3) {
       onNotify('err', fr ? 'Veuillez vérifier votre identité ou saisir votre numéro CIN / Passeport.' : 'Verify your identity or enter your CIN / Passport number.');
       return;
@@ -728,9 +631,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   >
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                       <ShieldCheck size={15} />
-                      {fr ? 'Document transmis — contrôle rapide par l’hôte' : 'Document submitted — quick host review'}
+                      {fr ? 'Pièce enregistrée — en attente de vérification manuelle par l’hôte. Vous pouvez signer.' : 'ID saved — pending manual host review. You may sign now.'}
                     </strong>
-                    {kycWarnings.length > 0 && <span style={{ fontSize: 11.8 }}>{kycWarnings.join(' · ')}</span>}
+                    {active.kycDocNumberMasked && (
+                      <span style={{ fontSize: 11.8 }} className="mono">{active.kycDocNumberMasked}</span>
+                    )}
                   </div>
                 ) : (
                   <>
@@ -747,103 +652,36 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                         }}
                       >
                         <strong style={{ fontSize: 13 }}>
-                          {fr ? 'Vérification Passeport / CNIE (fichier ou caméra)' : 'Passport / ID Verification (file or camera)'}
+                          {fr ? 'Scan CNIE ou Passeport (sans selfie)' : 'ID / Passport Scan (no selfie)'}
                         </strong>
-                        <label
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 10,
-                            padding: '11px 12px',
-                            borderRadius: 12,
-                            border: `1.5px dashed ${idDocDataUrl ? '#16a34a' : 'rgba(20,17,15,0.25)'}`,
-                            background: idDocDataUrl ? 'rgba(22,163,74,0.05)' : 'var(--bg-surface)',
-                            cursor: 'pointer',
-                            fontSize: 12.5,
-                            fontWeight: 600,
-                          }}
-                        >
-                          <UploadCloud size={17} color={idDocDataUrl ? '#16a34a' : '#FF385C'} />
-                          <span style={{ flex: 1 }}>
-                            {idDocName || (fr ? 'Importer photo / PDF de votre CIN ou Passeport' : 'Attach Passport / ID photo or PDF')}
-                          </span>
-                          <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload(e)} />
-                        </label>
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 10,
-                            padding: '10px 12px',
-                            borderRadius: 12,
-                            border: faceDataUrl ? '1.5px solid #16a34a' : '1.5px dashed rgba(255,56,92,0.55)',
-                            background: faceDataUrl ? 'rgba(22,163,74,0.05)' : 'rgba(255,56,92,0.04)',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.2, fontWeight: 600 }}>
-                            <Camera size={16} color={faceDataUrl ? '#16a34a' : '#FF385C'} />
-                            <span>{faceName || (fr ? 'Selfie obligatoire *' : 'Required selfie *')}</span>
-                          </div>
-                          <div style={{ display: 'flex', gap: 6 }}>
-                            <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', fontSize: 11.5 }}>
-                              <span>{faceDataUrl ? (fr ? 'Reprendre' : 'Retake') : (fr ? 'Selfie' : 'Selfie')}</span>
-                              <input type="file" accept="image/*" capture="user" style={{ display: 'none' }} onChange={(e) => void handleSelfieUpload(e)} />
-                            </label>
-                            <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 11.5 }}>
-                              <span>{fr ? 'Galerie' : 'Gallery'}</span>
-                              <input type="file" accept="image/png,image/jpeg,image/webp,.jpg,.jpeg,.png,.webp" style={{ display: 'none' }} onChange={(e) => void handleSelfieUpload(e)} />
-                            </label>
-                          </div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
+                            <Camera size={14} />
+                            <span>{fr ? 'Prendre photo' : 'Take photo'}</span>
+                            <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => void handleIdUpload(e)} />
+                          </label>
+                          <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
+                            <UploadCloud size={14} />
+                            <span>{idDocName || (fr ? 'Importer photo / PDF' : 'Upload photo / PDF')}</span>
+                            <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload(e)} />
+                          </label>
                         </div>
-                        {kycError && <div className="auth-error-banner">{kycError}</div>}
-                        {active.kycStatus === 'declined' && kycWarnings.length > 0 && (
-                          <div style={{ fontSize: 12, color: '#991b1b' }}>{kycWarnings.join(' · ')}</div>
+                        {idDocName && (
+                          <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }}>
+                            ✓ {idDocName}
+                          </div>
                         )}
+                        {kycError && <div className="auth-error-banner">{kycError}</div>}
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            disabled={!idDocDataUrl || !faceDataUrl || kycBusy}
+                            disabled={!idDocDataUrl || kycBusy}
                             onClick={() => void scanKyc(active)}
                           >
                             <ShieldCheck size={13} />
-                            <span>{kycBusy ? '...' : fr ? 'Vérifier mon fichier' : 'Verify Document'}</span>
+                            <span>{kycBusy ? (fr ? 'Envoi...' : 'Sending...') : fr ? 'Envoyer le scan' : 'Send Scan'}</span>
                           </button>
-                          {active.kycStatus === 'pending' && active.kycUrl ? (
-                            <>
-                              <a
-                                href={active.kycUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn btn-secondary btn-sm"
-                                style={{ textDecoration: 'none' }}
-                              >
-                                <ExternalLink size={13} />
-                                <span>{fr ? 'Ouvrir DocuPass' : 'Open DocuPass'}</span>
-                              </a>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                disabled={kycBusy}
-                                onClick={() => void syncKyc(active)}
-                              >
-                                <RefreshCw size={13} />
-                                <span>{kycBusy ? '...' : fr ? 'Actualiser' : 'Refresh'}</span>
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              disabled={kycBusy}
-                              onClick={() => void startKyc(active, active.kycStatus === 'declined')}
-                            >
-                              <ExternalLink size={13} />
-                              <span>{fr ? 'Lien caméra (DocuPass)' : 'Camera link (DocuPass)'}</span>
-                            </button>
-                          )}
                         </div>
                       </div>
                     )}
@@ -933,7 +771,12 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={submitting || (Boolean(active.kycConfigured) && active.kycStatus !== 'approved')}
+                  disabled={
+                    submitting ||
+                    (Boolean(active.kycConfigured) &&
+                      active.kycStatus !== 'approved' &&
+                      active.kycStatus !== 'review')
+                  }
                 >
                   <FileSignature size={15} />
                   <span>{submitting ? '...' : fr ? 'Valider & Signer le contrat' : 'Submit & Sign Contract'}</span>

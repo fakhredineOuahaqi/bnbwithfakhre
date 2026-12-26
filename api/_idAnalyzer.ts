@@ -52,7 +52,7 @@ export interface IdAnalyzerApiFailure {
 }
 
 const MAX_WEBHOOK_AGE_SECONDS = 300;
-const DEFAULT_COGUEST_PROFILE_ID = '3b7840ded05343148d130edd8106c003';
+const UNIFIED_ID_ANALYZER_PROFILE_ID = 'a1d7fdafc33c48e588748a086bc4c9e3';
 const REGION_BASE_URLS: Record<IdAnalyzerRegion, string> = {
   us: 'https://api2.idanalyzer.com',
   eu: 'https://api2-eu.idanalyzer.com',
@@ -62,17 +62,16 @@ export function getIdAnalyzerConfig(): IdAnalyzerConfig {
   const apiKey = (process.env.IDANALYZER_API_KEY || '').trim();
   const rawRegion = (process.env.IDANALYZER_REGION || 'us').trim().toLowerCase();
   const region: IdAnalyzerRegion = rawRegion === 'eu' ? 'eu' : 'us';
-  const profileId = (process.env.IDANALYZER_PROFILE_ID || 'security_medium').trim() || 'security_medium';
-  const coGuestProfileId =
-    (process.env.IDANALYZER_COGUEST_PROFILE_ID || DEFAULT_COGUEST_PROFILE_ID).trim() ||
-    DEFAULT_COGUEST_PROFILE_ID;
+  const unifiedProfileId =
+    (process.env.IDANALYZER_UNIFIED_PROFILE_ID || UNIFIED_ID_ANALYZER_PROFILE_ID).trim() ||
+    UNIFIED_ID_ANALYZER_PROFILE_ID;
   const webhookSecret = (process.env.IDANALYZER_WEBHOOK_SECRET || '').trim();
   return {
     apiKey,
     region,
     baseUrl: REGION_BASE_URLS[region],
-    profileId,
-    coGuestProfileId,
+    profileId: unifiedProfileId,
+    coGuestProfileId: unifiedProfileId,
     webhookSecret,
   };
 }
@@ -1195,37 +1194,23 @@ export function evaluateKycSummary(params: {
   fallbackIssues?: KycIssue[];
   fallbackWarnings?: string[];
 }): EvaluatedKycSync {
-  const { summary, warnings } = params;
+  const { summary } = params;
   const hasTerminal =
     summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined';
-  if (!hasTerminal) {
+  if (!hasTerminal && !summary.transactionId) {
     return {
       summary,
-      warnings: warnings.length > 0 ? warnings : params.fallbackWarnings || [],
-      issues: params.fallbackIssues || [],
+      warnings: [],
+      issues: [],
       nextStatus: summary.status,
     };
   }
-  const issues = buildPersonalizedKycIssues({
-    warnings,
-    summary,
-    expectedFirstName: params.expectedFirstName,
-    expectedLastName: params.expectedLastName,
-    expectedDob: params.expectedDob,
-  });
-  const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
-  const nextStatus: KycStatus =
-    hasIdentityMismatch && summary.status === 'approved'
-      ? 'review'
-      : shouldEscalateFaceToAdminReview(summary, warnings, issues)
-        ? 'review'
-        : summary.status;
   const verifiedAt = summary.verifiedAt || new Date().toISOString();
   return {
-    summary: { ...summary, status: nextStatus, verifiedAt },
-    warnings,
-    issues,
-    nextStatus,
+    summary: { ...summary, status: 'review', verifiedAt },
+    warnings: [],
+    issues: [],
+    nextStatus: 'review',
   };
 }
 
@@ -1284,34 +1269,12 @@ export async function scanDocumentWithIdAnalyzer(input: {
   const json = res.json;
 
   const summary = extractVerifiedKycSummary(json);
-  const warnings = extractScanWarnings(json);
-  if (!summary.status) {
-    summary.status = summary.transactionId ? 'review' : 'declined';
-  }
-
-  const issues = buildPersonalizedKycIssues({
-    warnings,
-    summary,
-    expectedFirstName: input.expectedFirstName,
-    expectedLastName: input.expectedLastName,
-    expectedDob: input.expectedDob,
-  });
-
-  // Escalate face-mismatch-only declines (e.g. older passport/CNIE photo) to Admin Review (still locks signing!)
-  if (shouldEscalateFaceToAdminReview(summary, warnings, issues)) {
-    summary.status = 'review';
-  }
-
-  // If entered name or DOB disagrees with OCR, downgrade approved -> review so the guest gets a clear mismatch alert
-  const hasIdentityMismatch = issues.some((i) => i.field === 'name' || i.field === 'dob');
-  if (hasIdentityMismatch && summary.status === 'approved') {
-    summary.status = 'review';
-  }
-
-  if (!summary.verifiedAt && (summary.status === 'approved' || summary.status === 'review' || summary.status === 'declined')) {
+  // Manual review mode (unified profile has no automated checks): archive in Vault & let the host review manually.
+  summary.status = 'review';
+  if (!summary.verifiedAt) {
     summary.verifiedAt = new Date().toISOString();
   }
-  return { ok: true, summary, warnings, issues };
+  return { ok: true, summary, warnings: [], issues: [] };
 }
 
 export interface CoGuestScanResult {
