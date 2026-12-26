@@ -71,7 +71,7 @@ function mapPublicContract(c: Record<string, unknown>) {
   // Privacy guard: NEVER expose raw CIN/Passport document scan or unmasked ID number via share link!
   const rawStep = Number(c.current_step ?? 1);
   const currentStep = Number.isFinite(rawStep) && rawStep >= 1 && rawStep <= 5 ? Math.floor(rawStep) : 1;
-  const kycMode = c.kyc_mode === 'camera' ? 'camera' : 'upload';
+  const kycMode = c.kyc_mode === 'upload' ? 'upload' : 'camera';
   return {
     id: String(c.id),
     userName: String(c.user_name ?? ''),
@@ -505,9 +505,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const kycMode =
           body.kycMode === 'camera' || body.kycMode === 'upload'
             ? body.kycMode
-            : cur.kyc_mode === 'camera'
-              ? 'camera'
-              : 'upload';
+            : cur.kyc_mode === 'upload'
+              ? 'upload'
+              : 'camera';
 
         let safeStep = requestedStep;
         if (safeStep >= 2 && hasRules && !rulesAcceptedNow) {

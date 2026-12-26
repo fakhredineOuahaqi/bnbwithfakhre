@@ -110,7 +110,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [identityError, setIdentityError] = useState<string | null>(null);
 
   // Step 3: KYC (File upload + auto-scan OR Embedded DocuPass camera)
-  const [kycMode, setKycMode] = useState<'upload' | 'camera'>('upload');
+  const [kycMode, setKycMode] = useState<'upload' | 'camera'>('camera');
   const [idType, setIdType] = useState<'cin' | 'passport' | 'rc'>('cin');
   const [idNumber, setIdNumber] = useState('');
   const [idDocDataUrl, setIdDocDataUrl] = useState('');
@@ -1609,8 +1609,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </h1>
                 <p className="contract-step-subtitle">
                   {fr
-                    ? 'Vérifiez votre CNIE ou Passeport par import de fichier ou caméra en direct. Aucune image brute n’est stockée sur MarrakechHost.'
-                    : 'Verify your CNIE or Passport via file upload or live camera. Zero raw ID photos are stored on MarrakechHost.'}
+                    ? 'Vérifiez votre CNIE ou Passeport par caméra en direct ou import de fichier. MarrakechHost ne stocke aucune image brute dans sa base PostgreSQL — la vérification est traitée par notre partenaire KYC.'
+                    : 'Verify your CNIE or Passport via live camera or file upload. MarrakechHost does not store raw ID photos in PostgreSQL — verification is handled by our KYC partner.'}
                 </p>
               </div>
 
@@ -1768,8 +1768,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </div>
               ) : contract.kycConfigured ? (
                 <>
-                  {/* Mode Switcher */}
+                  {/* Mode Switcher — Live Camera first by default */}
                   <div role="tablist" className="contract-mode-tabs">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={kycMode === 'camera'}
+                      className={`contract-mode-tab ${kycMode === 'camera' ? 'active' : ''}`}
+                      onClick={switchToCameraMode}
+                    >
+                      <Camera size={15} />
+                      <span>{fr ? 'Scan caméra' : 'Live camera'}</span>
+                    </button>
                     <button
                       type="button"
                       role="tab"
@@ -1783,16 +1793,6 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     >
                       <UploadCloud size={15} />
                       <span>{fr ? 'Importer fichier' : 'Upload file'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={kycMode === 'camera'}
-                      className={`contract-mode-tab ${kycMode === 'camera' ? 'active' : ''}`}
-                      onClick={switchToCameraMode}
-                    >
-                      <Camera size={15} />
-                      <span>{fr ? 'Scan caméra' : 'Live camera'}</span>
                     </button>
                   </div>
 

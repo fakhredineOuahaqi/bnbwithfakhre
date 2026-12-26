@@ -89,14 +89,14 @@ const ALLOWED_DOC_TYPES = new Set([
 const DEFAULT_TERMS_FR = `Conditions générales du séjour :
 1. Le présent contrat confirme la mise à disposition privée du logement aux dates convenues.
 2. Une pièce d’identité valide (CIN ou Passeport) doit être déposée lors de la signature électronique.
-3. Vos documents d’identité sont des données strictement protégées (Loi 09-08) et ne sont jamais partagés publiquement.
+3. MarrakechHost ne stocke pas votre pièce d’identité dans sa base PostgreSQL : la vérification est traitée par notre partenaire KYC certifié (Loi 09-08).
 4. Si une caution est prévue au contrat, elle est restituée après état des lieux de sortie conforme et respect du règlement intérieur.
 5. L’acceptation du règlement intérieur est obligatoire pour confirmer l’accès au logement.`;
 
 const DEFAULT_TERMS_EN = `General Stay Agreement Terms:
 1. This contract confirms private use of the property for the agreed stay dates.
 2. A valid national ID (CIN) or Passport must be submitted during electronic signing.
-3. Your ID document is protected personal data (aligned with Moroccan Law 09-08) and is never exposed publicly.
+3. MarrakechHost does not store your raw ID document in PostgreSQL: verification is processed directly by our certified KYC partner (Law 09-08).
 4. If a security deposit applies, it is returned upon satisfactory check-out inspection and compliance with house rules.
 5. Acceptance of the house rules is mandatory before MarrakechHost can confirm and host your stay.`;
 

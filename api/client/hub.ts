@@ -201,7 +201,7 @@ function mapClientContract(c: Record<string, unknown>) {
     guestLastName: c.guest_last_name ? String(c.guest_last_name) : '',
     guestDob: c.guest_dob ? String(c.guest_dob) : '',
     currentStep: Number(c.current_step ?? 1) || 1,
-    kycMode: c.kyc_mode === 'camera' ? 'camera' : 'upload',
+    kycMode: c.kyc_mode === 'upload' ? 'upload' : 'camera',
     kycIssues: parseKycIssuesJson(c.kyc_issues_json),
     kycWarnings: parseKycWarningsJson(c.kyc_warnings_json),
     kycProvider: c.kyc_provider ? String(c.kyc_provider) : '',

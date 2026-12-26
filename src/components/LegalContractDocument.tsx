@@ -437,8 +437,8 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
             </strong>
             <span>
               {fr
-                ? ' La pièce d’identité du voyageur est une donnée strictement protégée, chiffrée et réservée aux obligations légales de séjour. Elle n’est jamais partagée ni publiée.'
-                : ' The guest’s ID document is strictly protected, encrypted, and used solely for legal stay verification. It is never published or shared commercially.'}
+                ? ' MarrakechHost ne stocke aucune image brute de pièce d’identité dans sa base PostgreSQL : la vérification et le traitement des documents (CIN / Passeport) sont effectués par notre partenaire KYC sécurisé (ID Analyzer) via connexion chiffrée. Seul le résultat de vérification est conservé pour les obligations légales du séjour.'
+                : ' MarrakechHost does not store raw ID document images in its PostgreSQL database: document verification and handling (CIN / Passport) are processed by our secure KYC partner (ID Analyzer) over an encrypted connection. Only the verification result is retained for legal stay compliance.'}
             </span>
             {contract.privacyConsentAccepted && (
               <span className="legal-privacy-stamp">

@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 let schemaReadyPromise: Promise<void> | null = null;
 
 export async function ensureSchema(): Promise<void> {
@@ -514,7 +514,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guest_last_name TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guest_dob TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS current_step INTEGER NOT NULL DEFAULT 1`;
-      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_mode TEXT NOT NULL DEFAULT 'upload'`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_mode TEXT NOT NULL DEFAULT 'camera'`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_issues_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_warnings_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS signature_draft_url TEXT`;
@@ -569,6 +569,14 @@ export async function ensureSchema(): Promise<void> {
         SET tip_fr = REGEXP_REPLACE(tip_fr, '\\mmenzil\\M', 'MarrakechHost', 'gi'),
             tip_en = REGEXP_REPLACE(tip_en, '\\mmenzil\\M', 'MarrakechHost', 'gi')
         WHERE tip_fr ~* '\\mmenzil\\M' OR tip_en ~* '\\mmenzil\\M'
+      `;
+
+      // Default KYC tab to live camera for new and unstarted pending contracts
+      await sql`ALTER TABLE client_contracts ALTER COLUMN kyc_mode SET DEFAULT 'camera'`;
+      await sql`
+        UPDATE client_contracts
+        SET kyc_mode = 'camera'
+        WHERE status IN ('sent', 'viewed') AND kyc_status = '' AND kyc_mode = 'upload'
       `;
 
       await sql`
