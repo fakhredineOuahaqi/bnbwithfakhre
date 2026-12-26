@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import type { ClientContract, Language } from '../types';
 import {
+  addDaysIso,
   buildBlockedNightsMap,
-  computeNightsCount,
   getBlockingContractsForProperty,
 } from '../utils/contractMath';
 import { formatDate } from '../utils/currency';
@@ -64,6 +64,12 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
     [contracts, propertyId]
   );
 
+  const lastNight = useMemo(() => {
+    if (!startDate) return '';
+    if (endDate && endDate > startDate) return addDaysIso(endDate, -1);
+    return startDate;
+  }, [startDate, endDate]);
+
   const cells = useMemo(
     () => getMonthGrid(viewYm.year, viewYm.month),
     [viewYm.year, viewYm.month]
@@ -89,29 +95,24 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
     });
   };
 
+  // Airbnb-style inclusive night picker: clicking 4 then 7 selects nights 4, 5, 6, 7 (4 nights, check-out morning of 8)
   const handleDayClick = (iso: string) => {
     const blocker = blockedNights.get(iso);
+    if (blocker) return;
+
     if (!pickingEnd) {
-      // Starting a new selection: cannot check in on an already occupied night
-      if (blocker) return;
-      const defaultEnd = (() => {
-        const d = new Date(`${iso}T00:00:00Z`);
-        d.setUTCDate(d.getUTCDate() + Math.max(1, computeNightsCount(startDate, endDate) || 2));
-        return d.toISOString().slice(0, 10);
-      })();
-      onSelectRange(iso, defaultEnd);
+      onSelectRange(iso, addDaysIso(iso, 1));
       setPickingEnd(true);
       return;
     }
 
-    if (iso <= startDate) {
-      if (blocker) return;
-      onSelectRange(iso, endDate > iso ? endDate : iso);
+    if (iso < startDate) {
+      onSelectRange(iso, addDaysIso(iso, 1));
       setPickingEnd(true);
       return;
     }
 
-    onSelectRange(startDate, iso);
+    onSelectRange(startDate, addDaysIso(iso, 1));
     setPickingEnd(false);
   };
 
@@ -166,11 +167,10 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
           const isSignedBlock = blocker?.status === 'signed';
           const isPendingBlock = Boolean(blocker && blocker.status !== 'signed');
           const isStart = Boolean(startDate && iso === startDate);
-          const isEnd = Boolean(endDate && iso === endDate);
-          const isInRange = Boolean(startDate && endDate && iso > startDate && iso < endDate);
-          // Allow selecting a blocked check-in date as the CHECK-OUT day of a new guest (turnover day!)
-          const canClickAsCheckout = pickingEnd && iso > startDate;
-          const disabled = Boolean(blocker) && !canClickAsCheckout;
+          const isLastNight = Boolean(lastNight && iso === lastNight && lastNight > startDate);
+          const isInRange = Boolean(startDate && lastNight && iso > startDate && iso < lastNight);
+          const isCheckoutMorning = Boolean(endDate && startDate && endDate > startDate && iso === endDate);
+          const disabled = Boolean(blocker);
 
           const tooltip = blocker
             ? `${fr ? 'Bloqué' : 'Blocked'}: ${blocker.userName || 'Guest'} (${formatDate(blocker.startDate, language)} → ${formatDate(blocker.endDate, language)}) · ${
@@ -178,10 +178,10 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
                   ? fr ? 'Signé' : 'Signed'
                   : fr ? 'En attente' : 'Pending'
               }`
-            : isEnd && endDate > startDate
-              ? fr ? 'Départ (check-out, nuit non facturée)' : 'Check-out day (not billed)'
-              : isStart
-                ? fr ? 'Arrivée (check-in)' : 'Check-in day'
+            : isCheckoutMorning
+              ? fr ? 'Départ le matin (libre pour le prochain voyageur)' : 'Check-out morning (free for next guest)'
+              : isStart || isLastNight || isInRange
+                ? fr ? 'Nuit sélectionnée (facturée)' : 'Selected night (billed)'
                 : undefined;
 
           return (
@@ -195,10 +195,10 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
                 'mh-cal-day',
                 isSignedBlock ? 'is-blocked-signed' : '',
                 isPendingBlock ? 'is-blocked-pending' : '',
-                isStart ? 'is-start' : '',
-                isEnd && endDate > startDate ? 'is-end' : '',
+                isStart || isLastNight ? 'is-start' : '',
                 isInRange ? 'is-in-range' : '',
-                isInRange && blocker ? 'is-conflict' : '',
+                isCheckoutMorning && !blocker ? 'is-end' : '',
+                (isInRange || isStart || isLastNight) && blocker ? 'is-conflict' : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -214,7 +214,7 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
         <span><i className="mh-dot signed" />{fr ? 'Bloqué (Signé)' : 'Blocked (Signed)'}</span>
         <span><i className="mh-dot pending" />{fr ? 'Bloqué (Envoyé)' : 'Held (Sent)'}</span>
         <span><i className="mh-dot sel" />{fr ? 'Nuits sélectionnées' : 'Selected nights'}</span>
-        <span><i className="mh-dot checkout" />{fr ? 'Départ (non facturé)' : 'Check-out'}</span>
+        <span><i className="mh-dot checkout" />{fr ? 'Départ matin' : 'Check-out'}</span>
       </div>
 
       {blockers.length > 0 && (

@@ -1641,21 +1641,47 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 </select>
               </label>
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Arrivée (check-in)' : 'Check-in'}</span>
+                <span className="label">{fr ? '1re nuit (arrivée)' : 'First night (check-in)'}</span>
                 <input
                   type="date"
                   className="input"
                   value={startDate}
-                  onChange={(e) => handleDatesChange(e.target.value, endDate)}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    if (!isValidDateStr(nextStart)) {
+                      setStartDate(nextStart);
+                      return;
+                    }
+                    const currentLast =
+                      isValidDateStr(startDate) && isValidDateStr(endDate) && endDate > startDate
+                        ? addDaysIso(endDate, -1)
+                        : nextStart;
+                    const nextEnd =
+                      currentLast >= nextStart ? addDaysIso(currentLast, 1) : addDaysIso(nextStart, 1);
+                    handleDatesChange(nextStart, nextEnd);
+                  }}
                 />
               </label>
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Départ (check-out)' : 'Check-out'}</span>
+                <span className="label">{fr ? 'Dernière nuit (incl.)' : 'Last night (incl.)'}</span>
                 <input
                   type="date"
                   className="input"
-                  value={endDate}
-                  onChange={(e) => handleDatesChange(startDate, e.target.value)}
+                  min={isValidDateStr(startDate) ? startDate : undefined}
+                  value={
+                    isValidDateStr(startDate) && isValidDateStr(endDate) && endDate > startDate
+                      ? addDaysIso(endDate, -1)
+                      : startDate
+                  }
+                  onChange={(e) => {
+                    const nextLast = e.target.value;
+                    if (!isValidDateStr(nextLast)) return;
+                    if (isValidDateStr(startDate) && nextLast >= startDate) {
+                      handleDatesChange(startDate, addDaysIso(nextLast, 1));
+                    } else {
+                      handleDatesChange(nextLast, addDaysIso(nextLast, 1));
+                    }
+                  }}
                 />
               </label>
               <label className="form-group" style={{ margin: 0 }}>
@@ -1745,10 +1771,9 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 <span style={{ color: 'var(--text-muted)' }}>
                   <strong>{composeNights} {fr ? 'nuit(s)' : 'night(s)'}</strong>{' '}
                   ({fr ? 'du' : 'nights'}{' '}
-                  {formatDate(startDate, language)}{' '}
-                  {composeNights > 1 ? `${fr ? 'au' : '–'} ${formatDate(addDaysIso(endDate, -1), language)}` : ''}
-                  {' · '}
-                  {fr ? 'départ le' : 'check-out'} {formatDate(endDate, language)})
+                  {formatDate(startDate, language)}
+                  {composeNights > 1 ? ` ${fr ? 'au' : '–'} ${formatDate(addDaysIso(endDate, -1), language)}` : ''}
+                  {' '}{fr ? 'inclus · départ matin du' : 'incl. · check-out'} {formatDate(endDate, language)})
                   {selectedPropObj.nightlyRateMad > 0 && (
                     <>
                       {' · '}
@@ -1757,19 +1782,6 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   )}
                 </span>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    style={{ fontSize: 11.5, padding: '3px 9px' }}
-                    title={
-                      fr
-                        ? 'Astuce Airbnb : sur Airbnb, "4 – 7 janv." compte la nuit du 7 (départ le 8 janv. = 4 nuits).'
-                        : 'Airbnb tip: Airbnb’s calendar shows billed nights (e.g. "4 – 7 Jan" = check-out 8 Jan, 4 nights).'
-                    }
-                    onClick={() => handleDatesChange(startDate, addDaysIso(endDate, 1))}
-                  >
-                    {fr ? `+1 nuit (départ ${formatDate(addDaysIso(endDate, 1), language)})` : `+1 night (out ${formatDate(addDaysIso(endDate, 1), language)})`}
-                  </button>
                   {selectedPropObj.airbnbUrl && (
                     <button
                       type="button"
