@@ -227,6 +227,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   );
   const [requireDeposit, setRequireDeposit] = useState<boolean>(false);
   const [depositMad, setDepositMad] = useState<number>(properties[0]?.depositMad ?? 0);
+  const [guestsCount, setGuestsCount] = useState<number>(2);
   const [bookingSource, setBookingSource] = useState<ContractBookingSource>('direct');
   const [feeRatePct, setFeeRatePct] = useState<number>(DEFAULT_AIRBNB_HOST_FEE_PCT);
   const [vatRatePct, setVatRatePct] = useState<number>(DEFAULT_AIRBNB_VAT_PCT);
@@ -349,6 +350,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setFeeOverrideMad('');
     setEarningsTab('earn');
     setRequireDeposit(false);
+    setGuestsCount(2);
     setTermsText(fr ? DEFAULT_TERMS_FR : DEFAULT_TERMS_EN);
     setSelectedRuleIds(HOUSE_RULE_PRESETS[0].ruleIds);
     setActivePreset(HOUSE_RULE_PRESETS[0].id);
@@ -374,6 +376,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setRentMad(Number(c.rentMad) || 0);
     setRequireDeposit((c.depositMad ?? 0) > 0);
     setDepositMad(Number(c.depositMad) || 0);
+    setGuestsCount(Math.max(1, Number(c.guestsCount ?? 1)));
     setBookingSource(c.bookingSource === 'airbnb' ? 'airbnb' : 'direct');
     setFeeRatePct(c.platformFeeRate || DEFAULT_AIRBNB_HOST_FEE_PCT);
     setVatRatePct(c.platformFeeVatRate || DEFAULT_AIRBNB_VAT_PCT);
@@ -557,6 +560,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             endDate,
             rentMad: Number(rentMad) || 0,
             depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
+            guestsCount: Math.max(1, Math.min(30, Math.round(Number(guestsCount) || 1))),
             bookingSource,
             platformFeeRate: bookingSource === 'airbnb' ? feeRatePct : 0,
             platformFeeVatRate: bookingSource === 'airbnb' ? vatRatePct : 0,
@@ -586,6 +590,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             endDate,
             rentMad: Number(rentMad) || 0,
             depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
+            guestsCount: Math.max(1, Math.min(30, Math.round(Number(guestsCount) || 1))),
             bookingSource,
             platformFeeRate: bookingSource === 'airbnb' ? feeRatePct : 0,
             platformFeeVatRate: bookingSource === 'airbnb' ? vatRatePct : 0,
@@ -1077,7 +1082,14 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 800, fontSize: 15.5 }}>{c.title}</span>
                       <span className={`mh-source-badge ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                        {isAirbnb ? 'Airbnb' : fr ? 'Direct' : 'Direct'}
+                        {isAirbnb ? 'Airbnb' : 'Direct'}
+                      </span>
+                      <span
+                        className="badge badge-neutral"
+                        style={{ fontSize: 11 }}
+                        title={fr ? 'Voyageurs autorisés au contrat' : 'Allowed guests on contract'}
+                      >
+                        {Math.max(1, c.guestsCount ?? 1)} {fr ? ((c.guestsCount ?? 1) > 1 ? 'pers.' : 'pers.') : (c.guestsCount ?? 1) > 1 ? 'guests' : 'guest'}
                       </span>
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -1551,6 +1563,23 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               <label className="form-group" style={{ margin: 0 }}>
                 <span className="label">{fr ? 'Montant (MAD)' : 'Amount (MAD)'}</span>
                 <input type="number" min={0} className="input" value={rentMad} onChange={(e) => setRentMad(Number(e.target.value))} />
+              </label>
+              <label className="form-group" style={{ margin: 0 }}>
+                <span className="label">{fr ? 'Voyageurs *' : 'Guests *'}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  required
+                  className="input"
+                  value={guestsCount}
+                  onChange={(e) => setGuestsCount(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+                  title={
+                    fr
+                      ? '1er voyageur : scan KYC caméra. Accompagnants : fiche d’identité légère (0 crédit extra).'
+                      : 'Main guest: KYC camera scan. Co-guests: lightweight fiche de police form (0 extra credits).'
+                  }
+                />
               </label>
               <div className="form-group" style={{ margin: 0 }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700, cursor: 'pointer', marginBottom: 4, color: 'var(--text-secondary)' }}>

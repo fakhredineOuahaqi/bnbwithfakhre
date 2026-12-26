@@ -18,9 +18,10 @@ import {
   ShieldCheck,
   UploadCloud,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
-import type { ClientContract, KycIssue, Language } from '../types';
+import type { ClientContract, CoGuestInfo, KycIssue, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
 import { estimateDataUrlBytes, readAndOptimizeIdFile, rotateDataUrl90 } from '../utils/imageCompress';
@@ -105,6 +106,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [dob, setDob] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [coGuests, setCoGuests] = useState<CoGuestInfo[]>([]);
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [savingIdentity, setSavingIdentity] = useState(false);
   const [identityError, setIdentityError] = useState<string | null>(null);
@@ -225,6 +227,17 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         setDob(draft?.dob || c.guestDob || '');
         setPhone(draft?.phone || c.userPhone || '');
         setEmail(draft?.email || c.userEmail || '');
+        const extraSlots = Math.max(0, (c.guestsCount ?? 1) - 1);
+        const savedCo = Array.isArray(c.coGuests) ? c.coGuests : [];
+        setCoGuests(
+          Array.from({ length: extraSlots }, (_, idx) => ({
+            fullName: savedCo[idx]?.fullName || '',
+            nationality: savedCo[idx]?.nationality || '',
+            dob: savedCo[idx]?.dob || '',
+            idType: savedCo[idx]?.idType === 'passport' ? 'passport' : 'cin',
+            idNumber: savedCo[idx]?.idNumber || '',
+          }))
+        );
         setRulesAccepted(Boolean(c.houseRulesAccepted));
         setPrivacyConsent(Boolean(c.privacyConsentAccepted));
         if (c.kycMode === 'camera' || c.kycMode === 'upload') {
@@ -684,6 +697,25 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       );
       return;
     }
+    const extraNeeded = Math.max(0, (contract.guestsCount ?? 1) - 1);
+    const activeCoGuests = coGuests.slice(0, extraNeeded).map((g) => ({
+      fullName: g.fullName.trim(),
+      nationality: g.nationality.trim(),
+      dob: g.dob.trim(),
+      idType: g.idType === 'passport' ? 'passport' as const : 'cin' as const,
+      idNumber: g.idNumber.trim(),
+    }));
+    for (let i = 0; i < activeCoGuests.length; i++) {
+      const g = activeCoGuests[i];
+      if (g.fullName.length < 2 || !g.nationality || !/^\d{4}-\d{2}-\d{2}$/.test(g.dob) || !g.idNumber) {
+        setIdentityError(
+          fr
+            ? `Veuillez compléter les informations de l’accompagnant #${i + 2} (nom complet, nationalité, date de naissance et n° CIN / Passeport).`
+            : `Please complete details for accompanying guest #${i + 2} (full name, nationality, DOB, and ID/Passport number).`
+        );
+        return;
+      }
+    }
 
     setSavingIdentity(true);
     try {
@@ -699,6 +731,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           dob: dob.trim(),
           phone: phone.trim(),
           email: email.trim(),
+          coGuests: activeCoGuests,
           houseRulesAccepted: rulesAccepted,
           privacyConsentAccepted: privacyConsent,
         }),
@@ -1296,6 +1329,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     ? 'Lisez le règlement intérieur et confirmez votre accord pour passer à l’identification.'
                     : 'Review the house rules and confirm your acceptance to proceed.'}
                 </p>
+                <div style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 11px', borderRadius: 999, background: 'rgba(255, 56, 92, 0.08)', color: '#d70466', fontSize: 12, fontWeight: 700 }}>
+                  <Users size={13} />
+                  <span>
+                    {fr
+                      ? `Voyageurs autorisés : ${Math.max(1, contract.guestsCount ?? 1)} personne(s) maximum`
+                      : `Allowed guests: ${Math.max(1, contract.guestsCount ?? 1)} guest(s) maximum`}
+                  </span>
+                </div>
               </div>
 
               {contract.documentDataUrl && (
@@ -1562,6 +1603,133 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   />
                 </div>
               </div>
+
+              {(contract.guestsCount ?? 1) > 1 && coGuests.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                    padding: '13px 14px',
+                    borderRadius: 14,
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-subtle)',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 800, color: 'var(--text-primary)' }}>
+                      <Users size={15} color="#FF385C" />
+                      <span>
+                        {fr
+                          ? `Accompagnants déclarés (${coGuests.length}) — Fiche de séjour`
+                          : `Accompanying Guests (${coGuests.length}) — Guest Registry`}
+                      </span>
+                    </div>
+                    <p style={{ margin: '4px 0 0', fontSize: 11.8, lineHeight: 1.45, color: 'var(--text-muted)' }}>
+                      {fr
+                        ? 'Aucun scan photo ni selfie requis pour les accompagnants (Loi 80-14). Saisissez simplement leurs informations exactes — leurs pièces originales seront vérifiées à l’arrivée.'
+                        : 'No photo scan or selfie required for accompanying guests (Law 80-14). Simply enter their details — original IDs will be checked at arrival.'}
+                    </p>
+                  </div>
+
+                  {coGuests.map((guest, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        padding: '11px 12px',
+                        borderRadius: 12,
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-surface)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#e00b41' }}>
+                        {fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}
+                      </div>
+                      <div className="form-grid" style={{ gap: 8 }}>
+                        <div className="form-field">
+                          <label>{fr ? 'Nom complet *' : 'Full name *'}</label>
+                          <input
+                            className="input"
+                            required
+                            placeholder={fr ? 'Ex : Sara Benali' : 'e.g. Sara Benali'}
+                            value={guest.fullName}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCoGuests((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, fullName: val } : item))
+                              );
+                            }}
+                          />
+                        </div>
+                        <div className="form-field">
+                          <label>{fr ? 'Nationalité *' : 'Nationality *'}</label>
+                          <input
+                            className="input"
+                            required
+                            placeholder={fr ? 'Ex : Marocaine, Française...' : 'e.g. Moroccan, French...'}
+                            value={guest.nationality}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCoGuests((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, nationality: val } : item))
+                              );
+                            }}
+                          />
+                        </div>
+                        <div className="form-field">
+                          <label>{fr ? 'Date de naissance *' : 'Date of birth *'}</label>
+                          <input
+                            type="date"
+                            className="input"
+                            required
+                            value={guest.dob}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCoGuests((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, dob: val } : item))
+                              );
+                            }}
+                          />
+                        </div>
+                        <div className="form-field">
+                          <label>{fr ? 'Pièce *' : 'ID Type *'}</label>
+                          <select
+                            className="select"
+                            value={guest.idType}
+                            onChange={(e) => {
+                              const val = e.target.value === 'passport' ? 'passport' : 'cin';
+                              setCoGuests((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, idType: val } : item))
+                              );
+                            }}
+                          >
+                            <option value="cin">CIN</option>
+                            <option value="passport">{fr ? 'Passeport' : 'Passport'}</option>
+                          </select>
+                        </div>
+                        <div className="form-field full">
+                          <label>{fr ? 'N° CIN ou Passeport *' : 'CIN or Passport Number *'}</label>
+                          <input
+                            className="input mono"
+                            required
+                            placeholder={guest.idType === 'passport' ? 'Ex : AB1234567' : 'Ex : EE482910'}
+                            value={guest.idNumber}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCoGuests((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, idNumber: val } : item))
+                              );
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="pro-privacy-shield" style={{ padding: '12px 14px' }}>
                 <div className="pro-privacy-shield-icon">

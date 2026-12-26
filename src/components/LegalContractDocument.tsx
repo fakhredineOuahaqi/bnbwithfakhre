@@ -283,7 +283,20 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
               {nightsCount ? ` (${nightsCount}n)` : ''}
             </strong>
           </div>
-          <div className={hasDeposit ? 'legal-recap-cell span-2' : 'legal-recap-cell span-2'}>
+          <div className="legal-recap-cell">
+            <span>{fr ? 'Voyageurs autorisés' : 'Allowed Guests'}</span>
+            <strong>
+              {Math.max(1, contract.guestsCount ?? 1)}{' '}
+              {fr
+                ? (contract.guestsCount ?? 1) > 1
+                  ? 'voyageurs'
+                  : 'voyageur'
+                : (contract.guestsCount ?? 1) > 1
+                  ? 'guests'
+                  : 'guest'}
+            </strong>
+          </div>
+          <div className="legal-recap-cell">
             <span>{fr ? 'Montant du séjour' : 'Stay Amount'}</span>
             <strong className="num">{formatMoney(contract.rentMad, 'MAD', language)}</strong>
           </div>
@@ -298,6 +311,51 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
             </strong>
           </div>
         </div>
+
+        {(contract.coGuests?.length ?? 0) > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <div
+              style={{
+                fontSize: 10.5,
+                fontWeight: 800,
+                textTransform: 'uppercase',
+                letterSpacing: '0.06em',
+                color: '#475569',
+                marginBottom: 6,
+              }}
+            >
+              {fr
+                ? 'Accompagnants déclarés — Fiche de séjour (Loi 80-14)'
+                : 'Declared Accompanying Guests — Guest Registry (Law 80-14)'}
+            </div>
+            <div className="legal-recap-table" style={{ gridTemplateColumns: '2fr 1.2fr 1fr 1.4fr' }}>
+              {(contract.coGuests ?? []).map((g, idx) => (
+                <React.Fragment key={`${g.fullName}-${idx}`}>
+                  <div className="legal-recap-cell">
+                    <span>{fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}</span>
+                    <strong>{g.fullName || '—'}</strong>
+                  </div>
+                  <div className="legal-recap-cell">
+                    <span>{fr ? 'Nationalité' : 'Nationality'}</span>
+                    <strong>{g.nationality || '—'}</strong>
+                  </div>
+                  <div className="legal-recap-cell">
+                    <span>{fr ? 'Naissance' : 'DOB'}</span>
+                    <strong className="mono">{g.dob || '—'}</strong>
+                  </div>
+                  <div className="legal-recap-cell">
+                    <span>{(g.idType || 'cin').toUpperCase()}</span>
+                    <strong className="mono">
+                      {maskGuestId && g.idNumber && !g.idNumber.startsWith('••')
+                        ? `••••${g.idNumber.slice(-3)}`
+                        : g.idNumber || '—'}
+                    </strong>
+                  </div>
+                </React.Fragment>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Article 3 — General Clauses */}

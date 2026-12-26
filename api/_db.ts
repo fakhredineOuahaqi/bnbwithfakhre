@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 let schemaReadyPromise: Promise<void> | null = null;
 
 export async function ensureSchema(): Promise<void> {
@@ -523,6 +523,8 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS platform_fee_vat_rate NUMERIC(5,2) NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS platform_fee_mad INT NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS net_payout_mad INT NOT NULL DEFAULT 0`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guests_count INT NOT NULL DEFAULT 1`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS co_guests_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`
         UPDATE client_contracts
         SET net_payout_mad = rent_mad

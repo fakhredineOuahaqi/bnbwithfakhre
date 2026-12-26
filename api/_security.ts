@@ -163,3 +163,58 @@ export function isValidIsoDate(value: unknown): value is string {
 export const SAFE_ID_REGEX = /^[a-zA-Z0-9._-]{1,120}$/;
 export const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface CoGuestRecord {
+  fullName: string;
+  nationality: string;
+  dob: string;
+  idType: 'cin' | 'passport';
+  idNumber: string;
+}
+
+export function maskDocNumber(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return '';
+  if (clean.length <= 3) return '•••';
+  return `••••${clean.slice(-3)}`;
+}
+
+export function normalizeCoGuests(
+  raw: unknown,
+  options?: { maskId?: boolean; maxItems?: number }
+): CoGuestRecord[] {
+  const maxItems = options?.maxItems ?? 29;
+  const maskId = options?.maskId === true;
+  let arr: unknown[] = [];
+  if (Array.isArray(raw)) {
+    arr = raw;
+  } else if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) arr = parsed;
+    } catch {
+      arr = [];
+    }
+  }
+  const out: CoGuestRecord[] = [];
+  for (const item of arr) {
+    if (out.length >= maxItems) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const fullName = sanitizeText(rec.fullName, 120);
+    const nationality = sanitizeText(rec.nationality, 80);
+    const dob = sanitizeText(rec.dob, 16);
+    const idType = rec.idType === 'passport' ? 'passport' : 'cin';
+    const rawId = sanitizeText(rec.idNumber, 60);
+    if (!fullName && !rawId && !dob) continue;
+    out.push({
+      fullName,
+      nationality,
+      dob: isValidIsoDate(dob) ? dob : '',
+      idType,
+      idNumber: maskId ? maskDocNumber(rawId) : rawId,
+    });
+  }
+  return out;
+}
+

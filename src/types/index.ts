@@ -169,6 +169,14 @@ export interface KycIssue {
 
 export type ContractBookingSource = 'direct' | 'airbnb';
 
+export interface CoGuestInfo {
+  fullName: string;
+  nationality: string;
+  dob: string;
+  idType: 'cin' | 'passport';
+  idNumber: string;
+}
+
 export interface ClientContract {
   id: string;
   userId: string | null;
@@ -183,6 +191,8 @@ export interface ClientContract {
   endDate: string;
   rentMad: number;
   depositMad: number;
+  guestsCount?: number;
+  coGuests?: CoGuestInfo[];
   bookingSource?: ContractBookingSource;
   platformFeeRate?: number;
   platformFeeVatRate?: number;

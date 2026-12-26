@@ -17,7 +17,9 @@ import {
   getClientIp,
   isValidDocumentDataUrl,
   isValidIsoDate,
+  normalizeCoGuests,
   SAFE_ID_REGEX,
+  safeInt,
   sanitizeText,
 } from './_security.js';
 import {
@@ -92,6 +94,8 @@ function mapPublicContract(c: Record<string, unknown>) {
     endDate: String(c.end_date ?? ''),
     rentMad: Number(c.rent_mad ?? 0),
     depositMad: Number(c.deposit_mad ?? 0),
+    guestsCount: Math.max(1, Number(c.guests_count ?? 1)),
+    coGuests: normalizeCoGuests(c.co_guests_json, { maskId: true }),
     termsText: String(c.terms_text ?? ''),
     houseRules: normalizeStoredHouseRules(c.house_rules),
     customHouseRules: String(c.custom_house_rules ?? ''),
@@ -612,6 +616,33 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
 
         const fullName = `${firstName} ${lastName}`.trim();
+        const guestsCount = safeInt(cur.guests_count, 1, 1, 30);
+        const existingCoGuests = normalizeCoGuests(cur.co_guests_json, { maskId: false, maxItems: 29 });
+        const incomingCoGuests = normalizeCoGuests(body.coGuests, {
+          maskId: false,
+          maxItems: Math.max(0, guestsCount - 1),
+        });
+        const mergedCoGuests = incomingCoGuests.map((g, idx) => {
+          const prev = existingCoGuests[idx];
+          const looksMasked = /^•+/.test(g.idNumber);
+          return {
+            ...g,
+            idNumber: looksMasked && prev ? prev.idNumber : g.idNumber,
+          };
+        });
+        if (guestsCount > 1 && mergedCoGuests.length > 0) {
+          for (let i = 0; i < mergedCoGuests.length; i++) {
+            const g = mergedCoGuests[i];
+            if (g.fullName.length < 2 || !g.nationality || !g.dob || !g.idNumber) {
+              return sendJson(res, 400, {
+                error: 'invalid_co_guest',
+                message: `Veuillez compléter les informations de l’accompagnant ${i + 2} (nom, nationalité, date de naissance et n° CIN/Passeport).`,
+              });
+            }
+          }
+        }
+        const coGuestsToStore = guestsCount > 1 ? mergedCoGuests : [];
+
         const acceptedRulesNow = body.houseRulesAccepted === true;
         const acceptedPrivacyNow = body.privacyConsentAccepted === true;
         const updated = await sql`
@@ -622,6 +653,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               user_name = ${fullName},
               user_phone = ${phone},
               user_email = ${email},
+              co_guests_json = ${JSON.stringify(coGuestsToStore)}::jsonb,
               current_step = 3,
               house_rules_accepted = CASE WHEN ${acceptedRulesNow} THEN TRUE ELSE house_rules_accepted END,
               house_rules_accepted_at = CASE WHEN ${acceptedRulesNow} THEN COALESCE(house_rules_accepted_at, NOW()) ELSE house_rules_accepted_at END,

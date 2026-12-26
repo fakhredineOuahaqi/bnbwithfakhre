@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   Eye,
   FileSignature,
@@ -16,6 +17,7 @@ import {
   ShieldCheck,
   Sparkles,
   User,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -752,6 +754,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               : fr
                                 ? 'Dates ouvertes'
                                 : 'Open dates'}
+                            {` · ${Math.max(1, c.guestsCount ?? 1)} ${fr ? 'pers.' : (c.guestsCount ?? 1) > 1 ? 'guests' : 'guest'}`}
                           </div>
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>{renderStatusPill(c)}</td>
@@ -1010,11 +1013,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     <strong>{c.endDate ? formatDate(c.endDate, language) : '—'}</strong>
                   </div>
                   <div className="mh-detail-stat">
-                    <span>{fr ? 'Durée' : 'Duration'}</span>
+                    <span>{fr ? 'Durée · Voyageurs' : 'Stay · Guests'}</span>
                     <strong>
                       {nights > 0
                         ? `${nights} ${fr ? (nights > 1 ? 'nuits' : 'nuit') : nights > 1 ? 'nights' : 'night'}`
                         : '—'}
+                      {` · ${Math.max(1, c.guestsCount ?? 1)} ${fr ? 'pers.' : (c.guestsCount ?? 1) > 1 ? 'guests' : 'guest'}`}
                     </strong>
                   </div>
                   <div className="mh-detail-stat">
@@ -1136,6 +1140,78 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Accompanying Guests (Fiche de police — Law 80-14, Admin Unmasked View) */}
+                {(c.guestsCount ?? 1) > 1 && (
+                  <div className="mh-detail-card" style={{ marginBottom: 14 }}>
+                    <div className="mh-detail-card-title">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Users size={13} />
+                        {fr
+                          ? `Accompagnants déclarés (${(c.coGuests?.length ?? 0)} / ${(c.guestsCount ?? 1) - 1}) · Fiche de police`
+                          : `Accompanying Guests (${(c.coGuests?.length ?? 0)} / ${(c.guestsCount ?? 1) - 1}) · Police Form`}
+                      </span>
+                      {(c.coGuests?.length ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '2px 8px', fontSize: 11, textTransform: 'none', letterSpacing: 0 }}
+                          onClick={() => {
+                            const lines = [
+                              `${c.propertyName} (${c.startDate} → ${c.endDate}) — ${c.guestsCount} voyageurs`,
+                              `1. ${c.userName} | ${c.kycNationality || '—'} | ${c.kycDob || c.guestDob || '—'} | ${(c.guestIdType || c.kycDocType || 'CIN').toUpperCase()} ${c.guestIdNumber || c.guestIdNumberMasked || c.kycDocNumberMasked || '—'}`,
+                              ...(c.coGuests ?? []).map(
+                                (g, i) =>
+                                  `${i + 2}. ${g.fullName} | ${g.nationality || '—'} | ${g.dob || '—'} | ${(g.idType || 'cin').toUpperCase()} ${g.idNumber || '—'}`
+                              ),
+                            ];
+                            void navigator.clipboard?.writeText(lines.join('\n'));
+                            toast.notify('ok', fr ? 'Fiche copiée !' : 'Guest list copied!');
+                          }}
+                        >
+                          <Copy size={11} />
+                          <span>{fr ? 'Copier fiche' : 'Copy list'}</span>
+                        </button>
+                      )}
+                    </div>
+                    {(c.coGuests?.length ?? 0) === 0 ? (
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                        {fr
+                          ? 'Pas encore renseignés par le client. À vérifier avec les pièces originales à l’arrivée.'
+                          : 'Not yet submitted by the guest. Verify original IDs at check-in.'}
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {(c.coGuests ?? []).map((g, idx) => (
+                          <div
+                            key={`${g.fullName}-${idx}`}
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: '1.6fr 1fr 0.9fr 1.2fr',
+                              gap: 8,
+                              padding: '8px 10px',
+                              borderRadius: 10,
+                              background: 'var(--bg-subtle)',
+                              fontSize: 12.5,
+                              alignItems: 'center',
+                            }}
+                          >
+                            <strong>
+                              #{idx + 2} {g.fullName || '—'}
+                            </strong>
+                            <span style={{ color: 'var(--text-secondary)' }}>{g.nationality || '—'}</span>
+                            <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              {g.dob || '—'}
+                            </span>
+                            <span className="mono" style={{ fontWeight: 700, textAlign: 'right' }}>
+                              {(g.idType || 'cin').toUpperCase()} · {g.idNumber || '—'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Location & Address Card */}
                 {(c.propertyAddress || c.propertyGoogleMapsUrl) && (
