@@ -5,13 +5,17 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  ExternalLink,
+  Eye,
   FileSignature,
   Loader2,
+  MapPin,
   MessageCircle,
   Printer,
   Search,
   ShieldCheck,
   Sparkles,
+  User,
   Wallet,
   X,
 } from 'lucide-react';
@@ -75,6 +79,21 @@ function getRefCode(id: string): string {
   return `MKH-${clean || 'DRAFT'}`;
 }
 
+function getContractTypeLabel(type: ClientContract['contractType'], fr: boolean): string {
+  switch (type) {
+    case 'villa_rental':
+      return fr ? 'Location villa' : 'Villa rental';
+    case 'short_stay':
+      return fr ? 'Courte durée' : 'Short stay';
+    case 'long_term':
+      return fr ? 'Longue durée' : 'Long term';
+    case 'commercial':
+      return fr ? 'Commercial' : 'Commercial';
+    default:
+      return fr ? 'Séjour' : 'Stay';
+  }
+}
+
 export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   language,
   contracts,
@@ -95,13 +114,20 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   const [propertyFilter, setPropertyFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
 
-  // Inspect / Print modal
+  // Eye Details Modal state (contract or site request)
+  const [detailContract, setDetailContract] = useState<ClientContract | null>(null);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
+  const [detailRequest, setDetailRequest] = useState<ClientReservation | null>(null);
+
+  // Full A4 Contract Inspect / Print Modal (ONLY for signed contracts!)
   const [inspecting, setInspecting] = useState<ClientContract | null>(null);
   const [loadingInspectId, setLoadingInspectId] = useState<string | null>(null);
-  const [inspectSource, setInspectSource] = useState<ContractBookingSource>('direct');
-  const [inspectFeeRate, setInspectFeeRate] = useState<number>(DEFAULT_AIRBNB_HOST_FEE_PCT);
-  const [inspectVatRate, setInspectVatRate] = useState<number>(DEFAULT_AIRBNB_VAT_PCT);
-  const [inspectFeeOverride, setInspectFeeOverride] = useState<string>('');
+
+  // Shared private payout editor state for open modal
+  const [editSource, setEditSource] = useState<ContractBookingSource>('direct');
+  const [editFeeRate, setEditFeeRate] = useState<number>(DEFAULT_AIRBNB_HOST_FEE_PCT);
+  const [editVatRate, setEditVatRate] = useState<number>(DEFAULT_AIRBNB_VAT_PCT);
+  const [editFeeOverride, setEditFeeOverride] = useState<string>('');
   const [savingFinancials, setSavingFinancials] = useState(false);
 
   // Busy actions
@@ -124,7 +150,146 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
     [state.landlord]
   );
 
-  // Derived confirmed KPIs (signed contracts = confirmed reservations)
+  const syncEditorFromContract = (c: ClientContract) => {
+    setEditSource(c.bookingSource === 'airbnb' ? 'airbnb' : 'direct');
+    setEditFeeRate(c.platformFeeRate || DEFAULT_AIRBNB_HOST_FEE_PCT);
+    setEditVatRate(c.platformFeeVatRate || DEFAULT_AIRBNB_VAT_PCT);
+    setEditFeeOverride(
+      c.bookingSource === 'airbnb' && typeof c.platformFeeMad === 'number'
+        ? String(c.platformFeeMad)
+        : ''
+    );
+  };
+
+  const fetchFullContract = async (contractId: string): Promise<ClientContract | null> => {
+    try {
+      const res = await fetch(`/api/admin/clients?contractId=${encodeURIComponent(contractId)}`, {
+        credentials: 'same-origin',
+      });
+      if (!res.ok) throw new Error('failed');
+      const data = await res.json();
+      return data.contract as ClientContract;
+    } catch {
+      toast.notify('err', fr ? 'Impossible de charger les détails.' : 'Could not load reservation details.');
+      return null;
+    }
+  };
+
+  const openDetails = async (c: ClientContract) => {
+    setDetailContract(c);
+    syncEditorFromContract(c);
+    setDetailLoadingId(c.id);
+    const full = await fetchFullContract(c.id);
+    setDetailLoadingId(null);
+    if (full) {
+      setDetailContract((curItem) => (curItem && curItem.id === full.id ? full : curItem));
+      syncEditorFromContract(full);
+    }
+  };
+
+  const openContractModal = async (c: ClientContract) => {
+    if (c.status !== 'signed') return;
+    setDetailContract(null);
+    setLoadingInspectId(c.id);
+    const full = await fetchFullContract(c.id);
+    setLoadingInspectId(null);
+    if (full) {
+      setInspecting(full);
+      syncEditorFromContract(full);
+    }
+  };
+
+  const saveContractFinancials = async (target: ClientContract) => {
+    setSavingFinancials(true);
+    const tid = toast.loading(
+      fr ? 'Mise à jour du revenu hôte...' : 'Updating host payout...',
+      { variant: 'update' }
+    );
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'contract.financials',
+          id: target.id,
+          rentMad: target.rentMad,
+          bookingSource: editSource,
+          platformFeeRate: editSource === 'airbnb' ? editFeeRate : 0,
+          platformFeeVatRate: editSource === 'airbnb' ? editVatRate : 0,
+          platformFeeMad:
+            editSource === 'airbnb' && editFeeOverride.trim() !== ''
+              ? Number(editFeeOverride)
+              : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'failed');
+      const updated = data.contract as ClientContract;
+      const patch = (prev: ClientContract | null) =>
+        prev && prev.id === updated.id
+          ? {
+              ...prev,
+              bookingSource: updated.bookingSource,
+              platformFeeRate: updated.platformFeeRate,
+              platformFeeVatRate: updated.platformFeeVatRate,
+              platformFeeMad: updated.platformFeeMad,
+              netPayoutMad: updated.netPayoutMad,
+            }
+          : prev;
+      setInspecting(patch);
+      setDetailContract(patch);
+      toast.update(tid, 'ok', fr ? 'Revenu hôte enregistré.' : 'Host payout saved.', {
+        variant: 'update',
+      });
+      await onReload();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Échec de mise à jour des frais.' : 'Failed to update payout.');
+    } finally {
+      setSavingFinancials(false);
+    }
+  };
+
+  const cancelContract = async (c: ClientContract) => {
+    setCancellingId(c.id);
+    const tid = toast.loading(
+      fr ? 'Annulation & libération des dates...' : 'Cancelling & freeing dates...',
+      { variant: 'delete' }
+    );
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'contract.status', id: c.id, status: 'cancelled' }),
+      });
+      if (!res.ok) throw new Error('failed');
+      toast.update(
+        tid,
+        'ok',
+        fr ? 'Réservation annulée — dates libérées.' : 'Reservation cancelled — dates freed.',
+        { variant: 'delete' }
+      );
+      setDetailContract(null);
+      await onReload();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Échec de l’annulation.' : 'Failed to cancel reservation.');
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  const handleReqStatus = async (id: string, status: ClientReservation['status']) => {
+    setUpdatingReqId(id);
+    try {
+      await onUpdateReservation(id, status);
+      setDetailRequest((prev) => (prev && prev.id === id ? { ...prev, status } : prev));
+    } finally {
+      setUpdatingReqId(null);
+    }
+  };
+
+  // KPI summary (signed contracts = confirmed reservations)
   const kpis = useMemo(() => {
     const signed = contracts.filter((c) => c.status === 'signed');
     const pendingContracts = contracts.filter((c) => c.status === 'sent' || c.status === 'viewed');
@@ -175,9 +340,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       })
       .filter((c) => (propertyFilter === 'all' ? true : c.propertyId === propertyFilter))
       .filter((c) =>
-        channelFilter === 'all'
-          ? true
-          : (c.bookingSource || 'direct') === channelFilter
+        channelFilter === 'all' ? true : (c.bookingSource || 'direct') === channelFilter
       )
       .filter((c) => {
         if (!query) return true;
@@ -194,9 +357,9 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           .includes(query);
       })
       .sort((a, b) => {
-        const aSigned = a.status === 'signed' ? 0 : a.status === 'sent' || a.status === 'viewed' ? 1 : 2;
-        const bSigned = b.status === 'signed' ? 0 : b.status === 'sent' || b.status === 'viewed' ? 1 : 2;
-        if (aSigned !== bSigned) return aSigned - bSigned;
+        const aRank = a.status === 'signed' ? 0 : a.status === 'sent' || a.status === 'viewed' ? 1 : 2;
+        const bRank = b.status === 'signed' ? 0 : b.status === 'sent' || b.status === 'viewed' ? 1 : 2;
+        if (aRank !== bRank) return aRank - bRank;
         if (a.status === 'signed' && b.status === 'signed') {
           const ap = phaseRank[getStayPhase(a.startDate, a.endDate, today)];
           const bp = phaseRank[getStayPhase(b.startDate, b.endDate, today)];
@@ -207,17 +370,9 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   }, [contracts, filter, propertyFilter, channelFilter, query, today]);
 
   const visibleRequests = useMemo(() => {
-    if (filter === 'confirmed') {
-      return reservations.filter((r) => {
-        if (r.status !== 'confirmed') return false;
-        if (propertyFilter !== 'all' && r.propertyId !== propertyFilter) return false;
-        if (channelFilter === 'airbnb') return false;
-        if (!query) return true;
-        return [r.userName, r.userEmail, r.propertyName, r.notes].join(' ').toLowerCase().includes(query);
-      });
-    }
     if (channelFilter === 'airbnb') return [];
     return reservations.filter((r) => {
+      if (filter === 'confirmed' && r.status !== 'confirmed') return false;
       if (filter === 'pending' && r.status !== 'pending') return false;
       if (filter === 'cancelled' && r.status !== 'cancelled') return false;
       if (propertyFilter !== 'all' && r.propertyId !== propertyFilter) return false;
@@ -226,131 +381,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
     });
   }, [reservations, filter, propertyFilter, channelFilter, query]);
 
-  const openInspect = async (contractId: string) => {
-    setLoadingInspectId(contractId);
-    try {
-      const res = await fetch(`/api/admin/clients?contractId=${encodeURIComponent(contractId)}`, {
-        credentials: 'same-origin',
-      });
-      if (!res.ok) throw new Error('failed');
-      const data = await res.json();
-      const full = data.contract as ClientContract;
-      setInspecting(full);
-      setInspectSource(full.bookingSource === 'airbnb' ? 'airbnb' : 'direct');
-      setInspectFeeRate(full.platformFeeRate || DEFAULT_AIRBNB_HOST_FEE_PCT);
-      setInspectVatRate(full.platformFeeVatRate || DEFAULT_AIRBNB_VAT_PCT);
-      setInspectFeeOverride(
-        full.bookingSource === 'airbnb' && typeof full.platformFeeMad === 'number'
-          ? String(full.platformFeeMad)
-          : ''
-      );
-    } catch {
-      toast.notify('err', fr ? 'Impossible de charger le contrat complet.' : 'Could not load full contract.');
-    } finally {
-      setLoadingInspectId(null);
-    }
-  };
-
-  const saveContractFinancials = async () => {
-    if (!inspecting) return;
-    setSavingFinancials(true);
-    const tid = toast.loading(
-      fr ? 'Mise à jour du revenu hôte...' : 'Updating host payout...',
-      { variant: 'update' }
-    );
-    try {
-      const res = await fetch('/api/admin/clients', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          kind: 'contract.financials',
-          id: inspecting.id,
-          rentMad: inspecting.rentMad,
-          bookingSource: inspectSource,
-          platformFeeRate: inspectSource === 'airbnb' ? inspectFeeRate : 0,
-          platformFeeVatRate: inspectSource === 'airbnb' ? inspectVatRate : 0,
-          platformFeeMad:
-            inspectSource === 'airbnb' && inspectFeeOverride.trim() !== ''
-              ? Number(inspectFeeOverride)
-              : undefined,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'failed');
-      const updated = data.contract as ClientContract;
-      setInspecting((prev) =>
-        prev && prev.id === updated.id
-          ? {
-              ...prev,
-              bookingSource: updated.bookingSource,
-              platformFeeRate: updated.platformFeeRate,
-              platformFeeVatRate: updated.platformFeeVatRate,
-              platformFeeMad: updated.platformFeeMad,
-              netPayoutMad: updated.netPayoutMad,
-            }
-          : prev
-      );
-      toast.update(
-        tid,
-        'ok',
-        fr ? 'Revenu hôte enregistré.' : 'Host payout saved.',
-        { variant: 'update' }
-      );
-      await onReload();
-    } catch {
-      toast.update(
-        tid,
-        'err',
-        fr ? 'Échec de mise à jour des frais.' : 'Failed to update payout.'
-      );
-    } finally {
-      setSavingFinancials(false);
-    }
-  };
-
-  const cancelContract = async (c: ClientContract) => {
-    setCancellingId(c.id);
-    const tid = toast.loading(
-      fr ? 'Annulation & libération des dates...' : 'Cancelling & freeing dates...',
-      { variant: 'delete' }
-    );
-    try {
-      const res = await fetch('/api/admin/clients', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ kind: 'contract.status', id: c.id, status: 'cancelled' }),
-      });
-      if (!res.ok) throw new Error('failed');
-      toast.update(
-        tid,
-        'ok',
-        fr ? 'Contrat annulé — dates libérées.' : 'Contract cancelled — dates freed.',
-        { variant: 'delete' }
-      );
-      await onReload();
-    } catch {
-      toast.update(
-        tid,
-        'err',
-        fr ? 'Échec de l’annulation.' : 'Failed to cancel contract.'
-      );
-    } finally {
-      setCancellingId(null);
-    }
-  };
-
-  const handleReqStatus = async (id: string, status: ClientReservation['status']) => {
-    setUpdatingReqId(id);
-    try {
-      await onUpdateReservation(id, status);
-    } finally {
-      setUpdatingReqId(null);
-    }
-  };
-
-  const renderPhaseBadge = (c: ClientContract) => {
+  const renderStatusPill = (c: ClientContract) => {
     if (c.status === 'signed') {
       const phase = getStayPhase(c.startDate, c.endDate, today);
       if (phase === 'in_stay') {
@@ -365,7 +396,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         return (
           <span className="badge badge-info">
             <Clock size={11} />
-            {fr ? 'Confirmée · À venir' : 'Confirmed · Upcoming'}
+            {fr ? 'Confirmée' : 'Confirmed'}
           </span>
         );
       }
@@ -373,42 +404,135 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         return (
           <span className="badge badge-neutral">
             <CheckCircle2 size={11} />
-            {fr ? 'Séjour terminé' : 'Completed'}
+            {fr ? 'Terminé' : 'Completed'}
           </span>
         );
       }
       return (
         <span className="badge badge-success">
           <CheckCircle2 size={11} />
-          {fr ? 'Confirmée (Signée)' : 'Confirmed (Signed)'}
+          {fr ? 'Confirmée' : 'Confirmed'}
         </span>
       );
     }
     if (c.status === 'viewed') {
-      return (
-        <span className="badge badge-warning">
-          {fr ? 'Ouvert · En cours' : 'Opened · In progress'}
-        </span>
-      );
+      return <span className="badge badge-warning">{fr ? 'Ouvert' : 'Opened'}</span>;
     }
     if (c.status === 'sent') {
-      return (
-        <span className="badge badge-warning">
-          {fr ? 'En attente signature' : 'Awaiting signature'}
-        </span>
-      );
+      return <span className="badge badge-warning">{fr ? 'En attente' : 'Pending'}</span>;
     }
     if (c.status === 'declined') {
-      return (
-        <span className="badge badge-danger">
-          {fr ? 'Règlement refusé' : 'Rules declined'}
-        </span>
-      );
+      return <span className="badge badge-danger">{fr ? 'Refusée' : 'Declined'}</span>;
     }
+    return <span className="badge badge-danger">{fr ? 'Annulée' : 'Cancelled'}</span>;
+  };
+
+  const renderPayoutEditor = (target: ClientContract) => {
+    const preview = computeContractEarnings({
+      rentMad: target.rentMad,
+      bookingSource: editSource,
+      feeRatePct: editFeeRate,
+      vatRatePct: editVatRate,
+      feeOverrideMad: editFeeOverride.trim() === '' ? null : Number(editFeeOverride),
+    });
+
     return (
-      <span className="badge badge-danger">
-        {fr ? 'Annulée' : 'Cancelled'}
-      </span>
+      <div className="mh-inspect-earn no-print">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 12.5 }}>
+              {fr ? 'Revenu hôte (privé)' : 'Host Payout (private)'}
+            </strong>
+            <div className="segmented" style={{ padding: 2 }}>
+              <button
+                type="button"
+                className={editSource === 'direct' ? 'active' : ''}
+                onClick={() => setEditSource('direct')}
+              >
+                Direct
+              </button>
+              <button
+                type="button"
+                className={editSource === 'airbnb' ? 'active' : ''}
+                onClick={() => setEditSource('airbnb')}
+              >
+                Airbnb
+              </button>
+            </div>
+          </div>
+          <div className="num" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+            {fr ? 'Payé client' : 'Guest paid'}{' '}
+            <strong>{formatMoney(preview.grossMad, cur, language)}</strong>
+            {editSource === 'airbnb' && (
+              <>
+                {' · '}
+                <span style={{ color: '#dc2626', fontWeight: 700 }}>
+                  {fr ? 'Frais' : 'Fee'} -{formatMoney(preview.totalFeeMad, cur, language)}
+                </span>
+              </>
+            )}
+            {' · '}
+            <span style={{ color: '#059669', fontWeight: 800 }}>
+              {fr ? 'Net' : 'You earn'} {formatMoney(preview.netPayoutMad, cur, language)}
+            </span>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {editSource === 'airbnb' && (
+            <>
+              <input
+                type="number"
+                step="0.1"
+                min={0}
+                max={50}
+                className="input"
+                style={{ width: 66, padding: '5px 8px', fontSize: 12 }}
+                title={fr ? 'Frais hôte (%)' : 'Host fee (%)'}
+                value={editFeeRate}
+                onChange={(e) => {
+                  setEditFeeRate(Number(e.target.value));
+                  setEditFeeOverride('');
+                }}
+              />
+              <input
+                type="number"
+                step="1"
+                min={0}
+                max={35}
+                className="input"
+                style={{ width: 58, padding: '5px 8px', fontSize: 12 }}
+                title={fr ? 'TVA (%)' : 'VAT (%)'}
+                value={editVatRate}
+                onChange={(e) => {
+                  setEditVatRate(Number(e.target.value));
+                  setEditFeeOverride('');
+                }}
+              />
+              <input
+                type="number"
+                min={0}
+                max={target.rentMad}
+                className="input"
+                style={{ width: 82, padding: '5px 8px', fontSize: 12 }}
+                placeholder={String(preview.totalFeeMad)}
+                title={fr ? 'Frais exacts (MAD)' : 'Exact fee (MAD)'}
+                value={editFeeOverride}
+                onChange={(e) => setEditFeeOverride(e.target.value)}
+              />
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={savingFinancials}
+            onClick={() => void saveContractFinancials(target)}
+          >
+            {savingFinancials ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
+            <span>{fr ? 'Enregistrer' : 'Save'}</span>
+          </button>
+        </div>
+      </div>
     );
   };
 
@@ -419,8 +543,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           <h1>{fr ? 'Réservations' : 'Reservations'}</h1>
           <p>
             {fr
-              ? 'Chaque contrat signé devient automatiquement une réservation confirmée. Les frais Airbnb & nets restent privés.'
-              : 'Every signed contract automatically becomes a confirmed reservation. Airbnb fees & net payouts stay private.'}
+              ? 'Chaque contrat signé devient une réservation confirmée. Utilisez l’icône œil pour tous les détails.'
+              : 'Every signed contract becomes a confirmed reservation. Use the eye button for full details.'}
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={onOpenContracts}>
@@ -432,7 +556,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       {/* KPI Strip */}
       <div className="mh-res-kpi-grid">
         <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Confirmées (Signées)' : 'Confirmed (Signed)'}</span>
+          <span className="kpi-label">{fr ? 'Confirmées' : 'Confirmed'}</span>
           <div className="kpi-value num" style={{ color: 'var(--success)' }}>
             {kpis.confirmedCount}
           </div>
@@ -443,41 +567,41 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           </div>
         </div>
         <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'En séjour actuellement' : 'Currently In Stay'}</span>
+          <span className="kpi-label">{fr ? 'En séjour' : 'In Stay'}</span>
           <div className="kpi-value num">{kpis.inStay}</div>
           <div className="kpi-meta">
-            <span>{fr ? 'Voyageurs sur place' : 'Active check-ins'}</span>
+            <span>{fr ? 'Voyageurs présents' : 'Active stays'}</span>
           </div>
         </div>
         <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Arrivées à venir' : 'Upcoming Arrivals'}</span>
+          <span className="kpi-label">{fr ? 'À venir' : 'Upcoming'}</span>
           <div className="kpi-value num">{kpis.upcoming}</div>
           <div className="kpi-meta">
             <span>{fr ? 'Dates bloquées' : 'Dates blocked'}</span>
           </div>
         </div>
         <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Brut payé par clients' : 'Gross Paid by Guests'}</span>
+          <span className="kpi-label">{fr ? 'Brut clients' : 'Gross Paid'}</span>
           <div className="kpi-value num">{formatMoney(kpis.grossMad, cur, language)}</div>
           <div className="kpi-meta">
             <span style={{ color: kpis.feeMad > 0 ? '#dc2626' : 'var(--text-muted)' }}>
               {kpis.feeMad > 0
-                ? `${fr ? 'Frais Airbnb' : 'Airbnb fees'} -${formatMoney(kpis.feeMad, cur, language)}`
+                ? `${fr ? 'Frais' : 'Fees'} -${formatMoney(kpis.feeMad, cur, language)}`
                 : fr
-                  ? 'Aucun frais Airbnb'
-                  : 'No Airbnb fees'}
+                  ? 'Direct uniquement'
+                  : 'Direct only'}
             </span>
           </div>
         </div>
         <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Net vous gagnez (privé)' : 'Net You Earn (private)'}</span>
+          <span className="kpi-label">{fr ? 'Net (privé)' : 'Net Earned'}</span>
           <div className="kpi-value num" style={{ color: '#059669' }}>
             {formatMoney(kpis.netMad, cur, language)}
           </div>
           <div className="kpi-meta">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <Wallet size={11} />
-              {fr ? 'Visible admin uniquement' : 'Admin-only view'}
+              {fr ? 'Admin uniquement' : 'Admin only'}
             </span>
           </div>
         </div>
@@ -546,42 +670,40 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         </div>
       </div>
 
-      {/* Contract-Backed Reservations */}
+      {/* Super-Clean Reservations Table */}
       {filter !== 'requests' && (
-        <section className="card">
+        <section className="card" style={{ overflow: 'hidden' }}>
           <div className="mh-card-head">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <CalendarCheck2 size={16} color="#FF385C" />
               <strong>
-                {fr ? 'Réservations liées aux contrats' : 'Contract Reservations'} ({visibleContracts.length})
+                {fr ? 'Suivi des réservations' : 'Reservations'} ({visibleContracts.length})
               </strong>
             </div>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
               {fr
-                ? 'Le client ne voit que le montant brut payé — jamais vos frais ni votre net.'
-                : 'Guests only ever see the gross amount paid — never your fees or net payout.'}
+                ? 'Le bouton Contrat apparaît uniquement après signature.'
+                : 'Contract button appears only once signed.'}
             </span>
           </div>
 
-          <div className="table-wrap">
-            <table className="data-table mh-res-table">
+          <div className="mh-clean-table-wrap">
+            <table className="mh-clean-table">
               <thead>
                 <tr>
                   <th>{fr ? 'Voyageur' : 'Guest'}</th>
-                  <th>{fr ? 'Logement & Réf.' : 'Property & Ref'}</th>
+                  <th>{fr ? 'Logement' : 'Property'}</th>
                   <th>{fr ? 'Séjour' : 'Dates'}</th>
-                  <th>{fr ? 'Canal & Statut' : 'Channel & Status'}</th>
-                  <th>KYC</th>
-                  <th className="text-right">{fr ? 'Client a payé' : 'Guest paid'}</th>
-                  <th className="text-right">{fr ? 'Frais Airbnb' : 'Airbnb fee'}</th>
-                  <th className="text-right">{fr ? 'Vous gagnez' : 'You earn'}</th>
+                  <th>{fr ? 'Statut' : 'Status'}</th>
+                  <th>{fr ? 'Canal' : 'Channel'}</th>
+                  <th className="text-right">{fr ? 'Net hôte' : 'Net payout'}</th>
                   <th className="text-right">{fr ? 'Actions' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody>
                 {visibleContracts.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
                       {fr
                         ? 'Aucune réservation trouvée pour ces filtres.'
                         : 'No reservations match these filters.'}
@@ -590,11 +712,13 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 ) : (
                   visibleContracts.map((c) => {
                     const nights = computeNightsCount(c.startDate, c.endDate);
+                    const isSigned = c.status === 'signed';
                     const isAirbnb = c.bookingSource === 'airbnb';
                     const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                     const netMad = getContractNetPayout(c);
-                    const loadingThis = loadingInspectId === c.id;
+                    const loadingContract = loadingInspectId === c.id;
                     const cancellingThis = cancellingId === c.id;
+                    const isCancellable = c.status === 'sent' || c.status === 'viewed';
                     const waUrl = c.userPhone
                       ? buildWhatsAppUrl(
                           c.userPhone,
@@ -603,7 +727,6 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                             : `Hello ${c.userName}, thank you for your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`
                         )
                       : '';
-                    const isCancellable = c.status === 'sent' || c.status === 'viewed';
 
                     return (
                       <tr
@@ -611,119 +734,99 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                         className={cancellingThis ? 'mh-item-deleting' : undefined}
                       >
                         <td>
-                          <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
-                            {c.userName || '—'}
-                          </div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                            {c.userPhone || c.userEmail || '—'}
-                          </div>
-                          {c.userEmail && c.userPhone && (
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              {c.userEmail}
-                            </div>
-                          )}
+                          <div className="mh-res-primary">{c.userName || '—'}</div>
+                          <div className="mh-res-sub">{c.userPhone || c.userEmail || '—'}</div>
                         </td>
                         <td>
-                          <div style={{ fontWeight: 600 }}>{c.propertyName || '—'}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                            <span className="mono">{getRefCode(c.id)}</span>
-                            {c.title ? ` · ${c.title}` : ''}
-                          </div>
+                          <div className="mh-res-primary">{c.propertyName || '—'}</div>
+                          <div className="mh-res-sub mono">{getRefCode(c.id)}</div>
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ fontSize: 12.5, fontWeight: 600 }}>
+                          <div style={{ fontWeight: 600, fontSize: 13 }}>
                             {c.startDate ? formatDate(c.startDate, language) : '—'}
                             {c.endDate ? ` → ${formatDate(c.endDate, language)}` : ''}
                           </div>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          <div className="mh-res-sub">
                             {nights > 0
                               ? `${nights} ${fr ? (nights > 1 ? 'nuits' : 'nuit') : nights > 1 ? 'nights' : 'night'}`
                               : fr
-                                ? 'Dates flexibles'
+                                ? 'Dates ouvertes'
                                 : 'Open dates'}
-                            {(c.depositMad ?? 0) > 0
-                              ? ` · ${fr ? 'Caution' : 'Deposit'} ${formatMoney(c.depositMad, cur, language)}`
-                              : ''}
                           </div>
                         </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 5 }}>
-                            <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                              {isAirbnb ? 'Airbnb' : 'Direct'}
-                            </span>
-                            {renderPhaseBadge(c)}
+                        <td style={{ whiteSpace: 'nowrap' }}>{renderStatusPill(c)}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                            {isAirbnb ? 'Airbnb' : 'Direct'}
+                          </span>
+                        </td>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#059669' }}>
+                            {formatMoney(netMad, cur, language)}
                           </div>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-                            {c.kycStatus === 'approved' ? (
-                              <span className="badge badge-success">
-                                <ShieldCheck size={11} />
-                                {fr ? 'KYC validé' : 'KYC verified'}
-                              </span>
-                            ) : c.kycStatus === 'review' ? (
-                              <span className="badge badge-warning">
-                                {fr ? 'KYC à examiner' : 'KYC review'}
-                              </span>
-                            ) : c.kycStatus === 'declined' ? (
-                              <span className="badge badge-danger">
-                                {fr ? 'KYC refusé' : 'KYC declined'}
-                              </span>
-                            ) : (
-                              <span className="badge badge-neutral">
-                                {fr ? 'KYC en attente' : 'KYC pending'}
-                              </span>
-                            )}
-                            {c.hasSignature && (
-                              <span style={{ fontSize: 11, color: '#059669', fontWeight: 600 }}>
-                                ✓ {fr ? 'Signé' : 'Signed'}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>
-                          {formatMoney(c.rentMad || 0, cur, language)}
-                        </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap', color: feeMad > 0 ? '#dc2626' : 'var(--text-muted)', fontWeight: feeMad > 0 ? 700 : 400 }}>
-                          {feeMad > 0 ? `-${formatMoney(feeMad, cur, language)}` : '—'}
-                        </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#059669' }}>
-                          {formatMoney(netMad, cur, language)}
+                          {feeMad > 0 && (
+                            <div className="mh-res-sub" style={{ maxWidth: 'none' }}>
+                              {fr ? 'Payé' : 'Paid'} {formatMoney(c.rentMad || 0, cur, language)}
+                            </div>
+                          )}
                         </td>
                         <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <div className="mh-res-actions">
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
-                              disabled={loadingThis}
-                              onClick={() => void openInspect(c.id)}
-                              title={fr ? 'Voir & Imprimer le contrat' : 'View & Print contract'}
+                              className="mh-icon-action eye"
+                              onClick={() => void openDetails(c)}
+                              title={fr ? 'Voir tous les détails' : 'View all details'}
+                              aria-label={fr ? 'Voir tous les détails' : 'View all details'}
                             >
-                              {loadingThis ? <Loader2 size={13} className="spin" /> : <Printer size={13} />}
-                              <span>{fr ? 'Contrat' : 'Contract'}</span>
+                              <Eye size={15} />
                             </button>
+
+                            {isSigned && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                style={{ height: 32, padding: '0 10px' }}
+                                disabled={loadingContract}
+                                onClick={() => void openContractModal(c)}
+                                title={fr ? 'Voir & Imprimer le contrat signé' : 'View & Print signed contract'}
+                              >
+                                {loadingContract ? (
+                                  <Loader2 size={13} className="spin" />
+                                ) : (
+                                  <Printer size={13} />
+                                )}
+                                <span>{fr ? 'Contrat' : 'Contract'}</span>
+                              </button>
+                            )}
+
                             {waUrl && (
                               <a
                                 href={waUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="btn btn-whatsapp btn-sm"
-                                style={{ padding: '0 8px' }}
+                                className="mh-icon-action wa"
                                 title="WhatsApp"
+                                aria-label="WhatsApp"
                               >
-                                <MessageCircle size={13} />
+                                <MessageCircle size={14} />
                               </a>
                             )}
+
                             {isCancellable && (
                               <button
                                 type="button"
-                                className="btn btn-danger-soft btn-sm"
-                                style={{ padding: '0 8px' }}
+                                className="mh-icon-action danger"
                                 disabled={cancellingThis}
                                 onClick={() => void cancelContract(c)}
                                 title={fr ? 'Annuler & libérer les dates' : 'Cancel & free dates'}
+                                aria-label={fr ? 'Annuler' : 'Cancel'}
                               >
-                                {cancellingThis ? <Loader2 size={13} className="spin" /> : <Ban size={13} />}
+                                {cancellingThis ? (
+                                  <Loader2 size={14} className="spin" />
+                                ) : (
+                                  <Ban size={14} />
+                                )}
                               </button>
                             )}
                           </div>
@@ -739,253 +842,590 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       )}
 
       {/* Website Reservation Requests */}
-      {(filter === 'all' || filter === 'requests' || filter === 'pending' || filter === 'confirmed' || filter === 'cancelled') && (
-        <section className="card">
-          <div className="mh-card-head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Sparkles size={15} color="#0ea5e9" />
-              <strong>
-                {fr ? 'Demandes de réservation depuis le site' : 'Website Reservation Requests'} ({visibleRequests.length})
-              </strong>
-            </div>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {fr
-                ? 'Confirmez la demande puis envoyez le contrat officiel.'
-                : 'Confirm the request, then send the official contract.'}
-            </span>
+      <section className="card" style={{ overflow: 'hidden' }}>
+        <div className="mh-card-head">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Sparkles size={15} color="#0ea5e9" />
+            <strong>
+              {fr ? 'Demandes depuis le site' : 'Website Requests'} ({visibleRequests.length})
+            </strong>
           </div>
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            {fr
+              ? 'Confirmez la demande puis envoyez le contrat officiel.'
+              : 'Confirm the request, then send the official contract.'}
+          </span>
+        </div>
+        <div className="mh-clean-table-wrap">
+          <table className="mh-clean-table">
+            <thead>
+              <tr>
+                <th>{fr ? 'Client' : 'Guest'}</th>
+                <th>{fr ? 'Logement' : 'Property'}</th>
+                <th>{fr ? 'Dates' : 'Dates'}</th>
+                <th>{fr ? 'Statut' : 'Status'}</th>
+                <th className="text-right">{fr ? 'Montant' : 'Amount'}</th>
+                <th className="text-right">{fr ? 'Actions' : 'Actions'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRequests.length === 0 ? (
                 <tr>
-                  <th>{fr ? 'Client' : 'Guest'}</th>
-                  <th>{fr ? 'Logement' : 'Property'}</th>
-                  <th>Type</th>
-                  <th>Dates</th>
-                  <th className="text-right">{fr ? 'Montant' : 'Amount'}</th>
-                  <th className="text-right">{fr ? 'Statut' : 'Status'}</th>
-                  <th className="text-right">{fr ? 'Actions' : 'Actions'}</th>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
+                    {fr ? 'Aucune demande site.' : 'No website requests.'}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {visibleRequests.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
-                      {fr ? 'Aucune demande site.' : 'No website requests.'}
-                    </td>
-                  </tr>
-                ) : (
-                  visibleRequests.map((r) => {
-                    const busy = updatingReqId === r.id;
-                    return (
-                      <tr key={r.id} className={busy ? 'mh-item-busy' : undefined}>
-                        <td>
-                          <div style={{ fontWeight: 700 }}>{r.userName}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.userEmail}</div>
-                        </td>
-                        <td style={{ fontWeight: 600 }}>{r.propertyName}</td>
-                        <td>
-                          <span className="badge badge-neutral">{r.reservationType}</span>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                            {r.guests} {fr ? 'pers.' : 'guests'}
-                          </div>
-                        </td>
-                        <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                          {formatDate(r.checkIn, language)}
-                          {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}
-                        </td>
-                        <td className="text-right num" style={{ fontWeight: 600 }}>
-                          {r.amountMad > 0 ? formatMoney(r.amountMad, cur, language) : '—'}
-                        </td>
-                        <td className="text-right">
-                          <span
-                            className={`badge ${
-                              r.status === 'confirmed'
-                                ? 'badge-success'
-                                : r.status === 'cancelled'
-                                  ? 'badge-danger'
-                                  : 'badge-warning'
-                            }`}
+              ) : (
+                visibleRequests.map((r) => {
+                  const busy = updatingReqId === r.id;
+                  return (
+                    <tr key={r.id} className={busy ? 'mh-item-busy' : undefined}>
+                      <td>
+                        <div className="mh-res-primary">{r.userName}</div>
+                        <div className="mh-res-sub">{r.userEmail}</div>
+                      </td>
+                      <td>
+                        <div className="mh-res-primary">{r.propertyName}</div>
+                        <div className="mh-res-sub">
+                          {r.reservationType} · {r.guests} {fr ? 'pers.' : 'guests'}
+                        </div>
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: 13, fontWeight: 500 }}>
+                        {formatDate(r.checkIn, language)}
+                        {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <span
+                          className={`badge ${
+                            r.status === 'confirmed'
+                              ? 'badge-success'
+                              : r.status === 'cancelled'
+                                ? 'badge-danger'
+                                : 'badge-warning'
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      </td>
+                      <td className="text-right num" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        {r.amountMad > 0 ? formatMoney(r.amountMad, cur, language) : '—'}
+                      </td>
+                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                        <div className="mh-res-actions">
+                          <button
+                            type="button"
+                            className="mh-icon-action eye"
+                            onClick={() => setDetailRequest(r)}
+                            title={fr ? 'Voir détails' : 'View details'}
+                            aria-label={fr ? 'Voir détails' : 'View details'}
                           >
-                            {r.status}
-                          </span>
-                        </td>
-                        <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'inline-flex', gap: 5 }}>
-                            {r.status !== 'confirmed' && (
-                              <button
-                                type="button"
-                                className="btn btn-primary btn-sm"
-                                disabled={busy}
-                                onClick={() => void handleReqStatus(r.id, 'confirmed')}
-                              >
-                                {busy ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
-                                <span>{fr ? 'Confirmer' : 'Confirm'}</span>
-                              </button>
-                            )}
-                            {r.status !== 'cancelled' && (
-                              <button
-                                type="button"
-                                className="btn btn-danger-soft btn-sm"
-                                disabled={busy}
-                                onClick={() => void handleReqStatus(r.id, 'cancelled')}
-                              >
-                                {fr ? 'Annuler' : 'Cancel'}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
+                            <Eye size={15} />
+                          </button>
+                          {r.status !== 'confirmed' && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              style={{ height: 32 }}
+                              disabled={busy}
+                              onClick={() => void handleReqStatus(r.id, 'confirmed')}
+                            >
+                              {busy ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
+                              <span>{fr ? 'Confirmer' : 'Confirm'}</span>
+                            </button>
+                          )}
+                          {r.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              className="mh-icon-action danger"
+                              disabled={busy}
+                              onClick={() => void handleReqStatus(r.id, 'cancelled')}
+                              title={fr ? 'Annuler' : 'Cancel'}
+                            >
+                              <Ban size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* EYE MODAL — Full Reservation Details (Contract-backed) */}
+      {detailContract && (() => {
+        const c = detailContract;
+        const nights = computeNightsCount(c.startDate, c.endDate);
+        const isSigned = c.status === 'signed';
+        const rules = c.houseRules ?? [];
+        const loadingFull = detailLoadingId === c.id;
+        const waUrl = c.userPhone
+          ? buildWhatsAppUrl(
+              c.userPhone,
+              fr
+                ? `Bonjour ${c.userName}, concernant votre réservation MarrakechHost à ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+                : `Hello ${c.userName}, regarding your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+            )
+          : '';
+
+        return (
+          <div className="modal-backdrop" onClick={() => setDetailContract(null)}>
+            <div
+              className="modal-dialog wide mh-contract-modal-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header">
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <h2 style={{ margin: 0 }}>{c.propertyName || c.title}</h2>
+                    {renderStatusPill(c)}
+                    {loadingFull && <Loader2 size={14} className="spin" color="#64748b" />}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                    <span className="mono">{getRefCode(c.id)}</span> · {c.title} ·{' '}
+                    {getContractTypeLabel(c.contractType, fr)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setDetailContract(null)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="mh-modal-scroll">
+                {/* Key Stay Strip */}
+                <div className="mh-detail-stats">
+                  <div className="mh-detail-stat">
+                    <span>{fr ? 'Arrivée' : 'Check-in'}</span>
+                    <strong>{c.startDate ? formatDate(c.startDate, language) : '—'}</strong>
+                  </div>
+                  <div className="mh-detail-stat">
+                    <span>{fr ? 'Départ' : 'Check-out'}</span>
+                    <strong>{c.endDate ? formatDate(c.endDate, language) : '—'}</strong>
+                  </div>
+                  <div className="mh-detail-stat">
+                    <span>{fr ? 'Durée' : 'Duration'}</span>
+                    <strong>
+                      {nights > 0
+                        ? `${nights} ${fr ? (nights > 1 ? 'nuits' : 'nuit') : nights > 1 ? 'nights' : 'night'}`
+                        : '—'}
+                    </strong>
+                  </div>
+                  <div className="mh-detail-stat">
+                    <span>{fr ? 'Caution' : 'Deposit'}</span>
+                    <strong className="num">
+                      {(c.depositMad ?? 0) > 0
+                        ? formatMoney(c.depositMad, cur, language)
+                        : fr
+                          ? 'Aucune'
+                          : 'None'}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Private Host Payout Editor */}
+                <div style={{ marginBottom: 14 }}>{renderPayoutEditor(c)}</div>
+
+                {/* Guest + Property Cards */}
+                <div className="mh-detail-grid">
+                  <div className="mh-detail-card">
+                    <div className="mh-detail-card-title">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <User size={13} />
+                        {fr ? 'Voyageur' : 'Guest Info'}
+                      </span>
+                      {waUrl && (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: '#16a34a', fontSize: 11.5, textDecoration: 'none', textTransform: 'none', letterSpacing: 0 }}
+                        >
+                          WhatsApp ↗
+                        </a>
+                      )}
+                    </div>
+                    <div className="mh-detail-kv">
+                      <span>{fr ? 'Nom complet' : 'Full name'}</span>
+                      <strong>{c.userName || '—'}</strong>
+                    </div>
+                    <div className="mh-detail-kv">
+                      <span>{fr ? 'Téléphone' : 'Phone'}</span>
+                      <strong className="mono">{c.userPhone || '—'}</strong>
+                    </div>
+                    <div className="mh-detail-kv">
+                      <span>Email</span>
+                      <strong>{c.userEmail || '—'}</strong>
+                    </div>
+                    {(c.guestDob || c.kycDob) && (
+                      <div className="mh-detail-kv">
+                        <span>{fr ? 'Naissance' : 'Date of birth'}</span>
+                        <strong>{c.kycDob || c.guestDob}</strong>
+                      </div>
+                    )}
+                    {c.kycNationality && (
+                      <div className="mh-detail-kv">
+                        <span>{fr ? 'Nationalité' : 'Nationality'}</span>
+                        <strong>{c.kycNationality}</strong>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mh-detail-card">
+                    <div className="mh-detail-card-title">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <ShieldCheck size={13} />
+                        {fr ? 'Identité & KYC' : 'Identity & KYC'}
+                      </span>
+                      <span
+                        className={`badge ${
+                          c.kycStatus === 'approved'
+                            ? 'badge-success'
+                            : c.kycStatus === 'review'
+                              ? 'badge-warning'
+                              : c.kycStatus === 'declined'
+                                ? 'badge-danger'
+                                : 'badge-neutral'
+                        }`}
+                      >
+                        {c.kycStatus || (fr ? 'en attente' : 'pending')}
+                      </span>
+                    </div>
+                    <div className="mh-detail-kv">
+                      <span>{fr ? 'Pièce' : 'Document'}</span>
+                      <strong className="mono">
+                        {(c.guestIdType || c.kycDocType || 'CIN').toUpperCase()} ·{' '}
+                        {c.guestIdNumber || c.guestIdNumberMasked || c.kycDocNumberMasked || '—'}
+                      </strong>
+                    </div>
+                    {c.kycVerifiedName && (
+                      <div className="mh-detail-kv">
+                        <span>{fr ? 'Nom vérifié' : 'Verified name'}</span>
+                        <strong>{c.kycVerifiedName}</strong>
+                      </div>
+                    )}
+                    {typeof c.kycFaceMatch === 'number' && (
+                      <div className="mh-detail-kv">
+                        <span>{fr ? 'Correspondance visage' : 'Face match'}</span>
+                        <strong>{Math.round(c.kycFaceMatch <= 1 ? c.kycFaceMatch * 100 : c.kycFaceMatch)}%</strong>
+                      </div>
+                    )}
+                    {c.kycExpiry && (
+                      <div className="mh-detail-kv">
+                        <span>{fr ? 'Expiration' : 'Expiry'}</span>
+                        <strong>{c.kycExpiry}</strong>
+                      </div>
+                    )}
+                    <div className="mh-detail-kv">
+                      <span>{fr ? 'Signature' : 'Signature'}</span>
+                      <strong style={{ color: c.hasSignature || isSigned ? '#059669' : 'var(--text-muted)' }}>
+                        {isSigned || c.hasSignature
+                          ? fr
+                            ? 'Signé électroniquement'
+                            : 'Electronically signed'
+                          : fr
+                            ? 'Pas encore signé'
+                            : 'Not signed yet'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Location & Address Card */}
+                {(c.propertyAddress || c.propertyGoogleMapsUrl) && (
+                  <div className="mh-detail-card" style={{ marginBottom: 14 }}>
+                    <div className="mh-detail-card-title">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <MapPin size={13} />
+                        {fr ? 'Localisation du logement' : 'Property Location'}
+                      </span>
+                      {c.propertyGoogleMapsUrl && (
+                        <a
+                          href={c.propertyGoogleMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: '#e00b41', textDecoration: 'none', textTransform: 'none', letterSpacing: 0 }}
+                        >
+                          Google Maps <ExternalLink size={11} />
+                        </a>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>
+                      {c.propertyAddress || '—'}
+                    </div>
+                  </div>
                 )}
-              </tbody>
-            </table>
+
+                {/* House Rules & Consent */}
+                <div className="mh-detail-card" style={{ marginBottom: 14 }}>
+                  <div className="mh-detail-card-title">
+                    <span>{fr ? 'Règlement intérieur & consentements' : 'House Rules & Consents'}</span>
+                    <span className={`badge ${c.houseRulesAccepted ? 'badge-success' : c.status === 'declined' ? 'badge-danger' : 'badge-neutral'}`}>
+                      {c.houseRulesAccepted
+                        ? fr
+                          ? 'Accepté'
+                          : 'Accepted'
+                        : c.status === 'declined'
+                          ? fr
+                            ? 'Refusé'
+                            : 'Declined'
+                          : fr
+                            ? 'En attente'
+                            : 'Pending'}
+                    </span>
+                  </div>
+                  {rules.length > 0 ? (
+                    <ul className="mh-detail-rules">
+                      {rules.map((rule) => (
+                        <li key={rule.id}>
+                          <Check size={12} color={c.houseRulesAccepted ? '#059669' : '#94a3b8'} />
+                          <span>{fr ? rule.titleFr : rule.titleEn}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                      {fr ? 'Aucune règle spécifique jointe.' : 'No specific rules attached.'}
+                    </div>
+                  )}
+                  {c.customHouseRules && (
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '8px 10px', borderRadius: 8, background: 'var(--bg-subtle)' }}>
+                      {c.customHouseRules}
+                    </div>
+                  )}
+                  {c.declineReason && (
+                    <div style={{ fontSize: 12, color: '#b91c1c', padding: '8px 10px', borderRadius: 8, background: 'rgba(220,38,38,0.08)' }}>
+                      <strong>{fr ? 'Motif de refus :' : 'Decline reason:'}</strong> {c.declineReason}
+                    </div>
+                  )}
+                </div>
+
+                {/* Timeline */}
+                <div className="mh-detail-card">
+                  <div className="mh-detail-card-title">
+                    <span>{fr ? 'Historique' : 'Timeline'}</span>
+                  </div>
+                  <div className="mh-detail-kv">
+                    <span>{fr ? 'Contrat envoyé' : 'Contract sent'}</span>
+                    <strong>{c.sentAt ? new Date(c.sentAt).toLocaleString() : '—'}</strong>
+                  </div>
+                  {c.viewedAt && (
+                    <div className="mh-detail-kv">
+                      <span>{fr ? 'Ouvert par le client' : 'Opened by guest'}</span>
+                      <strong>{new Date(c.viewedAt).toLocaleString()}</strong>
+                    </div>
+                  )}
+                  {c.kycVerifiedAt && (
+                    <div className="mh-detail-kv">
+                      <span>{fr ? 'KYC vérifié' : 'KYC verified'}</span>
+                      <strong>{new Date(c.kycVerifiedAt).toLocaleString()}</strong>
+                    </div>
+                  )}
+                  {c.signedAt && (
+                    <div className="mh-detail-kv">
+                      <span>{fr ? 'Signé le' : 'Signed on'}</span>
+                      <strong style={{ color: '#059669' }}>
+                        {new Date(c.signedAt).toLocaleString()}
+                      </strong>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="modal-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {(c.status === 'sent' || c.status === 'viewed') && (
+                    <button
+                      type="button"
+                      className="btn btn-danger-soft btn-sm"
+                      disabled={cancellingId === c.id}
+                      onClick={() => void cancelContract(c)}
+                    >
+                      {cancellingId === c.id ? <Loader2 size={13} className="spin" /> : <Ban size={13} />}
+                      <span>{fr ? 'Annuler & libérer dates' : 'Cancel & free dates'}</span>
+                    </button>
+                  )}
+                  {waUrl && (
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-whatsapp btn-sm"
+                    >
+                      <MessageCircle size={13} />
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {isSigned && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void openContractModal(c)}
+                    >
+                      <Printer size={13} />
+                      <span>{fr ? 'Voir / Imprimer le contrat' : 'View / Print Contract'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setDetailContract(null)}
+                  >
+                    {fr ? 'Fermer' : 'Close'}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
-        </section>
+        );
+      })()}
+
+      {/* EYE MODAL — Website Reservation Request Details */}
+      {detailRequest && (
+        <div className="modal-backdrop" onClick={() => setDetailRequest(null)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2 style={{ margin: 0 }}>{detailRequest.propertyName}</h2>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {detailRequest.reservationType} · {detailRequest.userName}
+                </div>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setDetailRequest(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="mh-detail-kv">
+                <span>{fr ? 'Client' : 'Guest'}</span>
+                <strong>{detailRequest.userName}</strong>
+              </div>
+              <div className="mh-detail-kv">
+                <span>Email</span>
+                <strong>{detailRequest.userEmail}</strong>
+              </div>
+              <div className="mh-detail-kv">
+                <span>{fr ? 'Dates' : 'Dates'}</span>
+                <strong>
+                  {formatDate(detailRequest.checkIn, language)}
+                  {detailRequest.checkOut ? ` → ${formatDate(detailRequest.checkOut, language)}` : ''}
+                </strong>
+              </div>
+              <div className="mh-detail-kv">
+                <span>{fr ? 'Voyageurs' : 'Guests'}</span>
+                <strong>{detailRequest.guests}</strong>
+              </div>
+              <div className="mh-detail-kv">
+                <span>{fr ? 'Montant' : 'Amount'}</span>
+                <strong className="num">
+                  {detailRequest.amountMad > 0 ? formatMoney(detailRequest.amountMad, cur, language) : '—'}
+                </strong>
+              </div>
+              <div className="mh-detail-kv">
+                <span>{fr ? 'Statut' : 'Status'}</span>
+                <strong>{detailRequest.status}</strong>
+              </div>
+              {detailRequest.notes && (
+                <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--bg-subtle)', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 4 }}>
+                    {fr ? 'Notes du client' : 'Guest notes'}
+                  </div>
+                  {detailRequest.notes}
+                </div>
+              )}
+              <div className="mh-detail-kv">
+                <span>{fr ? 'Créée le' : 'Created'}</span>
+                <strong>{new Date(detailRequest.createdAt).toLocaleString()}</strong>
+              </div>
+            </div>
+            <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {detailRequest.status !== 'confirmed' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={updatingReqId === detailRequest.id}
+                    onClick={() => void handleReqStatus(detailRequest.id, 'confirmed')}
+                  >
+                    <Check size={13} />
+                    <span>{fr ? 'Confirmer' : 'Confirm'}</span>
+                  </button>
+                )}
+                {detailRequest.status !== 'cancelled' && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-soft btn-sm"
+                    disabled={updatingReqId === detailRequest.id}
+                    onClick={() => void handleReqStatus(detailRequest.id, 'cancelled')}
+                  >
+                    <Ban size={13} />
+                    <span>{fr ? 'Annuler' : 'Cancel'}</span>
+                  </button>
+                )}
+              </div>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDetailRequest(null)}>
+                {fr ? 'Fermer' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* Full Contract Inspect & Print Modal */}
+      {/* Signed Contract Inspect & Print Modal — FIXED VISIBLE SCROLLBAR */}
       {inspecting && (
         <div
-          className="modal-backdrop legal-print-backdrop"
+          className="modal-backdrop"
           onClick={() => setInspecting(null)}
         >
           <div
-            className="modal-dialog legal-print-dialog"
-            style={{ maxWidth: 920 }}
+            className="modal-dialog wide printable-document mh-contract-modal-dialog"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header no-print">
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <h2 style={{ margin: 0 }}>{inspecting.title}</h2>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {inspecting.propertyName} · {inspecting.userName} · {getRefCode(inspecting.id)}
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {inspecting.propertyName} · {inspecting.userName} ·{' '}
+                  <span className="mono">{getRefCode(inspecting.id)}</span>
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => window.print()}
+                >
                   <Printer size={13} />
                   <span>{fr ? 'Imprimer / PDF' : 'Print / Save PDF'}</span>
                 </button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setInspecting(null)}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setInspecting(null)}
+                  aria-label={fr ? 'Fermer' : 'Close'}
+                >
                   <X size={16} />
                 </button>
               </div>
             </div>
 
-            {(() => {
-              const preview = computeContractEarnings({
-                rentMad: inspecting.rentMad,
-                bookingSource: inspectSource,
-                feeRatePct: inspectFeeRate,
-                vatRatePct: inspectVatRate,
-                feeOverrideMad: inspectFeeOverride.trim() === '' ? null : Number(inspectFeeOverride),
-              });
-              return (
-                <div className="mh-inspect-earn no-print">
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: 12.5 }}>
-                        {fr ? 'Revenu hôte (privé)' : 'Host Payout (private)'}
-                      </strong>
-                      <div className="segmented" style={{ padding: 2 }}>
-                        <button
-                          type="button"
-                          className={inspectSource === 'direct' ? 'active' : ''}
-                          onClick={() => setInspectSource('direct')}
-                        >
-                          Direct
-                        </button>
-                        <button
-                          type="button"
-                          className={inspectSource === 'airbnb' ? 'active' : ''}
-                          onClick={() => setInspectSource('airbnb')}
-                        >
-                          Airbnb
-                        </button>
-                      </div>
-                    </div>
-                    <div className="num" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      {fr ? 'Brut' : 'Gross'} <strong>{formatMoney(preview.grossMad, 'MAD', language)}</strong>
-                      {inspectSource === 'airbnb' && (
-                        <>
-                          {' · '}
-                          <span style={{ color: '#dc2626', fontWeight: 700 }}>
-                            {fr ? 'Frais' : 'Fee'} -{formatMoney(preview.totalFeeMad, 'MAD', language)}
-                          </span>
-                        </>
-                      )}
-                      {' · '}
-                      <span style={{ color: '#059669', fontWeight: 800 }}>
-                        {fr ? 'Vous gagnez' : 'You earn'} {formatMoney(preview.netPayoutMad, 'MAD', language)}
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    {inspectSource === 'airbnb' && (
-                      <>
-                        <input
-                          type="number"
-                          step="0.1"
-                          min={0}
-                          max={50}
-                          className="input"
-                          style={{ width: 68, padding: '5px 8px', fontSize: 12 }}
-                          title={fr ? 'Frais hôte (%)' : 'Host fee (%)'}
-                          value={inspectFeeRate}
-                          onChange={(e) => {
-                            setInspectFeeRate(Number(e.target.value));
-                            setInspectFeeOverride('');
-                          }}
-                        />
-                        <input
-                          type="number"
-                          step="1"
-                          min={0}
-                          max={35}
-                          className="input"
-                          style={{ width: 60, padding: '5px 8px', fontSize: 12 }}
-                          title={fr ? 'TVA (%)' : 'VAT (%)'}
-                          value={inspectVatRate}
-                          onChange={(e) => {
-                            setInspectVatRate(Number(e.target.value));
-                            setInspectFeeOverride('');
-                          }}
-                        />
-                        <input
-                          type="number"
-                          min={0}
-                          max={inspecting.rentMad}
-                          className="input"
-                          style={{ width: 82, padding: '5px 8px', fontSize: 12 }}
-                          placeholder={String(preview.totalFeeMad)}
-                          title={fr ? 'Frais exacts (MAD)' : 'Exact fee (MAD)'}
-                          value={inspectFeeOverride}
-                          onChange={(e) => setInspectFeeOverride(e.target.value)}
-                        />
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={savingFinancials}
-                      onClick={() => void saveContractFinancials()}
-                    >
-                      {savingFinancials ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
-                      <span>{fr ? 'Enregistrer' : 'Save'}</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })()}
-
-            <LegalContractDocument
-              contract={inspecting}
-              platform={platformLegal}
-              language={language}
-              showRawIdDoc
-            />
+            <div className="modal-body mh-modal-scroll">
+              <div style={{ marginBottom: 14 }}>{renderPayoutEditor(inspecting)}</div>
+              <LegalContractDocument
+                contract={inspecting}
+                platform={platformLegal}
+                language={language}
+                showRawIdDoc
+              />
+            </div>
           </div>
         </div>
       )}
