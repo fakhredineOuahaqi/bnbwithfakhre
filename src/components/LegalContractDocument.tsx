@@ -329,10 +329,16 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
                 : 'Declared Accompanying Guests — Guest Registry (Law 80-14)'}
             </div>
             <div className="legal-recap-table" style={{ gridTemplateColumns: '2fr 1.2fr 1fr 1.4fr' }}>
-              {(contract.coGuests ?? []).map((g, idx) => (
+              {(contract.coGuests ?? []).map((g, idx) => {
+                const isMinor = Boolean(g.isMinor || g.idType === 'minor');
+                return (
                 <React.Fragment key={`${g.fullName}-${idx}`}>
                   <div className="legal-recap-cell">
-                    <span>{fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}</span>
+                    <span>
+                      {isMinor
+                        ? fr ? `Voyageur #${idx + 2} (Enfant)` : `Guest #${idx + 2} (Minor)`
+                        : fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}
+                    </span>
                     <strong>{g.fullName || '—'}</strong>
                   </div>
                   <div className="legal-recap-cell">
@@ -344,15 +350,18 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
                     <strong className="mono">{g.dob || '—'}</strong>
                   </div>
                   <div className="legal-recap-cell">
-                    <span>{(g.idType || 'cin').toUpperCase()}</span>
-                    <strong className="mono">
-                      {maskGuestId && g.idNumber && !g.idNumber.startsWith('••')
-                        ? `••••${g.idNumber.slice(-3)}`
-                        : g.idNumber || '—'}
+                    <span>{isMinor ? (fr ? 'Statut' : 'Status') : (g.idType || 'cin').toUpperCase()}</span>
+                    <strong className={isMinor ? undefined : 'mono'}>
+                      {isMinor
+                        ? fr ? 'Mineur (< 18 ans) · sans pièce' : 'Minor (< 18) · no ID'
+                        : maskGuestId && g.idNumber && !g.idNumber.startsWith('••')
+                          ? `••••${g.idNumber.slice(-3)}`
+                          : g.idNumber || '—'}
                     </strong>
                   </div>
                 </React.Fragment>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

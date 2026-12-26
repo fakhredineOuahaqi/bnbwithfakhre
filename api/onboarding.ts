@@ -1025,11 +1025,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
         const prevSlot = nextCoGuests[guestIndex];
         nextCoGuests[guestIndex] = {
-          fullName: scanRes.fullName || prevSlot.fullName,
-          nationality: scanRes.nationality || prevSlot.nationality,
-          dob: scanRes.dob || prevSlot.dob,
+          fullName: scanRes.fullName || (prevSlot.isMinor ? '' : prevSlot.fullName),
+          nationality: scanRes.nationality || (prevSlot.isMinor ? '' : prevSlot.nationality),
+          dob: scanRes.dob || (prevSlot.isMinor ? '' : prevSlot.dob),
           idType: scanRes.idNumber || scanRes.fullName ? scanRes.idType : docType,
-          idNumber: scanRes.idNumber || prevSlot.idNumber,
+          idNumber: scanRes.idNumber || (prevSlot.isMinor ? '' : prevSlot.idNumber),
           transactionId: scanRes.transactionId || prevSlot.transactionId,
           archivedAt: scanRes.archivedAt,
         };
@@ -1047,7 +1047,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             'kyc.co_guest_archived',
             'client_contract',
             String(cur.id),
-            `Archived co-guest #${guestIndex + 2} via ID Analyzer OCR-only profile ocrFields=${scanRes.ocrFieldsFound} tx=${scanRes.transactionId || '—'} (no selfie, no raw ID image stored)`
+            `Archived co-guest #${guestIndex + 2} via ID Analyzer OCR-only profile ocrFields=${scanRes.ocrFieldsFound} tx=${scanRes.transactionId || '—'} (no raw ID image stored)`
           ),
         ]);
 
@@ -1062,6 +1062,144 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             idType: scanRes.idType,
             idNumberMasked: scanRes.idNumberMasked,
             archivedAt: scanRes.archivedAt,
+          },
+          contract: mapPublicContract(updated[0]),
+        });
+      }
+
+      // ---- Branch A0-minor: Declare an accompanying minor child (< 18) without an ID scan ----
+      if (kind === 'kyc.co_guest_minor') {
+        const shareToken = sanitizeText(body.token, 120);
+        if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+
+        const existing = await sql`
+          SELECT * FROM client_contracts
+          WHERE share_token = ${shareToken}
+          LIMIT 1
+        `;
+        if (existing.length === 0) {
+          return sendJson(res, 404, { error: 'not_found' });
+        }
+        const cur = existing[0];
+        if (cur.status === 'signed' || cur.status === 'cancelled' || cur.status === 'declined') {
+          return sendJson(res, 409, { error: 'closed', message: 'Ce contrat est déjà clôturé.' });
+        }
+        if (cur.token_expires_at && new Date(String(cur.token_expires_at)).getTime() < Date.now()) {
+          return sendJson(res, 410, { error: 'expired', message: 'This contract link has expired.' });
+        }
+
+        const guestsCount = safeInt(cur.guests_count, 1, 1, 30);
+        const maxExtra = Math.max(0, guestsCount - 1);
+        const guestIndex = Math.floor(Number(body.guestIndex));
+        if (!Number.isFinite(guestIndex) || guestIndex < 0 || guestIndex >= maxExtra) {
+          return sendJson(res, 400, {
+            error: 'invalid_guest_index',
+            message: 'Accompagnant invalide pour ce contrat.',
+          });
+        }
+
+        const childName = sanitizeText(body.fullName, 120);
+        const childDob = sanitizeText(body.dob, 16);
+        const childNationality = sanitizeText(body.nationality, 80);
+        const guardianConfirmed = body.guardianConfirmed === true;
+
+        if (childName.length < 2) {
+          return sendJson(res, 400, {
+            error: 'invalid_child_name',
+            message: 'Merci d’indiquer le nom complet de l’enfant.',
+          });
+        }
+        if (!isValidIsoDate(childDob)) {
+          return sendJson(res, 400, {
+            error: 'invalid_child_dob',
+            message: 'Merci d’indiquer une date de naissance valide.',
+          });
+        }
+        const now = new Date();
+        const [by, bm, bd] = childDob.split('-').map(Number);
+        const birthDate = new Date(Date.UTC(by, bm - 1, bd));
+        if (
+          birthDate.getUTCFullYear() !== by ||
+          birthDate.getUTCMonth() !== bm - 1 ||
+          birthDate.getUTCDate() !== bd ||
+          birthDate.getTime() > now.getTime()
+        ) {
+          return sendJson(res, 400, {
+            error: 'invalid_child_dob',
+            message: 'La date de naissance ne peut pas être dans le futur.',
+          });
+        }
+        let age = now.getUTCFullYear() - by;
+        const mDiff = now.getUTCMonth() - (bm - 1);
+        if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < bd)) age -= 1;
+        if (age >= 18) {
+          return sendJson(res, 400, {
+            error: 'not_a_minor',
+            message: 'Pour un voyageur majeur (18 ans et plus), merci de sélectionner CNIE ou Passeport.',
+          });
+        }
+        if (!guardianConfirmed) {
+          return sendJson(res, 400, {
+            error: 'guardian_required',
+            message: 'Merci de confirmer que l’enfant est accompagné d’un parent ou tuteur légal présent.',
+          });
+        }
+
+        const existingCoGuests = normalizeCoGuests(cur.co_guests_json, {
+          maskId: false,
+          maxItems: maxExtra,
+          keepEmptySlots: true,
+        });
+        const paddedLen = Math.max(existingCoGuests.length, guestIndex + 1);
+        const nextCoGuests = Array.from({ length: paddedLen }, (_, i) => {
+          const prev = existingCoGuests[i];
+          return prev
+            ? { ...prev }
+            : { fullName: '', nationality: '', dob: '', idType: 'cin' as const, idNumber: '' };
+        });
+        const declaredAt = new Date().toISOString();
+        nextCoGuests[guestIndex] = {
+          fullName: childName,
+          nationality: childNationality,
+          dob: childDob,
+          idType: 'minor',
+          idNumber: '',
+          isMinor: true,
+          guardianConfirmed: true,
+          archivedAt: declaredAt,
+        };
+
+        const [updated] = await Promise.all([
+          sql`
+            UPDATE client_contracts
+            SET co_guests_json = ${JSON.stringify(nextCoGuests)}::jsonb,
+                updated_at = NOW()
+            WHERE id = ${String(cur.id)}
+            RETURNING *
+          `,
+          logAudit(
+            { id: cur.owner_id ? String(cur.owner_id) : null, email: `contract-link:${String(cur.user_email || cur.user_phone || 'guest')}` },
+            'kyc.co_guest_minor_declared',
+            'client_contract',
+            String(cur.id),
+            `Declared minor co-guest #${guestIndex + 2} (<18, no ID scan required, guardian confirmed)`
+          ),
+        ]);
+
+        return sendJson(res, 200, {
+          ok: true,
+          guestIndex,
+          guest: {
+            fullName: childName,
+            nationality: childNationality,
+            dob: childDob,
+            idType: 'minor',
+            idNumber: '',
+            isMinor: true,
+            guardianConfirmed: true,
+            archivedAt: declaredAt,
           },
           contract: mapPublicContract(updated[0]),
         });

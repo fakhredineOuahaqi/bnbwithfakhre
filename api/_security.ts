@@ -168,8 +168,10 @@ export interface CoGuestRecord {
   fullName: string;
   nationality: string;
   dob: string;
-  idType: 'cin' | 'passport';
+  idType: 'cin' | 'passport' | 'minor';
   idNumber: string;
+  isMinor?: boolean;
+  guardianConfirmed?: boolean;
   transactionId?: string;
   archivedAt?: string;
 }
@@ -212,11 +214,17 @@ export function normalizeCoGuests(
     const fullName = sanitizeText(rec.fullName, 120);
     const nationality = sanitizeText(rec.nationality, 80);
     const dob = sanitizeText(rec.dob, 16);
-    const idType = rec.idType === 'passport' ? 'passport' : 'cin';
-    const rawId = sanitizeText(rec.idNumber, 60);
-    const transactionId = sanitizeText(rec.transactionId, 120);
+    const isMinor = rec.idType === 'minor' || rec.isMinor === true;
+    const idType: 'cin' | 'passport' | 'minor' = isMinor
+      ? 'minor'
+      : rec.idType === 'passport'
+        ? 'passport'
+        : 'cin';
+    const rawId = isMinor ? '' : sanitizeText(rec.idNumber, 60);
+    const transactionId = isMinor ? '' : sanitizeText(rec.transactionId, 120);
     const archivedAt = sanitizeText(rec.archivedAt, 40);
-    if (!keepEmptySlots && !fullName && !rawId && !dob && !transactionId && !archivedAt) continue;
+    const guardianConfirmed = isMinor && rec.guardianConfirmed === true;
+    if (!keepEmptySlots && !fullName && !rawId && !dob && !transactionId && !archivedAt && !isMinor) continue;
     const entry: CoGuestRecord = {
       fullName,
       nationality,
@@ -224,6 +232,10 @@ export function normalizeCoGuests(
       idType,
       idNumber: maskId ? maskDocNumber(rawId) : rawId,
     };
+    if (isMinor) {
+      entry.isMinor = true;
+      entry.guardianConfirmed = guardianConfirmed;
+    }
     if (!maskId && transactionId) entry.transactionId = transactionId;
     if (archivedAt) entry.archivedAt = archivedAt;
     out.push(entry);

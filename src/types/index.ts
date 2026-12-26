@@ -173,8 +173,10 @@ export interface CoGuestInfo {
   fullName: string;
   nationality: string;
   dob: string;
-  idType: 'cin' | 'passport';
+  idType: 'cin' | 'passport' | 'minor';
   idNumber: string;
+  isMinor?: boolean;
+  guardianConfirmed?: boolean;
   transactionId?: string;
   archivedAt?: string;
 }

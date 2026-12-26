@@ -1142,27 +1142,31 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 </div>
 
                 {/* Accompanying Guests (Fiche de police — Law 80-14, Admin Unmasked View) */}
-                {(c.guestsCount ?? 1) > 1 && (
+                {(c.guestsCount ?? 1) > 1 && (() => {
+                  const list = c.coGuests ?? [];
+                  const minorCount = list.filter((g) => g.isMinor || g.idType === 'minor').length;
+                  return (
                   <div className="mh-detail-card" style={{ marginBottom: 14 }}>
                     <div className="mh-detail-card-title">
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <Users size={13} />
                         {fr
-                          ? `Accompagnants déclarés (${(c.coGuests?.length ?? 0)} / ${(c.guestsCount ?? 1) - 1}) · Fiche de police`
-                          : `Accompanying Guests (${(c.coGuests?.length ?? 0)} / ${(c.guestsCount ?? 1) - 1}) · Police Form`}
+                          ? `Accompagnants déclarés (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} enfant${minorCount > 1 ? 's' : ''}` : ''} · Fiche de police`
+                          : `Accompanying Guests (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} minor${minorCount > 1 ? 's' : ''}` : ''} · Police Form`}
                       </span>
-                      {(c.coGuests?.length ?? 0) > 0 && (
+                      {list.length > 0 && (
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm"
                           style={{ padding: '2px 8px', fontSize: 11, textTransform: 'none', letterSpacing: 0 }}
                           onClick={() => {
                             const lines = [
-                              `${c.propertyName} (${c.startDate} → ${c.endDate}) — ${c.guestsCount} voyageurs`,
+                              `${c.propertyName} (${c.startDate} → ${c.endDate}) — ${c.guestsCount} voyageurs${minorCount > 0 ? ` (dont ${minorCount} enfant${minorCount > 1 ? 's' : ''} < 18 ans)` : ''}`,
                               `1. ${c.userName} | ${c.kycNationality || '—'} | ${c.kycDob || c.guestDob || '—'} | ${(c.guestIdType || c.kycDocType || 'CIN').toUpperCase()} ${c.guestIdNumber || c.guestIdNumberMasked || c.kycDocNumberMasked || '—'}`,
-                              ...(c.coGuests ?? []).map(
-                                (g, i) =>
-                                  `${i + 2}. ${g.fullName} | ${g.nationality || '—'} | ${g.dob || '—'} | ${(g.idType || 'cin').toUpperCase()} ${g.idNumber || '—'}${g.transactionId ? ` [ID Analyzer: ${g.transactionId}]` : ''}`
+                              ...list.map((g, i) =>
+                                g.isMinor || g.idType === 'minor'
+                                  ? `${i + 2}. ${g.fullName} | ${g.nationality || '—'} | ${g.dob || '—'} | ENFANT (< 18 ans) — sans pièce (${g.guardianConfirmed ? 'parent/tuteur confirmé' : 'à vérifier'})`
+                                  : `${i + 2}. ${g.fullName} | ${g.nationality || '—'} | ${g.dob || '—'} | ${(g.idType || 'cin').toUpperCase()} ${g.idNumber || '—'}${g.transactionId ? ` [ID Analyzer: ${g.transactionId}]` : ''}`
                               ),
                             ];
                             void navigator.clipboard?.writeText(lines.join('\n'));
@@ -1174,7 +1178,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                         </button>
                       )}
                     </div>
-                    {(c.coGuests?.length ?? 0) === 0 ? (
+                    {list.length === 0 ? (
                       <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
                         {fr
                           ? 'Pas encore renseignés par le client. À vérifier avec les pièces originales à l’arrivée.'
@@ -1182,7 +1186,9 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {(c.coGuests ?? []).map((g, idx) => (
+                        {list.map((g, idx) => {
+                          const isMinor = Boolean(g.isMinor || g.idType === 'minor');
+                          return (
                           <div
                             key={`${g.fullName}-${idx}`}
                             style={{
@@ -1200,7 +1206,28 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               <strong>
                                 #{idx + 2} {g.fullName || (g.transactionId || g.archivedAt ? (fr ? 'Pièce archivée (à vérifier)' : 'Archived ID (to review)') : '—')}
                               </strong>
-                              {g.transactionId && (
+                              {isMinor ? (
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    width: 'fit-content',
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    color: '#0369a1',
+                                    background: 'rgba(14, 165, 233, 0.14)',
+                                    padding: '1px 6px',
+                                    borderRadius: 999,
+                                  }}
+                                >
+                                  <span>
+                                    {fr
+                                      ? `Enfant < 18 ans${g.guardianConfirmed ? ' · parent/tuteur confirmé' : ''}`
+                                      : `Minor < 18${g.guardianConfirmed ? ' · guardian confirmed' : ''}`}
+                                  </span>
+                                </span>
+                              ) : g.transactionId ? (
                                 <span
                                   style={{
                                     display: 'inline-flex',
@@ -1219,21 +1246,25 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                   <ShieldCheck size={10} />
                                   <span className="mono">ID Analyzer · {g.transactionId.slice(0, 10)}</span>
                                 </span>
-                              )}
+                              ) : null}
                             </div>
                             <span style={{ color: 'var(--text-secondary)' }}>{g.nationality || '—'}</span>
                             <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                               {g.dob || '—'}
                             </span>
-                            <span className="mono" style={{ fontWeight: 700, textAlign: 'right' }}>
-                              {(g.idType || 'cin').toUpperCase()} · {g.idNumber || '—'}
+                            <span className="mono" style={{ fontWeight: 700, textAlign: 'right', color: isMinor ? '#0369a1' : undefined }}>
+                              {isMinor
+                                ? fr ? 'Sans pièce' : 'No ID'
+                                : `${(g.idType || 'cin').toUpperCase()} · ${g.idNumber || '—'}`}
                             </span>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* Location & Address Card */}
                 {(c.propertyAddress || c.propertyGoogleMapsUrl) && (

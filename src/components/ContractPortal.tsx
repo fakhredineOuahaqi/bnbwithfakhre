@@ -100,9 +100,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   const [coScanBusy, setCoScanBusy] = useState<Record<number, boolean>>({});
   const [coScanMsg, setCoScanMsg] = useState<Record<number, string>>({});
   const [coScanErr, setCoScanErr] = useState<Record<number, string>>({});
-  const [coDocType, setCoDocType] = useState<Record<number, 'cin' | 'passport' | ''>>({});
+  const [coDocType, setCoDocType] = useState<Record<number, 'cin' | 'passport' | 'minor' | ''>>({});
   const [coFrontDraft, setCoFrontDraft] = useState<Record<number, { url: string; name: string }>>({});
   const [coBackDraft, setCoBackDraft] = useState<Record<number, { url: string; name: string }>>({});
+  const [coMinorDraft, setCoMinorDraft] = useState<
+    Record<number, { fullName: string; dob: string; guardianConfirmed: boolean }>
+  >({});
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [savingIdentity, setSavingIdentity] = useState(false);
   const [identityError, setIdentityError] = useState<string | null>(null);
@@ -220,14 +223,20 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         const extraSlots = Math.max(0, (c.guestsCount ?? 1) - 1);
         const savedCo = Array.isArray(c.coGuests) ? c.coGuests : [];
         setCoGuests(
-          Array.from({ length: extraSlots }, (_, idx) => ({
-            fullName: savedCo[idx]?.fullName || '',
-            nationality: savedCo[idx]?.nationality || '',
-            dob: savedCo[idx]?.dob || '',
-            idType: savedCo[idx]?.idType === 'passport' ? 'passport' : 'cin',
-            idNumber: savedCo[idx]?.idNumber || '',
-            archivedAt: savedCo[idx]?.archivedAt,
-          }))
+          Array.from({ length: extraSlots }, (_, idx) => {
+            const s = savedCo[idx];
+            const isMinor = Boolean(s?.idType === 'minor' || s?.isMinor);
+            return {
+              fullName: s?.fullName || '',
+              nationality: s?.nationality || '',
+              dob: s?.dob || '',
+              idType: isMinor ? 'minor' : s?.idType === 'passport' ? 'passport' : 'cin',
+              idNumber: isMinor ? '' : s?.idNumber || '',
+              isMinor: isMinor || undefined,
+              guardianConfirmed: isMinor ? Boolean(s?.guardianConfirmed) : undefined,
+              archivedAt: s?.archivedAt,
+            };
+          })
         );
         setRulesAccepted(Boolean(c.houseRulesAccepted));
         setPrivacyConsent(Boolean(c.privacyConsentAccepted));
@@ -732,11 +741,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           i === guestIndex
             ? {
                 ...item,
-                fullName: ext.fullName || item.fullName,
-                nationality: ext.nationality || item.nationality,
-                dob: ext.dob || item.dob,
+                fullName: ext.fullName || (item.isMinor ? '' : item.fullName),
+                nationality: ext.nationality || (item.isMinor ? '' : item.nationality),
+                dob: ext.dob || (item.isMinor ? '' : item.dob),
                 idType: ext.idNumberMasked || ext.fullName ? (ext.idType === 'passport' ? 'passport' : 'cin') : docType,
-                idNumber: ext.idNumberMasked || item.idNumber,
+                idNumber: ext.idNumberMasked || (item.isMinor ? '' : item.idNumber),
+                isMinor: undefined,
+                guardianConfirmed: undefined,
                 archivedAt: ext.archivedAt || new Date().toISOString(),
               }
             : item
@@ -776,6 +787,95 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     }
   };
 
+  const submitCoGuestMinor = async (guestIndex: number) => {
+    if (!contract) return;
+    const draft = coMinorDraft[guestIndex] || { fullName: '', dob: '', guardianConfirmed: false };
+    const cleanName = draft.fullName.trim();
+    const cleanDob = draft.dob.trim();
+    setCoScanErr((prev) => ({ ...prev, [guestIndex]: '' }));
+    setCoScanMsg((prev) => ({ ...prev, [guestIndex]: '' }));
+
+    if (cleanName.length < 2) {
+      setCoScanErr((prev) => ({
+        ...prev,
+        [guestIndex]: fr ? 'Merci d’indiquer le nom complet de l’enfant.' : 'Please enter the child’s full name.',
+      }));
+      return;
+    }
+    if (!cleanDob) {
+      setCoScanErr((prev) => ({
+        ...prev,
+        [guestIndex]: fr ? 'Merci d’indiquer la date de naissance de l’enfant.' : 'Please enter the child’s date of birth.',
+      }));
+      return;
+    }
+    if (!draft.guardianConfirmed) {
+      setCoScanErr((prev) => ({
+        ...prev,
+        [guestIndex]: fr
+          ? 'Confirmez que l’enfant est accompagné d’un parent ou tuteur légal.'
+          : 'Please confirm a parent or legal guardian is present.',
+      }));
+      return;
+    }
+
+    setCoScanBusy((prev) => ({ ...prev, [guestIndex]: true }));
+    try {
+      const res = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'kyc.co_guest_minor',
+          token,
+          guestIndex,
+          fullName: cleanName,
+          dob: cleanDob,
+          guardianConfirmed: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCoScanErr((prev) => ({
+          ...prev,
+          [guestIndex]: data.message || (fr ? 'Impossible d’enregistrer l’enfant.' : 'Could not save minor guest.'),
+        }));
+        return;
+      }
+      const savedGuest = (data.guest || {}) as Partial<CoGuestInfo>;
+      setCoGuests((prev) =>
+        prev.map((item, i) =>
+          i === guestIndex
+            ? {
+                fullName: savedGuest.fullName || cleanName,
+                nationality: savedGuest.nationality || '',
+                dob: savedGuest.dob || cleanDob,
+                idType: 'minor',
+                idNumber: '',
+                isMinor: true,
+                guardianConfirmed: true,
+                archivedAt: savedGuest.archivedAt || new Date().toISOString(),
+              }
+            : item
+        )
+      );
+      if (data.contract) setContract(data.contract as ClientContract);
+      setCoDocType((prev) => ({ ...prev, [guestIndex]: '' }));
+      setCoScanMsg((prev) => ({
+        ...prev,
+        [guestIndex]: fr
+          ? 'Enfant mineur déclaré — aucun scan requis.'
+          : 'Minor child declared — no ID scan required.',
+      }));
+    } catch {
+      setCoScanErr((prev) => ({
+        ...prev,
+        [guestIndex]: fr ? 'Erreur réseau — merci de réessayer.' : 'Network error — please try again.',
+      }));
+    } finally {
+      setCoScanBusy((prev) => ({ ...prev, [guestIndex]: false }));
+    }
+  };
+
   const handleCoGuestFilePick = async (
     guestIndex: number,
     slot: 'front' | 'back',
@@ -787,7 +887,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     setCoScanErr((prev) => ({ ...prev, [guestIndex]: '' }));
     setCoScanMsg((prev) => ({ ...prev, [guestIndex]: '' }));
     const activeDocType = coDocType[guestIndex];
-    if (!activeDocType) {
+    if (activeDocType !== 'cin' && activeDocType !== 'passport') {
       setCoScanErr((prev) => ({
         ...prev,
         [guestIndex]: fr ? 'Sélectionnez d’abord CNIE ou Passeport.' : 'Please select CNIE or Passport first.',
@@ -1632,8 +1732,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: 11.8, lineHeight: 1.45, color: 'var(--text-muted)' }}>
                       {fr
-                        ? 'Sélectionnez le type de pièce (CNIE ou Passeport) pour chaque accompagnant.'
-                        : 'Select the document type (CNIE or Passport) for each accompanying guest.'}
+                        ? 'Sélectionnez le type de voyageur (CNIE, Passeport ou Enfant mineur sans pièce) pour chaque accompagnant.'
+                        : 'Select the guest type (CNIE, Passport, or Minor child without ID) for each accompanying guest.'}
                     </p>
                   </div>
 
@@ -1654,15 +1754,27 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                   ) : (
                     coGuests.map((guest, idx) => {
-                      const guestDocType: 'cin' | 'passport' | '' = coDocType[idx] ?? '';
+                      const guestDocType: 'cin' | 'passport' | 'minor' | '' = coDocType[idx] ?? '';
+                      const isSavedMinor = Boolean(guest.isMinor || guest.idType === 'minor');
                       const frontDraft = coFrontDraft[idx];
                       const backDraft = coBackDraft[idx];
-                      const summaryParts = [
-                        guest.fullName,
-                        guest.nationality,
-                        guest.dob,
-                        guest.idNumber ? `${(guest.idType || 'cin').toUpperCase()} ${guest.idNumber}` : '',
-                      ].filter(Boolean);
+                      const minorDraft = coMinorDraft[idx] || {
+                        fullName: isSavedMinor ? guest.fullName : '',
+                        dob: isSavedMinor ? guest.dob : '',
+                        guardianConfirmed: isSavedMinor ? Boolean(guest.guardianConfirmed) : false,
+                      };
+                      const summaryParts = isSavedMinor
+                        ? [
+                            guest.fullName,
+                            guest.dob ? `${fr ? 'Né(e) le' : 'DOB'} ${guest.dob}` : '',
+                            fr ? 'Enfant (< 18 ans) · sans pièce' : 'Minor (< 18) · no ID',
+                          ].filter(Boolean)
+                        : [
+                            guest.fullName,
+                            guest.nationality,
+                            guest.dob,
+                            guest.idNumber ? `${(guest.idType || 'cin').toUpperCase()} ${guest.idNumber}` : '',
+                          ].filter(Boolean);
 
                       return (
                         <div
@@ -1670,7 +1782,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           style={{
                             padding: '11px 12px',
                             borderRadius: 12,
-                            border: guest.archivedAt ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border-subtle)',
+                            border: isSavedMinor
+                              ? '1px solid rgba(14, 165, 233, 0.4)'
+                              : guest.archivedAt
+                                ? '1px solid rgba(16, 185, 129, 0.35)'
+                                : '1px solid var(--border-subtle)',
                             background: 'var(--bg-surface)',
                             display: 'flex',
                             flexDirection: 'column',
@@ -1681,7 +1797,24 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#e00b41' }}>
                               {fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}
                             </div>
-                            {guest.archivedAt ? (
+                            {isSavedMinor ? (
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  color: '#0369a1',
+                                  background: 'rgba(14, 165, 233, 0.14)',
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                }}
+                              >
+                                <CheckCircle2 size={12} />
+                                {fr ? 'Enfant (< 18 ans)' : 'Minor (< 18)'}
+                              </span>
+                            ) : guest.archivedAt ? (
                               <span
                                 style={{
                                   display: 'inline-flex',
@@ -1714,14 +1847,24 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             )}
                           </div>
 
-                          {/* Document type dropdown FIRST — shows only selected document's fields */}
+                          {/* Document / guest type dropdown FIRST — shows only selected option's fields */}
                           <select
                             className="select"
                             disabled={Boolean(coScanBusy[idx])}
                             value={guestDocType}
                             onChange={(e) => {
-                              const next = e.target.value as '' | 'cin' | 'passport';
+                              const next = e.target.value as '' | 'cin' | 'passport' | 'minor';
                               setCoDocType((prev) => ({ ...prev, [idx]: next }));
+                              if (next === 'minor' && isSavedMinor) {
+                                setCoMinorDraft((prev) => ({
+                                  ...prev,
+                                  [idx]: {
+                                    fullName: guest.fullName,
+                                    dob: guest.dob,
+                                    guardianConfirmed: Boolean(guest.guardianConfirmed),
+                                  },
+                                }));
+                              }
                               setCoFrontDraft((prev) => {
                                 const copy = { ...prev };
                                 delete copy[idx];
@@ -1738,19 +1881,22 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             style={{ fontSize: 13 }}
                           >
                             <option value="">
-                              {guest.archivedAt
+                              {guest.archivedAt || isSavedMinor
                                 ? fr
-                                  ? '— Remplacer la pièce (choisir CNIE ou Passeport) —'
-                                  : '— Replace document (select CNIE or Passport) —'
+                                  ? '— Modifier (CNIE, Passeport ou Enfant mineur) —'
+                                  : '— Change (CNIE, Passport, or Minor child) —'
                                 : fr
-                                  ? '— Choisir CNIE ou Passeport —'
-                                  : '— Select CNIE or Passport —'}
+                                  ? '— Choisir CNIE, Passeport ou Enfant mineur —'
+                                  : '— Select CNIE, Passport, or Minor child —'}
                             </option>
                             <option value="cin">
                               {fr ? 'CNIE (Carte Nationale)' : 'CNIE (National ID Card)'}
                             </option>
                             <option value="passport">
                               {fr ? 'Passeport' : 'Passport'}
+                            </option>
+                            <option value="minor">
+                              {fr ? 'Enfant mineur (< 18 ans · sans pièce d’identité)' : 'Minor child (< 18 · no ID document)'}
                             </option>
                           </select>
 
@@ -1942,7 +2088,105 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             </div>
                           )}
 
-                          {guest.archivedAt && summaryParts.length > 0 && (
+                          {guestDocType === 'minor' && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                              <div
+                                style={{
+                                  fontSize: 11.5,
+                                  lineHeight: 1.45,
+                                  color: '#0369a1',
+                                  background: 'rgba(14, 165, 233, 0.08)',
+                                  border: '1px solid rgba(14, 165, 233, 0.25)',
+                                  borderRadius: 10,
+                                  padding: '8px 10px',
+                                }}
+                              >
+                                {fr
+                                  ? 'Enfant mineur sans pièce d’identité : aucun scan requis (rattaché au responsable légal). Si l’enfant possède un passeport, sélectionnez « Passeport » à la place.'
+                                  : 'Minor child without ID: no scan required (declared under legal guardian). If the child has a passport, select "Passport" instead.'}
+                              </div>
+
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+                                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: 0 }}>
+                                  <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                                    {fr ? 'Nom & Prénom de l’enfant *' : 'Child’s full name *'}
+                                  </span>
+                                  <input
+                                    type="text"
+                                    className="input"
+                                    placeholder={fr ? 'Ex: Adam Benali' : 'Ex: Adam Benali'}
+                                    value={minorDraft.fullName}
+                                    onChange={(e) =>
+                                      setCoMinorDraft((prev) => ({
+                                        ...prev,
+                                        [idx]: { ...minorDraft, fullName: e.target.value },
+                                      }))
+                                    }
+                                    style={{ fontSize: 13 }}
+                                  />
+                                </label>
+                                <label style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: 0 }}>
+                                  <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                                    {fr ? 'Date de naissance *' : 'Date of birth *'}
+                                  </span>
+                                  <input
+                                    type="date"
+                                    className="input"
+                                    max={new Date().toISOString().slice(0, 10)}
+                                    value={minorDraft.dob}
+                                    onChange={(e) =>
+                                      setCoMinorDraft((prev) => ({
+                                        ...prev,
+                                        [idx]: { ...minorDraft, dob: e.target.value },
+                                      }))
+                                    }
+                                    style={{ fontSize: 13 }}
+                                  />
+                                </label>
+                              </div>
+
+                              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 11.8, color: 'var(--text-secondary)', cursor: 'pointer', margin: 0 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={minorDraft.guardianConfirmed}
+                                  onChange={(e) =>
+                                    setCoMinorDraft((prev) => ({
+                                      ...prev,
+                                      [idx]: { ...minorDraft, guardianConfirmed: e.target.checked },
+                                    }))
+                                  }
+                                  style={{ marginTop: 2 }}
+                                />
+                                <span>
+                                  {fr
+                                    ? 'Je confirme que cet enfant (< 18 ans) est accompagné d’un parent ou tuteur légal présent durant le séjour. *'
+                                    : 'I confirm this minor (< 18) is accompanied by a parent or legal guardian during the stay. *'}
+                                </span>
+                              </label>
+
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={
+                                  Boolean(coScanBusy[idx]) ||
+                                  minorDraft.fullName.trim().length < 2 ||
+                                  !minorDraft.dob ||
+                                  !minorDraft.guardianConfirmed
+                                }
+                                onClick={() => void submitCoGuestMinor(idx)}
+                                style={{ justifyContent: 'center' }}
+                              >
+                                {coScanBusy[idx] ? <Loader2 size={13} className="spin" /> : <CheckCircle2 size={13} />}
+                                <span>
+                                  {coScanBusy[idx]
+                                    ? fr ? 'Enregistrement...' : 'Saving...'
+                                    : fr ? 'Enregistrer l’enfant' : 'Save minor child'}
+                                </span>
+                              </button>
+                            </div>
+                          )}
+
+                          {(guest.archivedAt || isSavedMinor) && summaryParts.length > 0 && (
                             <div
                               style={{
                                 fontSize: 11.8,
