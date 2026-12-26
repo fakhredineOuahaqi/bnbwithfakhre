@@ -19,6 +19,11 @@ import {
   importAirbnbListing,
   isAirbnbPriceSyncConfigured,
 } from '../_airbnbImport.js';
+import {
+  askGeminiWithPortfolioContext,
+  getGeminiModel,
+  isGeminiConfigured,
+} from '../_gemini.js';
 import { seedOwnerPortfolio } from '../_seedPortfolio.js';
 import {
   generateOpaqueToken,
@@ -748,6 +753,50 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             nights,
             totalMad,
           },
+        });
+      }
+
+      // ---- GEMINI AI ASSISTANT ----
+      if (action === 'assistant.status') {
+        return sendJson(res, 200, {
+          configured: isGeminiConfigured(),
+          model: getGeminiModel(),
+        });
+      }
+
+      if (action === 'assistant.chat') {
+        if (!(await enforceRateLimit(req, res, 'assistant:chat', admin.id, 30, 300))) return;
+        const lang = data.language === 'en' ? 'en' : 'fr';
+        const message = sanitizeText(data.message, 3000);
+        const result = await askGeminiWithPortfolioContext({
+          sql,
+          ownerId,
+          language: lang,
+          message,
+          history: data.history,
+        });
+        if (!result.ok) {
+          const httpCode =
+            result.code === 'not_configured'
+              ? 503
+              : result.code === 'bad_request'
+                ? 400
+                : result.code === 'rate_limited'
+                  ? 429
+                  : result.code === 'invalid_key'
+                    ? 401
+                    : 502;
+          return sendJson(res, httpCode, {
+            error: result.code,
+            configured: result.code !== 'not_configured',
+            message: result.message,
+          });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          reply: result.reply,
+          model: result.model,
+          timestamp: new Date().toISOString(),
         });
       }
 

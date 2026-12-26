@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw, Sparkles } from 'lucide-react';
 import type {
   AuthConfig,
   AuthUser,
@@ -404,6 +404,18 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
           </>
         )}
       </Layout>
+
+      {activeTab !== 'assistant' && (
+        <button
+          type="button"
+          className="mh-ai-fab"
+          onClick={() => handleSelectTab('assistant')}
+          aria-label={fr ? 'Ouvrir MarrakechHost AI' : 'Open MarrakechHost AI'}
+        >
+          <Sparkles size={16} />
+          <span>{fr ? 'Assistant IA' : 'Ask AI'}</span>
+        </button>
+      )}
 
       <CommandPalette
         open={commandOpen}

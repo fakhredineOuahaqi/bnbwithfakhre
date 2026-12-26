@@ -1,0 +1,362 @@
+import type { getSql } from './_db.js';
+import { sanitizeText } from './_security.js';
+
+export interface GeminiChatMessage {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export interface GeminiChatResult {
+  ok: true;
+  reply: string;
+  model: string;
+}
+
+export interface GeminiChatError {
+  ok: false;
+  code: 'not_configured' | 'invalid_key' | 'rate_limited' | 'provider_error' | 'timeout' | 'bad_request';
+  message: string;
+}
+
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+const REQUEST_TIMEOUT_MS = 28_000;
+
+export function isGeminiConfigured(): boolean {
+  return Boolean((process.env.GEMINI_API_KEY || '').trim());
+}
+
+export function getGeminiModel(): string {
+  const configured = (process.env.GEMINI_MODEL || '').trim();
+  return configured || DEFAULT_MODEL;
+}
+
+async function buildPortfolioContext(
+  sql: ReturnType<typeof getSql>,
+  ownerId: string,
+  language: 'fr' | 'en'
+): Promise<string> {
+  const [landlordRows, propRows, contractRows, expenseRows, maintRows, resRows] = await Promise.all([
+    sql`SELECT name, company, city, currency FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
+    sql`
+      SELECT id, name, type, status, city, neighborhood, nightly_rate_mad, max_guests, rooms, beds, bathrooms,
+             surface_sqm, base_rent_mad, airbnb_url, airbnb_price_source, airbnb_last_synced_at
+      FROM properties
+      WHERE owner_id = ${ownerId}
+      ORDER BY created_at DESC
+      LIMIT 40
+    `,
+    sql`
+      SELECT property_name, user_name, start_date, end_date, rent_mad, booking_source,
+             platform_fee_mad, net_payout_mad, status, guests_count, children_count, kyc_status
+      FROM client_contracts
+      ORDER BY sent_at DESC
+      LIMIT 60
+    `,
+    sql`
+      SELECT property_id, title, category, amount_mad, date, vendor
+      FROM expenses
+      WHERE owner_id = ${ownerId}
+      ORDER BY date DESC
+      LIMIT 50
+    `,
+    sql`
+      SELECT property_id, title, category, priority, status, cost_mad, scheduled_date
+      FROM maintenance_tickets
+      WHERE owner_id = ${ownerId}
+      ORDER BY reported_date DESC
+      LIMIT 30
+    `,
+    sql`
+      SELECT property_name, user_name, check_in, check_out, guests, amount_mad, status
+      FROM client_reservations
+      ORDER BY created_at DESC
+      LIMIT 30
+    `,
+  ]);
+
+  const landlord = (landlordRows[0] ?? {}) as Record<string, unknown>;
+  const propNameById = new Map<string, string>();
+  for (const p of propRows as Array<Record<string, unknown>>) {
+    propNameById.set(String(p.id), String(p.name ?? ''));
+  }
+
+  const signedContracts = (contractRows as Array<Record<string, unknown>>).filter(
+    (c) => String(c.status) === 'signed'
+  );
+  const totalGrossMad = signedContracts.reduce((sum, c) => sum + (Number(c.rent_mad) || 0), 0);
+  const totalFeesMad = signedContracts.reduce(
+    (sum, c) => sum + (String(c.booking_source) === 'airbnb' ? Number(c.platform_fee_mad) || 0 : 0),
+    0
+  );
+  const totalNetMad = signedContracts.reduce((sum, c) => {
+    if (String(c.booking_source) === 'airbnb') {
+      const net = Number(c.net_payout_mad);
+      if (Number.isFinite(net) && net > 0) return sum + net;
+      return sum + Math.max(0, (Number(c.rent_mad) || 0) - (Number(c.platform_fee_mad) || 0));
+    }
+    return sum + (Number(c.rent_mad) || 0);
+  }, 0);
+  const totalExpensesMad = (expenseRows as Array<Record<string, unknown>>).reduce(
+    (sum, e) => sum + (Number(e.amount_mad) || 0),
+    0
+  );
+
+  // Privacy-by-design: NO emails, NO phone numbers, NO CIN/passport numbers, NO ID docs or signatures are ever sent to Gemini.
+  const propertiesSummary = (propRows as Array<Record<string, unknown>>).map((p) => {
+    const syncInfo = p.airbnb_price_source ? ` | Airbnb sync: ${String(p.airbnb_price_source)}` : '';
+    return `- ${String(p.name)} | type=${String(p.type)} | status=${String(p.status)} | ${String(p.neighborhood || '')}, ${String(p.city)} | ${Number(p.nightly_rate_mad || 0)} MAD/nuit | max ${Number(p.max_guests || 0)} pers. | ${Number(p.rooms || 0)} ch, ${Number(p.beds || 0)} lits, ${Number(p.bathrooms || 0)} sdb${p.airbnb_url ? ' | lié Airbnb' : ''}${syncInfo}`;
+  });
+
+  const contractsSummary = (contractRows as Array<Record<string, unknown>>).slice(0, 35).map((c) => {
+    const gross = Number(c.rent_mad || 0);
+    const fee = Number(c.platform_fee_mad || 0);
+    const net =
+      String(c.booking_source) === 'airbnb'
+        ? Number(c.net_payout_mad || Math.max(0, gross - fee))
+        : gross;
+    return `- ${String(c.user_name || 'Guest')} @ ${String(c.property_name || '')} | ${String(c.start_date)} → ${String(c.end_date)} | ${String(c.status)} | KYC=${String(c.kyc_status || 'none')} | ${String(c.booking_source || 'direct')} | brut=${gross} MAD, frais=${fee} MAD, net=${net} MAD | ${Number(c.guests_count || 1)} voyageurs (${Number(c.children_count || 0)} enfants <18)`;
+  });
+
+  const expensesSummary = (expenseRows as Array<Record<string, unknown>>).slice(0, 25).map((e) => {
+    const pName = propNameById.get(String(e.property_id)) || 'Général';
+    return `- ${String(e.date)} | ${pName} | ${String(e.category)} | ${String(e.title)} | ${Number(e.amount_mad || 0)} MAD${e.vendor ? ` (${String(e.vendor)})` : ''}`;
+  });
+
+  const maintSummary = (maintRows as Array<Record<string, unknown>>).slice(0, 20).map((m) => {
+    const pName = propNameById.get(String(m.property_id)) || 'Général';
+    return `- ${pName} | ${String(m.title)} | priorité=${String(m.priority)} | statut=${String(m.status)} | coût=${Number(m.cost_mad || 0)} MAD`;
+  });
+
+  const resSummary = (resRows as Array<Record<string, unknown>>).slice(0, 15).map((r) => {
+    return `- ${String(r.user_name || 'Client')} @ ${String(r.property_name || '')} | ${String(r.check_in)} → ${String(r.check_out)} | ${String(r.status)} | ${Number(r.guests || 1)} pers. | ${Number(r.amount_mad || 0)} MAD`;
+  });
+
+  const today = new Date().toISOString().slice(0, 10);
+  return [
+    `You are MarrakechHost AI, an expert executive hospitality assistant for a short-term rental host in Marrakech, Morocco.`,
+    `Today's date (UTC): ${today}.`,
+    `Host brand: ${String(landlord.company || 'MarrakechHost')} (${String(landlord.name || 'Host')}), City: ${String(landlord.city || 'Marrakech')}, Default display currency: ${String(landlord.currency || 'MAD')}.`,
+    `Always reply in the user's language (default: ${language === 'fr' ? 'French' : 'English'}). Be sharp, concise, practical, and well-formatted with Markdown (headings, bullet lists, bold numbers, compact tables when helpful).`,
+    `Airbnb Morocco host-only fee formula used by MarrakechHost: 15.5% + 20% VAT on the fee = 18.6% effective fee deducted from guest total.`,
+    `Privacy rule: you do NOT have access to guest CIN/passport photos, raw ID numbers, emails, or phone numbers (protected under Moroccan Law 09-08). Never invent missing data.`,
+    `Contract rule: dates in our calendar use Airbnb-style inclusive nights in the UI, stored in the database as start_date (check-in) and end_date (check-out morning, exclusive).`,
+    ``,
+    `=== LIVE KPI SNAPSHOT ===`,
+    `- Properties count: ${propRows.length}`,
+    `- Signed stays (contracts): ${signedContracts.length}`,
+    `- Gross guest paid (signed): ${totalGrossMad} MAD`,
+    `- Total Airbnb fees (signed): ${totalFeesMad} MAD`,
+    `- Net host payout (signed): ${totalNetMad} MAD`,
+    `- Recorded expenses (last 50): ${totalExpensesMad} MAD`,
+    `- Estimated net profit (net payout - expenses): ${totalNetMad - totalExpensesMad} MAD`,
+    ``,
+    `=== PROPERTIES (${propRows.length}) ===`,
+    propertiesSummary.length ? propertiesSummary.join('\n') : '(none yet)',
+    ``,
+    `=== CONTRACTS & STAYS (${contractRows.length} total, showing up to 35) ===`,
+    contractsSummary.length ? contractsSummary.join('\n') : '(none yet)',
+    ``,
+    `=== PORTAL RESERVATIONS (${resRows.length}) ===`,
+    resSummary.length ? resSummary.join('\n') : '(none yet)',
+    ``,
+    `=== EXPENSES (${expenseRows.length}) ===`,
+    expensesSummary.length ? expensesSummary.join('\n') : '(none yet)',
+    ``,
+    `=== MAINTENANCE (${maintRows.length}) ===`,
+    maintSummary.length ? maintSummary.join('\n') : '(none yet)',
+  ].join('\n');
+}
+
+function sanitizeHistory(rawHistory: unknown, currentMessage: string): GeminiChatMessage[] {
+  const out: GeminiChatMessage[] = [];
+  if (Array.isArray(rawHistory)) {
+    for (const entry of rawHistory.slice(-16)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const role = obj.role === 'model' || obj.role === 'assistant' ? 'model' : obj.role === 'user' ? 'user' : null;
+      const text = sanitizeText(obj.text, 3000);
+      if (!role || !text) continue;
+      // Avoid consecutive duplicate roles (Gemini requires alternating turns starting with user)
+      if (out.length === 0 && role === 'model') continue;
+      if (out.length > 0 && out[out.length - 1].role === role) {
+        out[out.length - 1].text = `${out[out.length - 1].text}\n\n${text}`.slice(0, 3500);
+      } else {
+        out.push({ role, text });
+      }
+    }
+  }
+  if (out.length > 0 && out[out.length - 1].role === 'user') {
+    out[out.length - 1].text = currentMessage;
+  } else {
+    out.push({ role: 'user', text: currentMessage });
+  }
+  return out;
+}
+
+async function callGeminiEndpoint(
+  model: string,
+  apiKey: string,
+  systemInstruction: string,
+  contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>
+): Promise<{ status: number; json: Record<string, unknown>; rawText: string }> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      // Gemini 3.6+/3.8 best practice: omit deprecated temperature/top_p/top_k
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents,
+        generationConfig: {
+          maxOutputTokens: 2048,
+        },
+      }),
+    });
+    const rawText = await res.text();
+    let json: Record<string, unknown> = {};
+    try {
+      json = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+    } catch {
+      json = {};
+    }
+    return { status: res.status, json, rawText };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function askGeminiWithPortfolioContext(params: {
+  sql: ReturnType<typeof getSql>;
+  ownerId: string;
+  language: 'fr' | 'en';
+  message: string;
+  history: unknown;
+}): Promise<GeminiChatResult | GeminiChatError> {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      code: 'not_configured',
+      message:
+        params.language === 'fr'
+          ? 'Ajoutez la variable GEMINI_API_KEY sur Vercel (clé gratuite sur aistudio.google.com) pour activer Gemini IA.'
+          : 'Add GEMINI_API_KEY in Vercel environment variables (free key from aistudio.google.com) to enable Gemini AI.',
+    };
+  }
+
+  const cleanMsg = sanitizeText(params.message, 3000);
+  if (!cleanMsg) {
+    return {
+      ok: false,
+      code: 'bad_request',
+      message: params.language === 'fr' ? 'Le message ne peut pas être vide.' : 'Message cannot be empty.',
+    };
+  }
+
+  try {
+    const systemInstruction = await buildPortfolioContext(params.sql, params.ownerId, params.language);
+    const turns = sanitizeHistory(params.history, cleanMsg);
+    const contents = turns.map((t) => ({
+      role: t.role,
+      parts: [{ text: t.text }],
+    }));
+
+    const primaryModel = getGeminiModel();
+    const modelsToTry =
+      primaryModel === FALLBACK_MODEL ? [primaryModel] : [primaryModel, FALLBACK_MODEL];
+
+    let lastStatus = 0;
+    let lastErrMsg = '';
+
+    for (const model of modelsToTry) {
+      const { status, json } = await callGeminiEndpoint(model, apiKey, systemInstruction, contents);
+      lastStatus = status;
+
+      if (status >= 200 && status < 300) {
+        const candidates = Array.isArray(json.candidates) ? json.candidates : [];
+        const first = (candidates[0] ?? {}) as Record<string, unknown>;
+        const content = (first.content ?? {}) as Record<string, unknown>;
+        const parts = Array.isArray(content.parts) ? content.parts : [];
+        const reply = parts
+          .map((p) => (p && typeof p === 'object' && typeof (p as Record<string, unknown>).text === 'string' ? String((p as Record<string, unknown>).text) : ''))
+          .join('')
+          .trim();
+
+        if (reply) {
+          return { ok: true, reply, model };
+        }
+        return {
+          ok: false,
+          code: 'provider_error',
+          message:
+            params.language === 'fr'
+              ? 'Gemini n’a retourné aucune réponse exploitable. Reformulez votre question.'
+              : 'Gemini returned an empty response. Please rephrase your question.',
+        };
+      }
+
+      const errObj = json.error && typeof json.error === 'object' ? (json.error as Record<string, unknown>) : {};
+      lastErrMsg = typeof errObj.message === 'string' ? errObj.message : '';
+
+      if (status === 401 || status === 403) {
+        return {
+          ok: false,
+          code: 'invalid_key',
+          message:
+            params.language === 'fr'
+              ? 'Clé GEMINI_API_KEY invalide ou non autorisée. Vérifiez votre clé Google AI Studio sur Vercel.'
+              : 'GEMINI_API_KEY is invalid or unauthorized. Verify your Google AI Studio key on Vercel.',
+        };
+      }
+
+      // Retry with fallback model on 404 (model unavailable), 429 (quota), or 503 (overloaded)
+      if (status === 404 || status === 429 || status === 503) {
+        continue;
+      }
+      break;
+    }
+
+    if (lastStatus === 429) {
+      return {
+        ok: false,
+        code: 'rate_limited',
+        message:
+          params.language === 'fr'
+            ? 'Limite gratuite Gemini atteinte momentanément. Réessayez dans quelques secondes.'
+            : 'Gemini rate limit reached temporarily. Please retry in a few seconds.',
+      };
+    }
+
+    console.warn('Gemini API error:', lastStatus, lastErrMsg.slice(0, 180));
+    return {
+      ok: false,
+      code: 'provider_error',
+      message:
+        params.language === 'fr'
+          ? `Erreur Gemini (HTTP ${lastStatus || 502}). Réessayez.`
+          : `Gemini API error (HTTP ${lastStatus || 502}). Please retry.`,
+    };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    console.warn('askGeminiWithPortfolioContext failed:', err instanceof Error ? err.message : String(err));
+    return {
+      ok: false,
+      code: isAbort ? 'timeout' : 'provider_error',
+      message: isAbort
+        ? params.language === 'fr'
+          ? 'Gemini a mis trop de temps à répondre. Réessayez.'
+          : 'Gemini timed out. Please retry.'
+        : params.language === 'fr'
+          ? 'Impossible de contacter Gemini pour le moment.'
+          : 'Could not reach Gemini right now.',
+    };
+  }
+}

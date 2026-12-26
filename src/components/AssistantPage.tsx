@@ -1,337 +1,845 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
+  AlertTriangle,
+  ArrowUp,
+  Bot,
+  Calendar,
   Check,
   Copy,
-  ExternalLink,
-  MessageCircle,
-  Send,
+  History,
+  KeyRound,
+  MessageSquarePlus,
+  RefreshCw,
   Sparkles,
+  Trash2,
+  TrendingUp,
+  Wrench,
+  X,
 } from 'lucide-react';
-import type { NavTab, ReminderTone } from '../types';
+import type { NavTab } from '../types';
 import { useApp } from '../context/AppContext';
-import { getTranslations } from '../utils/i18n';
-import {
-  answerPortfolioQuestion,
-  buildWhatsAppReminder,
-  buildWhatsAppUrl,
-  type AssistantReply,
-} from '../utils/metrics';
-import { formatMoney } from '../utils/currency';
 
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
-  reply?: AssistantReply;
+  timestamp: string;
+  model?: string;
+  isError?: boolean;
+  retryPrompt?: string;
+}
+
+interface ChatThread {
+  id: string;
+  title: string;
+  updatedAt: string;
+  messages: ChatMessage[];
 }
 
 interface AssistantPageProps {
-  onNavigate: (tab: NavTab) => void;
+  onNavigate?: (tab: NavTab) => void;
 }
 
-export const AssistantPage: React.FC<AssistantPageProps> = ({ onNavigate }) => {
+const STORAGE_KEY = 'marrakechhost_ai_chats_v1';
+
+function loadThreads(): ChatThread[] {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((t): t is ChatThread => Boolean(t && typeof t === 'object' && Array.isArray((t as ChatThread).messages)))
+      .slice(0, 25);
+  } catch {
+    return [];
+  }
+}
+
+function saveThreads(threads: ChatThread[]): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(threads.slice(0, 25)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function renderInlineMarkdown(line: string, keyPrefix: string): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+  while ((match = tokenRe.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(line.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      nodes.push(<strong key={`${keyPrefix}-b-${idx}`}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      nodes.push(
+        <code key={`${keyPrefix}-c-${idx}`} className="mh-ai-code-inline">
+          {token.slice(1, -1)}
+        </code>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      nodes.push(<em key={`${keyPrefix}-i-${idx}`}>{token.slice(1, -1)}</em>);
+    }
+    lastIndex = match.index + token.length;
+    idx += 1;
+  }
+  if (lastIndex < line.length) {
+    nodes.push(line.slice(lastIndex));
+  }
+  return nodes;
+}
+
+/** Zero-XSS safe Markdown renderer using pure React elements */
+function renderMarkdown(raw: string): React.ReactNode {
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Fenced code block
+    if (line.trim().startsWith('```')) {
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      i += 1;
+      blocks.push(
+        <pre key={`pre-${i}`} className="mh-ai-pre">
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      );
+      continue;
+    }
+
+    // Markdown table
+    if (
+      line.includes('|') &&
+      i + 1 < lines.length &&
+      /^\|?[\s:-]+\|[\s|:-]+\|?$/.test(lines[i + 1].trim())
+    ) {
+      const splitRow = (row: string) =>
+        row
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/\|$/, '')
+          .split('|')
+          .map((cell) => cell.trim());
+      const headers = splitRow(line);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+        rows.push(splitRow(lines[i]));
+        i += 1;
+      }
+      blocks.push(
+        <div key={`tbl-${i}`} className="mh-ai-table-wrap">
+          <table className="mh-ai-table">
+            <thead>
+              <tr>
+                {headers.map((h, hi) => (
+                  <th key={`th-${hi}`}>{renderInlineMarkdown(h, `th-${i}-${hi}`)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={`tr-${ri}`}>
+                  {r.map((cell, ci) => (
+                    <td key={`td-${ci}`}>{renderInlineMarkdown(cell, `td-${i}-${ri}-${ci}`)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // Heading
+    const headingMatch = /^(#{1,3})\s+(.+)$/.exec(line);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const text = headingMatch[2];
+      const cls = level === 1 ? 'mh-ai-h1' : level === 2 ? 'mh-ai-h2' : 'mh-ai-h3';
+      blocks.push(
+        <div key={`h-${i}`} className={cls}>
+          {renderInlineMarkdown(text, `h-${i}`)}
+        </div>
+      );
+      i += 1;
+      continue;
+    }
+
+    // Blockquote
+    if (line.trim().startsWith('> ')) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith('> ')) {
+        quoteLines.push(lines[i].trim().slice(2));
+        i += 1;
+      }
+      blocks.push(
+        <blockquote key={`bq-${i}`} className="mh-ai-quote">
+          {quoteLines.map((ql, qi) => (
+            <div key={qi}>{renderInlineMarkdown(ql, `bq-${i}-${qi}`)}</div>
+          ))}
+        </blockquote>
+      );
+      continue;
+    }
+
+    // Unordered list
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*•]\s+/, ''));
+        i += 1;
+      }
+      blocks.push(
+        <ul key={`ul-${i}`} className="mh-ai-list">
+          {items.map((it, idx) => (
+            <li key={idx}>{renderInlineMarkdown(it, `ul-${i}-${idx}`)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    // Ordered list
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*\d+[.)]\s+/, ''));
+        i += 1;
+      }
+      blocks.push(
+        <ol key={`ol-${i}`} className="mh-ai-list ordered">
+          {items.map((it, idx) => (
+            <li key={idx}>{renderInlineMarkdown(it, `ol-${i}-${idx}`)}</li>
+          ))}
+        </ol>
+      );
+      continue;
+    }
+
+    // Blank line
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    // Paragraph
+    const paraLines: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !lines[i].trim().startsWith('```') &&
+      !lines[i].trim().startsWith('> ') &&
+      !/^(#{1,3})\s+/.test(lines[i]) &&
+      !/^\s*[-*•]\s+/.test(lines[i]) &&
+      !/^\s*\d+[.)]\s+/.test(lines[i])
+    ) {
+      paraLines.push(lines[i]);
+      i += 1;
+    }
+    blocks.push(
+      <p key={`p-${i}`} className="mh-ai-p">
+        {paraLines.map((pl, pi) => (
+          <React.Fragment key={pi}>
+            {pi > 0 && <br />}
+            {renderInlineMarkdown(pl, `p-${i}-${pi}`)}
+          </React.Fragment>
+        ))}
+      </p>
+    );
+  }
+
+  return blocks;
+}
+
+export const AssistantPage: React.FC<AssistantPageProps> = () => {
   const { state } = useApp();
-  const t = getTranslations(state.language);
-  const lang = state.language;
-  const cur = state.currency;
+  const fr = state.language === 'fr';
 
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      text:
-        lang === 'fr'
-          ? 'Bonjour ! Je suis votre assistant locatif MarrakechHost. Posez-moi une question sur vos loyers en retard, vos biens vacants, votre revenu net (NOI) ou vos interventions de maintenance.'
-          : 'Hello! I am your MarrakechHost portfolio assistant. Ask me about overdue rents, vacant units, your net operating income (NOI), or open maintenance tickets.',
-    },
-  ]);
+  const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => {
+    const initial = loadThreads();
+    return initial[0]?.id ?? '';
+  });
   const [input, setInput] = useState('');
-  const [tone, setTone] = useState<ReminderTone>('friendly');
+  const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [status, setStatus] = useState<{
+    checked: boolean;
+    configured: boolean;
+    model: string;
+  }>({ checked: false, configured: true, model: 'gemini-3.8-flash' });
+
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const unpaidPayments = useMemo(() => {
-    return state.payments
-      .filter((p) => p.month === state.selectedMonth && p.status !== 'paid')
-      .map((payment) => {
-        const property = state.properties.find((p) => p.id === payment.propertyId);
-        const tenant = state.tenants.find((x) => x.id === payment.tenantId);
-        return { payment, property, tenant };
-      })
-      .filter((item) => item.property && item.tenant);
-  }, [state.payments, state.selectedMonth, state.properties, state.tenants]);
+  useEffect(() => {
+    let cancelled = false;
+    const checkStatus = async () => {
+      try {
+        const res = await fetch('/api/admin/portfolio', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ action: 'assistant.status' }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { configured?: boolean; model?: string };
+        if (!cancelled) {
+          setStatus({
+            checked: true,
+            configured: Boolean(data.configured),
+            model: data.model || 'gemini-3.8-flash',
+          });
+        }
+      } catch {
+        if (!cancelled) setStatus((prev) => ({ ...prev, checked: true }));
+      }
+    };
+    void checkStatus();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const askQuestion = (questionText: string) => {
-    const trimmed = questionText.trim();
-    if (!trimmed) return;
-    const reply = answerPortfolioQuestion(trimmed, state);
-    setMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, role: 'user', text: trimmed },
-      { id: `a-${Date.now() + 1}`, role: 'assistant', text: reply.answer, reply },
-    ]);
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) ?? null,
+    [threads, activeThreadId]
+  );
+
+  const messages = activeThread?.messages ?? [];
+
+  const starterPrompts = useMemo(
+    () => [
+      {
+        icon: <TrendingUp size={15} />,
+        title: fr ? 'Analyser mes revenus' : 'Analyze revenue',
+        prompt: fr
+          ? 'Fais-moi un résumé clair de mes revenus bruts, frais Airbnb, net perçu et dépenses récentes.'
+          : 'Give me a clear summary of my gross revenue, Airbnb fees, net payout, and recent expenses.',
+      },
+      {
+        icon: <Calendar size={15} />,
+        title: fr ? 'Mes séjours & dispos' : 'Stays & availability',
+        prompt: fr
+          ? 'Quels sont mes prochains séjours confirmés et quels logements sont actuellement libres ?'
+          : 'What are my upcoming confirmed stays and which properties are currently free?',
+      },
+      {
+        icon: <Sparkles size={15} />,
+        title: fr ? 'Optimiser mes tarifs' : 'Pricing advice',
+        prompt: fr
+          ? 'Analyse mes tarifs actuels par nuit sur Marrakech et propose des conseils concrets pour augmenter mon net après frais Airbnb (18,6%).'
+          : 'Analyze my current Marrakech nightly rates and give concrete tips to boost net payout after Airbnb fees (18.6%).',
+      },
+      {
+        icon: <Wrench size={15} />,
+        title: fr ? 'Message WhatsApp client' : 'Guest WhatsApp draft',
+        prompt: fr
+          ? 'Rédige un message WhatsApp professionnel et chaleureux pour envoyer les instructions d’arrivée (check-in 15h, adresse Google Maps, Wi-Fi) à un voyageur MarrakechHost.'
+          : 'Draft a warm, professional WhatsApp message with check-in instructions (3 PM, Google Maps link, Wi-Fi) for a MarrakechHost guest.',
+      },
+    ],
+    [fr]
+  );
+
+  const persistThreads = (next: ChatThread[]) => {
+    setThreads(next);
+    saveThreads(next);
+  };
+
+  const scrollToBottom = () => {
+    window.setTimeout(() => {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }, 40);
+  };
+
+  const createNewThread = () => {
+    setActiveThreadId('');
     setInput('');
-    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 40);
+    setHistoryOpen(false);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.focus();
+    }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    askQuestion(input);
+  const deleteThread = (id: string) => {
+    const next = threads.filter((t) => t.id !== id);
+    persistThreads(next);
+    if (activeThreadId === id) {
+      setActiveThreadId(next[0]?.id ?? '');
+    }
   };
 
-  const handleCopy = async (id: string, text: string) => {
+  const sendMessage = async (rawText: string) => {
+    const text = rawText.trim();
+    if (!text || sending) return;
+
+    const nowIso = new Date().toISOString();
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text,
+      timestamp: nowIso,
+    };
+
+    let targetId = activeThreadId;
+    let baseMessages: ChatMessage[] = [];
+    let updatedThreads: ChatThread[];
+
+    if (targetId && threads.some((t) => t.id === targetId)) {
+      const existing = threads.find((t) => t.id === targetId)!;
+      baseMessages = existing.messages.filter((m) => !m.isError);
+      updatedThreads = [
+        {
+          ...existing,
+          updatedAt: nowIso,
+          messages: [...existing.messages, userMsg],
+        },
+        ...threads.filter((t) => t.id !== targetId),
+      ];
+    } else {
+      targetId = `chat-${Date.now()}`;
+      const newThread: ChatThread = {
+        id: targetId,
+        title: text.slice(0, 48) + (text.length > 48 ? '…' : ''),
+        updatedAt: nowIso,
+        messages: [userMsg],
+      };
+      updatedThreads = [newThread, ...threads];
+      setActiveThreadId(targetId);
+    }
+
+    persistThreads(updatedThreads);
+    setInput('');
+    setSending(true);
+    setHistoryOpen(false);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
+    scrollToBottom();
+
+    const historyPayload = baseMessages.slice(-14).map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      text: m.text,
+    }));
+
+    try {
+      const res = await fetch('/api/admin/portfolio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          action: 'assistant.chat',
+          data: {
+            message: text,
+            language: state.language,
+            history: historyPayload,
+          },
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        reply?: string;
+        model?: string;
+        message?: string;
+        error?: string;
+        configured?: boolean;
+      };
+
+      if (!res.ok || !json.reply) {
+        if (json.error === 'not_configured') {
+          setStatus((prev) => ({ ...prev, checked: true, configured: false }));
+        }
+        const errMsg: ChatMessage = {
+          id: `e-${Date.now()}`,
+          role: 'assistant',
+          text:
+            json.message ||
+            (fr
+              ? 'Impossible de générer une réponse Gemini pour le moment.'
+              : 'Could not get a Gemini reply right now.'),
+          timestamp: new Date().toISOString(),
+          isError: true,
+          retryPrompt: text,
+        };
+        setThreads((prev) => {
+          const next = prev.map((t) =>
+            t.id === targetId
+              ? { ...t, updatedAt: new Date().toISOString(), messages: [...t.messages, errMsg] }
+              : t
+          );
+          saveThreads(next);
+          return next;
+        });
+        scrollToBottom();
+        return;
+      }
+
+      if (json.model) {
+        setStatus({ checked: true, configured: true, model: json.model });
+      }
+      const aiMsg: ChatMessage = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        text: json.reply,
+        model: json.model,
+        timestamp: new Date().toISOString(),
+      };
+      setThreads((prev) => {
+        const next = prev.map((t) =>
+          t.id === targetId
+            ? { ...t, updatedAt: new Date().toISOString(), messages: [...t.messages, aiMsg] }
+            : t
+        );
+        saveThreads(next);
+        return next;
+      });
+      scrollToBottom();
+    } catch {
+      const errMsg: ChatMessage = {
+        id: `e-${Date.now()}`,
+        role: 'assistant',
+        text: fr ? 'Erreur réseau. Vérifiez votre connexion et réessayez.' : 'Network error. Please retry.',
+        timestamp: new Date().toISOString(),
+        isError: true,
+        retryPrompt: text,
+      };
+      setThreads((prev) => {
+        const next = prev.map((t) =>
+          t.id === targetId
+            ? { ...t, updatedAt: new Date().toISOString(), messages: [...t.messages, errMsg] }
+            : t
+        );
+        saveThreads(next);
+        return next;
+      });
+      scrollToBottom();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void sendMessage(input);
+    }
+  };
+
+  const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setInput(e.target.value);
+    e.target.style.height = 'auto';
+    e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`;
+  };
+
+  const copyReply = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 1800);
+      window.setTimeout(() => setCopiedId(null), 1600);
     } catch {
       // Ignore clipboard failures
     }
   };
 
   return (
-    <div>
-      <div className="page-header">
-        <div>
-          <h1>{t.assistant.title}</h1>
-          <p>{t.assistant.subtitle}</p>
+    <div className="mh-ai-shell">
+      {/* Left Conversations Sidebar */}
+      <aside className={`mh-ai-sidebar ${historyOpen ? 'open' : ''}`}>
+        <div className="mh-ai-sidebar-top">
+          <button type="button" className="mh-ai-new-btn" onClick={createNewThread}>
+            <MessageSquarePlus size={15} />
+            <span>{fr ? 'Nouvelle discussion' : 'New chat'}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn mh-ai-mobile-close"
+            onClick={() => setHistoryOpen(false)}
+            aria-label={fr ? 'Fermer' : 'Close'}
+          >
+            <X size={16} />
+          </button>
         </div>
-      </div>
 
-      <div className="assistant-grid">
-        {/* Conversational Q&A */}
-        <section className="card chat-box">
-          <div className="modal-header" style={{ padding: '14px 20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-              <div className="kpi-icon accent">
-                <Sparkles size={16} />
-              </div>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 14.5 }}>MarrakechHost Copilot</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {lang === 'fr'
-                    ? 'Connecté en direct à vos données locatives'
-                    : 'Connected live to your portfolio ledger'}
-                </div>
-              </div>
-            </div>
+        <div className="mh-ai-thread-section">
+          <div className="mh-ai-section-label">
+            {fr ? 'HISTORIQUE' : 'HISTORY'}
           </div>
-
-          <div className="chat-messages">
-            {messages.map((msg) => (
-              <div key={msg.id} className={`chat-bubble ${msg.role}`}>
-                <div>{msg.text}</div>
-
-                {msg.reply?.highlights && msg.reply.highlights.length > 0 && (
-                  <div className="chat-highlights">
-                    {msg.reply.highlights.map((h) => (
-                      <div key={h.label} className="chat-chip">
-                        <span style={{ color: 'var(--text-muted)', marginRight: 6 }}>
-                          {h.label}:
-                        </span>
-                        <strong
-                          className="num"
-                          style={{
-                            color:
-                              h.tone === 'danger'
-                                ? 'var(--danger)'
-                                : h.tone === 'warning'
-                                  ? 'var(--warning)'
-                                  : 'var(--accent)',
-                          }}
-                        >
-                          {h.value}
-                        </strong>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {msg.reply?.actionTab && msg.reply.actionLabel && (
-                  <div style={{ marginTop: 10 }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => onNavigate(msg.reply!.actionTab!)}
-                    >
-                      <span>{msg.reply.actionLabel}</span>
-                      <ArrowRight size={13} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-            <div ref={bottomRef} />
-          </div>
-
-          <div className="chat-suggestions">
-            {t.assistant.suggestions.map((s) => (
-              <button
-                key={s}
-                type="button"
-                className="suggestion-pill"
-                onClick={() => askQuestion(s)}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-
-          <form className="chat-input-bar" onSubmit={handleSubmit}>
-            <input
-              id="assistant-input"
-              type="text"
-              className="input"
-              placeholder={t.assistant.placeholder}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-            />
-            <button type="submit" className="btn btn-primary" disabled={!input.trim()}>
-              <Send size={15} />
-              <span>{t.assistant.send}</span>
-            </button>
-          </form>
-        </section>
-
-        {/* 1-Click WhatsApp Payment Reminders Studio */}
-        <section className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-            <div>
-              <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <MessageCircle size={17} color="#15803d" />
-                <span>{t.assistant.remindersTitle}</span>
-              </h2>
-              <p className="card-subtitle">{t.assistant.remindersSubtitle}</p>
-            </div>
-          </div>
-
-          <div className="segmented" style={{ alignSelf: 'flex-start' }}>
-            <button
-              type="button"
-              className={tone === 'friendly' ? 'active' : ''}
-              onClick={() => setTone('friendly')}
-            >
-              {t.assistant.toneFriendly}
-            </button>
-            <button
-              type="button"
-              className={tone === 'professional' ? 'active' : ''}
-              onClick={() => setTone('professional')}
-            >
-              {t.assistant.toneProfessional}
-            </button>
-            <button
-              type="button"
-              className={tone === 'firm' ? 'active' : ''}
-              onClick={() => setTone('firm')}
-            >
-              {t.assistant.toneFirm}
-            </button>
-          </div>
-
-          {unpaidPayments.length === 0 ? (
-            <div style={{ padding: '24px 12px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              {t.assistant.noReminders}
+          {threads.length === 0 ? (
+            <div className="mh-ai-empty-history">
+              {fr ? 'Vos conversations apparaîtront ici.' : 'Your chats will appear here.'}
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {unpaidPayments.map(({ payment, property, tenant }) => {
-                if (!property || !tenant) return null;
-                const due = Math.max(
-                  0,
-                  payment.expectedBaseMad + payment.expectedSyndicMad - payment.paidAmountMad
-                );
-                const draft = buildWhatsAppReminder({
-                  language: lang,
-                  currency: cur,
-                  tone,
-                  tenant,
-                  property,
-                  payment,
-                  landlordName: state.landlord.name,
-                });
-
-                return (
-                  <div
-                    key={payment.id}
-                    style={{
-                      background: 'var(--bg-subtle)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 12,
-                      padding: 14,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
+            <div className="mh-ai-thread-list">
+              {threads.map((t) => (
+                <div
+                  key={t.id}
+                  className={`mh-ai-thread-item ${t.id === activeThreadId ? 'active' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="mh-ai-thread-btn"
+                    onClick={() => {
+                      setActiveThreadId(t.id);
+                      setHistoryOpen(false);
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: 13.5 }}>
-                          {tenant.fullName}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                          {property.name} · {tenant.phone}
-                        </div>
-                      </div>
-                      <span
-                        className={`badge ${
-                          payment.status === 'overdue'
-                            ? 'badge-danger'
-                            : payment.status === 'partial'
-                              ? 'badge-warning'
-                              : 'badge-info'
-                        }`}
-                      >
-                        {formatMoney(due, cur, lang)}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 8,
-                        padding: '10px 12px',
-                        fontSize: 12.5,
-                        color: 'var(--text-secondary)',
-                        whiteSpace: 'pre-line',
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      {draft}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleCopy(payment.id, draft)}
-                      >
-                        {copiedId === payment.id ? <Check size={13} /> : <Copy size={13} />}
-                        <span>
-                          {copiedId === payment.id
-                            ? t.common.copied
-                            : t.assistant.copyMessage}
-                        </span>
-                      </button>
-                      <a
-                        href={buildWhatsAppUrl(tenant.phone, draft)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="btn btn-whatsapp btn-sm"
-                      >
-                        <ExternalLink size={13} />
-                        <span>{t.assistant.openWhatsApp}</span>
-                      </a>
-                    </div>
-                  </div>
-                );
-              })}
+                    <span>{t.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mh-ai-thread-del"
+                    onClick={() => deleteThread(t.id)}
+                    aria-label={fr ? 'Supprimer' : 'Delete'}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
-        </section>
-      </div>
+        </div>
+
+        <div className="mh-ai-sidebar-foot">
+          <div className="mh-ai-privacy-note">
+            <Sparkles size={12} color="#FF385C" />
+            <span>
+              {fr
+                ? 'Connecté à vos données (logements, prix, contrats) — zéro CIN/passeport envoyé.'
+                : 'Live portfolio context — zero guest ID docs sent.'}
+            </span>
+          </div>
+        </div>
+      </aside>
+
+      {historyOpen && (
+        <div
+          className="mh-ai-backdrop"
+          onClick={() => setHistoryOpen(false)}
+        />
+      )}
+
+      {/* Main Chat Panel */}
+      <section className="mh-ai-main">
+        {/* Top Bar */}
+        <header className="mh-ai-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <button
+              type="button"
+              className="icon-btn mh-ai-history-toggle"
+              onClick={() => setHistoryOpen(true)}
+              aria-label={fr ? 'Historique' : 'History'}
+            >
+              <History size={16} />
+            </button>
+            <div className="mh-ai-brand-icon">
+              <Bot size={18} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div className="mh-ai-title">MarrakechHost AI</div>
+              <div className="mh-ai-subtitle">
+                {status.configured ? (
+                  <>
+                    <span className="mh-ai-status-dot ok" />
+                    <span>{fr ? 'Gemini connecté · données en direct' : 'Gemini connected · live data'}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="mh-ai-status-dot warn" />
+                    <span>{fr ? 'Clé GEMINI_API_KEY requise' : 'GEMINI_API_KEY required'}</span>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span className="mh-ai-model-chip mono">{status.model}</span>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={createNewThread}
+              >
+                <MessageSquarePlus size={13} />
+                <span>{fr ? 'Nouveau' : 'New'}</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Missing Key Banner */}
+        {status.checked && !status.configured && (
+          <div className="mh-ai-setup-banner">
+            <KeyRound size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+            <div>
+              <strong>
+                {fr
+                  ? 'Activez Gemini gratuitement (2 minutes, sans carte bancaire)'
+                  : 'Activate Gemini for free (2 minutes, no card required)'}
+              </strong>
+              <div>
+                {fr
+                  ? '1. Créez une clé sur aistudio.google.com/apikey  ·  2. Ajoutez GEMINI_API_KEY dans Vercel → Settings → Environment Variables (Production) puis redéployez.'
+                  : '1. Create a key at aistudio.google.com/apikey  ·  2. Add GEMINI_API_KEY in Vercel → Settings → Environment Variables (Production) and redeploy.'}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Messages Stream */}
+        <div className="mh-ai-stream">
+          {messages.length === 0 ? (
+            <div className="mh-ai-welcome">
+              <div className="mh-ai-welcome-icon">
+                <Sparkles size={26} />
+              </div>
+              <h2>
+                {fr
+                  ? 'Que voulez-vous optimiser aujourd’hui ?'
+                  : 'How can I help manage MarrakechHost today?'}
+              </h2>
+              <p>
+                {fr
+                  ? 'Posez n’importe quelle question sur vos revenus, vos frais Airbnb, vos dates disponibles, vos dépenses ou rédigez vos messages clients en 1 seconde.'
+                  : 'Ask anything about your revenue, Airbnb fees, calendar availability, expenses, or draft guest messages instantly.'}
+              </p>
+
+              <div className="mh-ai-starters">
+                {starterPrompts.map((s) => (
+                  <button
+                    key={s.title}
+                    type="button"
+                    className="mh-ai-starter-card"
+                    onClick={() => void sendMessage(s.prompt)}
+                  >
+                    <div className="mh-ai-starter-icon">{s.icon}</div>
+                    <div>
+                      <strong>{s.title}</strong>
+                      <span>{s.prompt}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="mh-ai-messages">
+              {messages.map((msg) => (
+                <div key={msg.id} className={`mh-ai-row ${msg.role}`}>
+                  {msg.role === 'assistant' && (
+                    <div className={`mh-ai-msg-avatar ${msg.isError ? 'err' : ''}`}>
+                      {msg.isError ? <AlertTriangle size={15} /> : <Sparkles size={15} />}
+                    </div>
+                  )}
+
+                  <div className={`mh-ai-bubble ${msg.role} ${msg.isError ? 'error' : ''}`}>
+                    {msg.role === 'user' ? (
+                      <div style={{ whiteSpace: 'pre-wrap' }}>{msg.text}</div>
+                    ) : (
+                      <div className="mh-ai-md">{renderMarkdown(msg.text)}</div>
+                    )}
+
+                    <div className="mh-ai-bubble-foot">
+                      {msg.role === 'assistant' && !msg.isError && (
+                        <button
+                          type="button"
+                          className="mh-ai-copy-btn"
+                          onClick={() => void copyReply(msg.id, msg.text)}
+                        >
+                          {copiedId === msg.id ? <Check size={12} /> : <Copy size={12} />}
+                          <span>{copiedId === msg.id ? (fr ? 'Copié' : 'Copied') : fr ? 'Copier' : 'Copy'}</span>
+                        </button>
+                      )}
+                      {msg.isError && msg.retryPrompt && (
+                        <button
+                          type="button"
+                          className="mh-ai-copy-btn retry"
+                          onClick={() => void sendMessage(msg.retryPrompt!)}
+                        >
+                          <RefreshCw size={12} />
+                          <span>{fr ? 'Réessayer' : 'Retry'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {sending && (
+                <div className="mh-ai-row assistant">
+                  <div className="mh-ai-msg-avatar">
+                    <Sparkles size={15} />
+                  </div>
+                  <div className="mh-ai-bubble assistant typing">
+                    <span className="mh-ai-typing-dot" />
+                    <span className="mh-ai-typing-dot" />
+                    <span className="mh-ai-typing-dot" />
+                  </div>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          )}
+        </div>
+
+        {/* Composer */}
+        <form
+          className="mh-ai-composer-wrap"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendMessage(input);
+          }}
+        >
+          <div className="mh-ai-composer">
+            <textarea
+              ref={textareaRef}
+              id="assistant-input"
+              rows={1}
+              className="mh-ai-textarea"
+              placeholder={
+                fr
+                  ? 'Écrivez votre message à MarrakechHost AI...'
+                  : 'Ask MarrakechHost AI anything...'
+              }
+              value={input}
+              onChange={handleTextareaChange}
+              onKeyDown={handleKeyDown}
+              disabled={sending}
+            />
+            <button
+              type="submit"
+              className="mh-ai-send-btn"
+              disabled={!input.trim() || sending}
+              aria-label={fr ? 'Envoyer' : 'Send'}
+            >
+              {sending ? <RefreshCw size={16} className="spin" /> : <ArrowUp size={17} />}
+            </button>
+          </div>
+          <div className="mh-ai-composer-hint">
+            {fr
+              ? 'Entrée pour envoyer · Maj+Entrée pour nouvelle ligne · Vos photos CIN/passeport ne sont jamais partagées.'
+              : 'Enter to send · Shift+Enter for new line · Guest ID docs are never shared with AI.'}
+          </div>
+        </form>
+      </section>
     </div>
   );
 };
