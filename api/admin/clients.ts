@@ -619,6 +619,146 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
       }
 
+      if (kind === 'contract.update') {
+        const curRows = await sql`
+          SELECT * FROM client_contracts WHERE id = ${id} LIMIT 1
+        `;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (String(cur.status) === 'signed') {
+          return sendJson(res, 409, {
+            error: 'already_signed',
+            message: 'Signed contracts cannot be modified.',
+          });
+        }
+
+        const guestNameInput = sanitizeText(body.guestName, 160);
+        const guestEmailInput = sanitizeText(body.guestEmail, 254).toLowerCase();
+        const guestPhoneInput = sanitizeText(body.guestPhone, 40);
+        const propertyId = sanitizeText(body.propertyId, 120);
+        const propertyName = sanitizeText(body.propertyName, 160);
+        const title = sanitizeText(body.title, 180);
+        const contractTypeRaw = String(body.contractType ?? cur.contract_type ?? 'villa_rental');
+        const contractType = CONTRACT_TYPES.includes(contractTypeRaw) ? contractTypeRaw : 'villa_rental';
+        const startDate = sanitizeText(body.startDate, 20);
+        const endDate = sanitizeText(body.endDate, 20);
+        const rentMad = safeInt(body.rentMad, Number(cur.rent_mad ?? 0), 0, 50_000_000);
+        const depositMad = safeInt(body.depositMad, 0, 0, 100_000_000);
+        const earnings = computeServerContractEarnings({
+          rentMad,
+          bookingSource: body.bookingSource ?? cur.booking_source,
+          platformFeeRate: body.platformFeeRate,
+          platformFeeVatRate: body.platformFeeVatRate,
+          platformFeeMadOverride: body.platformFeeMad,
+        });
+        const termsText = sanitizeText(body.termsText, 8000);
+        const customHouseRules = sanitizeText(body.customHouseRules, 2000);
+        const houseRules = resolveHouseRulesByIds(body.houseRuleIds);
+        const expiryDays = safeInt(body.expiryDays, 30, 1, 90);
+        const rawDocUrl = typeof body.documentDataUrl === 'string' ? body.documentDataUrl.trim() : '';
+        const rawDocName = sanitizeText(body.documentName, 180) || null;
+        const removeDocument = body.removeDocument === true;
+
+        if (title.length < 3) {
+          return sendJson(res, 400, {
+            error: 'invalid_contract',
+            message: 'Please provide a contract title.',
+          });
+        }
+        if (guestNameInput.length < 2) {
+          return sendJson(res, 400, {
+            error: 'invalid_guest',
+            message: 'Enter the guest full name.',
+          });
+        }
+        if (!guestPhoneInput && !guestEmailInput) {
+          return sendJson(res, 400, {
+            error: 'missing_contact',
+            message: 'Provide a WhatsApp phone number or email address for the guest.',
+          });
+        }
+        if (propertyId && startDate && endDate) {
+          if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || endDate <= startDate) {
+            return sendJson(res, 400, {
+              error: 'invalid_dates',
+              message: 'Check-out date must be after check-in date.',
+            });
+          }
+          const conflicts = await findOverlappingContracts(sql, propertyId, startDate, endDate, id);
+          if (conflicts.length > 0) {
+            return sendJson(res, 409, {
+              error: 'date_conflict',
+              message: formatConflictMessage(conflicts[0]),
+              conflicts,
+            });
+          }
+        }
+        if (rawDocUrl && !isValidDocumentDataUrl(rawDocUrl, 4 * 1024 * 1024, false)) {
+          return sendJson(res, 400, {
+            error: 'invalid_document',
+            message: 'Attached contract must be PNG, JPG, WEBP, or PDF up to 4 MB.',
+          });
+        }
+
+        const nextDocUrl = removeDocument
+          ? null
+          : rawDocUrl
+            ? rawDocUrl
+            : cur.document_data_url
+              ? String(cur.document_data_url)
+              : null;
+        const nextDocName = removeDocument
+          ? null
+          : rawDocUrl
+            ? rawDocName
+            : cur.document_name
+              ? String(cur.document_name)
+              : null;
+
+        const updated = await sql`
+          UPDATE client_contracts
+          SET user_name = ${guestNameInput},
+              user_email = ${guestEmailInput},
+              user_phone = ${guestPhoneInput},
+              property_id = ${propertyId},
+              property_name = ${propertyName},
+              contract_type = ${contractType},
+              title = ${title},
+              start_date = ${startDate},
+              end_date = ${endDate},
+              rent_mad = ${rentMad},
+              deposit_mad = ${depositMad},
+              booking_source = ${earnings.bookingSource},
+              platform_fee_rate = ${earnings.platformFeeRate},
+              platform_fee_vat_rate = ${earnings.platformFeeVatRate},
+              platform_fee_mad = ${earnings.platformFeeMad},
+              net_payout_mad = ${earnings.netPayoutMad},
+              terms_text = ${termsText},
+              house_rules = ${JSON.stringify(houseRules)}::jsonb,
+              custom_house_rules = ${customHouseRules},
+              token_expires_at = NOW() + make_interval(days => ${expiryDays}),
+              document_data_url = ${nextDocUrl},
+              document_name = ${nextDocName},
+              updated_at = NOW()
+          WHERE id = ${id} AND status <> 'signed'
+          RETURNING *
+        `;
+        if (!updated[0]) {
+          return sendJson(res, 409, {
+            error: 'already_signed',
+            message: 'Signed contracts cannot be modified.',
+          });
+        }
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.contract_updated',
+          'client_contract',
+          id,
+          `Updated unsigned contract title="${title}" dates=${startDate}->${endDate} source=${earnings.bookingSource} gross=${rentMad} net=${earnings.netPayoutMad}`
+        );
+        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
+      }
+
       if (kind === 'ticket') {
         const status = String(body.status ?? '');
         const adminNote = sanitizeText(body.adminNote, 1000);

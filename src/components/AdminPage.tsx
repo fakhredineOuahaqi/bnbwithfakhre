@@ -239,7 +239,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     { id: 'clients', label: fr ? 'Client Hub (Live)' : 'Client Hub (Live)', icon: <Users size={14} /> },
     { id: 'entities', label: fr ? 'Toutes les données' : 'All Entities', icon: <Database size={14} /> },
     { id: 'users', label: fr ? 'Utilisateurs & Sécurité' : 'Users & Security', icon: <ShieldAlert size={14} /> },
-    { id: 'settings', label: fr ? 'Système & OAuth' : 'Settings & OAuth', icon: <Settings2 size={14} /> },
+    { id: 'settings', label: fr ? 'Profil, ICE & OAuth' : 'Profile, ICE & OAuth', icon: <Settings2 size={14} /> },
     { id: 'audit', label: fr ? 'Audit PostgreSQL' : 'Audit Log', icon: <Activity size={14} /> },
     { id: 'raw', label: fr ? 'Inspecteur JSON' : 'JSON Inspector', icon: <Code2 size={14} /> },
   ];

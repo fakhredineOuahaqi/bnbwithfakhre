@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Building2,
   CalendarCheck2,
@@ -6,14 +6,16 @@ import {
   FileSignature,
   LayoutDashboard,
   LogOut,
+  Menu,
   MessageCircle,
   Moon,
   RotateCcw,
   Search,
-  ShieldAlert,
   Sparkles,
   Sun,
+  UserCog,
   Wrench,
+  X,
 } from 'lucide-react';
 import type { AuthUser, Currency, NavTab } from '../types';
 import { useApp } from '../context/AppContext';
@@ -52,6 +54,8 @@ export const Layout: React.FC<LayoutProps> = ({
     resetDemoData,
   } = useApp();
 
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const t = getTranslations(state.language);
 
   const overdueOrPendingCount = state.payments.filter(
@@ -63,7 +67,6 @@ export const Layout: React.FC<LayoutProps> = ({
   ).length;
 
   const isAdmin = authUser.role === 'admin';
-
   const fr = state.language === 'fr';
 
   const navGroups: {
@@ -128,15 +131,15 @@ export const Layout: React.FC<LayoutProps> = ({
       ],
     },
     {
-      label: fr ? 'SYSTÈME' : 'SYSTEM',
+      label: fr ? 'PROFIL & SYSTÈME' : 'PROFILE & SYSTEM',
       items: [
         { id: 'assistant', label: t.nav.assistant, icon: <Sparkles size={17} /> },
         ...(isAdmin
           ? [
               {
                 id: 'admin' as NavTab,
-                label: fr ? 'Sécurité & Réglages' : 'Settings & Security',
-                icon: <ShieldAlert size={17} />,
+                label: fr ? 'Profil & Réglages' : 'Profile & Settings',
+                icon: <UserCog size={17} />,
                 isAdmin: true,
               },
             ]
@@ -154,114 +157,184 @@ export const Layout: React.FC<LayoutProps> = ({
     .slice(0, 2)
     .toUpperCase();
 
+  const handleSelectNav = (tab: NavTab) => {
+    setMobileMenuOpen(false);
+    onSelectTab(tab);
+  };
+
+  const renderSidebarBody = (onClose?: () => void) => (
+    <>
+      <div
+        className="sidebar-brand"
+        style={{ paddingBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <MenzilLogo size="md" />
+          <div className="brand-sub" style={{ paddingLeft: 2 }}>
+            Host Console · Marrakech
+          </div>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label={fr ? 'Fermer le menu' : 'Close menu'}
+          >
+            <X size={18} />
+          </button>
+        )}
+      </div>
+
+      <nav className="sidebar-nav" style={{ overflowY: 'auto' }}>
+        {navGroups.map((group) => (
+          <div key={group.label} className="nav-group">
+            <div className="nav-group-label">{group.label}</div>
+            {group.items.map((item) => (
+              <button
+                key={item.id}
+                id={onClose ? undefined : `nav-${item.id}`}
+                type="button"
+                className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+                onClick={() => handleSelectNav(item.id)}
+              >
+                <span className="nav-item-left">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+                {item.badge !== undefined && (
+                  <span className={`nav-badge ${item.badgeNeutral ? 'neutral' : ''}`}>
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
+
+      <div className="sidebar-footer">
+        <button
+          type="button"
+          className="landlord-card"
+          style={{
+            width: '100%',
+            textAlign: 'left',
+            cursor: isAdmin ? 'pointer' : 'default',
+            border: '1px solid transparent',
+            background: 'var(--bg-subtle)',
+          }}
+          onClick={() => {
+            if (isAdmin) handleSelectNav('admin');
+          }}
+          title={isAdmin ? (fr ? 'Profil, ICE & Adresse' : 'Profile, ICE & Address') : undefined}
+        >
+          {authUser.avatarUrl ? (
+            <img
+              src={authUser.avatarUrl}
+              alt={displayName}
+              className="landlord-avatar"
+              style={{ objectFit: 'cover' }}
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <div className="landlord-avatar">{initials}</div>
+          )}
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div
+              className="landlord-name"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                overflow: 'hidden',
+              }}
+            >
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {displayName}
+              </span>
+              {authUser.role === 'admin' && (
+                <span className="mini-role-pill">ADMIN</span>
+              )}
+            </div>
+            <div
+              className="landlord-city"
+              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            >
+              {authUser.email}
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          id={onClose ? undefined : 'btn-reset-demo'}
+          className="btn btn-ghost btn-sm"
+          style={{ justifyContent: 'flex-start', width: '100%' }}
+          onClick={() => {
+            setMobileMenuOpen(false);
+            resetDemoData();
+          }}
+        >
+          <RotateCcw size={13} />
+          <span>{t.common.resetDemo}</span>
+        </button>
+
+        <button
+          type="button"
+          id={onClose ? undefined : 'btn-logout'}
+          className="btn btn-danger-soft btn-sm"
+          style={{ justifyContent: 'flex-start', width: '100%' }}
+          onClick={() => {
+            setMobileMenuOpen(false);
+            onLogout();
+          }}
+        >
+          <LogOut size={13} />
+          <span>{fr ? 'Déconnexion' : 'Sign out'}</span>
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <div className="app-shell">
       {/* Desktop Sidebar */}
       <aside className="sidebar" aria-label="Main navigation">
-        <div className="sidebar-brand" style={{ paddingBottom: 16 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <MenzilLogo size="md" />
-            <div className="brand-sub" style={{ paddingLeft: 2 }}>
-              {fr ? 'Host Console · Marrakech' : 'Host Console · Marrakech'}
-            </div>
-          </div>
-        </div>
-
-        <nav className="sidebar-nav" style={{ overflowY: 'auto' }}>
-          {navGroups.map((group) => (
-            <div key={group.label} className="nav-group">
-              <div className="nav-group-label">{group.label}</div>
-              {group.items.map((item) => (
-                <button
-                  key={item.id}
-                  id={`nav-${item.id}`}
-                  type="button"
-                  className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
-                  onClick={() => onSelectTab(item.id)}
-                >
-                  <span className="nav-item-left">
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </span>
-                  {item.badge !== undefined && (
-                    <span className={`nav-badge ${item.badgeNeutral ? 'neutral' : ''}`}>
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="landlord-card">
-            {authUser.avatarUrl ? (
-              <img
-                src={authUser.avatarUrl}
-                alt={displayName}
-                className="landlord-avatar"
-                style={{ objectFit: 'cover' }}
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="landlord-avatar">{initials}</div>
-            )}
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div
-                className="landlord-name"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  overflow: 'hidden',
-                }}
-              >
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {displayName}
-                </span>
-                {authUser.role === 'admin' && (
-                  <span className="mini-role-pill">ADMIN</span>
-                )}
-              </div>
-              <div
-                className="landlord-city"
-                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-              >
-                {authUser.email}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            id="btn-reset-demo"
-            className="btn btn-ghost btn-sm"
-            style={{ justifyContent: 'flex-start', width: '100%' }}
-            onClick={resetDemoData}
-          >
-            <RotateCcw size={13} />
-            <span>{t.common.resetDemo}</span>
-          </button>
-
-          <button
-            type="button"
-            id="btn-logout"
-            className="btn btn-danger-soft btn-sm"
-            style={{ justifyContent: 'flex-start', width: '100%' }}
-            onClick={onLogout}
-          >
-            <LogOut size={13} />
-            <span>{state.language === 'fr' ? 'Déconnexion' : 'Sign out'}</span>
-          </button>
-        </div>
+        {renderSidebarBody()}
       </aside>
+
+      {/* Mobile Slide-Out Full Navigation Drawer (gives access to Profile/Settings/ICE/Address/Inbox/Maintenance/Logout) */}
+      {mobileMenuOpen && (
+        <div
+          className="mh-mobile-drawer-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={fr ? 'Menu de navigation' : 'Navigation menu'}
+        >
+          <aside
+            className="mh-mobile-drawer"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {renderSidebarBody(() => setMobileMenuOpen(false))}
+          </aside>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="main-area">
         <header className="topbar">
           <div className="topbar-left">
-            <div className="mobile-brand">
+            <div className="mobile-brand" style={{ alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label={fr ? 'Ouvrir le menu' : 'Open menu'}
+              >
+                <Menu size={18} />
+              </button>
               <MenzilLogo size="sm" />
             </div>
 
@@ -288,7 +361,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 title="Quick Actions (Ctrl+K)"
               >
                 <Search size={14} />
-                <span>{state.language === 'fr' ? 'Actions rapides...' : 'Quick actions...'}</span>
+                <span>{fr ? 'Actions rapides...' : 'Quick actions...'}</span>
                 <kbd>Ctrl K</kbd>
               </button>
             )}
@@ -347,7 +420,7 @@ export const Layout: React.FC<LayoutProps> = ({
         <main className="page-content">{children}</main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation — includes direct Menu button for Profile/ICE/Settings & all sections */}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
         {[
           { id: 'overview' as NavTab, label: fr ? 'Accueil' : 'Home', icon: <LayoutDashboard size={17} /> },
@@ -360,12 +433,25 @@ export const Layout: React.FC<LayoutProps> = ({
             key={item.id}
             type="button"
             className={`mobile-nav-btn ${activeTab === item.id ? 'active' : ''}`}
-            onClick={() => onSelectTab(item.id)}
+            onClick={() => handleSelectNav(item.id)}
           >
             {item.icon}
             <span>{item.label}</span>
           </button>
         ))}
+        <button
+          type="button"
+          className={`mobile-nav-btn ${
+            mobileMenuOpen || activeTab === 'admin' || activeTab === 'clients' || activeTab === 'maintenance' || activeTab === 'assistant'
+              ? 'active'
+              : ''
+          }`}
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label={fr ? 'Plus de menus & Profil' : 'More & Profile'}
+        >
+          <Menu size={17} />
+          <span>{fr ? 'Profil' : 'Menu'}</span>
+        </button>
       </nav>
     </div>
   );

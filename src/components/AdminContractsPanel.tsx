@@ -14,6 +14,7 @@ import {
   Lock,
   Mail,
   MessageCircle,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
@@ -204,6 +205,9 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [filter, setFilter] = useState<'all' | ClientContract['status']>('all');
   const [search, setSearch] = useState('');
   const [composeOpen, setComposeOpen] = useState(false);
+  const [editingContractId, setEditingContractId] = useState<string | null>(null);
+  const [existingDocName, setExistingDocName] = useState<string>('');
+  const [removeExistingDoc, setRemoveExistingDoc] = useState(false);
   const [shareTarget, setShareTarget] = useState<ClientContract | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -289,8 +293,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   );
 
   const dateConflicts = useMemo(
-    () => findContractDateConflicts(contracts, propertyId, startDate, endDate),
-    [contracts, propertyId, startDate, endDate]
+    () => findContractDateConflicts(contracts, propertyId, startDate, endDate, editingContractId || undefined),
+    [contracts, propertyId, startDate, endDate, editingContractId]
   );
 
   const selectedPropObj = useMemo(
@@ -315,6 +319,9 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   }, [contracts, filter, search]);
 
   const openCompose = () => {
+    setEditingContractId(null);
+    setExistingDocName('');
+    setRemoveExistingDoc(false);
     setRecipientMode('direct');
     setUserId(clients[0]?.id ?? '');
     setGuestName('');
@@ -346,6 +353,42 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setSelectedRuleIds(HOUSE_RULE_PRESETS[0].ruleIds);
     setActivePreset(HOUSE_RULE_PRESETS[0].id);
     setCustomHouseRules('');
+    setDocName('');
+    setDocDataUrl('');
+    setExpiryDays(30);
+    setComposeOpen(true);
+  };
+
+  const openEditContract = (c: ClientContract) => {
+    if (c.status === 'signed') return;
+    setEditingContractId(c.id);
+    setRecipientMode('direct');
+    setGuestName(c.userName || '');
+    setGuestPhone(c.userPhone || '');
+    setGuestEmail(c.userEmail || '');
+    setPropertyId(c.propertyId || '');
+    setContractType(c.contractType || 'villa_rental');
+    setTitle(c.title || '');
+    setStartDate(c.startDate || '');
+    setEndDate(c.endDate || '');
+    setRentMad(Number(c.rentMad) || 0);
+    setRequireDeposit((c.depositMad ?? 0) > 0);
+    setDepositMad(Number(c.depositMad) || 0);
+    setBookingSource(c.bookingSource === 'airbnb' ? 'airbnb' : 'direct');
+    setFeeRatePct(c.platformFeeRate || DEFAULT_AIRBNB_HOST_FEE_PCT);
+    setVatRatePct(c.platformFeeVatRate || DEFAULT_AIRBNB_VAT_PCT);
+    setFeeOverrideMad(
+      c.bookingSource === 'airbnb' && typeof c.platformFeeMad === 'number'
+        ? String(c.platformFeeMad)
+        : ''
+    );
+    setEarningsTab('earn');
+    setTermsText(c.termsText || (fr ? DEFAULT_TERMS_FR : DEFAULT_TERMS_EN));
+    setSelectedRuleIds(Array.isArray(c.houseRules) ? c.houseRules.map((r) => r.id) : []);
+    setActivePreset('');
+    setCustomHouseRules(c.customHouseRules || '');
+    setExistingDocName(c.documentName || '');
+    setRemoveExistingDoc(false);
     setDocName('');
     setDocDataUrl('');
     setExpiryDays(30);
@@ -487,61 +530,117 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     }
 
     setSending(true);
+    const isEditing = Boolean(editingContractId);
     const tid = toast.loading(
-      fr ? 'Création du contrat sécurisé...' : 'Creating secure contract...',
-      { variant: 'create' }
+      isEditing
+        ? fr
+          ? 'Enregistrement des modifications...'
+          : 'Saving contract changes...'
+        : fr
+          ? 'Création du contrat sécurisé...'
+          : 'Creating secure contract...',
+      { variant: isEditing ? 'update' : 'create' }
     );
     try {
+      const payload = isEditing
+        ? {
+            kind: 'contract.update',
+            id: editingContractId,
+            guestName: guestName.trim(),
+            guestEmail: guestEmail.trim(),
+            guestPhone: guestPhone.trim(),
+            propertyId: prop?.id ?? '',
+            propertyName: prop?.name ?? '',
+            contractType,
+            title: title.trim(),
+            startDate,
+            endDate,
+            rentMad: Number(rentMad) || 0,
+            depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
+            bookingSource,
+            platformFeeRate: bookingSource === 'airbnb' ? feeRatePct : 0,
+            platformFeeVatRate: bookingSource === 'airbnb' ? vatRatePct : 0,
+            platformFeeMad:
+              bookingSource === 'airbnb' && feeOverrideMad.trim() !== ''
+                ? Number(feeOverrideMad)
+                : undefined,
+            expiryDays,
+            termsText: termsText.trim(),
+            houseRuleIds: selectedRuleIds,
+            customHouseRules: customHouseRules.trim(),
+            documentDataUrl: docDataUrl || undefined,
+            documentName: docName || undefined,
+            removeDocument: removeExistingDoc && !docDataUrl,
+          }
+        : {
+            kind: 'contract.send',
+            userId: chosenClient?.id || undefined,
+            guestName: recipientMode === 'registered' ? chosenClient?.fullName : guestName.trim(),
+            guestEmail: recipientMode === 'registered' ? guestEmail.trim() || chosenClient?.email : guestEmail.trim(),
+            guestPhone: guestPhone.trim(),
+            propertyId: prop?.id ?? '',
+            propertyName: prop?.name ?? '',
+            contractType,
+            title: title.trim(),
+            startDate,
+            endDate,
+            rentMad: Number(rentMad) || 0,
+            depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
+            bookingSource,
+            platformFeeRate: bookingSource === 'airbnb' ? feeRatePct : 0,
+            platformFeeVatRate: bookingSource === 'airbnb' ? vatRatePct : 0,
+            platformFeeMad:
+              bookingSource === 'airbnb' && feeOverrideMad.trim() !== ''
+                ? Number(feeOverrideMad)
+                : undefined,
+            expiryDays,
+            termsText: termsText.trim(),
+            houseRuleIds: selectedRuleIds,
+            customHouseRules: customHouseRules.trim(),
+            documentDataUrl: docDataUrl || undefined,
+            documentName: docName || undefined,
+          };
+
       const res = await fetch('/api/admin/clients', {
-        method: 'POST',
+        method: isEditing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({
-          kind: 'contract.send',
-          userId: chosenClient?.id || undefined,
-          guestName: recipientMode === 'registered' ? chosenClient?.fullName : guestName.trim(),
-          guestEmail: recipientMode === 'registered' ? guestEmail.trim() || chosenClient?.email : guestEmail.trim(),
-          guestPhone: guestPhone.trim(),
-          propertyId: prop?.id ?? '',
-          propertyName: prop?.name ?? '',
-          contractType,
-          title: title.trim(),
-          startDate,
-          endDate,
-          rentMad: Number(rentMad) || 0,
-          depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
-          bookingSource,
-          platformFeeRate: bookingSource === 'airbnb' ? feeRatePct : 0,
-          platformFeeVatRate: bookingSource === 'airbnb' ? vatRatePct : 0,
-          platformFeeMad:
-            bookingSource === 'airbnb' && feeOverrideMad.trim() !== ''
-              ? Number(feeOverrideMad)
-              : undefined,
-          expiryDays,
-          termsText: termsText.trim(),
-          houseRuleIds: selectedRuleIds,
-          customHouseRules: customHouseRules.trim(),
-          documentDataUrl: docDataUrl || undefined,
-          documentName: docName || undefined,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
-        toast.update(tid, 'err', data.message || (fr ? 'Création impossible.' : 'Could not create contract.'), {
-          variant: 'create',
-        });
+        toast.update(
+          tid,
+          'err',
+          data.message ||
+            (isEditing
+              ? fr
+                ? 'Modification impossible.'
+                : 'Could not update contract.'
+              : fr
+                ? 'Création impossible.'
+                : 'Could not create contract.'),
+          { variant: isEditing ? 'update' : 'create' }
+        );
         return;
       }
-      const created = data.contract as ClientContract;
+      const saved = data.contract as ClientContract;
       setComposeOpen(false);
-      setShareTarget(created);
+      setEditingContractId(null);
+      if (!isEditing) {
+        setShareTarget(saved);
+      }
       toast.update(
         tid,
         'ok',
-        fr
-          ? 'Contrat créé ! Dates bloquées et lien prêt à envoyer.'
-          : 'Contract ready! Dates blocked & link ready to share.',
-        { variant: 'create' }
+        isEditing
+          ? fr
+            ? 'Contrat mis à jour avec succès.'
+            : 'Contract updated successfully.'
+          : fr
+            ? 'Contrat créé ! Dates bloquées et lien prêt à envoyer.'
+            : 'Contract ready! Dates blocked & link ready to share.',
+        { variant: isEditing ? 'update' : 'create' }
       );
       await onReload();
     } catch {
@@ -1250,7 +1349,19 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {c.status !== 'signed' && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={isDeleting || isCancelling}
+                        onClick={() => openEditContract(c)}
+                        title={fr ? 'Modifier avant signature' : 'Edit before signing'}
+                      >
+                        <Pencil size={13} />
+                        <span>{fr ? 'Modifier' : 'Edit'}</span>
+                      </button>
+                    )}
                     {(c.status === 'sent' || c.status === 'viewed') && (
                       <button
                         type="button"
@@ -1273,15 +1384,17 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                         {isReopening ? <Loader2 size={13} className="spin" /> : <RotateCcw size={13} />}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={loadingInspect || isDeleting}
-                      onClick={() => void openInspect(c.id)}
-                    >
-                      <Eye size={13} />
-                      <span>{fr ? 'Voir' : 'Inspect'}</span>
-                    </button>
+                    {c.status === 'signed' && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={loadingInspect || isDeleting}
+                        onClick={() => void openInspect(c.id)}
+                      >
+                        <Eye size={13} />
+                        <span>{fr ? 'Voir' : 'Inspect'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn-danger-soft btn-sm"
@@ -1310,13 +1423,25 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Send size={18} color="#FF385C" />
-                  <span>{fr ? 'Préparer & envoyer un contrat' : 'Prepare & Send Guest Contract'}</span>
+                  {editingContractId ? <Pencil size={18} color="#FF385C" /> : <Send size={18} color="#FF385C" />}
+                  <span>
+                    {editingContractId
+                      ? fr
+                        ? 'Modifier le contrat (avant signature)'
+                        : 'Edit Contract (Before Signature)'
+                      : fr
+                        ? 'Préparer & envoyer un contrat'
+                        : 'Prepare & Send Guest Contract'}
+                  </span>
                 </h2>
                 <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
-                  {fr
-                    ? 'Personnalisez les règles de la maison pour ce client et obtenez un lien direct WhatsApp & Email.'
-                    : 'Customize house rules per guest and generate a direct WhatsApp & Email signing link.'}
+                  {editingContractId
+                    ? fr
+                      ? 'Modifiez les dates, montants, règles ou coordonnées tant que le client n’a pas encore signé. Le lien reste identique.'
+                      : 'Update dates, pricing, rules, or guest info while unsigned. The existing share link stays active.'
+                    : fr
+                      ? 'Personnalisez les règles de la maison pour ce client et obtenez un lien direct WhatsApp & Email.'
+                      : 'Customize house rules per guest and generate a direct WhatsApp & Email signing link.'}
                 </p>
               </div>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setComposeOpen(false)}>
@@ -1324,30 +1449,32 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               </button>
             </div>
 
-            {/* Recipient Mode */}
-            <div>
-              <span className="label">{fr ? 'Destinataire' : 'Recipient Mode'}</span>
-              <div className="pro-recipient-toggle">
-                <button
-                  type="button"
-                  className={recipientMode === 'direct' ? 'active' : ''}
-                  onClick={() => setRecipientMode('direct')}
-                >
-                  {fr ? '📱 Client direct (WhatsApp / Email)' : '📱 Direct Guest (WhatsApp / Email)'}
-                </button>
-                <button
-                  type="button"
-                  className={recipientMode === 'registered' ? 'active' : ''}
-                  onClick={() => {
-                    setRecipientMode('registered');
-                    if (clients[0]) handleSelectRegisteredClient(userId || clients[0].id);
-                  }}
-                  disabled={clients.length === 0}
-                >
-                  {fr ? `👤 Compte inscrit (${clients.length})` : `👤 Registered Account (${clients.length})`}
-                </button>
+            {/* Recipient Mode (hidden when editing existing contract) */}
+            {!editingContractId && (
+              <div>
+                <span className="label">{fr ? 'Destinataire' : 'Recipient Mode'}</span>
+                <div className="pro-recipient-toggle">
+                  <button
+                    type="button"
+                    className={recipientMode === 'direct' ? 'active' : ''}
+                    onClick={() => setRecipientMode('direct')}
+                  >
+                    {fr ? '📱 Client direct (WhatsApp / Email)' : '📱 Direct Guest (WhatsApp / Email)'}
+                  </button>
+                  <button
+                    type="button"
+                    className={recipientMode === 'registered' ? 'active' : ''}
+                    onClick={() => {
+                      setRecipientMode('registered');
+                      if (clients[0]) handleSelectRegisteredClient(userId || clients[0].id);
+                    }}
+                    disabled={clients.length === 0}
+                  >
+                    {fr ? `👤 Compte inscrit (${clients.length})` : `👤 Registered Account (${clients.length})`}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {recipientMode === 'registered' && clients.length > 0 ? (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
@@ -1513,9 +1640,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 
             {/* Visual Availability Calendar */}
             <ContractAvailabilityCalendar
-              key={propertyId || 'no-prop'}
+              key={`${propertyId || 'no-prop'}-${editingContractId || 'new'}`}
               language={language}
-              contracts={contracts}
+              contracts={
+                editingContractId
+                  ? contracts.filter((item) => item.id !== editingContractId)
+                  : contracts
+              }
               propertyId={propertyId}
               startDate={startDate}
               endDate={endDate}
@@ -1861,9 +1992,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               <span style={{ flex: 1 }}>
                 {docName
                   ? `${docName} (${fr ? 'prêt à joindre' : 'ready to attach'})`
-                  : fr
-                    ? 'Joindre votre contrat PDF / image (optionnel · max 4 Mo)'
-                    : 'Attach your contract PDF / image (optional · max 4 MB)'}
+                  : existingDocName && !removeExistingDoc
+                    ? `${existingDocName} (${fr ? 'fichier actuel — cliquez pour remplacer' : 'current file — click to replace'})`
+                    : fr
+                      ? 'Joindre votre contrat PDF / image (optionnel · max 4 Mo)'
+                      : 'Attach your contract PDF / image (optional · max 4 MB)'}
               </span>
               <input
                 type="file"
@@ -1873,8 +2006,29 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               />
             </label>
 
+            {existingDocName && !docDataUrl && !removeExistingDoc && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -8 }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ fontSize: 11.5, color: '#dc2626' }}
+                  onClick={() => setRemoveExistingDoc(true)}
+                >
+                  <Trash2 size={12} />
+                  <span>{fr ? 'Retirer le fichier actuel' : 'Remove current file'}</span>
+                </button>
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
-              <button type="button" className="btn btn-secondary" onClick={() => setComposeOpen(false)}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setComposeOpen(false);
+                  setEditingContractId(null);
+                }}
+              >
                 {fr ? 'Annuler' : 'Cancel'}
               </button>
               <button
@@ -1882,19 +2036,35 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 className="btn btn-primary"
                 disabled={sending || dateConflicts.length > 0 || invalidDateRange}
               >
-                {sending ? <Loader2 size={14} className="spin" /> : dateConflicts.length > 0 ? <Lock size={14} /> : <Send size={14} />}
+                {sending ? (
+                  <Loader2 size={14} className="spin" />
+                ) : dateConflicts.length > 0 ? (
+                  <Lock size={14} />
+                ) : editingContractId ? (
+                  <Check size={14} />
+                ) : (
+                  <Send size={14} />
+                )}
                 <span>
                   {sending
-                    ? fr
-                      ? 'Création...'
-                      : 'Creating...'
+                    ? editingContractId
+                      ? fr
+                        ? 'Enregistrement...'
+                        : 'Saving...'
+                      : fr
+                        ? 'Création...'
+                        : 'Creating...'
                     : dateConflicts.length > 0
                       ? fr
                         ? 'Dates déjà bloquées'
                         : 'Dates Blocked'
-                      : fr
-                        ? 'Créer & obtenir le lien WhatsApp / Email'
-                        : 'Create & Get WhatsApp / Email Link'}
+                      : editingContractId
+                        ? fr
+                          ? 'Enregistrer les modifications'
+                          : 'Save Changes'
+                        : fr
+                          ? 'Créer & obtenir le lien WhatsApp / Email'
+                          : 'Create & Get WhatsApp / Email Link'}
                 </span>
               </button>
             </div>
