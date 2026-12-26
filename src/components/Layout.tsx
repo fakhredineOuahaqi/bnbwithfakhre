@@ -9,11 +9,11 @@ import {
   Menu,
   MessageCircle,
   Moon,
-  RotateCcw,
   Search,
   Sparkles,
   Sun,
-  UserCog,
+  UserCircle,
+  Users,
   Wrench,
   X,
 } from 'lucide-react';
@@ -31,6 +31,7 @@ interface LayoutProps {
   onOpenCommandPalette: () => void;
   reservationsBadge?: number;
   contractsBadge?: number;
+  guestsBadge?: number;
   children: React.ReactNode;
 }
 
@@ -42,6 +43,7 @@ export const Layout: React.FC<LayoutProps> = ({
   onOpenCommandPalette,
   reservationsBadge,
   contractsBadge,
+  guestsBadge,
   children,
 }) => {
   const {
@@ -51,7 +53,6 @@ export const Layout: React.FC<LayoutProps> = ({
     setCurrency,
     toggleTheme,
     setSelectedMonth,
-    resetDemoData,
   } = useApp();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -109,6 +110,13 @@ export const Layout: React.FC<LayoutProps> = ({
           icon: <FileSignature size={17} />,
           badge: contractsBadge && contractsBadge > 0 ? contractsBadge : undefined,
         },
+        {
+          id: 'tenants',
+          label: fr ? 'Voyageurs' : 'Guests',
+          icon: <Users size={17} />,
+          badge: guestsBadge && guestsBadge > 0 ? guestsBadge : undefined,
+          badgeNeutral: true,
+        },
         { id: 'clients', label: fr ? 'Inbox & Tickets' : 'Inbox & Tickets', icon: <MessageCircle size={17} /> },
       ],
     },
@@ -131,15 +139,15 @@ export const Layout: React.FC<LayoutProps> = ({
       ],
     },
     {
-      label: fr ? 'PROFIL & SYSTÈME' : 'PROFILE & SYSTEM',
+      label: fr ? 'MON COMPTE' : 'ACCOUNT',
       items: [
         { id: 'assistant', label: t.nav.assistant, icon: <Sparkles size={17} /> },
         ...(isAdmin
           ? [
               {
                 id: 'admin' as NavTab,
-                label: fr ? 'Profil & Réglages' : 'Profile & Settings',
-                icon: <UserCog size={17} />,
+                label: fr ? 'Mon profil' : 'My Profile',
+                icon: <UserCircle size={17} />,
                 isAdmin: true,
               },
             ]
@@ -227,7 +235,7 @@ export const Layout: React.FC<LayoutProps> = ({
           onClick={() => {
             if (isAdmin) handleSelectNav('admin');
           }}
-          title={isAdmin ? (fr ? 'Profil, ICE & Adresse' : 'Profile, ICE & Address') : undefined}
+          title={isAdmin ? (fr ? 'Mon profil' : 'My Profile') : undefined}
         >
           {authUser.avatarUrl ? (
             <img
@@ -268,20 +276,6 @@ export const Layout: React.FC<LayoutProps> = ({
 
         <button
           type="button"
-          id={onClose ? undefined : 'btn-reset-demo'}
-          className="btn btn-ghost btn-sm"
-          style={{ justifyContent: 'flex-start', width: '100%' }}
-          onClick={() => {
-            setMobileMenuOpen(false);
-            resetDemoData();
-          }}
-        >
-          <RotateCcw size={13} />
-          <span>{t.common.resetDemo}</span>
-        </button>
-
-        <button
-          type="button"
           id={onClose ? undefined : 'btn-logout'}
           className="btn btn-danger-soft btn-sm"
           style={{ justifyContent: 'flex-start', width: '100%' }}
@@ -304,7 +298,7 @@ export const Layout: React.FC<LayoutProps> = ({
         {renderSidebarBody()}
       </aside>
 
-      {/* Mobile Slide-Out Full Navigation Drawer (gives access to Profile/Settings/ICE/Address/Inbox/Maintenance/Logout) */}
+      {/* Mobile Slide-Out Full Navigation Drawer */}
       {mobileMenuOpen && (
         <div
           className="mh-mobile-drawer-backdrop"
@@ -420,7 +414,7 @@ export const Layout: React.FC<LayoutProps> = ({
         <main className="page-content">{children}</main>
       </div>
 
-      {/* Mobile Bottom Navigation — includes direct Menu button for Profile/ICE/Settings & all sections */}
+      {/* Mobile Bottom Navigation */}
       <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
         {[
           { id: 'overview' as NavTab, label: fr ? 'Accueil' : 'Home', icon: <LayoutDashboard size={17} /> },
@@ -442,7 +436,12 @@ export const Layout: React.FC<LayoutProps> = ({
         <button
           type="button"
           className={`mobile-nav-btn ${
-            mobileMenuOpen || activeTab === 'admin' || activeTab === 'clients' || activeTab === 'maintenance' || activeTab === 'assistant'
+            mobileMenuOpen ||
+            activeTab === 'admin' ||
+            activeTab === 'tenants' ||
+            activeTab === 'clients' ||
+            activeTab === 'maintenance' ||
+            activeTab === 'assistant'
               ? 'active'
               : ''
           }`}

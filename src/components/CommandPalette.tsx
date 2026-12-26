@@ -84,10 +84,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return [
       {
         id: 'go-admin',
-        label: fr ? 'Ouvrir Super Admin Control Center' : 'Open Super Admin Control Center',
+        label: fr ? 'Mon profil' : 'My Profile',
         group: fr ? 'Navigation' : 'Navigate',
         icon: <ShieldAlert size={16} />,
         run: () => go('admin'),
+      },
+      {
+        id: 'go-guests',
+        label: fr ? 'Voyageurs & Clients' : 'Guests & Travelers',
+        group: fr ? 'Navigation' : 'Navigate',
+        icon: <Users size={16} />,
+        run: () => go('tenants'),
       },
       {
         id: 'go-overview',

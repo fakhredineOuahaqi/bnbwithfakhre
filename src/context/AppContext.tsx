@@ -519,9 +519,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     mutateSettings(
       { landlord: patch },
       {
-        loading: fr ? 'Enregistrement des paramètres...' : 'Saving host settings...',
-        ok: fr ? 'Paramètres enregistrés !' : 'Settings saved!',
-        err: fr ? 'Échec de la sauvegarde.' : 'Failed to save settings.',
+        loading: fr ? 'Enregistrement du profil...' : 'Saving profile...',
+        ok: fr ? 'Profil enregistré !' : 'Profile saved!',
+        err: fr ? 'Échec de la sauvegarde.' : 'Failed to save profile.',
       }
     );
   };

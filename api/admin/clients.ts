@@ -388,10 +388,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         sql`SELECT * FROM restaurants ORDER BY is_featured DESC, name ASC LIMIT 100`,
         sql`SELECT * FROM experience_bookings ORDER BY created_at DESC LIMIT 200`,
         sql`
-          SELECT id, full_name, email, phone, country_code FROM users
+          SELECT id, full_name, email, phone, country_code, avatar_url, role, created_at, last_login_at FROM users
           WHERE is_active = TRUE
           ORDER BY created_at DESC
-          LIMIT 100
+          LIMIT 200
         `,
         sql`
           SELECT id, user_id, user_email, user_name, user_phone, property_id, property_name,
@@ -490,6 +490,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           fullName: String(u.full_name ?? ''),
           email: String(u.email ?? ''),
           phone: `${String(u.country_code ?? '+212')} ${String(u.phone ?? '')}`.trim(),
+          avatarUrl: u.avatar_url ? String(u.avatar_url) : '',
+          role: String(u.role ?? 'user'),
+          createdAt: u.created_at instanceof Date ? u.created_at.toISOString() : String(u.created_at ?? ''),
+          lastLoginAt: u.last_login_at ? (u.last_login_at instanceof Date ? u.last_login_at.toISOString() : String(u.last_login_at)) : null,
         })),
         contracts: contractRows.map((c) => mapContractSummary(c, false)),
         propertiesList: propRows.map((p) => ({

@@ -24,6 +24,7 @@ import { AdminClientHubPanel } from './AdminClientHubPanel';
 import { AdminMarrakechPanel } from './AdminMarrakechPanel';
 import { AdminContractsPanel } from './AdminContractsPanel';
 import { AdminReservationsPage } from './AdminReservationsPage';
+import { AdminGuestsPage, type GuestClientRef } from './AdminGuestsPage';
 import { CommandPalette } from './CommandPalette';
 import { ContractPortal } from './ContractPortal';
 import { useToast } from './ToastSystem';
@@ -44,7 +45,7 @@ interface HubState {
   restaurants: MarrakechRestaurant[];
   experienceBookings: ExperienceBooking[];
   contracts: ClientContract[];
-  clients: { id: string; fullName: string; email: string; phone?: string }[];
+  clients: GuestClientRef[];
   propertiesList: {
     id: string;
     name: string;
@@ -201,6 +202,16 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     );
   }
 
+  const stayedGuestsCount = (() => {
+    const keys = new Set<string>();
+    for (const c of hub.contracts) {
+      if (c.status !== 'signed') continue;
+      const k = (c.userEmail || c.userPhone || c.userName || c.id).trim().toLowerCase();
+      if (k) keys.add(k);
+    }
+    return keys.size;
+  })();
+
   return (
     <>
       <Layout
@@ -211,6 +222,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         onOpenCommandPalette={() => setCommandOpen(true)}
         reservationsBadge={hub.contracts.filter((c) => c.status === 'signed').length}
         contractsBadge={hub.contracts.filter((c) => c.status === 'sent' || c.status === 'viewed').length}
+        guestsBadge={stayedGuestsCount}
       >
         {dbError && (
           <div
@@ -350,6 +362,19 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               />
             )}
 
+            {activeTab === 'tenants' && (
+              <AdminGuestsPage
+                language={state.language}
+                currency={state.currency}
+                contracts={hub.contracts}
+                reservations={hub.reservations}
+                clients={hub.clients}
+                properties={hub.propertiesList}
+                onOpenContracts={() => handleSelectTab('contracts')}
+                onOpenReservations={() => handleSelectTab('reservations')}
+              />
+            )}
+
             {activeTab === 'clients' && <AdminClientHubPanel language={state.language} />}
 
             {activeTab === 'financials' && (
@@ -373,6 +398,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                 authUser={authUser}
                 authConfig={authConfig}
                 onNavigate={handleSelectTab}
+                onLogout={onLogout}
               />
             )}
           </>
