@@ -41,12 +41,12 @@ export async function seedOwnerPortfolio(
     )
     VALUES (
       ${ownerId},
-      ${ownerName || 'Menzil Concierge'},
-      'Menzil · Marrakech Hospitality',
+      ${ownerName || 'MarrakechHost Concierge'},
+      'MarrakechHost · Marrakech Hospitality',
       'Marrakech',
       'Quartier Hivernage & Guéliz, Marrakech',
       '+212 6 61 42 88 15',
-      ${ownerEmail || 'concierge@menzil.ma'},
+      ${ownerEmail || 'concierge@marrakechhost.com'},
       '002489174000083',
       '007 780 0004829100001842 54 (Attijariwafa Bank)',
       'fr',

@@ -369,7 +369,7 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
               <div className="brand-mark" style={{ width: 28, height: 28, fontSize: 13 }}>
                 M
               </div>
-              <span style={{ fontWeight: 700, fontSize: 15 }}>Menzil</span>
+              <span style={{ fontWeight: 700, fontSize: 15 }}>MarrakechHost</span>
             </div>
             <span className="badge badge-success">
               <ShieldCheck size={12} />

@@ -197,7 +197,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `menzil-super-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `marrakechhost-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     notify('ok', fr ? 'Sauvegarde JSON téléchargée.' : 'JSON backup exported.');
@@ -265,8 +265,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </span>
           <h1>
             {fr
-              ? 'Contrôle total de votre empire Menzil'
-              : 'Full command over everything in Menzil'}
+              ? 'Contrôle total de votre empire MarrakechHost'
+              : 'Full command over everything in MarrakechHost'}
           </h1>
           <p>
             {fr

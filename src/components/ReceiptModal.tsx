@@ -73,7 +73,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 </div>
               </div>
               <div style={{ textAlign: 'right', fontSize: 12 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>Menzil</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>MarrakechHost</div>
                 <div className="mono" style={{ color: '#475569', marginTop: 2 }}>
                   {isReceipt
                     ? `N° ${payment.receiptNumber || `QL-${payment.month.replace('-', '')}`}`

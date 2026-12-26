@@ -78,7 +78,7 @@ function loadPref<T extends string>(key: string, fallback: T): T {
   }
 }
 
-function LoadingScreen({ dark = false, label = 'Menzil...' }: { dark?: boolean; label?: string }) {
+function LoadingScreen({ dark = false, label = 'MarrakechHost...' }: { dark?: boolean; label?: string }) {
   return (
     <div
       style={{
@@ -282,7 +282,7 @@ export function App() {
   // Standalone guest contract signing link (WhatsApp / Email — zero auth roundtrip!)
   if (contractToken) {
     return (
-      <Suspense fallback={<LoadingScreen label="Menzil..." />}>
+      <Suspense fallback={<LoadingScreen label="MarrakechHost..." />}>
         <ContractPortalLazy
           token={contractToken}
           initialLanguage="fr"
@@ -302,7 +302,7 @@ export function App() {
   // Standalone tenant WhatsApp onboarding link
   if (onboardingToken) {
     return (
-      <Suspense fallback={<LoadingScreen label="Menzil..." />}>
+      <Suspense fallback={<LoadingScreen label="MarrakechHost..." />}>
         <OnboardingPortalLazy
           token={onboardingToken}
           language={language}
@@ -323,7 +323,7 @@ export function App() {
     return (
       <LoadingScreen
         dark={onAdminRoute}
-        label={onAdminRoute ? 'Menzil Admin Console...' : 'Menzil...'}
+        label={onAdminRoute ? 'MarrakechHost Admin Console...' : 'MarrakechHost...'}
       />
     );
   }
@@ -332,7 +332,7 @@ export function App() {
   if (onAdminRoute) {
     if (!authUser) {
       return (
-        <Suspense fallback={<LoadingScreen dark label="Menzil Admin Console..." />}>
+        <Suspense fallback={<LoadingScreen dark label="MarrakechHost Admin Console..." />}>
           <AdminLoginPage
             language={language}
             authConfig={authConfig}
@@ -354,7 +354,7 @@ export function App() {
 
     if (!isAdmin) {
       return (
-        <Suspense fallback={<LoadingScreen dark label="Menzil..." />}>
+        <Suspense fallback={<LoadingScreen dark label="MarrakechHost..." />}>
           <AdminAccessDenied
             language={language}
             userEmail={authUser.email}
@@ -369,7 +369,7 @@ export function App() {
   // Dedicated full-page /login and /register (split screen: rounded photo left, clean form right)
   if (!authUser && onAuthRoute) {
     return (
-      <Suspense fallback={<LoadingScreen label="Menzil..." />}>
+      <Suspense fallback={<LoadingScreen label="MarrakechHost..." />}>
         <AuthPage
           mode={pathname === '/register' ? 'register' : 'login'}
           language={language}
@@ -465,7 +465,7 @@ export function App() {
   // Non-admin clients get ONLY the lazy-loaded ClientDashboard
   if (!isAdmin) {
     return (
-      <Suspense fallback={<LoadingScreen label="Menzil..." />}>
+      <Suspense fallback={<LoadingScreen label="MarrakechHost..." />}>
         <ClientDashboard
           authUser={authUser}
           language={language}
@@ -483,7 +483,7 @@ export function App() {
 
   // Verified owner admin gets the full Admin/Landlord workspace (lazy-loaded)
   return (
-    <Suspense fallback={<LoadingScreen dark label="Loading Menzil Admin Console..." />}>
+    <Suspense fallback={<LoadingScreen dark label="Loading MarrakechHost Admin Console..." />}>
       <AdminWorkspace
         authUser={authUser}
         authConfig={authConfig}

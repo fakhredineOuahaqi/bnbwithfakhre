@@ -29,6 +29,8 @@ interface LayoutProps {
   authUser: AuthUser;
   onLogout: () => void;
   onOpenCommandPalette: () => void;
+  reservationsBadge?: number;
+  contractsBadge?: number;
   children: React.ReactNode;
 }
 
@@ -38,6 +40,8 @@ export const Layout: React.FC<LayoutProps> = ({
   authUser,
   onLogout,
   onOpenCommandPalette,
+  reservationsBadge,
+  contractsBadge,
   children,
 }) => {
   const {
@@ -86,7 +90,13 @@ export const Layout: React.FC<LayoutProps> = ({
           badge: state.properties.length,
           badgeNeutral: true,
         },
-        { id: 'reservations', label: fr ? 'Réservations' : 'Reservations', icon: <CalendarCheck2 size={17} /> },
+        {
+          id: 'reservations',
+          label: fr ? 'Réservations' : 'Reservations',
+          icon: <CalendarCheck2 size={17} />,
+          badge: reservationsBadge && reservationsBadge > 0 ? reservationsBadge : undefined,
+          badgeNeutral: true,
+        },
         { id: 'experiences', label: fr ? 'Tours & Events' : 'Tours & Events', icon: <Compass size={17} /> },
         { id: 'dining', label: fr ? 'Restaurants & Pins' : 'Dining Pins', icon: <UtensilsCrossed size={17} /> },
       ],
@@ -94,7 +104,12 @@ export const Layout: React.FC<LayoutProps> = ({
     {
       label: fr ? 'CONTRATS & INVITÉS' : 'CONTRACTS & GUESTS',
       items: [
-        { id: 'contracts', label: fr ? 'Contrats Clients' : 'Contracts', icon: <FileSignature size={17} /> },
+        {
+          id: 'contracts',
+          label: fr ? 'Contrats Clients' : 'Contracts',
+          icon: <FileSignature size={17} />,
+          badge: contractsBadge && contractsBadge > 0 ? contractsBadge : undefined,
+        },
         { id: 'clients', label: fr ? 'Inbox & Tickets' : 'Inbox & Tickets', icon: <MessageCircle size={17} /> },
       ],
     },
@@ -103,7 +118,7 @@ export const Layout: React.FC<LayoutProps> = ({
       items: [
         {
           id: 'financials',
-          label: fr ? 'Paiements & Quittances' : 'Receipts & Finance',
+          label: fr ? 'Revenus & Dépenses' : 'Income & Expenses',
           icon: <CreditCard size={17} />,
           badge: overdueOrPendingCount > 0 ? overdueOrPendingCount : undefined,
         },
@@ -341,9 +356,9 @@ export const Layout: React.FC<LayoutProps> = ({
         {[
           { id: 'overview' as NavTab, label: fr ? 'Accueil' : 'Home', icon: <LayoutDashboard size={17} /> },
           { id: 'properties' as NavTab, label: fr ? 'Biens' : 'Stays', icon: <Building2 size={17} /> },
-          { id: 'experiences' as NavTab, label: 'Tours', icon: <Compass size={17} /> },
+          { id: 'reservations' as NavTab, label: fr ? 'Résas' : 'Bookings', icon: <CalendarCheck2 size={17} /> },
           { id: 'contracts' as NavTab, label: fr ? 'Contrats' : 'Contracts', icon: <FileSignature size={17} /> },
-          { id: 'dining' as NavTab, label: 'Dining', icon: <UtensilsCrossed size={17} /> },
+          { id: 'financials' as NavTab, label: fr ? 'Finances' : 'Finance', icon: <CreditCard size={17} /> },
         ].map((item) => (
           <button
             key={item.id}

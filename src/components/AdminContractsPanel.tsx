@@ -98,7 +98,7 @@ const DEFAULT_TERMS_EN = `General Stay Agreement Terms:
 2. A valid national ID (CIN) or Passport must be submitted during electronic signing.
 3. Your ID document is protected personal data (aligned with Moroccan Law 09-08) and is never exposed publicly.
 4. If a security deposit applies, it is returned upon satisfactory check-out inspection and compliance with house rules.
-5. Acceptance of the house rules is mandatory before Menzil can confirm and host your stay.`;
+5. Acceptance of the house rules is mandatory before MarrakechHost can confirm and host your stay.`;
 
 const CATEGORY_ORDER: HouseRuleCategory[] = [
   'access',
@@ -122,7 +122,7 @@ function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string
     return [
       `Bonjour ${c.userName},`,
       '',
-      `Voici votre lien sécurisé Menzil pour consulter et signer votre contrat :`,
+      `Voici votre lien sécurisé MarrakechHost pour consulter et signer votre contrat :`,
       `📄 ${c.title}${c.propertyName ? ` — ${c.propertyName}` : ''}`,
       dates ? `📅 Dates : ${dates}` : '',
       rulesCount > 0 ? `🛡️ ${rulesCount} règle(s) de la maison à accepter avant le séjour` : '',
@@ -131,7 +131,7 @@ function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string
       `Cliquez ici pour continuer (2 min) :`,
       link,
       '',
-      `L’équipe Menzil Concierge`,
+      `L’équipe MarrakechHost Concierge`,
     ]
       .filter((l, i, arr) => l !== '' || (i > 0 && arr[i - 1] !== ''))
       .join('\n');
@@ -139,7 +139,7 @@ function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string
   return [
     `Hello ${c.userName},`,
     '',
-    `Here is your secure Menzil link to review and sign your stay contract:`,
+    `Here is your secure MarrakechHost link to review and sign your stay contract:`,
     `📄 ${c.title}${c.propertyName ? ` — ${c.propertyName}` : ''}`,
     dates ? `📅 Dates: ${dates}` : '',
     rulesCount > 0 ? `🛡️ ${rulesCount} house rule(s) to confirm before check-in` : '',
@@ -148,7 +148,7 @@ function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string
     `Continue in 2 minutes:`,
     link,
     '',
-    `Menzil Concierge`,
+    `MarrakechHost Concierge`,
   ]
     .filter((l, i, arr) => l !== '' || (i > 0 && arr[i - 1] !== ''))
     .join('\n');
@@ -158,12 +158,12 @@ function buildContractEmailHref(c: ClientContract, lang: Language): string {
   const link = c.shareToken ? getContractShareUrl(c.shareToken) : window.location.origin;
   const subject =
     lang === 'fr'
-      ? `Contrat à signer — ${c.title} | Menzil`
-      : `Stay Contract to Sign — ${c.title} | Menzil`;
+      ? `Contrat à signer — ${c.title} | MarrakechHost`
+      : `Stay Contract to Sign — ${c.title} | MarrakechHost`;
   const body =
     lang === 'fr'
-      ? `Bonjour ${c.userName},\n\nVotre contrat de séjour « ${c.title} »${c.propertyName ? ` (${c.propertyName})` : ''} est prêt.\n\nOuvrez ce lien sécurisé pour :\n1. Lire le contrat et accepter le règlement intérieur\n2. Déposer votre CIN ou Passeport (données strictement protégées)\n3. Signer électroniquement en ligne\n\nLien sécurisé :\n${link}\n\nNote : Sans acceptation du règlement intérieur, Menzil ne peut malheureusement pas confirmer l'hébergement.\n\nBien cordialement,\nMenzil Concierge`
-      : `Hello ${c.userName},\n\nYour stay contract "${c.title}"${c.propertyName ? ` (${c.propertyName})` : ''} is ready.\n\nOpen this secure link to:\n1. Review the contract and accept the house rules\n2. Upload your CIN or Passport (protected personal data)\n3. Sign electronically online\n\nSecure link:\n${link}\n\nNote: Without acceptance of the house rules, Menzil cannot host this stay.\n\nBest regards,\nMenzil Concierge`;
+      ? `Bonjour ${c.userName},\n\nVotre contrat de séjour « ${c.title} »${c.propertyName ? ` (${c.propertyName})` : ''} est prêt.\n\nOuvrez ce lien sécurisé pour :\n1. Lire le contrat et accepter le règlement intérieur\n2. Déposer votre CIN ou Passeport (données strictement protégées)\n3. Signer électroniquement en ligne\n\nLien sécurisé :\n${link}\n\nNote : Sans acceptation du règlement intérieur, MarrakechHost ne peut malheureusement pas confirmer l'hébergement.\n\nBien cordialement,\nMarrakechHost Concierge`
+      : `Hello ${c.userName},\n\nYour stay contract "${c.title}"${c.propertyName ? ` (${c.propertyName})` : ''} is ready.\n\nOpen this secure link to:\n1. Review the contract and accept the house rules\n2. Upload your CIN or Passport (protected personal data)\n3. Sign electronically online\n\nSecure link:\n${link}\n\nNote: Without acceptance of the house rules, MarrakechHost cannot host this stay.\n\nBest regards,\nMarrakechHost Concierge`;
   return `mailto:${encodeURIComponent(c.userEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
@@ -179,7 +179,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const toast = useToast();
   const fr = language === 'fr';
   const platformLegal = {
-    company: state.landlord.company || 'Menzil',
+    company: state.landlord.company || 'MarrakechHost',
     legalName: state.landlord.legalName || '',
     aeNumber: state.landlord.aeNumber || '',
     taxId: state.landlord.taxId || '',
@@ -1528,7 +1528,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     className={bookingSource === 'direct' ? 'active' : ''}
                     onClick={() => setBookingSource('direct')}
                   >
-                    {fr ? '🤝 Direct / Menzil (0% frais)' : '🤝 Direct / Menzil (0% fee)'}
+                    {fr ? '🤝 Direct / MarrakechHost (0% frais)' : '🤝 Direct / MarrakechHost (0% fee)'}
                   </button>
                   <button
                     type="button"
@@ -1698,7 +1698,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                     {fr
                       ? 'Cochez les règles à envoyer. Le client devra obligatoirement les accepter pour être hébergé.'
-                      : 'Check only the rules for this booking. Guests must accept them before Menzil can host them.'}
+                      : 'Check only the rules for this booking. Guests must accept them before MarrakechHost can host them.'}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>

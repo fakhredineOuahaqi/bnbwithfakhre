@@ -261,7 +261,7 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                 }}
               >
                 <Sparkles size={12} />
-                <span>{fr ? 'Conseil Menzil' : 'Menzil Insider Tip'}</span>
+                <span>{fr ? 'Conseil MarrakechHost' : 'MarrakechHost Insider Tip'}</span>
               </div>
               {fr ? selected.tipFr : selected.tipEn}
             </div>

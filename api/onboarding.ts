@@ -206,7 +206,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           contract: mapPublicContract(row),
           property: {
             id: String(row.property_id ?? ''),
-            name: String(row.property_name ?? 'Menzil Stay'),
+            name: String(row.property_name ?? 'MarrakechHost Stay'),
             city: String(row.prop_city ?? 'Marrakech'),
             neighborhood: String(row.prop_neighborhood ?? ''),
             address: isSigned ? String(row.prop_address ?? publicArea) : publicArea,
@@ -214,7 +214,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             imageUrl: row.prop_image ? String(row.prop_image) : undefined,
           },
           platform: {
-            name: String(row.host_company || 'Menzil'),
+            name: String(row.host_company || 'MarrakechHost').replace(/\bmenzil\b/gi, 'MarrakechHost'),
             legalName: String(row.host_legal_name || ''),
             aeNumber: String(row.host_ae_number || ''),
             taxId: String(row.host_tax_id || ''),
@@ -292,8 +292,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           imageUrl: row.property_image ? String(row.property_image) : undefined,
         },
         landlord: {
-          name: String(row.landlord_name ?? 'Menzil Concierge'),
-          company: String(row.landlord_company ?? 'Menzil'),
+          name: String(row.landlord_name ?? 'MarrakechHost Concierge'),
+          company: String(row.landlord_company ?? 'MarrakechHost').replace(/\bmenzil\b/gi, 'MarrakechHost'),
           city: String(row.landlord_city ?? 'Marrakech'),
           address: String(row.landlord_address ?? ''),
           phone: String(row.landlord_phone ?? ''),
@@ -634,7 +634,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { ok: true, contract: mapPublicContract(updated[0]) });
       }
 
-      // ---- Branch A0-start: Launch ID Analyzer DocuPass hosted KYC link (zero ID images touch Menzil DB) ----
+      // ---- Branch A0-start: Launch ID Analyzer DocuPass hosted KYC link (zero ID images touch MarrakechHost DB) ----
       if (kind === 'kyc.start') {
         const shareToken = sanitizeText(body.token, 120);
         if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
@@ -805,7 +805,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         });
       }
 
-      // ---- Branch A0-scan: Verify attached Passport/CNIE (+ optional back + MANDATORY selfie) directly via ID Analyzer POST /scan (zero raw images stored in Menzil DB!) ----
+      // ---- Branch A0-scan: Verify attached Passport/CNIE (+ optional back + MANDATORY selfie) directly via ID Analyzer POST /scan (zero raw images stored in MarrakechHost DB!) ----
       if (kind === 'kyc.scan') {
         const shareToken = sanitizeText(body.token, 120);
         if (!SAFE_ID_REGEX.test(shareToken) || shareToken.length < 20) {
@@ -956,7 +956,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
             VALUES (
               ${String(c.user_id)}, 'client', ${String(c.user_name || 'Guest')}, 'contract',
-              ${`⚠️ House rules declined for "${String(c.title)}".${reason ? ` Reason: ${reason}` : ''} Menzil cannot host this stay without house rule acceptance.`}
+              ${`⚠️ House rules declined for "${String(c.title)}".${reason ? ` Reason: ${reason}` : ''} MarrakechHost cannot host this stay without house rule acceptance.`}
             )
           `;
         }
@@ -1002,7 +1002,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (hasRules && !houseRulesAccepted) {
           return sendJson(res, 400, {
             error: 'house_rules_required',
-            message: 'You must accept all house rules to sign. Without acceptance, Menzil cannot host this stay.',
+            message: 'You must accept all house rules to sign. Without acceptance, MarrakechHost cannot host this stay.',
           });
         }
         if (!privacyConsentAccepted) {

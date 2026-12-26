@@ -24,12 +24,12 @@ export interface PublicListing {
 }
 
 export const PUBLIC_HOST = {
-  name: 'Menzil Concierge',
-  company: 'Menzil · Marrakech Hospitality Platform',
+  name: 'MarrakechHost Concierge',
+  company: 'MarrakechHost · Marrakech Hospitality Platform',
   city: 'Marrakech',
   address: 'Quartier Hivernage & Guéliz, Marrakech, Maroc',
   phone: '+212 6 61 42 88 15',
-  email: 'concierge@menzil.ma',
+  email: 'concierge@marrakechhost.com',
   ice: '',
   legalName: '',
   aeNumber: '',

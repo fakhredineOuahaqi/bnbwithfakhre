@@ -99,7 +99,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             type="button"
             className="auth-page-brand-btn"
             onClick={onBackHome}
-            aria-label={fr ? 'Retour à l’accueil Menzil' : 'Back to Menzil home'}
+            aria-label={fr ? 'Retour à l’accueil MarrakechHost' : 'Back to MarrakechHost home'}
           >
             <MenzilLogo variant="white" size="md" />
           </button>

@@ -77,7 +77,7 @@ export const MenzilLogo: React.FC<MenzilLogoProps> = ({
             color: isWhite ? '#FFFFFF' : '#FF385C',
           }}
         >
-          menzil
+          MarrakechHost
         </span>
       )}
     </span>

@@ -44,7 +44,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
 }) => {
   const fr = language === 'fr';
   const legalPlatform: PlatformLegalInfo = platform ?? {
-    company: 'Menzil',
+    company: 'MarrakechHost',
     city: 'Marrakech',
     address: '',
     phone: '',
@@ -357,8 +357,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       onNotify(
         'err',
         fr
-          ? 'Règlement refusé. Sans acceptation, Menzil ne peut pas héberger ce séjour.'
-          : 'House rules declined. Menzil cannot host this stay without acceptance.'
+          ? 'Règlement refusé. Sans acceptation, MarrakechHost ne peut pas héberger ce séjour.'
+          : 'House rules declined. MarrakechHost cannot host this stay without acceptance.'
       );
     } finally {
       setDeclining(false);
@@ -438,8 +438,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       onNotify(
         'ok',
         fr
-          ? 'Contrat signé ! Règlement validé et équipe Menzil notifiée.'
-          : 'Contract signed! House rules confirmed and Menzil notified.'
+          ? 'Contrat signé ! Règlement validé et équipe MarrakechHost notifiée.'
+          : 'Contract signed! House rules confirmed and MarrakechHost notified.'
       );
     } finally {
       setSubmitting(false);
@@ -455,8 +455,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
         </div>
         <p style={{ margin: 0, fontSize: 13.5 }}>
           {fr
-            ? 'Dès confirmation de votre réservation, votre contrat officiel Menzil apparaîtra ici pour téléchargement et signature.'
-            : 'Once your reservation is confirmed, your official Menzil contract will appear here ready to download and e-sign.'}
+            ? 'Dès confirmation de votre réservation, votre contrat officiel MarrakechHost apparaîtra ici pour téléchargement et signature.'
+            : 'Once your reservation is confirmed, your official MarrakechHost contract will appear here ready to download and e-sign.'}
         </p>
       </div>
     );
@@ -501,8 +501,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                 <Ban size={15} style={{ flexShrink: 0, marginTop: 1 }} />
                 <span>
                   {fr
-                    ? 'Règlement refusé — Sans acceptation, Menzil ne peut pas héberger ce séjour.'
-                    : 'House rules declined — Menzil cannot host this stay without acceptance.'}
+                    ? 'Règlement refusé — Sans acceptation, MarrakechHost ne peut pas héberger ce séjour.'
+                    : 'House rules declined — MarrakechHost cannot host this stay without acceptance.'}
                 </span>
               </div>
             )}
@@ -671,8 +671,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     />
                     <span>
                       {fr
-                        ? 'J’accepte l’intégralité du règlement intérieur (sans acceptation, Menzil ne pourra pas m’héberger).'
-                        : 'I accept all house rules above (without acceptance, Menzil cannot host this stay).'}
+                        ? 'J’accepte l’intégralité du règlement intérieur (sans acceptation, MarrakechHost ne pourra pas m’héberger).'
+                        : 'I accept all house rules above (without acceptance, MarrakechHost cannot host this stay).'}
                     </span>
                   </label>
                 )}
@@ -954,7 +954,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     <div style={{ padding: 12, borderRadius: 12, background: 'rgba(220,38,38,0.06)', border: '1px solid rgba(220,38,38,0.28)', display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <div style={{ fontSize: 12.5, fontWeight: 700, color: '#991b1b', display: 'flex', gap: 6, alignItems: 'center' }}>
                         <AlertTriangle size={14} />
-                        <span>{fr ? 'Sans acceptation, Menzil ne pourra pas vous héberger.' : 'Without acceptance, Menzil cannot host this stay.'}</span>
+                        <span>{fr ? 'Sans acceptation, MarrakechHost ne pourra pas vous héberger.' : 'Without acceptance, MarrakechHost cannot host this stay.'}</span>
                       </div>
                       <input
                         className="input"

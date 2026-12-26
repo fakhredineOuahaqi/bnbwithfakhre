@@ -495,7 +495,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
         </form>
 
         <div className="auth-footnote">
-          © 2026 Menzil Technologies ·{' '}
+          © 2026 MarrakechHost Technologies ·{' '}
           {fr
             ? 'Authentification PostgreSQL chiffrée'
             : 'Encrypted PostgreSQL authentication'}
@@ -533,9 +533,9 @@ export const AuthCard: React.FC<AuthCardProps> = ({
             <div className="auth-glass-row">
               <div>
                 <div className="auth-glass-kicker">
-                  {fr ? 'CONCIERGERIE MENZIL' : 'MENZIL CONCIERGE'}
+                  {fr ? 'CONCIERGERIE MARRAKECHHOST' : 'MARRAKECHHOST CONCIERGE'}
                 </div>
-                <div className="auth-glass-main">Menzil · Marrakech</div>
+                <div className="auth-glass-main">MarrakechHost · Marrakech</div>
               </div>
               <span className="auth-live-dot" aria-hidden="true" />
             </div>

@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Building2,
+  CalendarCheck2,
   CheckCircle2,
   CreditCard,
   FileText,
@@ -8,11 +10,13 @@ import {
   Plus,
   Receipt,
   Trash2,
+  TrendingUp,
   Wallet,
   Wrench,
   X,
 } from 'lucide-react';
 import type {
+  ClientContract,
   ExpenseCategory,
   PaymentMethod,
   PaymentStatus,
@@ -23,28 +27,51 @@ import type {
 import { useApp } from '../context/AppContext';
 import { getTranslations } from '../utils/i18n';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
-import { computeMonthSummary } from '../utils/metrics';
+import { computeNightsCount, getContractNetPayout } from '../utils/contractMath';
 import { ReceiptModal } from './ReceiptModal';
 import { WhatsAppModal } from './WhatsAppModal';
 
 const PAYMENT_METHODS: PaymentMethod[] = ['bank_transfer', 'cash', 'check', 'card'];
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'cleaning',
+  'utilities',
+  'internet',
+  'supplies',
+  'maintenance',
   'syndic',
   'insurance',
   'tax',
-  'utilities',
   'management',
-  'maintenance',
   'other',
 ];
 
-export const FinancialsPage: React.FC = () => {
-  const { state, isBusy, recordPayment, addExpense, deleteExpense } = useApp();
+interface FinancialsPageProps {
+  contracts?: ClientContract[];
+  onOpenReservations?: () => void;
+}
+
+function getContractMonth(c: ClientContract): string {
+  const raw = c.startDate || c.signedAt || c.sentAt || '';
+  return /^\d{4}-\d{2}/.test(raw) ? raw.slice(0, 7) : '';
+}
+
+function getRefCode(id: string): string {
+  const clean = id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
+  return `MKH-${clean || 'DRAFT'}`;
+}
+
+export const FinancialsPage: React.FC<FinancialsPageProps> = ({
+  contracts = [],
+  onOpenReservations,
+}) => {
+  const { state, availableMonths, isBusy, recordPayment, addExpense, deleteExpense } = useApp();
   const t = getTranslations(state.language);
   const lang = state.language;
+  const fr = lang === 'fr';
   const cur = state.currency;
 
-  const [subTab, setSubTab] = useState<'rents' | 'expenses'>('rents');
+  const [subTab, setSubTab] = useState<'by_property' | 'income' | 'expenses' | 'rents'>('by_property');
+  const [periodFilter, setPeriodFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
   const [propertyFilter, setPropertyFilter] = useState('all');
 
@@ -69,32 +96,191 @@ export const FinancialsPage: React.FC = () => {
   } | null>(null);
 
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+  const [savingExpense, setSavingExpense] = useState(false);
   const [expenseForm, setExpenseForm] = useState({
     propertyId: state.properties[0]?.id || '',
-    category: 'syndic' as ExpenseCategory,
+    category: 'cleaning' as ExpenseCategory,
     title: '',
-    amountMad: 500,
-    date: `${state.selectedMonth}-15`,
+    amountMad: 250,
+    date: new Date().toISOString().slice(0, 10),
     vendor: '',
+    notes: '',
   });
 
-  const summary = useMemo(
-    () => computeMonthSummary(state, state.selectedMonth),
-    [state]
-  );
+  // Union of all relevant months across signed contracts, expenses & configured months
+  const periodOptions = useMemo(() => {
+    const set = new Set<string>(availableMonths);
+    for (const c of contracts) {
+      if (c.status === 'signed') {
+        const m = getContractMonth(c);
+        if (m) set.add(m);
+      }
+    }
+    for (const e of state.expenses) {
+      if (e.month) set.add(e.month);
+    }
+    return [...set].filter(Boolean).sort((a, b) => b.localeCompare(a));
+  }, [availableMonths, contracts, state.expenses]);
+
+  const signedContracts = useMemo(() => {
+    return contracts
+      .filter((c) => c.status === 'signed')
+      .filter((c) => (periodFilter === 'all' ? true : getContractMonth(c) === periodFilter))
+      .filter((c) => (propertyFilter === 'all' ? true : c.propertyId === propertyFilter))
+      .sort((a, b) => (b.startDate || b.sentAt).localeCompare(a.startDate || a.sentAt));
+  }, [contracts, periodFilter, propertyFilter]);
+
+  const filteredExpenses = useMemo(() => {
+    return state.expenses
+      .filter((e) => (periodFilter === 'all' ? true : e.month === periodFilter))
+      .filter((e) => (propertyFilter === 'all' ? true : e.propertyId === propertyFilter))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [state.expenses, periodFilter, propertyFilter]);
+
+  const totals = useMemo(() => {
+    const grossMad = signedContracts.reduce((acc, c) => acc + (c.rentMad || 0), 0);
+    const feeMad = signedContracts.reduce(
+      (acc, c) => acc + (c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0),
+      0
+    );
+    const netIncomeMad = signedContracts.reduce((acc, c) => acc + getContractNetPayout(c), 0);
+    const totalNights = signedContracts.reduce(
+      (acc, c) => acc + computeNightsCount(c.startDate, c.endDate),
+      0
+    );
+    const expensesMad = filteredExpenses.reduce((acc, e) => acc + (e.amountMad || 0), 0);
+    const realProfitMad = netIncomeMad - expensesMad;
+    const marginPct = netIncomeMad > 0 ? Math.round((realProfitMad / netIncomeMad) * 100) : 0;
+    const airbnbCount = signedContracts.filter((c) => c.bookingSource === 'airbnb').length;
+    return {
+      staysCount: signedContracts.length,
+      airbnbCount,
+      totalNights,
+      grossMad,
+      feeMad,
+      netIncomeMad,
+      expensesMad,
+      realProfitMad,
+      marginPct,
+    };
+  }, [signedContracts, filteredExpenses]);
+
+  const propertyBreakdown = useMemo(() => {
+    const rowsMap = new Map<
+      string,
+      {
+        propertyId: string;
+        name: string;
+        subtitle: string;
+        stays: number;
+        nights: number;
+        grossMad: number;
+        feeMad: number;
+        netMad: number;
+        expensesMad: number;
+        expenseCount: number;
+        profitMad: number;
+      }
+    >();
+
+    for (const p of state.properties) {
+      if (propertyFilter !== 'all' && p.id !== propertyFilter) continue;
+      rowsMap.set(p.id, {
+        propertyId: p.id,
+        name: p.name,
+        subtitle: [p.neighborhood, p.city].filter(Boolean).join(' · '),
+        stays: 0,
+        nights: 0,
+        grossMad: 0,
+        feeMad: 0,
+        netMad: 0,
+        expensesMad: 0,
+        expenseCount: 0,
+        profitMad: 0,
+      });
+    }
+
+    for (const c of signedContracts) {
+      const key = c.propertyId || `unlinked:${c.propertyName}`;
+      if (!rowsMap.has(key)) {
+        rowsMap.set(key, {
+          propertyId: c.propertyId || '',
+          name: c.propertyName || (fr ? 'Logement' : 'Property'),
+          subtitle: '',
+          stays: 0,
+          nights: 0,
+          grossMad: 0,
+          feeMad: 0,
+          netMad: 0,
+          expensesMad: 0,
+          expenseCount: 0,
+          profitMad: 0,
+        });
+      }
+      const row = rowsMap.get(key)!;
+      row.stays += 1;
+      row.nights += computeNightsCount(c.startDate, c.endDate);
+      row.grossMad += c.rentMad || 0;
+      row.feeMad += c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0;
+      row.netMad += getContractNetPayout(c);
+    }
+
+    for (const exp of filteredExpenses) {
+      const key = exp.propertyId;
+      if (!rowsMap.has(key)) continue;
+      const row = rowsMap.get(key)!;
+      row.expensesMad += exp.amountMad || 0;
+      row.expenseCount += 1;
+    }
+
+    const rows = [...rowsMap.values()].map((r) => ({
+      ...r,
+      profitMad: r.netMad - r.expensesMad,
+    }));
+
+    return rows.sort((a, b) => b.profitMad - a.profitMad || b.netMad - a.netMad);
+  }, [state.properties, signedContracts, filteredExpenses, propertyFilter, fr]);
+
+  const maxAbsBar = useMemo(() => {
+    return Math.max(
+      1,
+      ...propertyBreakdown.map((r) => Math.max(Math.abs(r.profitMad), r.netMad, r.expensesMad))
+    );
+  }, [propertyBreakdown]);
+
+  const expenseByCategory = useMemo(() => {
+    const map = new Map<ExpenseCategory, number>();
+    for (const e of filteredExpenses) {
+      map.set(e.category, (map.get(e.category) || 0) + (e.amountMad || 0));
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1]);
+  }, [filteredExpenses]);
 
   const monthPayments = useMemo(() => {
     return state.payments
-      .filter((p) => p.month === state.selectedMonth)
+      .filter((p) => (periodFilter === 'all' ? p.month === state.selectedMonth : p.month === periodFilter))
       .filter((p) => (statusFilter === 'all' ? true : p.status === statusFilter))
       .filter((p) => (propertyFilter === 'all' ? true : p.propertyId === propertyFilter));
-  }, [state.payments, state.selectedMonth, statusFilter, propertyFilter]);
+  }, [state.payments, state.selectedMonth, periodFilter, statusFilter, propertyFilter]);
 
-  const monthExpenses = useMemo(() => {
-    return state.expenses
-      .filter((e) => e.month === state.selectedMonth)
-      .filter((e) => (propertyFilter === 'all' ? true : e.propertyId === propertyFilter));
-  }, [state.expenses, state.selectedMonth, propertyFilter]);
+  const openAddExpense = (preselectPropertyId?: string) => {
+    const defaultDate =
+      periodFilter !== 'all'
+        ? `${periodFilter}-15`
+        : new Date().toISOString().slice(0, 10);
+    setExpenseForm({
+      propertyId:
+        preselectPropertyId ||
+        (propertyFilter !== 'all' ? propertyFilter : state.properties[0]?.id || ''),
+      category: 'cleaning',
+      title: '',
+      amountMad: 250,
+      date: defaultDate,
+      vendor: '',
+      notes: '',
+    });
+    setExpenseModalOpen(true);
+  };
 
   const openRecordPayment = (payment: RentPayment) => {
     const total = payment.expectedBaseMad + payment.expectedSyndicMad;
@@ -110,7 +296,7 @@ export const FinancialsPage: React.FC = () => {
   const handleSavePayment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!payModalTarget) return;
-    recordPayment(payModalTarget.id, {
+    void recordPayment(payModalTarget.id, {
       paidAmountMad: Number(payForm.paidAmountMad) || 0,
       paymentMethod: payForm.paymentMethod,
       paidDate: payForm.paidDate,
@@ -119,20 +305,25 @@ export const FinancialsPage: React.FC = () => {
     setPayModalTarget(null);
   };
 
-  const handleAddExpense = (e: React.FormEvent) => {
+  const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!expenseForm.title.trim() || !expenseForm.propertyId) return;
-    addExpense({
-      propertyId: expenseForm.propertyId,
-      category: expenseForm.category,
-      title: expenseForm.title.trim(),
-      amountMad: Number(expenseForm.amountMad) || 0,
-      date: expenseForm.date,
-      month: expenseForm.date.slice(0, 7),
-      vendor: expenseForm.vendor.trim(),
-    });
-    setExpenseModalOpen(false);
-    setExpenseForm((prev) => ({ ...prev, title: '', vendor: '', amountMad: 500 }));
+    setSavingExpense(true);
+    try {
+      await addExpense({
+        propertyId: expenseForm.propertyId,
+        category: expenseForm.category,
+        title: expenseForm.title.trim(),
+        amountMad: Number(expenseForm.amountMad) || 0,
+        date: expenseForm.date,
+        month: expenseForm.date.slice(0, 7),
+        vendor: expenseForm.vendor.trim(),
+        notes: expenseForm.notes.trim(),
+      });
+      setExpenseModalOpen(false);
+    } finally {
+      setSavingExpense(false);
+    }
   };
 
   const statusBadge = (s: PaymentStatus) =>
@@ -145,100 +336,124 @@ export const FinancialsPage: React.FC = () => {
           : 'badge-info';
 
   return (
-    <div>
-      <div className="page-header">
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1>{t.financials.title}</h1>
+          <h1>{fr ? 'Revenus & Dépenses' : 'Income & Expenses'}</h1>
           <p>
-            {t.financials.subtitle} ·{' '}
-            <strong>{formatMonthLabel(state.selectedMonth, lang)}</strong>
+            {fr
+              ? 'Suivi net par logement : contrats signés (brut, frais Airbnb, net) moins vos dépenses (ménage, eau, internet, maintenance).'
+              : 'Net profit per apartment: signed contracts (gross, Airbnb fees, net payout) minus your expenses (cleaning, utilities, internet, repairs).'}
           </p>
         </div>
-        <div className="header-actions">
+        <div className="header-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {onOpenReservations && (
+            <button type="button" className="btn btn-secondary" onClick={onOpenReservations}>
+              <CalendarCheck2 size={15} />
+              <span>{fr ? 'Voir réservations' : 'Reservations'}</span>
+            </button>
+          )}
           <button
             id="btn-add-expense"
             type="button"
             className="btn btn-primary"
-            onClick={() => {
-              setExpenseForm((prev) => ({
-                ...prev,
-                date: `${state.selectedMonth}-15`,
-              }));
-              setExpenseModalOpen(true);
-            }}
+            onClick={() => openAddExpense()}
           >
             <Plus size={15} />
-            <span>{t.financials.addExpense}</span>
+            <span>{fr ? 'Ajouter une dépense' : 'Add Expense'}</span>
           </button>
         </div>
       </div>
 
-      {/* Compact Financial Summary Strip */}
-      <div className="kpi-grid" style={{ marginBottom: 20 }}>
+      {/* 5-Card Real Profit KPI Strip */}
+      <div className="mh-res-kpi-grid">
         <div className="kpi-card">
-          <span className="kpi-label">{t.overview.expectedLabel} (CC)</span>
-          <div className="kpi-value num">
-            {formatMoney(summary.expectedTotalMad, cur, lang)}
-          </div>
+          <span className="kpi-label">{fr ? 'Brut payé par clients' : 'Gross Guest Paid'}</span>
+          <div className="kpi-value num">{formatMoney(totals.grossMad, cur, lang)}</div>
           <div className="kpi-meta">
             <span>
-              HC: {formatMoney(summary.expectedBaseMad, cur, lang)} · Syndic:{' '}
-              {formatMoney(summary.expectedSyndicMad, cur, lang)}
+              {totals.staysCount} {fr ? (totals.staysCount > 1 ? 'séjours signés' : 'séjour signé') : totals.staysCount > 1 ? 'signed stays' : 'signed stay'} · {totals.totalNights}{' '}
+              {fr ? 'nuits' : 'nights'}
             </span>
           </div>
         </div>
         <div className="kpi-card">
-          <span className="kpi-label">{t.overview.collectedLabel}</span>
+          <span className="kpi-label">{fr ? 'Frais Airbnb' : 'Airbnb Fees'}</span>
+          <div className="kpi-value num" style={{ color: totals.feeMad > 0 ? '#dc2626' : 'var(--text-primary)' }}>
+            {totals.feeMad > 0 ? `-${formatMoney(totals.feeMad, cur, lang)}` : formatMoney(0, cur, lang)}
+          </div>
+          <div className="kpi-meta">
+            <span>
+              {totals.airbnbCount} {fr ? 'résa(s) Airbnb' : 'Airbnb booking(s)'}
+            </span>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-label">{fr ? 'Revenu Net (Hôte)' : 'Net Payout (Host)'}</span>
           <div className="kpi-value num" style={{ color: 'var(--success)' }}>
-            {formatMoney(summary.collectedMad, cur, lang)}
+            {formatMoney(totals.netIncomeMad, cur, lang)}
           </div>
           <div className="kpi-meta">
-            <span>
-              {t.overview.collectionRate}:{' '}
-              <strong>{summary.collectionRate.toFixed(0)}%</strong>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Wallet size={11} />
+              {fr ? 'Après frais plateforme' : 'After platform fees'}
             </span>
           </div>
         </div>
         <div className="kpi-card">
-          <span className="kpi-label">{t.overview.remainingLabel}</span>
+          <span className="kpi-label">{fr ? 'Total Dépenses' : 'Total Expenses'}</span>
+          <div className="kpi-value num" style={{ color: totals.expensesMad > 0 ? 'var(--warning)' : 'var(--text-primary)' }}>
+            {totals.expensesMad > 0 ? `-${formatMoney(totals.expensesMad, cur, lang)}` : formatMoney(0, cur, lang)}
+          </div>
+          <div className="kpi-meta">
+            <span>
+              {filteredExpenses.length} {fr ? 'dépense(s)' : 'expense(s)'}
+            </span>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-label">{fr ? 'Bénéfice Net Réel' : 'Real Net Profit'}</span>
           <div
             className="kpi-value num"
-            style={{ color: summary.outstandingMad > 0 ? 'var(--danger)' : 'var(--text-primary)' }}
+            style={{ color: totals.realProfitMad >= 0 ? '#059669' : '#dc2626' }}
           >
-            {formatMoney(summary.outstandingMad, cur, lang)}
+            {formatMoney(totals.realProfitMad, cur, lang)}
           </div>
           <div className="kpi-meta">
-            <span>
-              {monthPayments.filter((p) => p.status !== 'paid').length}{' '}
-              {lang === 'fr' ? 'loyer(s) non soldé(s)' : 'unsettled rent(s)'}
-            </span>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{t.overview.netOperatingIncome}</span>
-          <div className="kpi-value num" style={{ color: 'var(--accent)' }}>
-            {formatMoney(summary.noiMad, cur, lang)}
-          </div>
-          <div className="kpi-meta">
-            <span>
-              {t.overview.operatingExpenses}:{' '}
-              {formatMoney(summary.totalExpensesMad, cur, lang)}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <TrendingUp size={11} />
+              {totals.netIncomeMad > 0
+                ? `${fr ? 'Marge' : 'Margin'} ${totals.marginPct}%`
+                : fr
+                  ? 'Net − Dépenses'
+                  : 'Net − Expenses'}
             </span>
           </div>
         </div>
       </div>
 
       {/* Tabs + Filters */}
-      <div className="toolbar">
-        <div className="tabs-bar" style={{ marginBottom: 0 }}>
+      <div className="mh-res-toolbar">
+        <div className="tabs-bar" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
           <button
-            id="tab-fin-rents"
+            id="tab-fin-by-property"
             type="button"
-            className={`tab-btn ${subTab === 'rents' ? 'active' : ''}`}
-            onClick={() => setSubTab('rents')}
+            className={`tab-btn ${subTab === 'by_property' ? 'active' : ''}`}
+            onClick={() => setSubTab('by_property')}
           >
-            <CreditCard size={15} />
-            <span>{t.financials.rentsTab}</span>
+            <Building2 size={15} />
+            <span>{fr ? 'Par logement' : 'By property'}</span>
+            <span className="mh-tab-count">{propertyBreakdown.length}</span>
+          </button>
+          <button
+            id="tab-fin-income"
+            type="button"
+            className={`tab-btn ${subTab === 'income' ? 'active' : ''}`}
+            onClick={() => setSubTab('income')}
+          >
+            <Wallet size={15} />
+            <span>{fr ? 'Revenus' : 'Income'}</span>
+            <span className="mh-tab-count">{signedContracts.length}</span>
           </button>
           <button
             id="tab-fin-expenses"
@@ -247,19 +462,42 @@ export const FinancialsPage: React.FC = () => {
             onClick={() => setSubTab('expenses')}
           >
             <Receipt size={15} />
-            <span>
-              {t.financials.expensesTab} ({monthExpenses.length})
-            </span>
+            <span>{fr ? 'Dépenses' : 'Expenses'}</span>
+            <span className="mh-tab-count">{filteredExpenses.length}</span>
+          </button>
+          <button
+            id="tab-fin-rents"
+            type="button"
+            className={`tab-btn ${subTab === 'rents' ? 'active' : ''}`}
+            onClick={() => setSubTab('rents')}
+          >
+            <CreditCard size={15} />
+            <span>{fr ? 'Anciens loyers' : 'Legacy rents'}</span>
           </button>
         </div>
 
-        <div className="toolbar-group">
+        <div className="toolbar-group" style={{ flexWrap: 'wrap' }}>
+          <select
+            className="control-select"
+            value={periodFilter}
+            onChange={(e) => setPeriodFilter(e.target.value)}
+            aria-label={fr ? 'Période' : 'Period'}
+          >
+            <option value="all">{fr ? 'Tous les mois' : 'All months'}</option>
+            {periodOptions.map((m) => (
+              <option key={m} value={m}>
+                {formatMonthLabel(m, lang)}
+              </option>
+            ))}
+          </select>
+
           <select
             className="control-select"
             value={propertyFilter}
             onChange={(e) => setPropertyFilter(e.target.value)}
+            aria-label={fr ? 'Logement' : 'Property'}
           >
-            <option value="all">{t.common.all} ({t.common.units})</option>
+            <option value="all">{fr ? 'Tous les logements' : 'All properties'}</option>
             {state.properties.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -284,137 +522,254 @@ export const FinancialsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Rent Ledger Table */}
-      {subTab === 'rents' ? (
+      {/* Sub-tab 1: Per-Apartment Breakdown */}
+      {subTab === 'by_property' && (
         <div className="card">
+          <div className="mh-card-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Building2 size={16} color="#FF385C" />
+              <strong>
+                {fr ? 'Rentabilité par logement' : 'Profitability by Apartment'}
+              </strong>
+            </div>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {periodFilter === 'all'
+                ? fr
+                  ? 'Cumul de tous les mois'
+                  : 'All-time cumulative totals'
+                : formatMonthLabel(periodFilter, lang)}
+            </span>
+          </div>
           <div className="table-wrap">
-            <table className="data-table" style={{ tableLayout: 'fixed', minWidth: 820 }}>
-              <colgroup>
-                <col style={{ width: '25%' }} />
-                <col style={{ width: '12%' }} />
-                <col style={{ width: '15%' }} />
-                <col style={{ width: '15%' }} />
-                <col style={{ width: '14%' }} />
-                <col style={{ width: '19%' }} />
-              </colgroup>
+            <table className="data-table mh-res-table">
               <thead>
                 <tr>
-                  <th>{t.common.unit} &amp; {t.common.tenant}</th>
-                  <th>{t.common.status}</th>
-                  <th className="text-right">{lang === 'fr' ? 'Attendu (CC)' : 'Total due'}</th>
-                  <th className="text-right">{t.financials.paidAmount}</th>
-                  <th>{lang === 'fr' ? 'Paiement' : 'Payment'}</th>
-                  <th className="text-right">{t.common.actions}</th>
+                  <th>{fr ? 'Logement' : 'Property'}</th>
+                  <th className="text-right">{fr ? 'Séjours' : 'Stays'}</th>
+                  <th className="text-right">{fr ? 'Nuits' : 'Nights'}</th>
+                  <th className="text-right">{fr ? 'Brut clients' : 'Gross'}</th>
+                  <th className="text-right">{fr ? 'Frais Airbnb' : 'Airbnb fees'}</th>
+                  <th className="text-right">{fr ? 'Revenu Net' : 'Net income'}</th>
+                  <th className="text-right">{fr ? 'Dépenses' : 'Expenses'}</th>
+                  <th className="text-right">{fr ? 'Bénéfice Net' : 'Real Profit'}</th>
+                  <th className="text-right">{fr ? 'Action' : 'Action'}</th>
                 </tr>
               </thead>
               <tbody>
-                {monthPayments.map((pay) => {
-                  const property = state.properties.find((p) => p.id === pay.propertyId);
-                  const tenant = state.tenants.find((x) => x.id === pay.tenantId);
-                  if (!property || !tenant) return null;
-                  const total = pay.expectedBaseMad + pay.expectedSyndicMad;
-                  const balance = Math.max(0, total - pay.paidAmountMad);
-
-                  return (
-                    <tr key={pay.id}>
-                      <td>
-                        <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {property.name}
-                        </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {tenant.fullName}
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`badge ${statusBadge(pay.status)}`}>
-                          <span className="status-dot" />
-                          {t.paymentStatus[pay.status]}
-                        </span>
-                      </td>
-                      <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 600 }}>
-                          {formatMoney(total, cur, lang)}
-                        </div>
-                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                          {formatMoney(pay.expectedBaseMad, cur, lang)} +{' '}
-                          {formatMoney(pay.expectedSyndicMad, cur, lang)}
-                        </div>
-                      </td>
-                      <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: 700, color: pay.status === 'paid' ? 'var(--success)' : 'var(--text-primary)' }}>
-                          {formatMoney(pay.paidAmountMad, cur, lang)}
-                        </div>
-                        {balance > 0 && (
-                          <div style={{ fontSize: 10.5, color: 'var(--danger)' }}>
-                            {lang === 'fr' ? 'Reste' : 'Due'}:{' '}
-                            {formatMoney(balance, cur, lang)}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <div style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {pay.paymentMethod
-                            ? t.paymentMethods[pay.paymentMethod]
-                            : '—'}
-                        </div>
-                        {pay.paidDate && (
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {formatDate(pay.paidDate, lang)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'inline-flex', gap: 5, justifyContent: 'flex-end' }}>
-                          {pay.status !== 'paid' && (
-                            <>
-                              <button
-                                type="button"
-                                className="btn btn-primary btn-sm"
-                                style={{ padding: '0 8px' }}
-                                onClick={() => openRecordPayment(pay)}
-                              >
-                                <Wallet size={12} />
-                                <span>{lang === 'fr' ? 'Encaisser' : 'Record'}</span>
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-whatsapp btn-sm"
-                                style={{ padding: '0 7px' }}
-                                title={t.overview.remindWhatsApp}
-                                onClick={() =>
-                                  setWaTarget({ payment: pay, property, tenant })
-                                }
-                              >
-                                <MessageCircle size={13} />
-                              </button>
-                            </>
+                {propertyBreakdown.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                      {fr ? 'Aucun logement enregistré.' : 'No properties yet.'}
+                    </td>
+                  </tr>
+                ) : (
+                  propertyBreakdown.map((row) => {
+                    const margin = row.netMad > 0 ? Math.round((row.profitMad / row.netMad) * 100) : 0;
+                    const barWidth = Math.min(100, Math.round((Math.abs(row.profitMad) / maxAbsBar) * 100));
+                    return (
+                      <tr key={row.propertyId || row.name}>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{row.name}</div>
+                          {row.subtitle && (
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              {row.subtitle}
+                            </div>
                           )}
-                          {pay.paidAmountMad > 0 && (
+                        </td>
+                        <td className="text-right num" style={{ fontWeight: 600 }}>
+                          {row.stays}
+                        </td>
+                        <td className="text-right num" style={{ color: 'var(--text-secondary)' }}>
+                          {row.nights}
+                        </td>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
+                          {formatMoney(row.grossMad, cur, lang)}
+                        </td>
+                        <td
+                          className="text-right num"
+                          style={{
+                            whiteSpace: 'nowrap',
+                            color: row.feeMad > 0 ? '#dc2626' : 'var(--text-muted)',
+                            fontWeight: row.feeMad > 0 ? 600 : 400,
+                          }}
+                        >
+                          {row.feeMad > 0 ? `-${formatMoney(row.feeMad, cur, lang)}` : '—'}
+                        </td>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--success)' }}>
+                          {formatMoney(row.netMad, cur, lang)}
+                        </td>
+                        <td
+                          className="text-right num"
+                          style={{
+                            whiteSpace: 'nowrap',
+                            color: row.expensesMad > 0 ? 'var(--warning)' : 'var(--text-muted)',
+                            fontWeight: row.expensesMad > 0 ? 600 : 400,
+                          }}
+                        >
+                          {row.expensesMad > 0 ? `-${formatMoney(row.expensesMad, cur, lang)}` : '—'}
+                          {row.expenseCount > 0 && (
+                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                              {row.expenseCount} {fr ? 'ligne(s)' : 'item(s)'}
+                            </div>
+                          )}
+                        </td>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap', minWidth: 130 }}>
+                          <div
+                            style={{
+                              fontWeight: 800,
+                              color: row.profitMad >= 0 ? '#059669' : '#dc2626',
+                            }}
+                          >
+                            {formatMoney(row.profitMad, cur, lang)}
+                          </div>
+                          {(row.netMad > 0 || row.expensesMad > 0) && (
+                            <div className="mh-profit-track">
+                              <div
+                                className={`mh-profit-fill ${row.profitMad >= 0 ? 'pos' : 'neg'}`}
+                                style={{ width: `${Math.max(4, barWidth)}%` }}
+                              />
+                            </div>
+                          )}
+                          {row.netMad > 0 && (
+                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                              {fr ? 'Marge' : 'Margin'} {margin}%
+                            </div>
+                          )}
+                        </td>
+                        <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                          {row.propertyId && (
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
-                              style={{ padding: '0 8px' }}
-                              title={t.financials.quittance}
-                              onClick={() =>
-                                setReceiptTarget({ payment: pay, property, tenant })
-                              }
+                              onClick={() => openAddExpense(row.propertyId)}
                             >
-                              <FileText size={12} />
-                              {pay.status === 'paid' && <span>{t.financials.quittance}</span>}
+                              <Plus size={12} />
+                              <span>{fr ? 'Dépense' : 'Expense'}</span>
                             </button>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
         </div>
-      ) : (
-        /* Operating Expenses Table */
+      )}
+
+      {/* Sub-tab 2: Itemized Income from Signed Contracts */}
+      {subTab === 'income' && (
         <div className="card">
+          <div className="mh-card-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Wallet size={16} color="#059669" />
+              <strong>
+                {fr ? 'Revenus des contrats signés' : 'Income from Signed Contracts'} ({signedContracts.length})
+              </strong>
+            </div>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              {fr
+                ? 'Brut client vs frais Airbnb vs net hôte (privé)'
+                : 'Guest gross vs Airbnb fee vs host net (private)'}
+            </span>
+          </div>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{fr ? 'Arrivée' : 'Check-in'}</th>
+                  <th>{fr ? 'Logement & Réf.' : 'Property & Ref'}</th>
+                  <th>{fr ? 'Voyageur' : 'Guest'}</th>
+                  <th>{fr ? 'Canal' : 'Channel'}</th>
+                  <th className="text-right">{fr ? 'Brut payé' : 'Gross'}</th>
+                  <th className="text-right">{fr ? 'Frais Airbnb' : 'Airbnb fee'}</th>
+                  <th className="text-right">{fr ? 'Revenu Net' : 'Net payout'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {signedContracts.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                      {fr
+                        ? 'Aucun contrat signé pour cette période.'
+                        : 'No signed contracts for this period.'}
+                    </td>
+                  </tr>
+                ) : (
+                  signedContracts.map((c) => {
+                    const isAirbnb = c.bookingSource === 'airbnb';
+                    const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
+                    const netMad = getContractNetPayout(c);
+                    const nights = computeNightsCount(c.startDate, c.endDate);
+                    return (
+                      <tr key={c.id}>
+                        <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
+                          <div>{c.startDate ? formatDate(c.startDate, lang) : '—'}</div>
+                          {nights > 0 && (
+                            <div style={{ fontSize: 11 }}>
+                              {nights} {fr ? 'nuits' : 'nights'}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{c.propertyName || '—'}</div>
+                          <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {getRefCode(c.id)}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{c.userName || '—'}</div>
+                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {c.userEmail || c.userPhone || ''}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                            {isAirbnb ? 'Airbnb' : 'Direct'}
+                          </span>
+                        </td>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
+                          {formatMoney(c.rentMad || 0, cur, lang)}
+                        </td>
+                        <td
+                          className="text-right num"
+                          style={{
+                            whiteSpace: 'nowrap',
+                            color: feeMad > 0 ? '#dc2626' : 'var(--text-muted)',
+                            fontWeight: feeMad > 0 ? 600 : 400,
+                          }}
+                        >
+                          {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
+                        </td>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#059669' }}>
+                          {formatMoney(netMad, cur, lang)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Sub-tab 3: Expenses */}
+      {subTab === 'expenses' && (
+        <div className="card">
+          {expenseByCategory.length > 0 && (
+            <div className="mh-fin-cat-row">
+              {expenseByCategory.map(([cat, amount]) => (
+                <span key={cat} className="mh-fin-cat-chip">
+                  <span>{t.expenseCategories[cat]}</span>
+                  <strong className="num" style={{ color: 'var(--warning)' }}>
+                    -{formatMoney(amount, cur, lang)}
+                  </strong>
+                </span>
+              ))}
+            </div>
+          )}
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -429,14 +784,16 @@ export const FinancialsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {monthExpenses.length === 0 ? (
+                {filteredExpenses.length === 0 ? (
                   <tr>
                     <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
-                      {t.common.noResults}
+                      {fr
+                        ? 'Aucune dépense enregistrée pour cette période.'
+                        : 'No expenses logged for this period.'}
                     </td>
                   </tr>
                 ) : (
-                  monthExpenses.map((exp) => {
+                  filteredExpenses.map((exp) => {
                     const prop = state.properties.find((p) => p.id === exp.propertyId);
                     const deleting = isBusy(`expense.delete:${exp.id}`);
                     return (
@@ -489,12 +846,142 @@ export const FinancialsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Record Payment Modal */}
+      {/* Sub-tab 4: Legacy Rent Payments */}
+      {subTab === 'rents' && (
+        <div className="card">
+          <div className="table-wrap">
+            <table className="data-table" style={{ tableLayout: 'fixed', minWidth: 820 }}>
+              <colgroup>
+                <col style={{ width: '25%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '19%' }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>{t.common.unit} &amp; {t.common.tenant}</th>
+                  <th>{t.common.status}</th>
+                  <th className="text-right">{fr ? 'Attendu (CC)' : 'Total due'}</th>
+                  <th className="text-right">{t.financials.paidAmount}</th>
+                  <th>{fr ? 'Paiement' : 'Payment'}</th>
+                  <th className="text-right">{t.common.actions}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthPayments.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                      {t.common.noResults}
+                    </td>
+                  </tr>
+                ) : (
+                  monthPayments.map((pay) => {
+                    const property = state.properties.find((p) => p.id === pay.propertyId);
+                    const tenant = state.tenants.find((x) => x.id === pay.tenantId);
+                    if (!property || !tenant) return null;
+                    const total = pay.expectedBaseMad + pay.expectedSyndicMad;
+                    const balance = Math.max(0, total - pay.paidAmountMad);
+
+                    return (
+                      <tr key={pay.id}>
+                        <td>
+                          <div style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {property.name}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {tenant.fullName}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`badge ${statusBadge(pay.status)}`}>
+                            <span className="status-dot" />
+                            {t.paymentStatus[pay.status]}
+                          </span>
+                        </td>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: 600 }}>
+                            {formatMoney(total, cur, lang)}
+                          </div>
+                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                            {formatMoney(pay.expectedBaseMad, cur, lang)} +{' '}
+                            {formatMoney(pay.expectedSyndicMad, cur, lang)}
+                          </div>
+                        </td>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: 700, color: pay.status === 'paid' ? 'var(--success)' : 'var(--text-primary)' }}>
+                            {formatMoney(pay.paidAmountMad, cur, lang)}
+                          </div>
+                          {balance > 0 && (
+                            <div style={{ fontSize: 10.5, color: 'var(--danger)' }}>
+                              {fr ? 'Reste' : 'Due'}: {formatMoney(balance, cur, lang)}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <div style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {pay.paymentMethod ? t.paymentMethods[pay.paymentMethod] : '—'}
+                          </div>
+                          {pay.paidDate && (
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {formatDate(pay.paidDate, lang)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: 5, justifyContent: 'flex-end' }}>
+                            {pay.status !== 'paid' && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  style={{ padding: '0 8px' }}
+                                  onClick={() => openRecordPayment(pay)}
+                                >
+                                  <Wallet size={12} />
+                                  <span>{fr ? 'Encaisser' : 'Record'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-whatsapp btn-sm"
+                                  style={{ padding: '0 7px' }}
+                                  title={t.overview.remindWhatsApp}
+                                  onClick={() => setWaTarget({ payment: pay, property, tenant })}
+                                >
+                                  <MessageCircle size={13} />
+                                </button>
+                              </>
+                            )}
+                            {pay.paidAmountMad > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                style={{ padding: '0 8px' }}
+                                title={t.financials.quittance}
+                                onClick={() => setReceiptTarget({ payment: pay, property, tenant })}
+                              >
+                                <FileText size={12} />
+                                {pay.status === 'paid' && <span>{t.financials.quittance}</span>}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Record Legacy Payment Modal */}
       {payModalTarget && (() => {
         const prop = state.properties.find((p) => p.id === payModalTarget.propertyId);
         const ten = state.tenants.find((x) => x.id === payModalTarget.tenantId);
-        const expected =
-          payModalTarget.expectedBaseMad + payModalTarget.expectedSyndicMad;
+        const expected = payModalTarget.expectedBaseMad + payModalTarget.expectedSyndicMad;
         return (
           <div className="modal-backdrop" onClick={() => setPayModalTarget(null)}>
             <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
@@ -505,11 +992,7 @@ export const FinancialsPage: React.FC = () => {
                     {prop?.name} · {ten?.fullName}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  onClick={() => setPayModalTarget(null)}
-                >
+                <button type="button" className="icon-btn" onClick={() => setPayModalTarget(null)}>
                   <X size={16} />
                 </button>
               </div>
@@ -518,8 +1001,7 @@ export const FinancialsPage: React.FC = () => {
                   <div className="form-grid">
                     <div className="form-field full">
                       <label>
-                        {t.financials.paidAmount} (MAD) —{' '}
-                        {t.financials.expectedTotal}:{' '}
+                        {t.financials.paidAmount} (MAD) — {t.financials.expectedTotal}:{' '}
                         <strong className="num">{expected} MAD</strong>
                       </label>
                       <input
@@ -529,10 +1011,7 @@ export const FinancialsPage: React.FC = () => {
                         min={0}
                         value={payForm.paidAmountMad}
                         onChange={(e) =>
-                          setPayForm({
-                            ...payForm,
-                            paidAmountMad: Number(e.target.value),
-                          })
+                          setPayForm({ ...payForm, paidAmountMad: Number(e.target.value) })
                         }
                       />
                     </div>
@@ -542,10 +1021,7 @@ export const FinancialsPage: React.FC = () => {
                         className="select"
                         value={payForm.paymentMethod}
                         onChange={(e) =>
-                          setPayForm({
-                            ...payForm,
-                            paymentMethod: e.target.value as PaymentMethod,
-                          })
+                          setPayForm({ ...payForm, paymentMethod: e.target.value as PaymentMethod })
                         }
                       >
                         {PAYMENT_METHODS.map((m) => (
@@ -561,9 +1037,7 @@ export const FinancialsPage: React.FC = () => {
                         type="date"
                         className="input"
                         value={payForm.paidDate}
-                        onChange={(e) =>
-                          setPayForm({ ...payForm, paidDate: e.target.value })
-                        }
+                        onChange={(e) => setPayForm({ ...payForm, paidDate: e.target.value })}
                       />
                     </div>
                     <div className="form-field full">
@@ -572,19 +1046,13 @@ export const FinancialsPage: React.FC = () => {
                         className="input mono"
                         placeholder="Ex : VIR-ATW-202612"
                         value={payForm.reference}
-                        onChange={(e) =>
-                          setPayForm({ ...payForm, reference: e.target.value })
-                        }
+                        onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })}
                       />
                     </div>
                   </div>
                 </div>
                 <div className="modal-footer">
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setPayModalTarget(null)}
-                  >
+                  <button type="button" className="btn btn-secondary" onClick={() => setPayModalTarget(null)}>
                     {t.common.cancel}
                   </button>
                   <button type="submit" className="btn btn-primary">
@@ -603,26 +1071,21 @@ export const FinancialsPage: React.FC = () => {
         <div className="modal-backdrop" onClick={() => setExpenseModalOpen(false)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{t.financials.addExpense}</h2>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => setExpenseModalOpen(false)}
-              >
+              <h2>{fr ? 'Ajouter une dépense' : 'Add Expense'}</h2>
+              <button type="button" className="icon-btn" onClick={() => setExpenseModalOpen(false)}>
                 <X size={16} />
               </button>
             </div>
-            <form onSubmit={handleAddExpense}>
+            <form onSubmit={(e) => void handleAddExpense(e)}>
               <div className="modal-body">
                 <div className="form-grid">
                   <div className="form-field full">
-                    <label>{t.common.unit}</label>
+                    <label>{fr ? 'Logement concerné' : 'Apartment / Villa'}</label>
                     <select
                       className="select"
+                      required
                       value={expenseForm.propertyId}
-                      onChange={(e) =>
-                        setExpenseForm({ ...expenseForm, propertyId: e.target.value })
-                      }
+                      onChange={(e) => setExpenseForm({ ...expenseForm, propertyId: e.target.value })}
                     >
                       {state.properties.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -636,11 +1099,13 @@ export const FinancialsPage: React.FC = () => {
                     <input
                       className="input"
                       required
-                      placeholder="Ex : Cotisation syndic trimestrielle"
-                      value={expenseForm.title}
-                      onChange={(e) =>
-                        setExpenseForm({ ...expenseForm, title: e.target.value })
+                      placeholder={
+                        fr
+                          ? 'Ex : Ménage check-out, facture Fibre, draps...'
+                          : 'e.g. Check-out cleaning, fiber bill, linens...'
                       }
+                      value={expenseForm.title}
+                      onChange={(e) => setExpenseForm({ ...expenseForm, title: e.target.value })}
                     />
                   </div>
                   <div className="form-field">
@@ -649,10 +1114,7 @@ export const FinancialsPage: React.FC = () => {
                       className="select"
                       value={expenseForm.category}
                       onChange={(e) =>
-                        setExpenseForm({
-                          ...expenseForm,
-                          category: e.target.value as ExpenseCategory,
-                        })
+                        setExpenseForm({ ...expenseForm, category: e.target.value as ExpenseCategory })
                       }
                     >
                       {EXPENSE_CATEGORIES.map((c) => (
@@ -671,10 +1133,7 @@ export const FinancialsPage: React.FC = () => {
                       min={1}
                       value={expenseForm.amountMad}
                       onChange={(e) =>
-                        setExpenseForm({
-                          ...expenseForm,
-                          amountMad: Number(e.target.value),
-                        })
+                        setExpenseForm({ ...expenseForm, amountMad: Number(e.target.value) })
                       }
                     />
                   </div>
@@ -683,35 +1142,38 @@ export const FinancialsPage: React.FC = () => {
                     <input
                       type="date"
                       className="input"
+                      required
                       value={expenseForm.date}
-                      onChange={(e) =>
-                        setExpenseForm({ ...expenseForm, date: e.target.value })
-                      }
+                      onChange={(e) => setExpenseForm({ ...expenseForm, date: e.target.value })}
                     />
                   </div>
                   <div className="form-field">
                     <label>{t.financials.vendor}</label>
                     <input
                       className="input"
-                      placeholder="Syndic, Assurance, Prestataire..."
+                      placeholder={fr ? 'Femme de ménage, Orange, Lydec...' : 'Cleaner, ISP, Utility...'}
                       value={expenseForm.vendor}
-                      onChange={(e) =>
-                        setExpenseForm({ ...expenseForm, vendor: e.target.value })
-                      }
+                      onChange={(e) => setExpenseForm({ ...expenseForm, vendor: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-field full">
+                    <label>{fr ? 'Notes (optionnel)' : 'Notes (optional)'}</label>
+                    <input
+                      className="input"
+                      placeholder={fr ? 'Détail rapide...' : 'Short note...'}
+                      value={expenseForm.notes}
+                      onChange={(e) => setExpenseForm({ ...expenseForm, notes: e.target.value })}
                     />
                   </div>
                 </div>
               </div>
               <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setExpenseModalOpen(false)}
-                >
+                <button type="button" className="btn btn-secondary" onClick={() => setExpenseModalOpen(false)}>
                   {t.common.cancel}
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  {t.common.save}
+                <button type="submit" className="btn btn-primary" disabled={savingExpense}>
+                  {savingExpense ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
+                  <span>{savingExpense ? (fr ? 'Ajout...' : 'Saving...') : t.common.save}</span>
                 </button>
               </div>
             </form>

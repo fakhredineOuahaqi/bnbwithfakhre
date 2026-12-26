@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 let schemaReadyPromise: Promise<void> | null = null;
 
 export async function ensureSchema(): Promise<void> {
@@ -552,6 +552,24 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_client_contracts_prop_dates ON client_contracts(property_id, status, start_date, end_date)`;
       await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_client_contracts_share_token ON client_contracts(share_token) WHERE share_token IS NOT NULL`;
       await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_client_contracts_kyc_ref ON client_contracts(kyc_reference) WHERE kyc_reference IS NOT NULL`;
+
+      // Idempotent brand migration: Menzil -> MarrakechHost
+      await sql`
+        UPDATE landlord_settings
+        SET company = REGEXP_REPLACE(company, '\\mmenzil\\M', 'MarrakechHost', 'gi')
+        WHERE company ~* '\\mmenzil\\M'
+      `;
+      await sql`
+        UPDATE landlord_settings
+        SET name = REGEXP_REPLACE(name, '\\mmenzil\\M', 'MarrakechHost', 'gi')
+        WHERE name ~* '\\mmenzil\\M'
+      `;
+      await sql`
+        UPDATE restaurants
+        SET tip_fr = REGEXP_REPLACE(tip_fr, '\\mmenzil\\M', 'MarrakechHost', 'gi'),
+            tip_en = REGEXP_REPLACE(tip_en, '\\mmenzil\\M', 'MarrakechHost', 'gi')
+        WHERE tip_fr ~* '\\mmenzil\\M' OR tip_en ~* '\\mmenzil\\M'
+      `;
 
       await sql`
         CREATE TABLE IF NOT EXISTS _schema_meta (

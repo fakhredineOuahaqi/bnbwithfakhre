@@ -634,7 +634,7 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
               <span className="label">{fr ? 'Note personnelle' : 'Personal Note'}</span>
               <input
                 className="input"
-                placeholder={fr ? 'Ex: Demander table face à la Koutoubia à 19h!' : 'e.g. Mention Menzil for sunset terrace table!'}
+                placeholder={fr ? 'Ex: Demander table face à la Koutoubia à 19h!' : 'e.g. Mention MarrakechHost for sunset terrace table!'}
                 value={shareNote}
                 onChange={(e) => setShareNote(e.target.value)}
               />

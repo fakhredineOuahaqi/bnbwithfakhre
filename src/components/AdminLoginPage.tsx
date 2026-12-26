@@ -143,8 +143,8 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
           <h1>{fr ? 'Console Administrateur' : 'Admin Console Sign In'}</h1>
           <p>
             {fr
-              ? 'Authentification réservée exclusivement au propriétaire autorisé de Menzil.'
-              : 'Strictly reserved for the authorized Menzil owner account. No public signup.'}
+              ? 'Authentification réservée exclusivement au propriétaire autorisé de MarrakechHost.'
+              : 'Strictly reserved for the authorized MarrakechHost owner account. No public signup.'}
           </p>
         </div>
 
@@ -185,7 +185,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
                 id="admin-login-email"
                 type="email"
                 required
-                placeholder="admin@menzil.ma"
+                placeholder="admin@marrakechhost.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="username"
@@ -290,7 +290,7 @@ export const AdminAccessDenied: React.FC<AdminAccessDeniedProps> = ({
         <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'rgba(255,255,255,0.72)', lineHeight: 1.55 }}>
           {fr
             ? `Votre compte (${userEmail}) est un compte client standard et n’a pas l’autorisation d’accéder à la console administrateur.`
-            : `Your account (${userEmail}) is a standard client account and is not authorized to access the Menzil Admin Console.`}
+            : `Your account (${userEmail}) is a standard client account and is not authorized to access the MarrakechHost Admin Console.`}
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

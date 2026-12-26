@@ -354,12 +354,15 @@ export interface RentPayment {
 }
 
 export type ExpenseCategory =
+  | 'cleaning'
+  | 'utilities'
+  | 'internet'
+  | 'supplies'
+  | 'maintenance'
   | 'syndic'
   | 'insurance'
   | 'tax'
-  | 'utilities'
   | 'management'
-  | 'maintenance'
   | 'other';
 
 export interface Expense {

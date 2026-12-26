@@ -69,7 +69,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
         <div>
           <span className="pro-hero-eyebrow">
             <MapPin size={12} />
-            <span>{fr ? 'Menzil Marrakech · Operations Console' : 'Menzil Marrakech · Operations Console'}</span>
+            <span>{fr ? 'MarrakechHost Marrakech · Operations Console' : 'MarrakechHost Marrakech · Operations Console'}</span>
           </span>
           <h1>
             {fr
@@ -78,8 +78,8 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
           </h1>
           <p>
             {fr
-              ? `${pendingStays.length + pendingTours.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur Menzil.`
-              : `${pendingStays.length + pendingTours.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on Menzil.`}
+              ? `${pendingStays.length + pendingTours.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur MarrakechHost.`
+              : `${pendingStays.length + pendingTours.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on MarrakechHost.`}
           </p>
         </div>
 

@@ -28,7 +28,7 @@ interface LegalContractDocumentProps {
 
 function getRefCode(id: string): string {
   const clean = id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
-  return `MNZ-${clean || 'DRAFT'}`;
+  return `MKH-${clean || 'DRAFT'}`;
 }
 
 function getContractTypeLabel(type: ClientContract['contractType'], fr: boolean): string {
@@ -54,7 +54,8 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
   maskGuestId = false,
 }) => {
   const fr = language === 'fr';
-  const company = platform.company?.trim() || 'Menzil';
+  const rawCompany = platform.company?.trim() || 'MarrakechHost';
+  const company = rawCompany.replace(/\bmenzil\b/gi, 'MarrakechHost');
   const legalName = platform.legalName?.trim() || '';
   const aeNumber = platform.aeNumber?.trim() || '';
   const taxId = platform.taxId?.trim() || '';
@@ -416,8 +417,8 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
             ) : (
               <>
                 {fr
-                  ? 'Sans acceptation explicite de toutes les règles ci-dessus, Menzil ne pourra pas héberger ce séjour.'
-                  : 'Without explicit acceptance of all rules above, Menzil cannot host this stay.'}
+                  ? 'Sans acceptation explicite de toutes les règles ci-dessus, MarrakechHost ne pourra pas héberger ce séjour.'
+                  : 'Without explicit acceptance of all rules above, MarrakechHost cannot host this stay.'}
               </>
             )}
           </div>
@@ -477,7 +478,7 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
             </div>
             <div className="legal-sig-stamp-area">
               <div className="legal-official-seal">
-                <span className="seal-top">MENZIL</span>
+                <span className="seal-top">MARRAKECH<br />HOST</span>
                 <span className="seal-mid">{fr ? 'VÉRIFIÉ' : 'VERIFIED'}</span>
                 <span className="seal-bot">{city.toUpperCase()}</span>
               </div>
@@ -568,7 +569,7 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
         </span>
         <span>
           {fr ? 'Réf.' : 'Ref.'} {ref} ·{' '}
-          {fr ? 'Généré électroniquement via Menzil' : 'Electronically generated via Menzil'}
+          {fr ? 'Généré électroniquement via MarrakechHost' : 'Electronically generated via MarrakechHost'}
         </span>
       </footer>
     </article>

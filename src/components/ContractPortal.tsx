@@ -191,8 +191,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           throw new Error(
             data.error === 'expired'
               ? initialLanguage === 'fr'
-                ? 'Ce lien de contrat a expiré. Merci de contacter Menzil Concierge.'
-                : 'This contract link has expired. Please contact Menzil Concierge.'
+                ? 'Ce lien de contrat a expiré. Merci de contacter MarrakechHost Concierge.'
+                : 'This contract link has expired. Please contact MarrakechHost Concierge.'
               : initialLanguage === 'fr'
                 ? 'Lien de contrat introuvable ou révoqué.'
                 : 'Contract link not found or revoked.'
@@ -957,7 +957,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     return (
       <div className="onboarding-page">
         <div className="onboarding-card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
-          {fr ? 'Chargement sécurisé du contrat Menzil...' : 'Loading secure Menzil contract...'}
+          {fr ? 'Chargement sécurisé du contrat MarrakechHost...' : 'Loading secure MarrakechHost contract...'}
         </div>
       </div>
     );
@@ -971,7 +971,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           <h2 style={{ margin: 0 }}>{fr ? 'Lien de contrat indisponible' : 'Contract link unavailable'}</h2>
           <p style={{ color: 'var(--text-secondary)', margin: 0, maxWidth: 420 }}>{loadError}</p>
           <button type="button" className="btn btn-primary" onClick={onExit}>
-            {fr ? 'Retour à Menzil' : 'Back to Menzil'}
+            {fr ? 'Retour à MarrakechHost' : 'Back to MarrakechHost'}
           </button>
         </div>
       </div>
@@ -1037,11 +1037,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   : 'Thank you! Your accepted rules, verified identity, and signature have been securely saved.'
                 : contract.status === 'declined'
                   ? fr
-                    ? 'Sans acceptation du règlement intérieur, Menzil ne peut malheureusement pas vous héberger.'
-                    : 'Without accepting the house rules, Menzil cannot host this stay.'
+                    ? 'Sans acceptation du règlement intérieur, MarrakechHost ne peut malheureusement pas vous héberger.'
+                    : 'Without accepting the house rules, MarrakechHost cannot host this stay.'
                   : fr
-                    ? 'Ce contrat a été annulé par Menzil.'
-                    : 'This contract has been cancelled by Menzil.'}
+                    ? 'Ce contrat a été annulé par MarrakechHost.'
+                    : 'This contract has been cancelled by MarrakechHost.'}
             </p>
           </div>
 
@@ -1093,7 +1093,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               <LegalContractDocument
                 contract={contract}
                 platform={{
-                  company: platform?.name || 'Menzil',
+                  company: platform?.name || 'MarrakechHost',
                   legalName: platform?.legalName || '',
                   aeNumber: platform?.aeNumber || '',
                   taxId: platform?.taxId || '',
@@ -1113,7 +1113,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               {contract.documentDataUrl && (
                 <a
                   href={contract.documentDataUrl}
-                  download={contract.documentName || 'menzil-contract'}
+                  download={contract.documentName || 'marrakechhost-contract'}
                   className="btn btn-secondary"
                   style={{ textDecoration: 'none' }}
                 >
@@ -1128,7 +1128,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </button>
               )}
               <button type="button" className="btn btn-primary" onClick={onExit}>
-                {fr ? 'Retour à Menzil' : 'Return to Menzil'}
+                {fr ? 'Retour à MarrakechHost' : 'Return to MarrakechHost'}
               </button>
             </div>
           </div>
@@ -1143,7 +1143,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       {/* LEFT PANEL — Full-height rounded property card + live vertical stepper */}
       <aside className="contract-page-left no-print">
         <div className="contract-page-photo-frame">
-          <img src={coverImage} alt={property?.name || 'Menzil Stay'} className="contract-page-photo" />
+          <img src={coverImage} alt={property?.name || 'MarrakechHost Stay'} className="contract-page-photo" />
           <div className="contract-page-scrim" />
 
           <div className="contract-page-left-top">
@@ -1221,8 +1221,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               <ShieldCheck size={14} />
               <span>
                 {fr
-                  ? 'Données protégées (Loi 09-08) · Aucune image brute stockée sur Menzil'
-                  : 'Protected data (Law 09-08) · Zero raw ID photos stored on Menzil'}
+                  ? 'Données protégées (Loi 09-08) · Aucune image brute stockée sur MarrakechHost'
+                  : 'Protected data (Law 09-08) · Zero raw ID photos stored on MarrakechHost'}
               </span>
             </div>
           </div>
@@ -1301,7 +1301,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               {contract.documentDataUrl && (
                 <a
                   href={contract.documentDataUrl}
-                  download={contract.documentName || 'menzil-contract'}
+                  download={contract.documentName || 'marrakechhost-contract'}
                   className="btn btn-secondary btn-sm"
                   style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
                 >
@@ -1399,8 +1399,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     />
                     <span>
                       {fr
-                        ? 'J’ai lu et j’accepte l’intégralité du règlement intérieur ci-dessus. Sans acceptation, Menzil ne pourra pas m’héberger.'
-                        : 'I have read and agree to ALL house rules above. Without my acceptance, Menzil cannot host this stay.'}
+                        ? 'J’ai lu et j’accepte l’intégralité du règlement intérieur ci-dessus. Sans acceptation, MarrakechHost ne pourra pas m’héberger.'
+                        : 'I have read and agree to ALL house rules above. Without my acceptance, MarrakechHost cannot host this stay.'}
                     </span>
                   </label>
                 </div>
@@ -1434,8 +1434,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                         <AlertTriangle size={15} />
                         <span>
                           {fr
-                            ? 'Sans acceptation du règlement, Menzil ne peut pas vous héberger.'
-                            : 'Without accepting the house rules, Menzil cannot host this stay.'}
+                            ? 'Sans acceptation du règlement, MarrakechHost ne peut pas vous héberger.'
+                            : 'Without accepting the house rules, MarrakechHost cannot host this stay.'}
                         </span>
                       </div>
                       <textarea
@@ -1609,8 +1609,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </h1>
                 <p className="contract-step-subtitle">
                   {fr
-                    ? 'Vérifiez votre CNIE ou Passeport par import de fichier ou caméra en direct. Aucune image brute n’est stockée sur Menzil.'
-                    : 'Verify your CNIE or Passport via file upload or live camera. Zero raw ID photos are stored on Menzil.'}
+                    ? 'Vérifiez votre CNIE ou Passeport par import de fichier ou caméra en direct. Aucune image brute n’est stockée sur MarrakechHost.'
+                    : 'Verify your CNIE or Passport via file upload or live camera. Zero raw ID photos are stored on MarrakechHost.'}
                 </p>
               </div>
 
@@ -1703,8 +1703,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   </div>
                   <div style={{ fontSize: 11.8, color: '#047857' }}>
                     {fr
-                      ? '🔒 Vérification confirmée — aucune photo de pièce ni selfie n’est stocké sur Menzil.'
-                      : '🔒 Verified — zero raw ID photos or selfies are stored on Menzil.'}
+                      ? '🔒 Vérification confirmée — aucune photo de pièce ni selfie n’est stocké sur MarrakechHost.'
+                      : '🔒 Verified — zero raw ID photos or selfies are stored on MarrakechHost.'}
                   </div>
                 </div>
               ) : kycReview && !kycRetryOpen ? (

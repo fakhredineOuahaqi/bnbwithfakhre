@@ -23,10 +23,10 @@ import { AdminPage } from './AdminPage';
 import { AdminClientHubPanel } from './AdminClientHubPanel';
 import { AdminMarrakechPanel } from './AdminMarrakechPanel';
 import { AdminContractsPanel } from './AdminContractsPanel';
+import { AdminReservationsPage } from './AdminReservationsPage';
 import { CommandPalette } from './CommandPalette';
 import { ContractPortal } from './ContractPortal';
 import { useToast } from './ToastSystem';
-import { formatDate } from '../utils/currency';
 
 interface AdminWorkspaceProps {
   authUser: AuthUser;
@@ -207,6 +207,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         authUser={authUser}
         onLogout={onLogout}
         onOpenCommandPalette={() => setCommandOpen(true)}
+        reservationsBadge={hub.contracts.filter((c) => c.status === 'signed').length}
+        contractsBadge={hub.contracts.filter((c) => c.status === 'sent' || c.status === 'viewed').length}
       >
         {dbError && (
           <div
@@ -273,70 +275,15 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
             )}
 
             {activeTab === 'reservations' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                <div className="page-header" style={{ marginBottom: 0 }}>
-                  <div>
-                    <h1>{fr ? 'Réservations Villas & Appartements' : 'Stay Reservations'}</h1>
-                    <p>{fr ? 'Confirmez les demandes et envoyez le contrat directement au client.' : 'Confirm guest stay requests and send their contract directly.'}</p>
-                  </div>
-                  <button type="button" className="btn btn-primary" onClick={() => handleSelectTab('contracts')}>
-                    {fr ? 'Envoyer un contrat' : 'Send a Contract'}
-                  </button>
-                </div>
-                <div className="card">
-                  <div className="table-wrap">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Guest</th>
-                          <th>{fr ? 'Bien' : 'Stay'}</th>
-                          <th>Type</th>
-                          <th>Dates</th>
-                          <th className="text-right">Status</th>
-                          <th className="text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {hub.reservations.length === 0 ? (
-                          <tr>
-                            <td colSpan={6} style={{ textAlign: 'center', padding: 32, color: 'var(--text-muted)' }}>
-                              {fr ? 'Aucune réservation reçue pour le moment.' : 'No stay reservations yet.'}
-                            </td>
-                          </tr>
-                        ) : (
-                          hub.reservations.map((r) => (
-                            <tr key={r.id}>
-                              <td>
-                                <div style={{ fontWeight: 700 }}>{r.userName}</div>
-                                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.userEmail}</div>
-                              </td>
-                              <td style={{ fontWeight: 600 }}>{r.propertyName}</td>
-                              <td><span className="badge badge-neutral">{r.reservationType}</span></td>
-                              <td style={{ fontSize: 12 }}>
-                                {formatDate(r.checkIn, state.language)}
-                                {r.checkOut ? ` → ${formatDate(r.checkOut, state.language)}` : ''}
-                              </td>
-                              <td className="text-right">
-                                <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : r.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
-                                  {r.status}
-                                </span>
-                              </td>
-                              <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
-                                <button type="button" className="btn btn-primary btn-sm" style={{ marginRight: 5 }} onClick={() => void updateReservationStatus(r.id, 'confirmed')}>
-                                  Confirm
-                                </button>
-                                <button type="button" className="btn btn-danger-soft btn-sm" onClick={() => void updateReservationStatus(r.id, 'cancelled')}>
-                                  Cancel
-                                </button>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
+              <AdminReservationsPage
+                language={state.language}
+                contracts={hub.contracts}
+                reservations={hub.reservations}
+                properties={hub.propertiesList}
+                onReload={refreshHub}
+                onUpdateReservation={updateReservationStatus}
+                onOpenContracts={() => handleSelectTab('contracts')}
+              />
             )}
 
             {activeTab === 'experiences' && (
@@ -403,7 +350,12 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'clients' && <AdminClientHubPanel language={state.language} />}
 
-            {activeTab === 'financials' && <FinancialsPage />}
+            {activeTab === 'financials' && (
+              <FinancialsPage
+                contracts={hub.contracts}
+                onOpenReservations={() => handleSelectTab('reservations')}
+              />
+            )}
 
             {activeTab === 'maintenance' && (
               <MaintenancePage

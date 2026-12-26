@@ -111,7 +111,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const googleId = String(profile.sub ?? '').trim();
     const email = String(profile.email ?? '').trim().toLowerCase();
     const emailVerified = profile.email_verified === true;
-    const fullName = String(profile.name ?? '').trim() || email.split('@')[0] || 'Menzil User';
+    const fullName = String(profile.name ?? '').trim() || email.split('@')[0] || 'MarrakechHost User';
     const rawAvatar = String(profile.picture ?? '').trim();
     const avatarUrl = rawAvatar.startsWith('https://') ? rawAvatar.slice(0, 500) : '';
 

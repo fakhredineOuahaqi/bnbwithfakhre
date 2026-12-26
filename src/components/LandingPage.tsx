@@ -258,23 +258,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const marqueeItems = fr
     ? [
         'Villas & Appartements Sélectionnés à Marrakech',
-        'Réservation Directe Sur Menzil',
+        'Réservation Directe Sur MarrakechHost',
         'Agafay Sunset & Dîner Berbère',
         'Montgolfière Palmeraie à l’Aube',
         'Soirées Rooftop Hivernage',
         'Localisations Restaurants Vérifiées',
         'Contrats Envoyés Dans Votre Espace Client',
-        'Conciergerie Menzil WhatsApp 7j/7',
+        'Conciergerie MarrakechHost WhatsApp 7j/7',
       ]
     : [
         'Curated Villas & Apartments in Marrakech',
-        'Direct Booking On Menzil',
+        'Direct Booking On MarrakechHost',
         'Agafay Desert Sunset Dinner',
         'Palmeraie Sunrise Hot Air Balloons',
         'Hivernage Rooftop DJ Events',
         'Verified Dining Pins Unlocked On Booking',
-        'Digital Contracts Issued Via Menzil',
-        'Menzil Concierge WhatsApp 7/7',
+        'Digital Contracts Issued Via MarrakechHost',
+        'MarrakechHost Concierge WhatsApp 7/7',
       ];
 
   const journeySteps = [
@@ -282,15 +282,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       num: '01',
       title: fr ? 'Choisissez un séjour, une villa ou un tour' : 'Browse stays, villas & curated tours',
       desc: fr
-        ? 'Parcourez la sélection Menzil à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et envoyez votre demande de séjour ou d’excursion en quelques secondes.'
+        ? 'Parcourez la sélection MarrakechHost à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et envoyez votre demande de séjour ou d’excursion en quelques secondes.'
         : 'Explore verified stays across Marrakech (Hivernage, Palmeraie, Guéliz, Medina) and submit a booking or tour request in seconds.',
     },
     {
       num: '02',
-      title: fr ? 'Menzil vous transmet votre contrat officiel' : 'Menzil delivers your official contract',
+      title: fr ? 'MarrakechHost vous transmet votre contrat officiel' : 'MarrakechHost delivers your official contract',
       desc: fr
-        ? 'Une fois la réservation confirmée, l’équipe Menzil prépare et envoie votre contrat (PDF & conditions détaillées) directement dans votre espace client.'
-        : 'Once confirmed, the Menzil team sends your personalized contract (attached PDF & stay terms) directly into your private portal.',
+        ? 'Une fois la réservation confirmée, l’équipe MarrakechHost prépare et envoie votre contrat (PDF & conditions détaillées) directement dans votre espace client.'
+        : 'Once confirmed, the MarrakechHost team sends your personalized contract (attached PDF & stay terms) directly into your private portal.',
     },
     {
       num: '03',
@@ -303,7 +303,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       num: '04',
       title: fr ? 'Vivez Marrakech comme un initié' : 'Experience Marrakech like an insider',
       desc: fr
-        ? 'Vos réservations débloquent automatiquement les adresses restaurants sélectionnées par Menzil avec lien Google Maps exact et accès prioritaire aux événements.'
+        ? 'Vos réservations débloquent automatiquement les adresses restaurants sélectionnées par MarrakechHost avec lien Google Maps exact et accès prioritaire aux événements.'
         : 'Reservations automatically unlock curated restaurant map pins with exact Google Maps directions, plus priority access to tours & rooftop events.',
     },
   ];
@@ -630,7 +630,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="mk-section-head mk-reveal">
             <div>
               <span className="section-eyebrow">
-                {fr ? 'SÉLECTION MENZIL · MARRAKECH' : 'MENZIL COLLECTION · MARRAKECH'}
+                {fr ? 'SÉLECTION MARRAKECHHOST · MARRAKECH' : 'MARRAKECHHOST COLLECTION · MARRAKECH'}
               </span>
               <h2>
                 {fr
@@ -640,7 +640,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <p>
                 {fr
                   ? 'Des logements vérifiés, entretenus avec exigence et disponibles pour un séjour court, une location longue durée ou une visite privée.'
-                  : 'Handpicked residences verified by Menzil — available for short stays, extended rentals, or private viewings across Marrakech.'}
+                  : 'Handpicked residences verified by MarrakechHost — available for short stays, extended rentals, or private viewings across Marrakech.'}
               </p>
             </div>
             <button
@@ -872,8 +872,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </h2>
               <p style={{ color: 'rgba(249,245,239,0.72)' }}>
                 {fr
-                  ? 'Rooftops face à la Koutoubia, tables confidentielles à Guéliz ou dîners dans Agafay : dès confirmation, Menzil débloque les liens Google Maps exacts.'
-                  : 'Koutoubia rooftops, Guéliz bistros, and hidden Agafay camps: reserve any stay or tour to unlock exact Google Maps directions from Menzil.'}
+                  ? 'Rooftops face à la Koutoubia, tables confidentielles à Guéliz ou dîners dans Agafay : dès confirmation, MarrakechHost débloque les liens Google Maps exacts.'
+                  : 'Koutoubia rooftops, Guéliz bistros, and hidden Agafay camps: reserve any stay or tour to unlock exact Google Maps directions from MarrakechHost.'}
               </p>
             </div>
           </div>
@@ -889,7 +889,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* HOW IT WORKS — MENZIL DIGITAL CONTRACTS FLOW */}
+      {/* HOW IT WORKS — MARRAKECHHOST DIGITAL CONTRACTS FLOW */}
       <section id="journey" className="mk-section-white">
         <div className="section-container">
           <div className="mk-section-head mk-reveal">
@@ -899,13 +899,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </span>
               <h2>
                 {fr
-                  ? 'Vos contrats transmis directement dans votre espace Menzil'
+                  ? 'Vos contrats transmis directement dans votre espace MarrakechHost'
                   : 'Official contracts delivered straight to your portal'}
               </h2>
               <p>
                 {fr
-                  ? 'Réservez un logement ou une excursion : l’équipe Menzil vous transmet votre contrat prêt à télécharger, compléter et signer en ligne.'
-                  : 'Reserve any apartment, villa, or tour — the Menzil platform delivers your official contract ready to download and e-sign from mobile.'}
+                  ? 'Réservez un logement ou une excursion : l’équipe MarrakechHost vous transmet votre contrat prêt à télécharger, compléter et signer en ligne.'
+                  : 'Reserve any apartment, villa, or tour — the MarrakechHost platform delivers your official contract ready to download and e-sign from mobile.'}
               </p>
             </div>
           </div>
@@ -935,7 +935,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </span>
                 <span className="mk-glass-chip light" style={{ background: '#ecfdf5', color: '#047857' }}>
                   <CheckCircle2 size={12} />
-                  <span>{fr ? 'Émis via Menzil' : 'Issued by Menzil'}</span>
+                  <span>{fr ? 'Émis via MarrakechHost' : 'Issued by MarrakechHost'}</span>
                 </span>
               </div>
 

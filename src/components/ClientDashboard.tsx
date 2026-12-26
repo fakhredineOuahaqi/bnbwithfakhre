@@ -325,8 +325,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         tid,
         'ok',
         fr
-          ? 'Demande envoyée à Menzil Concierge ! Suivez son statut ici.'
-          : 'Request sent to Menzil Concierge! Track confirmation status here.',
+          ? 'Demande envoyée à MarrakechHost Concierge ! Suivez son statut ici.'
+          : 'Request sent to MarrakechHost Concierge! Track confirmation status here.',
         { variant: 'create' }
       );
     } catch {
@@ -380,7 +380,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         credentials: 'same-origin',
         body: JSON.stringify({
           kind: 'ticket',
-          propertyName: repairProp || activeReservation?.propertyName || 'Menzil Residence',
+          propertyName: repairProp || activeReservation?.propertyName || 'MarrakechHost Residence',
           category: repairCat,
           title: repairTitle.trim(),
           description: repairDesc.trim(),
@@ -490,8 +490,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     const text =
       customText ||
       (fr
-        ? `Bonjour ${host.name}, c’est ${authUser.fullName} depuis mon espace client Menzil.`
-        : `Hi ${host.name}, this is ${authUser.fullName} reaching out from my Menzil Client Portal.`);
+        ? `Bonjour ${host.name}, c’est ${authUser.fullName} depuis mon espace client MarrakechHost.`
+        : `Hi ${host.name}, this is ${authUser.fullName} reaching out from my MarrakechHost Client Portal.`);
     window.open(
       `https://wa.me/${digits}?text=${encodeURIComponent(text)}`,
       '_blank',
@@ -694,15 +694,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           {tab === 'home' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
               <section className="client-hero-card">
-                <img src={heroImage} alt="Menzil property" className="client-hero-img" />
+                <img src={heroImage} alt="MarrakechHost property" className="client-hero-img" />
                 <div className="client-hero-scrim" />
                 <div className="client-hero-content">
                   <span className="client-hero-pill">
                     {activeReservation
                       ? `${fr ? 'RÉSERVATION' : 'RESERVATION'} · ${statusLabel(activeReservation.status).toUpperCase()}`
                       : fr
-                        ? 'BIENVENUE CHEZ MENZIL'
-                        : 'WELCOME TO MENZIL'}
+                        ? 'BIENVENUE CHEZ MARRAKECHHOST'
+                        : 'WELCOME TO MARRAKECHHOST'}
                   </span>
                   <h1>
                     {activeReservation
@@ -715,8 +715,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     {activeReservation
                       ? `${fr ? 'Arrivée prévue' : 'Check-in / Move-in'}: ${formatDate(activeReservation.checkIn, language)} · ${activeReservation.guests} ${fr ? 'personne(s)' : 'guest(s)'}`
                       : fr
-                        ? 'Réservez un logement ou une visite, suivez votre contrat, signalez un besoin et contactez Menzil Concierge directement.'
-                        : 'Book a viewing or stay, access your confirmed contract, submit repairs, and reach Menzil Concierge directly anytime.'}
+                        ? 'Réservez un logement ou une visite, suivez votre contrat, signalez un besoin et contactez MarrakechHost Concierge directement.'
+                        : 'Book a viewing or stay, access your confirmed contract, submit repairs, and reach MarrakechHost Concierge directly anytime.'}
                   </p>
                   <div className="client-hero-ctas">
                     <button
@@ -741,7 +741,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       onClick={() => setTab('messages')}
                     >
                       <MessageCircle size={15} />
-                      <span>{fr ? 'Contacter Menzil Concierge' : 'Message Host'}</span>
+                      <span>{fr ? 'Contacter MarrakechHost Concierge' : 'Message Host'}</span>
                     </button>
                   </div>
                 </div>
@@ -807,7 +807,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <ShieldCheck size={16} />
                     </span>
                   </div>
-                  <div className="kpi-value" style={{ fontSize: 19 }}>Menzil Concierge</div>
+                  <div className="kpi-value" style={{ fontSize: 19 }}>MarrakechHost Concierge</div>
                   <div className="kpi-meta">
                     <span style={{ color: 'var(--success)', fontWeight: 600 }}>
                       ● {fr ? 'Répond < 15 min' : 'Replies < 15 min'}
@@ -866,14 +866,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <div className="client-essential-row">
                     <span className="client-essential-icon"><Wifi size={16} /></span>
                     <div style={{ flex: 1 }}>
-                      <strong>Wi-Fi · Menzil_Fiber_5G</strong>
+                      <strong>Wi-Fi · MarrakechHost_5G</strong>
                       <small>{fr ? 'Partagé lors de la remise des clés' : 'Password shared at check-in'}</small>
                     </div>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => {
-                        void navigator.clipboard?.writeText('Menzil_Fiber_5G');
+                        void navigator.clipboard?.writeText('MarrakechHost_5G');
                         setCopiedWifi(true);
                         window.setTimeout(() => setCopiedWifi(false), 1600);
                       }}
@@ -994,8 +994,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               setMsgTopic('reservation');
                               setMsgInput(
                                 fr
-                                  ? `Bonjour Menzil Concierge, concernant ma demande pour « ${r.propertyName} » (${r.checkIn}) : `
-                                  : `Hi Menzil Concierge, regarding my request for "${r.propertyName}" (${r.checkIn}): `
+                                  ? `Bonjour MarrakechHost Concierge, concernant ma demande pour « ${r.propertyName} » (${r.checkIn}) : `
+                                  : `Hi MarrakechHost Concierge, regarding my request for "${r.propertyName}" (${r.checkIn}): `
                               );
                               setTab('messages');
                             }}
@@ -1105,8 +1105,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <h1>{fr ? 'Mes contrats & confirmations' : 'My Contracts & Confirmations'}</h1>
                   <p>
                     {fr
-                      ? 'Téléchargez les contrats envoyés par Menzil Concierge, déposez votre CIN/Passeport et signez en ligne.'
-                      : 'Download contracts sent by Menzil Concierge, upload your CIN/Passport, and e-sign securely.'}
+                      ? 'Téléchargez les contrats envoyés par MarrakechHost Concierge, déposez votre CIN/Passeport et signez en ligne.'
+                      : 'Download contracts sent by MarrakechHost Concierge, upload your CIN/Passport, and e-sign securely.'}
                   </p>
                 </div>
               </div>
@@ -1234,7 +1234,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           <div className="admin-banner ok">
                             <ShieldCheck size={14} />
                             <span>
-                              <strong>{fr ? 'Note de Menzil Concierge :' : 'Host update:'}</strong>{' '}
+                              <strong>{fr ? 'Note de MarrakechHost Concierge :' : 'Host update:'}</strong>{' '}
                               {tkt.adminNote}
                             </span>
                           </div>
@@ -1472,7 +1472,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <span className="client-essential-icon"><User size={16} /></span>
                   <div>
                     <strong>{fr ? 'Type de compte' : 'Account type'}</strong>
-                    <small>{fr ? 'Client Menzil' : 'Menzil Client Account'}</small>
+                    <small>{fr ? 'Client MarrakechHost' : 'MarrakechHost Client Account'}</small>
                   </div>
                 </div>
               </div>
@@ -1543,7 +1543,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <input type="number" min={1} max={12} className="input" value={bookGuests} onChange={(e) => setBookGuests(Number(e.target.value))} />
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Message pour Menzil Concierge' : 'Note to host'}</label>
+                    <label>{fr ? 'Message pour MarrakechHost Concierge' : 'Note to host'}</label>
                     <textarea
                       className="textarea"
                       placeholder={fr ? 'Ex : Visite samedi matin...' : 'e.g. Saturday morning visit...'}
@@ -1609,7 +1609,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <label>{fr ? 'Logement concerné' : 'Property'}</label>
                     <input
                       className="input"
-                      placeholder={activeReservation?.propertyName || 'Menzil Residence'}
+                      placeholder={activeReservation?.propertyName || 'MarrakechHost Residence'}
                       value={repairProp}
                       onChange={(e) => setRepairProp(e.target.value)}
                     />
@@ -1696,7 +1696,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <div className="receipt-top">
                   <div>
                     <div style={{ fontSize: 19, fontWeight: 800 }}>
-                      {fr ? 'CONFIRMATION MENZIL' : 'MENZIL RESERVATION CONFIRMATION'}
+                      {fr ? 'CONFIRMATION MARRAKECHHOST' : 'MARRAKECHHOST RESERVATION CONFIRMATION'}
                     </div>
                     <div style={{ fontSize: 12.5, color: '#475569' }}>{summaryRes.propertyName}</div>
                   </div>

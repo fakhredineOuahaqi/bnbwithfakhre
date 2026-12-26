@@ -42,8 +42,8 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ onNavigate }) => {
       role: 'assistant',
       text:
         lang === 'fr'
-          ? 'Bonjour ! Je suis votre assistant locatif Menzil. Posez-moi une question sur vos loyers en retard, vos biens vacants, votre revenu net (NOI) ou vos interventions de maintenance.'
-          : 'Hello! I am your Menzil portfolio assistant. Ask me about overdue rents, vacant units, your net operating income (NOI), or open maintenance tickets.',
+          ? 'Bonjour ! Je suis votre assistant locatif MarrakechHost. Posez-moi une question sur vos loyers en retard, vos biens vacants, votre revenu net (NOI) ou vos interventions de maintenance.'
+          : 'Hello! I am your MarrakechHost portfolio assistant. Ask me about overdue rents, vacant units, your net operating income (NOI), or open maintenance tickets.',
     },
   ]);
   const [input, setInput] = useState('');
@@ -108,7 +108,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ onNavigate }) => {
                 <Sparkles size={16} />
               </div>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 14.5 }}>Menzil Copilot</div>
+                <div style={{ fontWeight: 700, fontSize: 14.5 }}>MarrakechHost Copilot</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   {lang === 'fr'
                     ? 'Connecté en direct à vos données locatives'

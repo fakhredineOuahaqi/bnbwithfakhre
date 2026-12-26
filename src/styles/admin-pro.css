@@ -1,5 +1,5 @@
 /* ============================================================================
-   MENZIL HOST PRO — Upgraded Admin Dashboard UI/UX
+   MARRAKECHHOST PRO — Upgraded Admin Dashboard UI/UX
    Spacious, crisp, grouped sidebar, executive KPIs & action-queue design
    ============================================================================ */
 
@@ -1039,8 +1039,10 @@
 }
 
 .legal-official-seal .seal-top {
-  font-size: 11px;
-  letter-spacing: 0.14em;
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  text-align: center;
+  line-height: 1.05;
 }
 
 .legal-official-seal .seal-mid {
@@ -2124,5 +2126,167 @@
   }
 }
 
+/* Unified Reservations & Income/Expenses UI */
+.mh-res-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
 
+.mh-res-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 
+.mh-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  margin-left: 6px;
+}
+
+.tab-btn.active .mh-tab-count {
+  background: rgba(255, 56, 92, 0.14);
+  color: #e00b41;
+}
+
+.mh-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  min-width: 210px;
+}
+
+.mh-search-box input {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  width: 100%;
+}
+
+.mh-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mh-channel-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.mh-channel-pill.airbnb {
+  background: rgba(255, 56, 92, 0.12);
+  color: #d70466;
+}
+
+.mh-channel-pill.direct {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--text-primary);
+}
+
+:root[data-theme='dark'] .mh-channel-pill.airbnb,
+[data-theme='dark'] .mh-channel-pill.airbnb {
+  background: rgba(255, 56, 92, 0.22);
+  color: #fda4af;
+}
+
+:root[data-theme='dark'] .mh-channel-pill.direct,
+[data-theme='dark'] .mh-channel-pill.direct {
+  background: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+}
+
+.mh-res-table {
+  min-width: 980px;
+}
+
+.mh-profit-track {
+  width: 100%;
+  min-width: 72px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.mh-profit-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.mh-profit-fill.pos {
+  background: linear-gradient(90deg, #10b981, #059669);
+}
+
+.mh-profit-fill.neg {
+  background: linear-gradient(90deg, #f87171, #dc2626);
+}
+
+.mh-fin-cat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.mh-fin-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+@media (max-width: 1200px) {
+  .mh-res-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 780px) {
+  .mh-res-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mh-search-box {
+    min-width: 0;
+    width: 100%;
+  }
+}

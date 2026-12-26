@@ -413,7 +413,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         host: hostRows[0]
           ? {
               name: String(hostRows[0].name),
-              company: String(hostRows[0].company),
+              company: String(hostRows[0].company).replace(/\bmenzil\b/gi, 'MarrakechHost'),
               legalName: String(hostRows[0].legal_name ?? ''),
               aeNumber: String(hostRows[0].ae_number ?? ''),
               taxId: String(hostRows[0].tax_id ?? ''),
@@ -505,7 +505,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
           VALUES (
             ${user.id}, 'client', ${user.fullName}, 'contract',
-            ${`⚠️ House rules declined for "${String(updated[0].title)}".${reason ? ` Reason: ${reason}` : ''} Menzil cannot host this stay without house rules acceptance.`}
+            ${`⚠️ House rules declined for "${String(updated[0].title)}".${reason ? ` Reason: ${reason}` : ''} MarrakechHost cannot host this stay without house rules acceptance.`}
           )
         `;
 
@@ -769,7 +769,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (hasRules && !houseRulesAccepted) {
           return sendJson(res, 400, {
             error: 'house_rules_required',
-            message: 'You must accept all house rules before signing. Without acceptance, Menzil cannot host this stay.',
+            message: 'You must accept all house rules before signing. Without acceptance, MarrakechHost cannot host this stay.',
           });
         }
         if (!privacyConsentAccepted) {
