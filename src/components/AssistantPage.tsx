@@ -284,7 +284,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
     checked: boolean;
     configured: boolean;
     model: string;
-  }>({ checked: false, configured: true, model: 'gemini-3.8-flash' });
+  }>({ checked: false, configured: true, model: 'gemini-3.5-flash-lite' });
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -305,7 +305,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
           setStatus({
             checked: true,
             configured: Boolean(data.configured),
-            model: data.model || 'gemini-3.8-flash',
+            model: data.model || 'gemini-3.5-flash-lite',
           });
         }
       } catch {

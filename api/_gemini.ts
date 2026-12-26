@@ -18,8 +18,8 @@ export interface GeminiChatError {
   message: string;
 }
 
-const DEFAULT_MODEL = 'gemini-3.8-flash';
-const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const FALLBACK_MODEL = 'gemini-3.8-flash';
 const REQUEST_TIMEOUT_MS = 28_000;
 
 export function isGeminiConfigured(): boolean {
