@@ -96,6 +96,7 @@ function mapPublicContract(c: Record<string, unknown>) {
     rentMad: Number(c.rent_mad ?? 0),
     depositMad: Number(c.deposit_mad ?? 0),
     guestsCount: Math.max(1, Number(c.guests_count ?? 1)),
+    childrenCount: Math.max(0, Math.min(Math.max(0, Number(c.guests_count ?? 1) - 1), Number(c.children_count ?? 0))),
     coGuests: normalizeCoGuests(c.co_guests_json, { maskId: true, keepEmptySlots: true }),
     termsText: String(c.terms_text ?? ''),
     houseRules: normalizeStoredHouseRules(c.house_rules),
@@ -1092,11 +1093,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
         const guestsCount = safeInt(cur.guests_count, 1, 1, 30);
         const maxExtra = Math.max(0, guestsCount - 1);
+        const childrenCount = safeInt(cur.children_count, 0, 0, maxExtra);
+        const adultExtra = Math.max(0, maxExtra - childrenCount);
         const guestIndex = Math.floor(Number(body.guestIndex));
         if (!Number.isFinite(guestIndex) || guestIndex < 0 || guestIndex >= maxExtra) {
           return sendJson(res, 400, {
             error: 'invalid_guest_index',
             message: 'Accompagnant invalide pour ce contrat.',
+          });
+        }
+        if (childrenCount <= 0 || guestIndex < adultExtra) {
+          return sendJson(res, 403, {
+            error: 'not_a_child_slot',
+            message: 'Ce voyageur est enregistré comme adulte (18+) : veuillez scanner une CNIE ou un Passeport.',
           });
         }
 

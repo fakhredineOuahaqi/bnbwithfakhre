@@ -179,6 +179,7 @@ function mapClientContract(c: Record<string, unknown>) {
     rentMad: Number(c.rent_mad ?? 0),
     depositMad: Number(c.deposit_mad ?? 0),
     guestsCount: Math.max(1, Number(c.guests_count ?? 1)),
+    childrenCount: Math.max(0, Math.min(Math.max(0, Number(c.guests_count ?? 1) - 1), Number(c.children_count ?? 0))),
     coGuests: normalizeCoGuests(c.co_guests_json, { maskId: true }),
     termsText: String(c.terms_text ?? ''),
     houseRules: normalizeStoredHouseRules(c.house_rules),

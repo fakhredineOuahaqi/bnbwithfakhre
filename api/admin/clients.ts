@@ -243,6 +243,7 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
     rentMad,
     depositMad: Number(c.deposit_mad ?? 0),
     guestsCount: Math.max(1, Number(c.guests_count ?? 1)),
+    childrenCount: Math.max(0, Math.min(Math.max(0, Number(c.guests_count ?? 1) - 1), Number(c.children_count ?? 0))),
     coGuests: normalizeCoGuests(c.co_guests_json, { maskId: false }),
     bookingSource,
     platformFeeRate: Number(c.platform_fee_rate ?? 0),
@@ -406,7 +407,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                  kyc_verified_name, kyc_doc_type, kyc_doc_number_masked, kyc_dob,
                  kyc_expiry, kyc_nationality, kyc_face_match, kyc_liveness, kyc_verified_at,
                  guest_first_name, guest_last_name, guest_dob,
-                 guests_count, co_guests_json,
+                 guests_count, children_count, co_guests_json,
                  current_step, kyc_mode, kyc_issues_json, kyc_warnings_json,
                  (document_data_url IS NOT NULL) AS has_document,
                  (guest_id_doc_data_url IS NOT NULL) AS has_guest_id_doc,
@@ -649,7 +650,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const endDate = sanitizeText(body.endDate, 20);
         const rentMad = safeInt(body.rentMad, Number(cur.rent_mad ?? 0), 0, 50_000_000);
         const depositMad = safeInt(body.depositMad, 0, 0, 100_000_000);
-        const guestsCount = safeInt(body.guestsCount, Number(cur.guests_count ?? 1), 1, 30);
+        const hasAdultsChildren = body.adultsCount !== undefined || body.childrenCount !== undefined;
+        const prevChildren = safeInt(cur.children_count, 0, 0, 29);
+        const adultsCount = hasAdultsChildren
+          ? safeInt(body.adultsCount, 1, 1, 30)
+          : Math.max(1, safeInt(body.guestsCount, Number(cur.guests_count ?? 1), 1, 30) - prevChildren);
+        const childrenCount = hasAdultsChildren
+          ? safeInt(body.childrenCount, 0, 0, Math.max(0, 30 - adultsCount))
+          : Math.min(prevChildren, Math.max(0, 30 - adultsCount));
+        const guestsCount = Math.min(30, adultsCount + childrenCount);
         const earnings = computeServerContractEarnings({
           rentMad,
           bookingSource: body.bookingSource ?? cur.booking_source,
@@ -735,6 +744,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               rent_mad = ${rentMad},
               deposit_mad = ${depositMad},
               guests_count = ${guestsCount},
+              children_count = ${childrenCount},
               booking_source = ${earnings.bookingSource},
               platform_fee_rate = ${earnings.platformFeeRate},
               platform_fee_vat_rate = ${earnings.platformFeeVatRate},
@@ -804,7 +814,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const endDate = sanitizeText(body.endDate, 20);
         const rentMad = safeInt(body.rentMad, 0, 0, 50_000_000);
         const depositMad = safeInt(body.depositMad, 0, 0, 100_000_000);
-        const guestsCount = safeInt(body.guestsCount, 1, 1, 30);
+        const hasAdultsChildren = body.adultsCount !== undefined || body.childrenCount !== undefined;
+        const adultsCount = hasAdultsChildren
+          ? safeInt(body.adultsCount, 1, 1, 30)
+          : safeInt(body.guestsCount, 1, 1, 30);
+        const childrenCount = hasAdultsChildren
+          ? safeInt(body.childrenCount, 0, 0, Math.max(0, 30 - adultsCount))
+          : 0;
+        const guestsCount = Math.min(30, adultsCount + childrenCount);
         const earnings = computeServerContractEarnings({
           rentMad,
           bookingSource: body.bookingSource,
@@ -885,7 +902,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const inserted = await sql`
           INSERT INTO client_contracts (
             owner_id, user_id, user_email, user_name, user_phone, property_id, property_name,
-            contract_type, title, start_date, end_date, rent_mad, deposit_mad, guests_count,
+            contract_type, title, start_date, end_date, rent_mad, deposit_mad, guests_count, children_count,
             booking_source, platform_fee_rate, platform_fee_vat_rate, platform_fee_mad, net_payout_mad,
             terms_text, house_rules, custom_house_rules,
             share_token, token_expires_at,
@@ -894,7 +911,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           VALUES (
             ${admin.id}, ${targetUserId}, ${finalGuestEmail}, ${finalGuestName}, ${finalGuestPhone},
             ${propertyId}, ${propertyName}, ${contractType}, ${title},
-            ${startDate}, ${endDate}, ${rentMad}, ${depositMad}, ${guestsCount},
+            ${startDate}, ${endDate}, ${rentMad}, ${depositMad}, ${guestsCount}, ${childrenCount},
             ${earnings.bookingSource}, ${earnings.platformFeeRate}, ${earnings.platformFeeVatRate},
             ${earnings.platformFeeMad}, ${earnings.netPayoutMad},
             ${termsText}, ${JSON.stringify(houseRules)}::jsonb, ${customHouseRules},

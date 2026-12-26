@@ -1144,15 +1144,18 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 {/* Accompanying Guests (Fiche de police — Law 80-14, Admin Unmasked View) */}
                 {(c.guestsCount ?? 1) > 1 && (() => {
                   const list = c.coGuests ?? [];
-                  const minorCount = list.filter((g) => g.isMinor || g.idType === 'minor').length;
+                  const minorCount = Math.max(
+                    Math.max(0, Math.min((c.guestsCount ?? 1) - 1, c.childrenCount ?? 0)),
+                    list.filter((g) => g.isMinor || g.idType === 'minor').length
+                  );
                   return (
                   <div className="mh-detail-card" style={{ marginBottom: 14 }}>
                     <div className="mh-detail-card-title">
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <Users size={13} />
                         {fr
-                          ? `Accompagnants déclarés (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} enfant${minorCount > 1 ? 's' : ''}` : ''} · Fiche de police`
-                          : `Accompanying Guests (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} minor${minorCount > 1 ? 's' : ''}` : ''} · Police Form`}
+                          ? `Accompagnants déclarés (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} enfant${minorCount > 1 ? 's' : ''} < 18` : ''} · Fiche de police`
+                          : `Accompanying Guests (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} minor${minorCount > 1 ? 's' : ''} < 18` : ''} · Police Form`}
                       </span>
                       {list.length > 0 && (
                         <button

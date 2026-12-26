@@ -524,6 +524,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS platform_fee_mad INT NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS net_payout_mad INT NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guests_count INT NOT NULL DEFAULT 1`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS children_count INT NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS co_guests_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`
         UPDATE client_contracts

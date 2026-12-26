@@ -196,6 +196,7 @@ export interface ClientContract {
   rentMad: number;
   depositMad: number;
   guestsCount?: number;
+  childrenCount?: number;
   coGuests?: CoGuestInfo[];
   bookingSource?: ContractBookingSource;
   platformFeeRate?: number;

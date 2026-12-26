@@ -1732,8 +1732,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: 11.8, lineHeight: 1.45, color: 'var(--text-muted)' }}>
                       {fr
-                        ? 'Sélectionnez le type de voyageur (CNIE, Passeport ou Enfant mineur sans pièce) pour chaque accompagnant.'
-                        : 'Select the guest type (CNIE, Passport, or Minor child without ID) for each accompanying guest.'}
+                        ? 'Adultes (18+) : CNIE ou Passeport requis. Enfants (< 18 ans) : aucun scan requis si sans passeport.'
+                        : 'Adults (18+): CNIE or Passport required. Children (< 18): no scan required without a passport.'}
                     </p>
                   </div>
 
@@ -1754,7 +1754,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     </div>
                   ) : (
                     coGuests.map((guest, idx) => {
-                      const guestDocType: 'cin' | 'passport' | 'minor' | '' = coDocType[idx] ?? '';
+                      const totalAllowed = Math.max(1, contract.guestsCount ?? 1);
+                      const declaredChildren = Math.max(0, Math.min(totalAllowed - 1, contract.childrenCount ?? 0));
+                      const adultExtraCount = Math.max(0, totalAllowed - 1 - declaredChildren);
+                      const isChildSlot = declaredChildren > 0 && idx >= adultExtraCount;
+                      const rawChoice = coDocType[idx];
+                      const guestDocType: 'cin' | 'passport' | 'minor' | '' = isChildSlot
+                        ? rawChoice === 'passport'
+                          ? 'passport'
+                          : 'minor'
+                        : rawChoice === 'cin' || rawChoice === 'passport'
+                          ? rawChoice
+                          : '';
                       const isSavedMinor = Boolean(guest.isMinor || guest.idType === 'minor');
                       const frontDraft = coFrontDraft[idx];
                       const backDraft = coBackDraft[idx];
@@ -1786,7 +1797,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                               ? '1px solid rgba(14, 165, 233, 0.4)'
                               : guest.archivedAt
                                 ? '1px solid rgba(16, 185, 129, 0.35)'
-                                : '1px solid var(--border-subtle)',
+                                : isChildSlot
+                                  ? '1px solid rgba(14, 165, 233, 0.28)'
+                                  : '1px solid var(--border-subtle)',
                             background: 'var(--bg-surface)',
                             display: 'flex',
                             flexDirection: 'column',
@@ -1794,8 +1807,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                            <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#e00b41' }}>
-                              {fr ? `Voyageur #${idx + 2}` : `Guest #${idx + 2}`}
+                            <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: isChildSlot ? '#0369a1' : '#e00b41' }}>
+                              {isChildSlot
+                                ? fr
+                                  ? `Voyageur #${idx + 2} · Enfant (< 18 ans)`
+                                  : `Guest #${idx + 2} · Child (< 18)`
+                                : fr
+                                  ? `Voyageur #${idx + 2} · Adulte (18+)`
+                                  : `Guest #${idx + 2} · Adult (18+)`}
                             </div>
                             {isSavedMinor ? (
                               <span
@@ -1847,7 +1866,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             )}
                           </div>
 
-                          {/* Document / guest type dropdown FIRST — shows only selected option's fields */}
+                          {/* Document / guest type dropdown FIRST — adult slots strictly require CNIE or Passport; child slots default to Minor (or Passport if they have one) */}
                           <select
                             className="select"
                             disabled={Boolean(coScanBusy[idx])}
@@ -1880,24 +1899,34 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             }}
                             style={{ fontSize: 13 }}
                           >
-                            <option value="">
-                              {guest.archivedAt || isSavedMinor
-                                ? fr
-                                  ? '— Modifier (CNIE, Passeport ou Enfant mineur) —'
-                                  : '— Change (CNIE, Passport, or Minor child) —'
-                                : fr
-                                  ? '— Choisir CNIE, Passeport ou Enfant mineur —'
-                                  : '— Select CNIE, Passport, or Minor child —'}
-                            </option>
-                            <option value="cin">
-                              {fr ? 'CNIE (Carte Nationale)' : 'CNIE (National ID Card)'}
-                            </option>
-                            <option value="passport">
-                              {fr ? 'Passeport' : 'Passport'}
-                            </option>
-                            <option value="minor">
-                              {fr ? 'Enfant mineur (< 18 ans · sans pièce d’identité)' : 'Minor child (< 18 · no ID document)'}
-                            </option>
+                            {isChildSlot ? (
+                              <>
+                                <option value="minor">
+                                  {fr ? 'Enfant mineur (< 18 ans · sans pièce d’identité)' : 'Minor child (< 18 · no ID document)'}
+                                </option>
+                                <option value="passport">
+                                  {fr ? 'Passeport (si l’enfant possède un passeport)' : 'Passport (if child has a passport)'}
+                                </option>
+                              </>
+                            ) : (
+                              <>
+                                <option value="">
+                                  {guest.archivedAt
+                                    ? fr
+                                      ? '— Remplacer la pièce (choisir CNIE ou Passeport) —'
+                                      : '— Replace document (select CNIE or Passport) —'
+                                    : fr
+                                      ? '— Choisir CNIE ou Passeport —'
+                                      : '— Select CNIE or Passport —'}
+                                </option>
+                                <option value="cin">
+                                  {fr ? 'CNIE (Carte Nationale)' : 'CNIE (National ID Card)'}
+                                </option>
+                                <option value="passport">
+                                  {fr ? 'Passeport' : 'Passport'}
+                                </option>
+                              </>
+                            )}
                           </select>
 
                           {guestDocType === 'passport' && (

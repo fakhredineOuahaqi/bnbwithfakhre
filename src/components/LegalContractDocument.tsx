@@ -286,14 +286,17 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
           <div className="legal-recap-cell">
             <span>{fr ? 'Voyageurs autorisés' : 'Allowed Guests'}</span>
             <strong>
-              {Math.max(1, contract.guestsCount ?? 1)}{' '}
-              {fr
-                ? (contract.guestsCount ?? 1) > 1
-                  ? 'voyageurs'
-                  : 'voyageur'
-                : (contract.guestsCount ?? 1) > 1
-                  ? 'guests'
-                  : 'guest'}
+              {(() => {
+                const total = Math.max(1, contract.guestsCount ?? 1);
+                const kids = Math.max(0, Math.min(total - 1, contract.childrenCount ?? 0));
+                const adults = total - kids;
+                if (kids > 0) {
+                  return fr
+                    ? `${total} (${adults} adulte${adults > 1 ? 's' : ''} + ${kids} enfant${kids > 1 ? 's' : ''} < 18)`
+                    : `${total} (${adults} adult${adults > 1 ? 's' : ''} + ${kids} child${kids > 1 ? 'ren' : ''} < 18)`;
+                }
+                return `${total} ${fr ? (total > 1 ? 'voyageurs' : 'voyageur') : total > 1 ? 'guests' : 'guest'}`;
+              })()}
             </strong>
           </div>
           <div className="legal-recap-cell">

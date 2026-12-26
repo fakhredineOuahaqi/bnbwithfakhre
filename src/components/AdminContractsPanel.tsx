@@ -227,7 +227,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   );
   const [requireDeposit, setRequireDeposit] = useState<boolean>(false);
   const [depositMad, setDepositMad] = useState<number>(properties[0]?.depositMad ?? 0);
-  const [guestsCount, setGuestsCount] = useState<number>(2);
+  const [adultsCount, setAdultsCount] = useState<number>(2);
+  const [childrenCount, setChildrenCount] = useState<number>(0);
   const [bookingSource, setBookingSource] = useState<ContractBookingSource>('direct');
   const [feeRatePct, setFeeRatePct] = useState<number>(DEFAULT_AIRBNB_HOST_FEE_PCT);
   const [vatRatePct, setVatRatePct] = useState<number>(DEFAULT_AIRBNB_VAT_PCT);
@@ -350,7 +351,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setFeeOverrideMad('');
     setEarningsTab('earn');
     setRequireDeposit(false);
-    setGuestsCount(2);
+    setAdultsCount(2);
+    setChildrenCount(0);
     setTermsText(fr ? DEFAULT_TERMS_FR : DEFAULT_TERMS_EN);
     setSelectedRuleIds(HOUSE_RULE_PRESETS[0].ruleIds);
     setActivePreset(HOUSE_RULE_PRESETS[0].id);
@@ -376,7 +378,12 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setRentMad(Number(c.rentMad) || 0);
     setRequireDeposit((c.depositMad ?? 0) > 0);
     setDepositMad(Number(c.depositMad) || 0);
-    setGuestsCount(Math.max(1, Number(c.guestsCount ?? 1)));
+    {
+      const total = Math.max(1, Number(c.guestsCount ?? 1));
+      const kids = Math.max(0, Math.min(total - 1, Number(c.childrenCount ?? 0)));
+      setAdultsCount(Math.max(1, total - kids));
+      setChildrenCount(kids);
+    }
     setBookingSource(c.bookingSource === 'airbnb' ? 'airbnb' : 'direct');
     setFeeRatePct(c.platformFeeRate || DEFAULT_AIRBNB_HOST_FEE_PCT);
     setVatRatePct(c.platformFeeVatRate || DEFAULT_AIRBNB_VAT_PCT);
@@ -560,7 +567,9 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             endDate,
             rentMad: Number(rentMad) || 0,
             depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
-            guestsCount: Math.max(1, Math.min(30, Math.round(Number(guestsCount) || 1))),
+            adultsCount: Math.max(1, Math.min(30, Math.round(Number(adultsCount) || 1))),
+            childrenCount: Math.max(0, Math.min(Math.max(0, 30 - Math.max(1, Math.round(Number(adultsCount) || 1))), Math.round(Number(childrenCount) || 0))),
+            guestsCount: Math.min(30, Math.max(1, Math.round(Number(adultsCount) || 1)) + Math.max(0, Math.round(Number(childrenCount) || 0))),
             bookingSource,
             platformFeeRate: bookingSource === 'airbnb' ? feeRatePct : 0,
             platformFeeVatRate: bookingSource === 'airbnb' ? vatRatePct : 0,
@@ -590,7 +599,9 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             endDate,
             rentMad: Number(rentMad) || 0,
             depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
-            guestsCount: Math.max(1, Math.min(30, Math.round(Number(guestsCount) || 1))),
+            adultsCount: Math.max(1, Math.min(30, Math.round(Number(adultsCount) || 1))),
+            childrenCount: Math.max(0, Math.min(Math.max(0, 30 - Math.max(1, Math.round(Number(adultsCount) || 1))), Math.round(Number(childrenCount) || 0))),
+            guestsCount: Math.min(30, Math.max(1, Math.round(Number(adultsCount) || 1)) + Math.max(0, Math.round(Number(childrenCount) || 0))),
             bookingSource,
             platformFeeRate: bookingSource === 'airbnb' ? feeRatePct : 0,
             platformFeeVatRate: bookingSource === 'airbnb' ? vatRatePct : 0,
@@ -1089,7 +1100,17 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                         style={{ fontSize: 11 }}
                         title={fr ? 'Voyageurs autorisés au contrat' : 'Allowed guests on contract'}
                       >
-                        {Math.max(1, c.guestsCount ?? 1)} {fr ? ((c.guestsCount ?? 1) > 1 ? 'pers.' : 'pers.') : (c.guestsCount ?? 1) > 1 ? 'guests' : 'guest'}
+                        {(() => {
+                          const total = Math.max(1, c.guestsCount ?? 1);
+                          const kids = Math.max(0, Math.min(total - 1, c.childrenCount ?? 0));
+                          const adults = total - kids;
+                          if (kids > 0) {
+                            return fr
+                              ? `${adults} ad. + ${kids} enf.`
+                              : `${adults} ad. + ${kids} ch.`;
+                          }
+                          return `${total} ${fr ? 'pers.' : total > 1 ? 'guests' : 'guest'}`;
+                        })()}
                       </span>
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -1571,19 +1592,43 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 <input type="number" min={0} className="input" value={rentMad} onChange={(e) => setRentMad(Number(e.target.value))} />
               </label>
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Voyageurs *' : 'Guests *'}</span>
+                <span className="label">{fr ? 'Adultes (18+) *' : 'Adults (18+) *'}</span>
                 <input
                   type="number"
                   min={1}
                   max={30}
                   required
                   className="input"
-                  value={guestsCount}
-                  onChange={(e) => setGuestsCount(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+                  value={adultsCount}
+                  onChange={(e) => {
+                    const nextAdults = Math.max(1, Math.min(30, Number(e.target.value) || 1));
+                    setAdultsCount(nextAdults);
+                    setChildrenCount((prev) => Math.min(prev, Math.max(0, 30 - nextAdults)));
+                  }}
                   title={
                     fr
-                      ? '1er voyageur : scan KYC caméra. Accompagnants : fiche d’identité légère (0 crédit extra).'
-                      : 'Main guest: KYC camera scan. Co-guests: lightweight fiche de police form (0 extra credits).'
+                      ? 'Chaque adulte (18+) devra scanner sa CNIE ou son Passeport.'
+                      : 'Every adult (18+) must scan a CNIE or Passport.'
+                  }
+                />
+              </label>
+              <label className="form-group" style={{ margin: 0 }}>
+                <span className="label">{fr ? 'Enfants (< 18 ans)' : 'Children (< 18)'}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={Math.max(0, 30 - adultsCount)}
+                  className="input"
+                  value={childrenCount}
+                  onChange={(e) =>
+                    setChildrenCount(
+                      Math.max(0, Math.min(Math.max(0, 30 - adultsCount), Number(e.target.value) || 0))
+                    )
+                  }
+                  title={
+                    fr
+                      ? 'Aucun scan requis pour les enfants sans passeport (nom + date de naissance + parent présent).'
+                      : 'No ID scan required for children without a passport (name + DOB + guardian confirmation).'
                   }
                 />
               </label>
