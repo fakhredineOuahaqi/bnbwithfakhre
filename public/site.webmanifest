@@ -1,7 +1,7 @@
 {
-  "name": "MarrakechHost — Séjours, Tours & Restaurants à Marrakech",
+  "name": "MarrakechHost — Villas, Appartements & Chambres à Marrakech",
   "short_name": "MarrakechHost",
-  "description": "Villas et appartements à Marrakech, excursions (Agafay, Atlas, montgolfière), adresses restaurants sur carte et contrats numériques KYC.",
+  "description": "Villas, appartements et chambres à Marrakech avec contrats numériques sécurisés et vérification KYC.",
   "lang": "fr",
   "start_url": "/",
   "display": "standalone",

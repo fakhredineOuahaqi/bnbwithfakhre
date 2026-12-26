@@ -112,8 +112,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             <h2>{fr ? activePhoto.titleFr : activePhoto.titleEn}</h2>
             <p>
               {fr
-                ? 'Séjours d’exception, excursions privées, adresses vérifiées et contrats sécurisés à Marrakech.'
-                : 'Curated stays, private tours, verified dining pins, and secure digital contracts in Marrakech.'}
+                ? 'Villas, appartements, chambres sélectionnées et contrats numériques sécurisés à Marrakech.'
+                : 'Curated villas, apartments, rooms, and secure digital contracts in Marrakech.'}
             </p>
             <div className="auth-page-dots" role="tablist" aria-label="Gallery photos">
               {AUTH_PHOTOS.map((photo, idx) => (

@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Building2,
   CalendarCheck2,
-  Compass,
   CreditCard,
   FileSignature,
   LayoutDashboard,
@@ -14,7 +13,6 @@ import {
   ShieldAlert,
   Sparkles,
   Sun,
-  UtensilsCrossed,
   Wrench,
 } from 'lucide-react';
 import type { AuthUser, Currency, NavTab } from '../types';
@@ -97,8 +95,6 @@ export const Layout: React.FC<LayoutProps> = ({
           badge: reservationsBadge && reservationsBadge > 0 ? reservationsBadge : undefined,
           badgeNeutral: true,
         },
-        { id: 'experiences', label: fr ? 'Tours & Events' : 'Tours & Events', icon: <Compass size={17} /> },
-        { id: 'dining', label: fr ? 'Restaurants & Pins' : 'Dining Pins', icon: <UtensilsCrossed size={17} /> },
       ],
     },
     {

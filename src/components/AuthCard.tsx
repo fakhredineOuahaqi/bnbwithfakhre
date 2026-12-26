@@ -253,11 +253,11 @@ export const AuthCard: React.FC<AuthCardProps> = ({
             <p>
               {mode === 'register'
                 ? fr
-                  ? 'Réservez un séjour, une excursion et recevez votre contrat directement.'
-                  : 'Book a stay or tour, unlock dining pins, and receive your contract directly.'
+                  ? 'Réservez une villa, un appartement ou une chambre et recevez votre contrat directement.'
+                  : 'Book a villa, apartment, or room and receive your contract directly.'
                 : fr
-                  ? 'Accédez à vos réservations, adresses partagées et contrats signés.'
-                  : 'Sign in to view your bookings, dining pins, and contracts.'}
+                  ? 'Accédez à vos réservations et contrats signés MarrakechHost.'
+                  : 'Sign in to view your bookings and signed contracts.'}
             </p>
           </div>
           <ArrowRight size={24} className="auth-heading-arrow" />
@@ -525,8 +525,8 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           </h2>
           <p>
             {fr
-              ? 'Réservez des appartements et villas d’exception, choisissez vos excursions, débloquez les adresses restaurants et signez votre contrat en ligne.'
-              : 'Reserve curated apartments and villas, book tours & events, unlock verified dining pins, and sign your contract online.'}
+              ? 'Réservez des villas, appartements et chambres sélectionnés à Marrakech et signez votre contrat en ligne en toute sécurité.'
+              : 'Reserve curated villas, apartments, and rooms in Marrakech and sign your contract online securely.'}
           </p>
 
           <div className="auth-glass-card">

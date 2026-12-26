@@ -4,12 +4,11 @@ import {
   Building2,
   CalendarCheck2,
   Check,
-  Compass,
+  CreditCard,
   FileSignature,
   MapPin,
   MessageCircle,
   Plus,
-  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import type {
@@ -42,21 +41,16 @@ interface AdminOverviewHubProps {
 export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
   language,
   reservations,
-  expBookings,
-  experiences,
-  restaurants,
   contracts,
   messages,
   onNavigate,
   onUpdateReservation,
-  onUpdateExpBooking,
 }) => {
   const fr = language === 'fr';
   const { state } = useApp();
   const summary = computeMonthSummary(state, state.selectedMonth);
 
   const pendingStays = reservations.filter((r) => r.status === 'pending');
-  const pendingTours = expBookings.filter((b) => b.status === 'pending');
   const awaitingContracts = contracts.filter((c) => c.status === 'sent' || c.status === 'viewed');
   const declinedContracts = contracts.filter((c) => c.status === 'declined');
   const signedContracts = contracts.filter((c) => c.status === 'signed');
@@ -64,22 +58,22 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Executive Marrakech Host Hero */}
+      {/* Executive MarrakechHost Hero */}
       <section className="pro-hero">
         <div>
           <span className="pro-hero-eyebrow">
             <MapPin size={12} />
-            <span>{fr ? 'MarrakechHost Marrakech · Operations Console' : 'MarrakechHost Marrakech · Operations Console'}</span>
+            <span>MarrakechHost · Operations Console</span>
           </span>
           <h1>
             {fr
-              ? 'Pilotez les villas, tours, restaurants & contrats'
-              : 'Command stays, tours, dining pins & contracts'}
+              ? 'Pilotez vos villas, appartements, chambres & contrats'
+              : 'Manage your villas, apartments, rooms & contracts'}
           </h1>
           <p>
             {fr
-              ? `${pendingStays.length + pendingTours.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur MarrakechHost.`
-              : `${pendingStays.length + pendingTours.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on MarrakechHost.`}
+              ? `${pendingStays.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur MarrakechHost.`
+              : `${pendingStays.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on MarrakechHost.`}
           </p>
         </div>
 
@@ -109,23 +103,23 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
       <div className="pro-kpi-grid">
         <button type="button" className="pro-kpi-card" onClick={() => onNavigate('reservations')}>
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{fr ? 'Réservations séjours' : 'Stay Reservations'}</span>
+            <span className="pro-kpi-label">{fr ? 'Réservations confirmées' : 'Confirmed Reservations'}</span>
             <span className="pro-kpi-icon coral"><CalendarCheck2 size={17} /></span>
           </div>
-          <div className="pro-kpi-value num">{pendingStays.length}</div>
+          <div className="pro-kpi-value num">{signedContracts.length}</div>
           <div className="pro-kpi-foot">
-            {reservations.length} {fr ? 'au total · en attente' : 'total · pending action'}
+            {pendingStays.length} {fr ? 'demande(s) en attente' : 'pending request(s)'}
           </div>
         </button>
 
-        <button type="button" className="pro-kpi-card" onClick={() => onNavigate('experiences')}>
+        <button type="button" className="pro-kpi-card" onClick={() => onNavigate('properties')}>
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{fr ? 'Tours & Events' : 'Tour Bookings'}</span>
-            <span className="pro-kpi-icon amber"><Compass size={17} /></span>
+            <span className="pro-kpi-label">{fr ? 'Villas, Apparts & Chambres' : 'Active Properties'}</span>
+            <span className="pro-kpi-icon amber"><Building2 size={17} /></span>
           </div>
-          <div className="pro-kpi-value num">{pendingTours.length}</div>
+          <div className="pro-kpi-value num">{state.properties.length}</div>
           <div className="pro-kpi-foot">
-            {experiences.length} {fr ? 'expériences actives' : 'active experiences'}
+            {publicStaysCount} {fr ? 'visibles en ligne' : 'published live'}
           </div>
         </button>
 
@@ -151,14 +145,14 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
 
         <button type="button" className="pro-kpi-card" onClick={() => onNavigate('financials')}>
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{fr ? 'Encaissé ce mois' : 'Collected This Month'}</span>
-            <span className="pro-kpi-icon slate"><Building2 size={17} /></span>
+            <span className="pro-kpi-label">{fr ? 'Revenus & Dépenses' : 'Income & Expenses'}</span>
+            <span className="pro-kpi-icon slate"><CreditCard size={17} /></span>
           </div>
           <div className="pro-kpi-value num" style={{ fontSize: 22 }}>
             {formatMoney(summary.collectedMad, state.currency, language)}
           </div>
           <div className="pro-kpi-foot">
-            {Math.round(summary.collectionRate)}% · {publicStaysCount} {fr ? 'biens en ligne' : 'stays live'}
+            {fr ? 'Suivi net par logement' : 'Per-property profit tracking'}
           </div>
         </button>
       </div>
@@ -167,21 +161,21 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
       <div className="pro-split-grid">
         <div className="pro-panel">
           <div className="pro-panel-head">
-            <h2>{fr ? 'File d’actions immédiates' : 'Action Queue'}</h2>
+            <h2>{fr ? 'Demandes en attente' : 'Action Queue'}</h2>
             <span className="badge badge-warning">
-              {pendingStays.length + pendingTours.length} {fr ? 'en attente' : 'pending'}
+              {pendingStays.length} {fr ? 'en attente' : 'pending'}
             </span>
           </div>
 
-          {pendingStays.length === 0 && pendingTours.length === 0 ? (
+          {pendingStays.length === 0 ? (
             <div style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13.5 }}>
               {fr
-                ? 'Tout est à jour ! Aucune réservation en attente.'
-                : 'All caught up! Zero pending stay or tour requests.'}
+                ? 'Tout est à jour ! Aucune demande de séjour en attente.'
+                : 'All caught up! Zero pending stay requests.'}
             </div>
           ) : (
             <div>
-              {pendingStays.slice(0, 5).map((r) => (
+              {pendingStays.slice(0, 6).map((r) => (
                 <div key={r.id} className="pro-queue-item">
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
@@ -197,7 +191,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
                       type="button"
                       className="btn btn-primary btn-sm"
                       onClick={() => void onUpdateReservation(r.id, 'confirmed')}
-                      title="Confirm"
+                      title={fr ? 'Confirmer' : 'Confirm'}
                     >
                       <Check size={14} />
                     </button>
@@ -205,40 +199,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
                       type="button"
                       className="btn btn-danger-soft btn-sm"
                       onClick={() => void onUpdateReservation(r.id, 'cancelled')}
-                      title="Cancel"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-
-              {pendingTours.slice(0, 5).map((b) => (
-                <div key={b.id} className="pro-queue-item">
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                      <span className="badge badge-warning">TOUR</span>
-                      <strong style={{ fontSize: 13.5 }}>{b.experienceTitle}</strong>
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                      {b.userName} · {formatDate(b.bookingDate, language)} {b.timeSlot} ·{' '}
-                      <strong>{formatMoney(b.totalMad, 'MAD', language)}</strong>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => void onUpdateExpBooking(b.id, 'confirmed')}
-                      title="Confirm"
-                    >
-                      <Check size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger-soft btn-sm"
-                      onClick={() => void onUpdateExpBooking(b.id, 'cancelled')}
-                      title="Cancel"
+                      title={fr ? 'Annuler' : 'Cancel'}
                     >
                       <X size={14} />
                     </button>
@@ -262,18 +223,18 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
               </button>
               <button type="button" className="pro-quick-btn" onClick={() => onNavigate('properties')}>
                 <Building2 size={18} color="#047857" />
-                <strong>{fr ? 'Villas & Apparts' : 'Add Stay'}</strong>
+                <strong>{fr ? 'Villas & Apparts' : 'Manage Stays'}</strong>
                 <span>{publicStaysCount} {fr ? 'visibles en ligne' : 'published live'}</span>
               </button>
-              <button type="button" className="pro-quick-btn" onClick={() => onNavigate('experiences')}>
-                <Compass size={18} color="#b45309" />
-                <strong>{fr ? 'Tours & Events' : 'Add Tour'}</strong>
-                <span>{experiences.length} {fr ? 'au catalogue' : 'listed'}</span>
+              <button type="button" className="pro-quick-btn" onClick={() => onNavigate('reservations')}>
+                <CalendarCheck2 size={18} color="#b45309" />
+                <strong>{fr ? 'Réservations' : 'Reservations'}</strong>
+                <span>{signedContracts.length} {fr ? 'confirmée(s)' : 'confirmed'}</span>
               </button>
-              <button type="button" className="pro-quick-btn" onClick={() => onNavigate('dining')}>
-                <UtensilsCrossed size={18} color="#2563eb" />
-                <strong>{fr ? 'Partager un Pin' : 'Share Dining Pin'}</strong>
-                <span>{restaurants.length} {fr ? 'adresses' : 'restaurants'}</span>
+              <button type="button" className="pro-quick-btn" onClick={() => onNavigate('financials')}>
+                <CreditCard size={18} color="#2563eb" />
+                <strong>{fr ? 'Revenus & Dépenses' : 'Income & Expenses'}</strong>
+                <span>{fr ? 'Par logement' : 'By property'}</span>
               </button>
             </div>
           </div>

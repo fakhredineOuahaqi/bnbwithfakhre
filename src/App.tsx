@@ -421,8 +421,8 @@ export function App() {
         </h1>
         <p style={{ margin: 0, maxWidth: 420, fontSize: 14.5, color: '#64748b' }}>
           {fr
-            ? 'Cette adresse n’existe pas sur MarrakechHost. Retournez à l’accueil pour explorer nos villas, excursions et restaurants.'
-            : 'This page does not exist on MarrakechHost. Return home to explore villas, tours, and dining pins.'}
+            ? 'Cette adresse n’existe pas sur MarrakechHost. Retournez à l’accueil pour explorer nos villas, appartements et chambres à Marrakech.'
+            : 'This page does not exist on MarrakechHost. Return home to explore villas, apartments, and rooms in Marrakech.'}
         </p>
         <a
           href="/"

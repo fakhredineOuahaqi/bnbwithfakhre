@@ -112,18 +112,28 @@ function getContractShareUrl(token: string): string {
   return `${window.location.origin}/?contract=${encodeURIComponent(token)}`;
 }
 
+function formatContractMessageLabel(c: ClientContract): string {
+  const title = (c.title || '').trim();
+  const prop = (c.propertyName || '').trim();
+  if (!prop) return title;
+  if (!title) return prop;
+  if (title.toLowerCase().includes(prop.toLowerCase())) return title;
+  return `${title} — ${prop}`;
+}
+
 function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string {
   const link = c.shareToken ? getContractShareUrl(c.shareToken) : window.location.origin;
   const rulesCount = (c.houseRules?.length ?? 0) + (c.customHouseRules?.trim() ? 1 : 0);
   const dates = c.startDate
     ? `${formatDate(c.startDate, lang)}${c.endDate ? ` → ${formatDate(c.endDate, lang)}` : ''}`
     : '';
+  const contractLabel = formatContractMessageLabel(c);
   if (lang === 'fr') {
     return [
       `Bonjour ${c.userName},`,
       '',
       `Voici votre lien sécurisé MarrakechHost pour consulter et signer votre contrat :`,
-      `📄 ${c.title}${c.propertyName ? ` — ${c.propertyName}` : ''}`,
+      `📄 ${contractLabel}`,
       dates ? `📅 Dates : ${dates}` : '',
       rulesCount > 0 ? `🛡️ ${rulesCount} règle(s) de la maison à accepter avant le séjour` : '',
       `🔒 Votre CIN / Passeport est une donnée strictement protégée.`,
@@ -140,7 +150,7 @@ function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string
     `Hello ${c.userName},`,
     '',
     `Here is your secure MarrakechHost link to review and sign your stay contract:`,
-    `📄 ${c.title}${c.propertyName ? ` — ${c.propertyName}` : ''}`,
+    `📄 ${contractLabel}`,
     dates ? `📅 Dates: ${dates}` : '',
     rulesCount > 0 ? `🛡️ ${rulesCount} house rule(s) to confirm before check-in` : '',
     `🔒 Your CIN / Passport is treated as strictly protected personal data.`,
@@ -156,14 +166,15 @@ function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string
 
 function buildContractEmailHref(c: ClientContract, lang: Language): string {
   const link = c.shareToken ? getContractShareUrl(c.shareToken) : window.location.origin;
+  const contractLabel = formatContractMessageLabel(c);
   const subject =
     lang === 'fr'
-      ? `Contrat à signer — ${c.title} | MarrakechHost`
-      : `Stay Contract to Sign — ${c.title} | MarrakechHost`;
+      ? `Contrat à signer — ${contractLabel} | MarrakechHost`
+      : `Stay Contract to Sign — ${contractLabel} | MarrakechHost`;
   const body =
     lang === 'fr'
-      ? `Bonjour ${c.userName},\n\nVotre contrat de séjour « ${c.title} »${c.propertyName ? ` (${c.propertyName})` : ''} est prêt.\n\nOuvrez ce lien sécurisé pour :\n1. Lire le contrat et accepter le règlement intérieur\n2. Déposer votre CIN ou Passeport (données strictement protégées)\n3. Signer électroniquement en ligne\n\nLien sécurisé :\n${link}\n\nNote : Sans acceptation du règlement intérieur, MarrakechHost ne peut malheureusement pas confirmer l'hébergement.\n\nBien cordialement,\nMarrakechHost Concierge`
-      : `Hello ${c.userName},\n\nYour stay contract "${c.title}"${c.propertyName ? ` (${c.propertyName})` : ''} is ready.\n\nOpen this secure link to:\n1. Review the contract and accept the house rules\n2. Upload your CIN or Passport (protected personal data)\n3. Sign electronically online\n\nSecure link:\n${link}\n\nNote: Without acceptance of the house rules, MarrakechHost cannot host this stay.\n\nBest regards,\nMarrakechHost Concierge`;
+      ? `Bonjour ${c.userName},\n\nVotre contrat « ${contractLabel} » est prêt.\n\nOuvrez ce lien sécurisé pour :\n1. Lire le contrat et accepter le règlement intérieur\n2. Déposer votre CIN ou Passeport (données strictement protégées)\n3. Signer électroniquement en ligne\n\nLien sécurisé :\n${link}\n\nNote : Sans acceptation du règlement intérieur, MarrakechHost ne peut malheureusement pas confirmer l'hébergement.\n\nBien cordialement,\nMarrakechHost Concierge`
+      : `Hello ${c.userName},\n\nYour contract "${contractLabel}" is ready.\n\nOpen this secure link to:\n1. Review the contract and accept the house rules\n2. Upload your CIN or Passport (protected personal data)\n3. Sign electronically online\n\nSecure link:\n${link}\n\nNote: Without acceptance of the house rules, MarrakechHost cannot host this stay.\n\nBest regards,\nMarrakechHost Concierge`;
   return `mailto:${encodeURIComponent(c.userEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
