@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 let schemaReadyPromise: Promise<void> | null = null;
 
 export async function ensureSchema(): Promise<void> {
@@ -518,6 +518,16 @@ export async function ensureSchema(): Promise<void> {
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_issues_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS kyc_warnings_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS signature_draft_url TEXT`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS booking_source TEXT NOT NULL DEFAULT 'direct'`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS platform_fee_rate NUMERIC(5,2) NOT NULL DEFAULT 0`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS platform_fee_vat_rate NUMERIC(5,2) NOT NULL DEFAULT 0`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS platform_fee_mad INT NOT NULL DEFAULT 0`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS net_payout_mad INT NOT NULL DEFAULT 0`;
+      await sql`
+        UPDATE client_contracts
+        SET net_payout_mad = rent_mad
+        WHERE booking_source = 'direct' AND net_payout_mad = 0 AND rent_mad > 0
+      `;
 
       // Indexes
       await sql`CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`;
@@ -539,6 +549,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_restaurants_active ON restaurants(is_active, is_featured)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_exp_bookings_user ON experience_bookings(user_id, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_client_contracts_user ON client_contracts(user_id, sent_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_client_contracts_prop_dates ON client_contracts(property_id, status, start_date, end_date)`;
       await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_client_contracts_share_token ON client_contracts(share_token) WHERE share_token IS NOT NULL`;
       await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_client_contracts_kyc_ref ON client_contracts(kyc_reference) WHERE kyc_reference IS NOT NULL`;
 

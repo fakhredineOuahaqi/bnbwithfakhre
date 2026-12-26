@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   Check,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   FileSignature,
   FileText,
   Loader2,
+  Lock,
   Mail,
   MessageCircle,
   Plus,
@@ -22,7 +24,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
-import type { ClientContract, HouseRuleCategory, Language } from '../types';
+import type { ClientContract, ContractBookingSource, HouseRuleCategory, Language } from '../types';
 import {
   DEFAULT_HOUSE_RULE_IDS,
   HOUSE_RULE_CATEGORY_META,
@@ -31,8 +33,20 @@ import {
 } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
 import { buildWhatsAppUrl } from '../utils/metrics';
+import {
+  BLOCKING_CONTRACT_STATUSES,
+  computeContractEarnings,
+  computeNightsCount,
+  DEFAULT_AIRBNB_HOST_FEE_PCT,
+  DEFAULT_AIRBNB_VAT_PCT,
+  findContractDateConflicts,
+  findNextAvailableRange,
+  getContractNetPayout,
+  isValidDateStr,
+} from '../utils/contractMath';
 import { useApp } from '../context/AppContext';
 import { LegalContractDocument } from './LegalContractDocument';
+import { ContractAvailabilityCalendar } from './ContractAvailabilityCalendar';
 import { useToast } from './ToastSystem';
 
 interface ClientRef {
@@ -198,6 +212,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   );
   const [requireDeposit, setRequireDeposit] = useState<boolean>(false);
   const [depositMad, setDepositMad] = useState<number>(properties[0]?.depositMad ?? 0);
+  const [bookingSource, setBookingSource] = useState<ContractBookingSource>('direct');
+  const [feeRatePct, setFeeRatePct] = useState<number>(DEFAULT_AIRBNB_HOST_FEE_PCT);
+  const [vatRatePct, setVatRatePct] = useState<number>(DEFAULT_AIRBNB_VAT_PCT);
+  const [feeOverrideMad, setFeeOverrideMad] = useState<string>('');
+  const [earningsTab, setEarningsTab] = useState<'earn' | 'guest'>('earn');
   const [expiryDays, setExpiryDays] = useState<number>(30);
   const [termsText, setTermsText] = useState(fr ? DEFAULT_TERMS_FR : DEFAULT_TERMS_EN);
   const [selectedRuleIds, setSelectedRuleIds] = useState<string[]>(DEFAULT_HOUSE_RULE_IDS);
@@ -209,9 +228,14 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 
   // Inspect Contract Modal & per-contract busy states
   const [inspecting, setInspecting] = useState<ClientContract | null>(null);
+  const [inspectSource, setInspectSource] = useState<ContractBookingSource>('direct');
+  const [inspectFeeRate, setInspectFeeRate] = useState<number>(DEFAULT_AIRBNB_HOST_FEE_PCT);
+  const [inspectVatRate, setInspectVatRate] = useState<number>(DEFAULT_AIRBNB_VAT_PCT);
+  const [inspectFeeOverride, setInspectFeeOverride] = useState<string>('');
+  const [savingFinancials, setSavingFinancials] = useState(false);
   const [loadingInspect, setLoadingInspect] = useState(false);
   const [syncingKyc, setSyncingKyc] = useState(false);
-  const [busyContract, setBusyContract] = useState<{ id: string; action: 'delete' | 'reopen' | 'kyc' } | null>(null);
+  const [busyContract, setBusyContract] = useState<{ id: string; action: 'delete' | 'reopen' | 'cancel' | 'kyc' } | null>(null);
 
   const counts = useMemo(() => {
     return {
@@ -223,6 +247,45 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       cancelled: contracts.filter((c) => c.status === 'cancelled').length,
     };
   }, [contracts]);
+
+  const activeTotals = useMemo(() => {
+    const valid = contracts.filter((c) => BLOCKING_CONTRACT_STATUSES.has(c.status));
+    const grossMad = valid.reduce((acc, c) => acc + (c.rentMad || 0), 0);
+    const feeMad = valid.reduce((acc, c) => acc + (c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0), 0);
+    const netMad = valid.reduce((acc, c) => acc + getContractNetPayout(c), 0);
+    const airbnbCount = valid.filter((c) => c.bookingSource === 'airbnb').length;
+    const blockedCount = valid.filter((c) => Boolean(c.propertyId && isValidDateStr(c.startDate) && isValidDateStr(c.endDate) && c.endDate > c.startDate)).length;
+    return { grossMad, feeMad, netMad, airbnbCount, blockedCount, validCount: valid.length };
+  }, [contracts]);
+
+  const composeNights = useMemo(() => computeNightsCount(startDate, endDate), [startDate, endDate]);
+
+  const composeEarnings = useMemo(
+    () =>
+      computeContractEarnings({
+        rentMad,
+        bookingSource,
+        feeRatePct,
+        vatRatePct,
+        feeOverrideMad: feeOverrideMad.trim() === '' ? null : Number(feeOverrideMad),
+      }),
+    [rentMad, bookingSource, feeRatePct, vatRatePct, feeOverrideMad]
+  );
+
+  const invalidDateRange = useMemo(
+    () => Boolean(propertyId && startDate && endDate && (!isValidDateStr(startDate) || !isValidDateStr(endDate) || endDate <= startDate)),
+    [propertyId, startDate, endDate]
+  );
+
+  const dateConflicts = useMemo(
+    () => findContractDateConflicts(contracts, propertyId, startDate, endDate),
+    [contracts, propertyId, startDate, endDate]
+  );
+
+  const selectedPropObj = useMemo(
+    () => properties.find((x) => x.id === propertyId) ?? null,
+    [properties, propertyId]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -241,18 +304,32 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   }, [contracts, filter, search]);
 
   const openCompose = () => {
-    setRecipientMode(clients.length > 0 ? 'direct' : 'direct');
+    setRecipientMode('direct');
     setUserId(clients[0]?.id ?? '');
     setGuestName('');
     setGuestPhone('+212 6 ');
     setGuestEmail('');
     const p = properties[0];
+    const todayIso = new Date().toISOString().slice(0, 10);
     if (p) {
       setPropertyId(p.id);
+      const nextSlot = findNextAvailableRange(contracts, p.id, todayIso, 2);
+      setStartDate(nextSlot.startDate);
+      setEndDate(nextSlot.endDate);
       setTitle(fr ? `Contrat de séjour — ${p.name}` : `Stay Agreement — ${p.name}`);
-      setRentMad(p.nightlyRateMad > 0 ? p.nightlyRateMad * 7 : p.baseRentMad);
+      const nights = computeNightsCount(nextSlot.startDate, nextSlot.endDate) || 2;
+      setRentMad(p.nightlyRateMad > 0 ? p.nightlyRateMad * nights : p.baseRentMad);
       setDepositMad(p.depositMad);
+    } else {
+      const nextSlot = findNextAvailableRange(contracts, '', todayIso, 2);
+      setStartDate(nextSlot.startDate);
+      setEndDate(nextSlot.endDate);
     }
+    setBookingSource('direct');
+    setFeeRatePct(DEFAULT_AIRBNB_HOST_FEE_PCT);
+    setVatRatePct(DEFAULT_AIRBNB_VAT_PCT);
+    setFeeOverrideMad('');
+    setEarningsTab('earn');
     setRequireDeposit(false);
     setTermsText(fr ? DEFAULT_TERMS_FR : DEFAULT_TERMS_EN);
     setSelectedRuleIds(HOUSE_RULE_PRESETS[0].ruleIds);
@@ -278,7 +355,16 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setPropertyId(nextPropId);
     const p = properties.find((x) => x.id === nextPropId);
     if (p) {
-      setRentMad(p.nightlyRateMad > 0 ? p.nightlyRateMad * 7 : p.baseRentMad);
+      const stayNights = Math.max(1, computeNightsCount(startDate, endDate) || 2);
+      const nextSlot = findContractDateConflicts(contracts, p.id, startDate, endDate).length > 0
+        ? findNextAvailableRange(contracts, p.id, startDate, stayNights)
+        : null;
+      if (nextSlot) {
+        setStartDate(nextSlot.startDate);
+        setEndDate(nextSlot.endDate);
+      }
+      const effNights = nextSlot ? computeNightsCount(nextSlot.startDate, nextSlot.endDate) || stayNights : stayNights;
+      setRentMad(p.nightlyRateMad > 0 ? p.nightlyRateMad * effNights : p.baseRentMad);
       setDepositMad(p.depositMad);
       setTitle(fr ? `Contrat de séjour — ${p.name}` : `Stay Agreement — ${p.name}`);
       const isVilla = p.name.toLowerCase().includes('villa');
@@ -371,6 +457,24 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       return;
     }
 
+    if (invalidDateRange) {
+      toast.err(
+        fr
+          ? 'La date de départ doit être postérieure à la date d’arrivée.'
+          : 'Check-out date must be after check-in date.'
+      );
+      return;
+    }
+    if (dateConflicts.length > 0) {
+      const first = dateConflicts[0];
+      toast.err(
+        fr
+          ? `Dates bloquées (${formatDate(first.startDate, language)} → ${formatDate(first.endDate, language)}) par ${first.userName || 'un client'}.`
+          : `Dates already blocked (${formatDate(first.startDate, language)} → ${formatDate(first.endDate, language)}) by ${first.userName || 'another guest'}.`
+      );
+      return;
+    }
+
     setSending(true);
     const tid = toast.loading(
       fr ? 'Création du contrat sécurisé...' : 'Creating secure contract...',
@@ -395,6 +499,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
           endDate,
           rentMad: Number(rentMad) || 0,
           depositMad: requireDeposit ? Number(depositMad) || 0 : 0,
+          bookingSource,
+          platformFeeRate: bookingSource === 'airbnb' ? feeRatePct : 0,
+          platformFeeVatRate: bookingSource === 'airbnb' ? vatRatePct : 0,
+          platformFeeMad:
+            bookingSource === 'airbnb' && feeOverrideMad.trim() !== ''
+              ? Number(feeOverrideMad)
+              : undefined,
           expiryDays,
           termsText: termsText.trim(),
           houseRuleIds: selectedRuleIds,
@@ -417,8 +528,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         tid,
         'ok',
         fr
-          ? 'Contrat créé ! Envoyez le lien au client par WhatsApp ou Email.'
-          : 'Contract ready! Share the secure link via WhatsApp or Email.',
+          ? 'Contrat créé ! Dates bloquées et lien prêt à envoyer.'
+          : 'Contract ready! Dates blocked & link ready to share.',
         { variant: 'create' }
       );
       await onReload();
@@ -442,21 +553,118 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         credentials: 'same-origin',
         body: JSON.stringify({ kind: 'contract.status', id, status: 'sent' }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         toast.update(
           tid,
           'ok',
-          fr ? 'Contrat réouvert et lien prolongé de 30 jours.' : 'Contract reopened with a fresh 30-day link.',
+          fr ? 'Contrat réouvert et dates re-bloquées.' : 'Contract reopened & dates blocked again.',
           { variant: 'update' }
         );
         await onReload();
       } else {
-        toast.update(tid, 'err', fr ? 'Réouverture impossible.' : 'Could not reopen contract.', { variant: 'update' });
+        toast.update(
+          tid,
+          'err',
+          data.message || (fr ? 'Réouverture impossible.' : 'Could not reopen contract.'),
+          { variant: 'update' }
+        );
       }
     } catch {
       toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
     } finally {
       setBusyContract(null);
+    }
+  };
+
+  const cancelContract = async (contract: ClientContract) => {
+    if (
+      !window.confirm(
+        fr
+          ? `Annuler « ${contract.title} » et libérer ses dates (${contract.startDate} → ${contract.endDate}) ?`
+          : `Cancel "${contract.title}" and free up its dates (${contract.startDate} → ${contract.endDate})?`
+      )
+    ) {
+      return;
+    }
+    if (busyContract) return;
+    setBusyContract({ id: contract.id, action: 'cancel' });
+    const tid = toast.loading(fr ? 'Annulation et libération des dates...' : 'Cancelling & freeing dates...', {
+      variant: 'update',
+    });
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'contract.status', id: contract.id, status: 'cancelled' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.update(
+          tid,
+          'ok',
+          fr ? 'Contrat annulé — les dates sont à nouveau libres.' : 'Contract cancelled — dates are now available.',
+          { variant: 'update' }
+        );
+        await onReload();
+      } else {
+        toast.update(tid, 'err', data.message || (fr ? 'Annulation impossible.' : 'Could not cancel contract.'), {
+          variant: 'update',
+        });
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+    } finally {
+      setBusyContract(null);
+    }
+  };
+
+  const saveContractFinancials = async () => {
+    if (!inspecting || savingFinancials) return;
+    setSavingFinancials(true);
+    const tid = toast.loading(fr ? 'Mise à jour des frais & revenu net...' : 'Updating fees & net payout...', {
+      variant: 'save',
+    });
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'contract.financials',
+          id: inspecting.id,
+          bookingSource: inspectSource,
+          platformFeeRate: inspectSource === 'airbnb' ? inspectFeeRate : 0,
+          platformFeeVatRate: inspectSource === 'airbnb' ? inspectVatRate : 0,
+          platformFeeMad:
+            inspectSource === 'airbnb' && inspectFeeOverride.trim() !== ''
+              ? Number(inspectFeeOverride)
+              : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.contract) {
+        toast.update(tid, 'err', data.message || (fr ? 'Enregistrement impossible.' : 'Could not save fees.'), {
+          variant: 'save',
+        });
+        return;
+      }
+      const updated = data.contract as ClientContract;
+      setInspecting(updated);
+      toast.update(
+        tid,
+        'ok',
+        fr
+          ? `Net mis à jour : ${formatMoney(getContractNetPayout(updated), 'MAD', language)}`
+          : `Net payout updated: ${formatMoney(getContractNetPayout(updated), 'MAD', language)}`,
+        { variant: 'save' }
+      );
+      await onReload();
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'save' });
+    } finally {
+      setSavingFinancials(false);
     }
   };
 
@@ -468,7 +676,20 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.contract) {
-        setInspecting(data.contract as ClientContract);
+        const loaded = data.contract as ClientContract;
+        setInspecting(loaded);
+        setInspectSource(loaded.bookingSource === 'airbnb' ? 'airbnb' : 'direct');
+        setInspectFeeRate(
+          loaded.bookingSource === 'airbnb' && (loaded.platformFeeRate ?? 0) > 0
+            ? Number(loaded.platformFeeRate)
+            : DEFAULT_AIRBNB_HOST_FEE_PCT
+        );
+        setInspectVatRate(
+          loaded.bookingSource === 'airbnb' && loaded.platformFeeVatRate !== undefined && loaded.platformFeeVatRate > 0
+            ? Number(loaded.platformFeeVatRate)
+            : DEFAULT_AIRBNB_VAT_PCT
+        );
+        setInspectFeeOverride('');
       } else {
         toast.err(fr ? 'Impossible de charger le contrat.' : 'Could not load contract.');
       }
@@ -650,6 +871,40 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         </button>
       </div>
 
+      {/* Live Earnings & Availability Strip */}
+      <div className="mh-earn-strip">
+        <div className="mh-earn-kpi">
+          <span className="mh-earn-label">{fr ? 'Payé par les clients (Brut)' : 'Guest Paid (Gross)'}</span>
+          <strong className="mh-earn-value num">{formatMoney(activeTotals.grossMad, 'MAD', language)}</strong>
+          <span className="mh-earn-sub">
+            {activeTotals.validCount} {fr ? 'contrat(s) actif(s) / signé(s)' : 'active / signed contract(s)'}
+          </span>
+        </div>
+        <div className="mh-earn-kpi fee">
+          <span className="mh-earn-label">{fr ? 'Frais Airbnb déduits' : 'Airbnb Host Fees'}</span>
+          <strong className="mh-earn-value num">
+            {activeTotals.feeMad > 0 ? `-${formatMoney(activeTotals.feeMad, 'MAD', language)}` : formatMoney(0, 'MAD', language)}
+          </strong>
+          <span className="mh-earn-sub">
+            {activeTotals.airbnbCount} {fr ? 'séjour(s) Airbnb (15,5% + TVA)' : 'Airbnb stay(s) (15.5% + VAT)'}
+          </span>
+        </div>
+        <div className="mh-earn-kpi net">
+          <span className="mh-earn-label">{fr ? 'Vous gagnez (Net)' : 'You Earn (Net)'}</span>
+          <strong className="mh-earn-value num">{formatMoney(activeTotals.netMad, 'MAD', language)}</strong>
+          <span className="mh-earn-sub">
+            {fr ? 'Après déduction des frais' : 'Actual net payout'}
+          </span>
+        </div>
+        <div className="mh-earn-kpi">
+          <span className="mh-earn-label">{fr ? 'Séjours bloqués' : 'Blocked Ranges'}</span>
+          <strong className="mh-earn-value num">{activeTotals.blockedCount}</strong>
+          <span className="mh-earn-sub">
+            {fr ? 'Double réservation bloquée' : 'Double-booking prevented'}
+          </span>
+        </div>
+      </div>
+
       {/* Filters */}
       <div className="toolbar" style={{ marginBottom: 0 }}>
         <div className="segmented" style={{ flexWrap: 'wrap' }}>
@@ -696,23 +951,39 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               : '';
             const isDeleting = busyContract?.id === c.id && busyContract.action === 'delete';
             const isReopening = busyContract?.id === c.id && busyContract.action === 'reopen';
+            const isCancelling = busyContract?.id === c.id && busyContract.action === 'cancel';
             const isKycBusy = busyContract?.id === c.id && busyContract.action === 'kyc';
+            const isAirbnb = c.bookingSource === 'airbnb';
+            const netPayout = getContractNetPayout(c);
+            const nights = computeNightsCount(c.startDate, c.endDate);
+            const holdsDates = BLOCKING_CONTRACT_STATUSES.has(c.status) && Boolean(c.propertyId && c.startDate && c.endDate && c.endDate > c.startDate);
             return (
               <article
                 key={c.id}
-                className={`pro-contract-card ${isDeleting ? 'mh-item-deleting' : isReopening || isKycBusy ? 'mh-item-busy' : ''}`}
+                className={`pro-contract-card ${isDeleting ? 'mh-item-deleting' : isReopening || isCancelling || isKycBusy ? 'mh-item-busy' : ''}`}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 800, fontSize: 15.5 }}>{c.title}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 800, fontSize: 15.5 }}>{c.title}</span>
+                      <span className={`mh-source-badge ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                        {isAirbnb ? 'Airbnb' : fr ? 'Direct' : 'Direct'}
+                      </span>
+                    </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
                       <strong>{c.userName}</strong>
                       {c.userPhone ? ` · ${c.userPhone}` : ''}
                       {c.userEmail ? ` · ${c.userEmail}` : ''}
                     </div>
                     {c.propertyName && (
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                        {c.propertyName}
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <span>{c.propertyName}</span>
+                        {holdsDates && (
+                          <span title={fr ? 'Ces dates sont bloquées sur le calendrier' : 'These dates are blocked on the calendar'} style={{ color: '#e00b41', display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 700, fontSize: 11 }}>
+                            <Lock size={10} />
+                            {fr ? 'Bloqué' : 'Blocked'}
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -748,18 +1019,30 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   }}
                 >
                   <div>
-                    <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Dates</div>
+                    <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
+                      Dates{nights > 0 ? ` (${nights}n)` : ''}
+                    </div>
                     <div style={{ fontWeight: 700 }}>
                       {c.startDate ? formatDate(c.startDate, language) : '—'}
                     </div>
+                    {c.endDate && (
+                      <div style={{ fontSize: 10.8, color: 'var(--text-muted)' }}>
+                        → {formatDate(c.endDate, language)}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
-                      {fr ? 'Montant' : 'Amount'}
+                      {isAirbnb ? (fr ? 'Vous gagnez (Net)' : 'You earn (Net)') : fr ? 'Montant' : 'Amount'}
                     </div>
-                    <div className="num" style={{ fontWeight: 700 }}>
-                      {formatMoney(c.rentMad, 'MAD', language)}
+                    <div className="num" style={{ fontWeight: 800, color: isAirbnb ? '#059669' : undefined }}>
+                      {formatMoney(netPayout, 'MAD', language)}
                     </div>
+                    {isAirbnb && (
+                      <div className="num" style={{ fontSize: 10.6, color: '#dc2626', fontWeight: 600 }}>
+                        {fr ? 'Brut' : 'Gross'} {formatMoney(c.rentMad, 'MAD', language)} · -{formatMoney(c.platformFeeMad || 0, 'MAD', language)}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -957,6 +1240,17 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   </div>
 
                   <div style={{ display: 'flex', gap: 6 }}>
+                    {(c.status === 'sent' || c.status === 'viewed') && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={isDeleting || isCancelling}
+                        onClick={() => void cancelContract(c)}
+                        title={fr ? 'Annuler & libérer les dates' : 'Cancel & free dates'}
+                      >
+                        {isCancelling ? <Loader2 size={13} className="spin" /> : <Ban size={13} />}
+                      </button>
+                    )}
                     {(c.status === 'declined' || c.status === 'cancelled') && (
                       <button
                         type="button"
@@ -1157,6 +1451,231 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               </label>
             </div>
 
+            {selectedPropObj && selectedPropObj.nightlyRateMad > 0 && composeNights > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  {composeNights} {fr ? 'nuit(s)' : 'night(s)'} · {fr ? 'Tarif affiché' : 'Listed rate'} : <strong>{formatMoney(selectedPropObj.nightlyRateMad, 'MAD', language)}/{fr ? 'nuit' : 'night'}</strong>
+                </span>
+                {rentMad !== selectedPropObj.nightlyRateMad * composeNights && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ fontSize: 11.5, padding: '3px 9px', color: '#FF385C' }}
+                    onClick={() => setRentMad(selectedPropObj.nightlyRateMad * composeNights)}
+                  >
+                    {fr ? `Appliquer ${formatMoney(selectedPropObj.nightlyRateMad * composeNights, 'MAD', language)}` : `Apply ${formatMoney(selectedPropObj.nightlyRateMad * composeNights, 'MAD', language)}`}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Live Conflict Guard */}
+            {invalidDateRange && (
+              <div className="mh-conflict-banner" role="alert">
+                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                <div>
+                  <strong>{fr ? 'Dates invalides' : 'Invalid date range'}</strong>
+                  <div>{fr ? 'La date de départ doit être après la date d’arrivée.' : 'Check-out date must be after check-in date.'}</div>
+                </div>
+              </div>
+            )}
+
+            {dateConflicts.length > 0 && (
+              <div className="mh-conflict-banner" role="alert">
+                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                <div>
+                  <strong>
+                    {fr
+                      ? 'Impossible de créer ce contrat — Dates déjà bloquées !'
+                      : 'Cannot create contract — Dates already blocked!'}
+                  </strong>
+                  <div style={{ marginTop: 2 }}>
+                    {dateConflicts.map((cf) => (
+                      <div key={cf.id}>
+                        • {fr ? 'Réservé du' : 'Blocked'} <strong>{formatDate(cf.startDate, language)} → {formatDate(cf.endDate, language)}</strong> {fr ? 'pour' : 'by'} <strong>{cf.userName || 'Client'}</strong> ({cf.status === 'signed' ? (fr ? 'Signé' : 'Signed') : fr ? 'Envoyé / en cours' : 'Active / Pending'}).
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Visual Availability Calendar */}
+            <ContractAvailabilityCalendar
+              key={propertyId || 'no-prop'}
+              language={language}
+              contracts={contracts}
+              propertyId={propertyId}
+              startDate={startDate}
+              endDate={endDate}
+              onSelectRange={(nextStart, nextEnd) => {
+                setStartDate(nextStart);
+                setEndDate(nextEnd);
+                if (selectedPropObj && selectedPropObj.nightlyRateMad > 0) {
+                  const n = computeNightsCount(nextStart, nextEnd);
+                  if (n > 0) setRentMad(selectedPropObj.nightlyRateMad * n);
+                }
+              }}
+            />
+
+            {/* Booking Source & Airbnb Host Fee Earnings Calculator */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div>
+                <span className="label">{fr ? 'Canal de réservation (privé — non affiché au client)' : 'Booking Source (private host payout — hidden from guest)'}</span>
+                <div className="pro-recipient-toggle">
+                  <button
+                    type="button"
+                    className={bookingSource === 'direct' ? 'active' : ''}
+                    onClick={() => setBookingSource('direct')}
+                  >
+                    {fr ? '🤝 Direct / Menzil (0% frais)' : '🤝 Direct / Menzil (0% fee)'}
+                  </button>
+                  <button
+                    type="button"
+                    className={bookingSource === 'airbnb' ? 'active' : ''}
+                    onClick={() => setBookingSource('airbnb')}
+                  >
+                    {fr ? '🏠 Airbnb (15,5% + TVA)' : '🏠 Airbnb (15.5% + VAT)'}
+                  </button>
+                </div>
+              </div>
+
+              {bookingSource === 'airbnb' && (
+                <div className="mh-airbnb-card">
+                  <div className="mh-airbnb-tabs" role="tablist">
+                    <button
+                      type="button"
+                      className={earningsTab === 'earn' ? 'active' : ''}
+                      onClick={() => setEarningsTab('earn')}
+                    >
+                      {fr ? 'Vous gagnez' : 'You earn'}
+                    </button>
+                    <button
+                      type="button"
+                      className={earningsTab === 'guest' ? 'active' : ''}
+                      onClick={() => setEarningsTab('guest')}
+                    >
+                      {fr ? 'Payé par le client' : 'Guest paid'}
+                    </button>
+                  </div>
+
+                  {earningsTab === 'earn' ? (
+                    <>
+                      <div className="mh-airbnb-hero-num net num">
+                        {formatMoney(composeEarnings.netPayoutMad, 'MAD', language)}
+                      </div>
+                      <div className="mh-airbnb-rows">
+                        <div className="mh-airbnb-row">
+                          <span>
+                            {composeNights > 0
+                              ? fr
+                                ? `${composeNights} nuit(s) tarif chambre`
+                                : `${composeNights} nights room fee`
+                              : fr
+                                ? 'Montant brut séjour'
+                                : 'Gross stay fee'}
+                          </span>
+                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language)}</span>
+                        </div>
+                        <div className="mh-airbnb-row deduct">
+                          <span>
+                            {fr
+                              ? `Frais service hôte (${composeEarnings.feeRatePct}% + TVA ${composeEarnings.vatRatePct}%)`
+                              : `Host service fee (${composeEarnings.feeRatePct}% + VAT ${composeEarnings.vatRatePct}%)`}
+                          </span>
+                          <span className="num">-{formatMoney(composeEarnings.totalFeeMad, 'MAD', language)}</span>
+                        </div>
+                        <div className="mh-airbnb-row total">
+                          <span>{fr ? 'Total net (MAD)' : 'Total (MAD)'}</span>
+                          <span className="num" style={{ color: '#059669' }}>
+                            {formatMoney(composeEarnings.netPayoutMad, 'MAD', language)}
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mh-airbnb-hero-num num">
+                        {formatMoney(composeEarnings.grossMad, 'MAD', language)}
+                      </div>
+                      <div className="mh-airbnb-rows">
+                        <div className="mh-airbnb-row">
+                          <span>
+                            {composeNights > 0
+                              ? `${formatMoney(Math.round(composeEarnings.grossMad / composeNights), 'MAD', language)} × ${composeNights} ${fr ? 'nuit(s)' : 'nights'}`
+                              : fr
+                                ? 'Total séjour'
+                                : 'Room subtotal'}
+                          </span>
+                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language)}</span>
+                        </div>
+                        <div className="mh-airbnb-row">
+                          <span>{fr ? 'Frais de service voyageur' : 'Guest service fee'}</span>
+                          <span className="num">{formatMoney(0, 'MAD', language)}</span>
+                        </div>
+                        <div className="mh-airbnb-row total">
+                          <span>{fr ? 'Total payé par le client' : 'Total (MAD)'}</span>
+                          <span className="num">{formatMoney(composeEarnings.grossMad, 'MAD', language)}</span>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="mh-airbnb-controls">
+                    <label className="form-group" style={{ margin: 0 }}>
+                      <span className="label" style={{ fontSize: 11 }}>{fr ? 'Frais hôte (%)' : 'Host fee (%)'}</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={0}
+                        max={50}
+                        className="input"
+                        value={feeRatePct}
+                        onChange={(e) => {
+                          setFeeRatePct(Number(e.target.value));
+                          setFeeOverrideMad('');
+                        }}
+                      />
+                    </label>
+                    <label className="form-group" style={{ margin: 0 }}>
+                      <span className="label" style={{ fontSize: 11 }}>{fr ? 'TVA sur frais (%)' : 'VAT on fee (%)'}</span>
+                      <input
+                        type="number"
+                        step="1"
+                        min={0}
+                        max={35}
+                        className="input"
+                        value={vatRatePct}
+                        onChange={(e) => {
+                          setVatRatePct(Number(e.target.value));
+                          setFeeOverrideMad('');
+                        }}
+                      />
+                    </label>
+                    <label className="form-group" style={{ margin: 0 }}>
+                      <span className="label" style={{ fontSize: 11 }}>{fr ? 'Frais exacts (MAD)' : 'Exact fee (MAD)'}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={rentMad}
+                        className="input"
+                        placeholder={String(
+                          computeContractEarnings({
+                            rentMad,
+                            bookingSource: 'airbnb',
+                            feeRatePct,
+                            vatRatePct,
+                          }).totalFeeMad
+                        )}
+                        value={feeOverrideMad}
+                        onChange={(e) => setFeeOverrideMad(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* INTERACTIVE HOUSE RULES PICKER */}
             <div
               style={{
@@ -1347,16 +1866,24 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               <button type="button" className="btn btn-secondary" onClick={() => setComposeOpen(false)}>
                 {fr ? 'Annuler' : 'Cancel'}
               </button>
-              <button type="submit" className="btn btn-primary" disabled={sending}>
-                {sending ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={sending || dateConflicts.length > 0 || invalidDateRange}
+              >
+                {sending ? <Loader2 size={14} className="spin" /> : dateConflicts.length > 0 ? <Lock size={14} /> : <Send size={14} />}
                 <span>
                   {sending
                     ? fr
                       ? 'Création...'
                       : 'Creating...'
-                    : fr
-                      ? 'Créer & obtenir le lien WhatsApp / Email'
-                      : 'Create & Get WhatsApp / Email Link'}
+                    : dateConflicts.length > 0
+                      ? fr
+                        ? 'Dates déjà bloquées'
+                        : 'Dates Blocked'
+                      : fr
+                        ? 'Créer & obtenir le lien WhatsApp / Email'
+                        : 'Create & Get WhatsApp / Email Link'}
                 </span>
               </button>
             </div>
@@ -1537,6 +2064,112 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Admin-only Host Payout Bar (hidden when printing & never visible to guest) */}
+            {(() => {
+              const preview = computeContractEarnings({
+                rentMad: inspecting.rentMad,
+                bookingSource: inspectSource,
+                feeRatePct: inspectFeeRate,
+                vatRatePct: inspectVatRate,
+                feeOverrideMad: inspectFeeOverride.trim() === '' ? null : Number(inspectFeeOverride),
+              });
+              return (
+                <div className="mh-inspect-earn no-print">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 12.5 }}>{fr ? 'Revenu hôte (privé)' : 'Host Payout (private)'}</strong>
+                      <div className="segmented" style={{ padding: 2 }}>
+                        <button
+                          type="button"
+                          className={inspectSource === 'direct' ? 'active' : ''}
+                          onClick={() => setInspectSource('direct')}
+                        >
+                          Direct
+                        </button>
+                        <button
+                          type="button"
+                          className={inspectSource === 'airbnb' ? 'active' : ''}
+                          onClick={() => setInspectSource('airbnb')}
+                        >
+                          Airbnb
+                        </button>
+                      </div>
+                    </div>
+                    <div className="num" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                      {fr ? 'Brut' : 'Gross'} <strong>{formatMoney(preview.grossMad, 'MAD', language)}</strong>
+                      {inspectSource === 'airbnb' && (
+                        <>
+                          {' · '}
+                          <span style={{ color: '#dc2626', fontWeight: 700 }}>
+                            {fr ? 'Frais' : 'Fee'} -{formatMoney(preview.totalFeeMad, 'MAD', language)}
+                          </span>
+                        </>
+                      )}
+                      {' · '}
+                      <span style={{ color: '#059669', fontWeight: 800 }}>
+                        {fr ? 'Vous gagnez' : 'You earn'} {formatMoney(preview.netPayoutMad, 'MAD', language)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {inspectSource === 'airbnb' && (
+                      <>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min={0}
+                          max={50}
+                          className="input"
+                          style={{ width: 68, padding: '5px 8px', fontSize: 12 }}
+                          title={fr ? 'Frais hôte (%)' : 'Host fee (%)'}
+                          value={inspectFeeRate}
+                          onChange={(e) => {
+                            setInspectFeeRate(Number(e.target.value));
+                            setInspectFeeOverride('');
+                          }}
+                        />
+                        <input
+                          type="number"
+                          step="1"
+                          min={0}
+                          max={35}
+                          className="input"
+                          style={{ width: 60, padding: '5px 8px', fontSize: 12 }}
+                          title={fr ? 'TVA (%)' : 'VAT (%)'}
+                          value={inspectVatRate}
+                          onChange={(e) => {
+                            setInspectVatRate(Number(e.target.value));
+                            setInspectFeeOverride('');
+                          }}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={inspecting.rentMad}
+                          className="input"
+                          style={{ width: 82, padding: '5px 8px', fontSize: 12 }}
+                          placeholder={String(preview.totalFeeMad)}
+                          title={fr ? 'Frais exacts (MAD)' : 'Exact fee (MAD)'}
+                          value={inspectFeeOverride}
+                          onChange={(e) => setInspectFeeOverride(e.target.value)}
+                        />
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={savingFinancials}
+                      onClick={() => void saveContractFinancials()}
+                    >
+                      {savingFinancials ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
+                      <span>{fr ? 'Enregistrer' : 'Save'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
             <LegalContractDocument
               contract={inspecting}

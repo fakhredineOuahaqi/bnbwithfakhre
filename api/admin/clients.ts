@@ -17,6 +17,7 @@ import { ensureMarrakechCatalog } from '../_seedMarrakech.js';
 import {
   generateOpaqueToken,
   isValidDocumentDataUrl,
+  isValidIsoDate,
   isValidSafeHttpsUrl,
   SAFE_ID_REGEX,
   safeInt,
@@ -41,6 +42,110 @@ const RESERVATION_STATUSES = ['pending', 'confirmed', 'cancelled'];
 const EXP_CATEGORIES = ['desert', 'atlas', 'medina', 'air', 'wellness', 'event'];
 const PRICE_TIERS = ['$', '$$', '$$$'];
 const CONTRACT_TYPES = ['short_stay', 'villa_rental', 'long_term', 'commercial', 'custom'];
+
+const DEFAULT_AIRBNB_HOST_FEE_RATE = 15.5;
+const DEFAULT_AIRBNB_VAT_RATE = 20;
+
+function computeServerContractEarnings(params: {
+  rentMad: number;
+  bookingSource: unknown;
+  platformFeeRate?: unknown;
+  platformFeeVatRate?: unknown;
+  platformFeeMadOverride?: unknown;
+}) {
+  const rentMad = safeInt(params.rentMad, 0, 0, 50_000_000);
+  const bookingSource = params.bookingSource === 'airbnb' ? 'airbnb' : 'direct';
+  if (bookingSource !== 'airbnb') {
+    return {
+      bookingSource: 'direct' as const,
+      platformFeeRate: 0,
+      platformFeeVatRate: 0,
+      platformFeeMad: 0,
+      netPayoutMad: rentMad,
+    };
+  }
+  const platformFeeRate = Number(
+    safeNumber(params.platformFeeRate, DEFAULT_AIRBNB_HOST_FEE_RATE, 0, 50).toFixed(2)
+  );
+  const platformFeeVatRate = Number(
+    safeNumber(params.platformFeeVatRate, DEFAULT_AIRBNB_VAT_RATE, 0, 35).toFixed(2)
+  );
+  const autoFeeMad = Math.min(
+    rentMad,
+    Math.round(rentMad * (platformFeeRate / 100) * (1 + platformFeeVatRate / 100))
+  );
+  const rawOverride = params.platformFeeMadOverride;
+  const hasOverride =
+    rawOverride !== undefined &&
+    rawOverride !== null &&
+    rawOverride !== '' &&
+    Number.isFinite(Number(rawOverride)) &&
+    Number(rawOverride) >= 0;
+  const platformFeeMad = hasOverride
+    ? safeInt(rawOverride, autoFeeMad, 0, rentMad)
+    : autoFeeMad;
+  const netPayoutMad = Math.max(0, rentMad - platformFeeMad);
+  return {
+    bookingSource: 'airbnb' as const,
+    platformFeeRate,
+    platformFeeVatRate,
+    platformFeeMad,
+    netPayoutMad,
+  };
+}
+
+async function findOverlappingContracts(
+  sql: ReturnType<typeof getSql>,
+  propertyId: string,
+  startDate: string,
+  endDate: string,
+  excludeId?: string
+) {
+  if (!propertyId || !isValidIsoDate(startDate) || !isValidIsoDate(endDate) || endDate <= startDate) {
+    return [];
+  }
+  const rows = excludeId
+    ? await sql`
+        SELECT id, title, user_name, start_date, end_date, status
+        FROM client_contracts
+        WHERE property_id = ${propertyId}
+          AND id <> ${excludeId}
+          AND status IN ('signed', 'sent', 'viewed')
+          AND start_date ~ '^\d{4}-\d{2}-\d{2}$'
+          AND end_date ~ '^\d{4}-\d{2}-\d{2}$'
+          AND start_date < ${endDate}
+          AND ${startDate} < end_date
+        ORDER BY start_date ASC
+        LIMIT 3
+      `
+    : await sql`
+        SELECT id, title, user_name, start_date, end_date, status
+        FROM client_contracts
+        WHERE property_id = ${propertyId}
+          AND status IN ('signed', 'sent', 'viewed')
+          AND start_date ~ '^\d{4}-\d{2}-\d{2}$'
+          AND end_date ~ '^\d{4}-\d{2}-\d{2}$'
+          AND start_date < ${endDate}
+          AND ${startDate} < end_date
+        ORDER BY start_date ASC
+        LIMIT 3
+      `;
+  return rows.map((r) => ({
+    id: String(r.id),
+    title: String(r.title ?? ''),
+    userName: String(r.user_name ?? ''),
+    startDate: String(r.start_date ?? ''),
+    endDate: String(r.end_date ?? ''),
+    status: String(r.status ?? ''),
+  }));
+}
+
+function formatConflictMessage(
+  conflict: { userName: string; startDate: string; endDate: string; status: string }
+): string {
+  const statusLabel = conflict.status === 'signed' ? 'signed' : 'active';
+  return `Dates already blocked (${conflict.startDate} → ${conflict.endDate}) by ${conflict.userName || 'another guest'} (${statusLabel} contract). Cancel or delete that contract first to free these dates.`;
+}
 
 function isoOrNull(val: unknown): string | null {
   if (!val) return null;
@@ -113,6 +218,14 @@ function mapRestaurant(r: Record<string, unknown>) {
 }
 
 function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
+  const rentMad = Number(c.rent_mad ?? 0);
+  const bookingSource = c.booking_source === 'airbnb' ? 'airbnb' : 'direct';
+  const platformFeeMad = Number(c.platform_fee_mad ?? 0);
+  const rawNet = Number(c.net_payout_mad ?? 0);
+  const netPayoutMad =
+    bookingSource === 'airbnb'
+      ? Math.max(0, rawNet > 0 || platformFeeMad > 0 ? rawNet : rentMad - platformFeeMad)
+      : rentMad;
   return {
     id: String(c.id),
     userId: c.user_id ? String(c.user_id) : null,
@@ -125,8 +238,13 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
     title: String(c.title ?? ''),
     startDate: String(c.start_date ?? ''),
     endDate: String(c.end_date ?? ''),
-    rentMad: Number(c.rent_mad ?? 0),
+    rentMad,
     depositMad: Number(c.deposit_mad ?? 0),
+    bookingSource,
+    platformFeeRate: Number(c.platform_fee_rate ?? 0),
+    platformFeeVatRate: Number(c.platform_fee_vat_rate ?? 0),
+    platformFeeMad,
+    netPayoutMad,
     termsText: String(c.terms_text ?? ''),
     houseRules: normalizeStoredHouseRules(c.house_rules),
     customHouseRules: String(c.custom_house_rules ?? ''),
@@ -273,6 +391,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         sql`
           SELECT id, user_id, user_email, user_name, user_phone, property_id, property_name,
                  contract_type, title, start_date, end_date, rent_mad, deposit_mad,
+                 booking_source, platform_fee_rate, platform_fee_vat_rate, platform_fee_mad, net_payout_mad,
                  terms_text, house_rules, custom_house_rules,
                  house_rules_accepted, house_rules_accepted_at, house_rules_declined_at,
                  decline_reason, privacy_consent_accepted, privacy_consent_at,
@@ -417,6 +536,30 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (rawStatus !== 'sent' && rawStatus !== 'cancelled') {
           return sendJson(res, 400, { error: 'invalid_status' });
         }
+        if (rawStatus === 'sent') {
+          const curRows = await sql`
+            SELECT id, property_id, start_date, end_date, status
+            FROM client_contracts WHERE id = ${id} LIMIT 1
+          `;
+          const cur = curRows[0];
+          if (!cur || String(cur.status) === 'signed') {
+            return sendJson(res, 404, { error: 'not_found_or_signed' });
+          }
+          const conflicts = await findOverlappingContracts(
+            sql,
+            String(cur.property_id ?? ''),
+            String(cur.start_date ?? ''),
+            String(cur.end_date ?? ''),
+            id
+          );
+          if (conflicts.length > 0) {
+            return sendJson(res, 409, {
+              error: 'date_conflict',
+              message: formatConflictMessage(conflicts[0]),
+              conflicts,
+            });
+          }
+        }
         const updated =
           rawStatus === 'sent'
             ? await sql`
@@ -438,6 +581,42 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!updated[0]) return sendJson(res, 404, { error: 'not_found_or_signed' });
         await logAudit({ id: admin.id, email: admin.email }, 'admin.contract_status', 'client_contract', id, `Set contract status to ${rawStatus}`);
         return sendJson(res, 200, { ok: true, id, status: rawStatus, shareToken: updated[0].share_token ? String(updated[0].share_token) : null });
+      }
+
+      if (kind === 'contract.financials') {
+        const curRows = await sql`
+          SELECT id, rent_mad FROM client_contracts WHERE id = ${id} LIMIT 1
+        `;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const rentMad = body.rentMad !== undefined ? safeInt(body.rentMad, Number(cur.rent_mad ?? 0), 0, 50_000_000) : Number(cur.rent_mad ?? 0);
+        const earnings = computeServerContractEarnings({
+          rentMad,
+          bookingSource: body.bookingSource,
+          platformFeeRate: body.platformFeeRate,
+          platformFeeVatRate: body.platformFeeVatRate,
+          platformFeeMadOverride: body.platformFeeMad,
+        });
+        const updated = await sql`
+          UPDATE client_contracts
+          SET rent_mad = ${rentMad},
+              booking_source = ${earnings.bookingSource},
+              platform_fee_rate = ${earnings.platformFeeRate},
+              platform_fee_vat_rate = ${earnings.platformFeeVatRate},
+              platform_fee_mad = ${earnings.platformFeeMad},
+              net_payout_mad = ${earnings.netPayoutMad},
+              updated_at = NOW()
+          WHERE id = ${id}
+          RETURNING *
+        `;
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.contract_financials',
+          'client_contract',
+          id,
+          `Updated contract financials source=${earnings.bookingSource} gross=${rentMad} fee=${earnings.platformFeeMad} net=${earnings.netPayoutMad}`
+        );
+        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
       }
 
       if (kind === 'ticket') {
@@ -478,6 +657,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const endDate = sanitizeText(body.endDate, 20);
         const rentMad = safeInt(body.rentMad, 0, 0, 50_000_000);
         const depositMad = safeInt(body.depositMad, 0, 0, 100_000_000);
+        const earnings = computeServerContractEarnings({
+          rentMad,
+          bookingSource: body.bookingSource,
+          platformFeeRate: body.platformFeeRate,
+          platformFeeVatRate: body.platformFeeVatRate,
+          platformFeeMadOverride: body.platformFeeMad,
+        });
         const termsText = sanitizeText(body.termsText, 8000);
         const customHouseRules = sanitizeText(body.customHouseRules, 2000);
         const houseRules = resolveHouseRulesByIds(body.houseRuleIds);
@@ -502,6 +688,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             error: 'missing_contact',
             message: 'Provide a WhatsApp phone number or email address for the guest.',
           });
+        }
+        if (propertyId && startDate && endDate) {
+          if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate) || endDate <= startDate) {
+            return sendJson(res, 400, {
+              error: 'invalid_dates',
+              message: 'Check-out date must be after check-in date.',
+            });
+          }
+          const conflicts = await findOverlappingContracts(sql, propertyId, startDate, endDate);
+          if (conflicts.length > 0) {
+            return sendJson(res, 409, {
+              error: 'date_conflict',
+              message: formatConflictMessage(conflicts[0]),
+              conflicts,
+            });
+          }
         }
         if (documentDataUrl && !isValidDocumentDataUrl(documentDataUrl, 4 * 1024 * 1024, false)) {
           return sendJson(res, 400, {
@@ -536,6 +738,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           INSERT INTO client_contracts (
             owner_id, user_id, user_email, user_name, user_phone, property_id, property_name,
             contract_type, title, start_date, end_date, rent_mad, deposit_mad,
+            booking_source, platform_fee_rate, platform_fee_vat_rate, platform_fee_mad, net_payout_mad,
             terms_text, house_rules, custom_house_rules,
             share_token, token_expires_at,
             document_data_url, document_name, status
@@ -544,6 +747,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${admin.id}, ${targetUserId}, ${finalGuestEmail}, ${finalGuestName}, ${finalGuestPhone},
             ${propertyId}, ${propertyName}, ${contractType}, ${title},
             ${startDate}, ${endDate}, ${rentMad}, ${depositMad},
+            ${earnings.bookingSource}, ${earnings.platformFeeRate}, ${earnings.platformFeeVatRate},
+            ${earnings.platformFeeMad}, ${earnings.netPayoutMad},
             ${termsText}, ${JSON.stringify(houseRules)}::jsonb, ${customHouseRules},
             ${shareToken}, NOW() + make_interval(days => ${expiryDays}),
             ${documentDataUrl || null}, ${documentName}, 'sent'
@@ -567,7 +772,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'admin.contract_send',
           'client_contract',
           String(inserted[0].id),
-          `Prepared contract "${title}" for ${finalGuestEmail || finalGuestPhone || finalGuestName} (${houseRules.length} rules)`
+          `Prepared contract "${title}" for ${finalGuestEmail || finalGuestPhone || finalGuestName} source=${earnings.bookingSource} gross=${rentMad} fee=${earnings.platformFeeMad} net=${earnings.netPayoutMad} (${houseRules.length} rules)`
         );
 
         return sendJson(res, 201, { contract: mapContractSummary(inserted[0], false) });

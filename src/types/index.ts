@@ -167,6 +167,8 @@ export interface KycIssue {
   tipEn: string;
 }
 
+export type ContractBookingSource = 'direct' | 'airbnb';
+
 export interface ClientContract {
   id: string;
   userId: string | null;
@@ -181,6 +183,11 @@ export interface ClientContract {
   endDate: string;
   rentMad: number;
   depositMad: number;
+  bookingSource?: ContractBookingSource;
+  platformFeeRate?: number;
+  platformFeeVatRate?: number;
+  platformFeeMad?: number;
+  netPayoutMad?: number;
   termsText: string;
   houseRules?: HouseRuleItem[];
   customHouseRules?: string;
