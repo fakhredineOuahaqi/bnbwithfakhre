@@ -190,10 +190,107 @@ function buildContractEmailHref(c: ClientContract, lang: Language): string {
   return `mailto:${encodeURIComponent(c.userEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
+type KycDeclineReasonId = 'name_mismatch' | 'dob_mismatch' | 'blurry' | 'missing_back' | 'expired';
+
+const KYC_DECLINE_REASON_OPTIONS: { id: KycDeclineReasonId; labelFr: string; labelEn: string }[] = [
+  { id: 'name_mismatch', labelFr: 'Nom différent', labelEn: 'Name mismatch' },
+  { id: 'dob_mismatch', labelFr: 'Date de naissance différente', labelEn: 'DOB mismatch' },
+  { id: 'blurry', labelFr: 'Photo floue / reflet', labelEn: 'Blurry / glare' },
+  { id: 'missing_back', labelFr: 'Recto / verso manquant', labelEn: 'Front/back missing' },
+  { id: 'expired', labelFr: 'Pièce expirée', labelEn: 'Expired ID' },
+];
+
+function detectDefaultDeclineReasons(c: ClientContract): KycDeclineReasonId[] {
+  const idCmp = compareContractIdentity(c);
+  const reasons: KycDeclineReasonId[] = [];
+  if (idCmp.nameStatus === 'mismatch' || idCmp.nameStatus === 'partial') {
+    reasons.push('name_mismatch');
+  }
+  if (idCmp.dobStatus === 'mismatch') {
+    reasons.push('dob_mismatch');
+  }
+  return reasons;
+}
+
+function buildDeclineReasonLines(
+  c: ClientContract,
+  reasons: KycDeclineReasonId[],
+  customNote: string,
+  lang: Language
+): string[] {
+  const idCmp = compareContractIdentity(c);
+  const lines: string[] = [];
+  const fr = lang === 'fr';
+
+  for (const r of reasons) {
+    if (r === 'name_mismatch') {
+      if (idCmp.nameStatus === 'mismatch' && idCmp.typedName) {
+        lines.push(
+          fr
+            ? `• Le nom saisi (« ${idCmp.typedName} ») ne correspond pas au nom figurant sur votre pièce d’identité`
+            : `• The name you entered ("${idCmp.typedName}") does not match the name on your ID`
+        );
+      } else if (idCmp.nameStatus === 'partial' && idCmp.typedName) {
+        lines.push(
+          fr
+            ? `• L’orthographe du nom saisi (« ${idCmp.typedName} ») ne correspond pas exactement à votre pièce d’identité`
+            : `• The spelling of the name you entered ("${idCmp.typedName}") does not exactly match your ID`
+        );
+      } else {
+        lines.push(
+          fr
+            ? '• Le nom saisi ne correspond pas au nom figurant sur votre pièce d’identité'
+            : '• The name you entered does not match the name on your ID'
+        );
+      }
+    } else if (r === 'dob_mismatch') {
+      if (idCmp.dobStatus === 'mismatch' && idCmp.typedDob) {
+        lines.push(
+          fr
+            ? `• La date de naissance saisie (${idCmp.typedDob}) ne correspond pas à celle figurant sur votre pièce d’identité`
+            : `• The date of birth you entered (${idCmp.typedDob}) does not match your ID`
+        );
+      } else {
+        lines.push(
+          fr
+            ? '• La date de naissance saisie ne correspond pas à celle figurant sur votre pièce d’identité'
+            : '• The date of birth you entered does not match your ID'
+        );
+      }
+    } else if (r === 'blurry') {
+      lines.push(
+        fr
+          ? '• La photo est floue, sombre ou illisible (merci de reprendre la photo bien nette, sans reflet)'
+          : '• The photo is blurry, dark, or unreadable (please retake a clear photo without glare)'
+      );
+    } else if (r === 'missing_back') {
+      lines.push(
+        fr
+          ? '• Le recto ou le verso de la CNIE est manquant ou coupé'
+          : '• The front or back of your ID is missing or cut off'
+      );
+    } else if (r === 'expired') {
+      lines.push(
+        fr
+          ? '• La pièce d’identité envoyée semble expirée'
+          : '• The ID document submitted appears to be expired'
+      );
+    }
+  }
+
+  const trimmedNote = customNote.trim();
+  if (trimmedNote) {
+    lines.push(`• ${trimmedNote}`);
+  }
+  return lines;
+}
+
 function buildKycDecisionMessage(
   c: ClientContract,
   decision: 'approved' | 'declined',
-  lang: Language
+  lang: Language,
+  declineReasons: KycDeclineReasonId[] = [],
+  customNote = ''
 ): string {
   const link = c.shareToken ? getContractShareUrl(c.shareToken) : window.location.origin;
   const label = (c.propertyName || formatContractMessageLabel(c) || 'MarrakechHost').trim();
@@ -202,18 +299,38 @@ function buildKycDecisionMessage(
     if (decision === 'approved') {
       return `Bonjour ${name} ! Vos documents d’identité pour « ${label} » ont été validés ✅. Vous pouvez maintenant signer votre contrat ici :\n${link}\n\nL’équipe MarrakechHost Concierge`;
     }
-    return `Bonjour ${name}, vos documents d’identité pour « ${label} » n’ont pas pu être validés. Merci d’envoyer de nouvelles photos nettes ici :\n${link}\n\nL’équipe MarrakechHost Concierge`;
+    const reasonLines = buildDeclineReasonLines(c, declineReasons, customNote, lang);
+    const hasIdentityIssue =
+      declineReasons.includes('name_mismatch') || declineReasons.includes('dob_mismatch');
+    const actionLine = hasIdentityIssue
+      ? `Merci de vérifier/corriger vos informations et de renvoyer de nouvelles photos nettes ici :\n${link}`
+      : `Merci d’envoyer de nouvelles photos nettes ici :\n${link}`;
+    if (reasonLines.length > 0) {
+      return `Bonjour ${name}, vos documents d’identité pour « ${label} » n’ont pas pu être validés pour la/les raison(s) suivante(s) :\n${reasonLines.join('\n')}\n\n${actionLine}\n\nL’équipe MarrakechHost Concierge`;
+    }
+    return `Bonjour ${name}, vos documents d’identité pour « ${label} » n’ont pas pu être validés. ${actionLine}\n\nL’équipe MarrakechHost Concierge`;
   }
   if (decision === 'approved') {
     return `Hello ${name}! Your ID documents for "${label}" have been approved ✅. You can now sign your contract here:\n${link}\n\nMarrakechHost Concierge`;
   }
-  return `Hello ${name}, your ID documents for "${label}" could not be approved. Please upload new clear photos here:\n${link}\n\nMarrakechHost Concierge`;
+  const reasonLines = buildDeclineReasonLines(c, declineReasons, customNote, lang);
+  const hasIdentityIssue =
+    declineReasons.includes('name_mismatch') || declineReasons.includes('dob_mismatch');
+  const actionLine = hasIdentityIssue
+    ? `Please review/correct your details and upload clear new photos here:\n${link}`
+    : `Please upload new clear photos here:\n${link}`;
+  if (reasonLines.length > 0) {
+    return `Hello ${name}, your ID documents for "${label}" could not be approved for the following reason(s):\n${reasonLines.join('\n')}\n\n${actionLine}\n\nMarrakechHost Concierge`;
+  }
+  return `Hello ${name}, your ID documents for "${label}" could not be approved. ${actionLine}\n\nMarrakechHost Concierge`;
 }
 
 function buildKycDecisionEmailHref(
   c: ClientContract,
   decision: 'approved' | 'declined',
-  lang: Language
+  lang: Language,
+  declineReasons: KycDeclineReasonId[] = [],
+  customNote = ''
 ): string {
   const label = (c.propertyName || formatContractMessageLabel(c) || 'MarrakechHost').trim();
   const subject =
@@ -224,7 +341,7 @@ function buildKycDecisionEmailHref(
       : decision === 'approved'
         ? `Documents Approved — Sign Your Contract (${label}) | MarrakechHost`
         : `New ID Photos Required — ${label} | MarrakechHost`;
-  const body = buildKycDecisionMessage(c, decision, lang);
+  const body = buildKycDecisionMessage(c, decision, lang, declineReasons, customNote);
   return `mailto:${encodeURIComponent(c.userEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
@@ -265,6 +382,15 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedNotifyMsg, setCopiedNotifyMsg] = useState(false);
+  const [declineReasons, setDeclineReasons] = useState<KycDeclineReasonId[]>([]);
+  const [customDeclineNote, setCustomDeclineNote] = useState('');
+
+  const openNotifyModal = (contract: ClientContract, decision: 'approved' | 'declined') => {
+    setCopiedNotifyMsg(false);
+    setCustomDeclineNote('');
+    setDeclineReasons(decision === 'declined' ? detectDefaultDeclineReasons(contract) : []);
+    setNotifyKycTarget({ contract, decision });
+  };
 
   // Compose Contract Form
   const [recipientMode, setRecipientMode] = useState<'direct' | 'registered'>('direct');
@@ -1027,8 +1153,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
           (updatedContract.kycStatus === 'approved' || updatedContract.kycStatus === 'declined') &&
           prevStatus !== updatedContract.kycStatus
         ) {
-          setCopiedNotifyMsg(false);
-          setNotifyKycTarget({ contract: updatedContract, decision: updatedContract.kycStatus });
+          openNotifyModal(updatedContract, updatedContract.kycStatus);
         }
       }
       await onReload();
@@ -1095,8 +1220,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             : 'KYC marked as declined.',
         { variant: 'update' }
       );
-      setCopiedNotifyMsg(false);
-      setNotifyKycTarget({ contract: updatedContract, decision });
+      openNotifyModal(updatedContract, decision);
       await onReload();
     } catch {
       toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
@@ -1484,10 +1608,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       type="button"
                       className="btn btn-sm"
                       style={{ background: '#16a34a', color: '#fff', borderColor: '#16a34a', fontSize: 11.5, padding: '4px 10px' }}
-                      onClick={() => {
-                        setCopiedNotifyMsg(false);
-                        setNotifyKycTarget({ contract: c, decision: 'approved' });
-                      }}
+                      onClick={() => openNotifyModal(c, 'approved')}
                     >
                       <MessageCircle size={12} />
                       <span>{fr ? 'Prévenir client' : 'Notify guest'}</span>
@@ -1589,10 +1710,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                           type="button"
                           className="btn btn-secondary btn-sm"
                           style={{ fontSize: 11.3, padding: '4px 9px', color: '#92400e', borderColor: 'rgba(217, 119, 6, 0.45)' }}
-                          onClick={() => {
-                            setCopiedNotifyMsg(false);
-                            setNotifyKycTarget({ contract: c, decision: 'declined' });
-                          }}
+                          onClick={() => openNotifyModal(c, 'declined')}
                         >
                           <MessageCircle size={11} />
                           <span>{fr ? 'Prévenir client' : 'Notify guest'}</span>
@@ -2603,9 +2721,17 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       {notifyKycTarget && (() => {
         const { contract: target, decision } = notifyKycTarget;
         const isApproved = decision === 'approved';
-        const message = buildKycDecisionMessage(target, decision, language);
+        const activeReasons = isApproved ? [] : declineReasons;
+        const activeNote = isApproved ? '' : customDeclineNote;
+        const message = buildKycDecisionMessage(target, decision, language, activeReasons, activeNote);
         const waHref = buildWhatsAppUrl(target.userPhone || '', message);
-        const emailHref = buildKycDecisionEmailHref(target, decision, language);
+        const emailHref = buildKycDecisionEmailHref(target, decision, language, activeReasons, activeNote);
+        const toggleDeclineReason = (id: KycDeclineReasonId) => {
+          setCopiedNotifyMsg(false);
+          setDeclineReasons((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+          );
+        };
         const copyNotifyMessage = async () => {
           try {
             await navigator.clipboard.writeText(message);
@@ -2655,6 +2781,41 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   <X size={16} />
                 </button>
               </div>
+
+              {!isApproved && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    {fr ? 'Motif(s) du refus (inclus dans le message)' : 'Rejection reason(s) included in message'}
+                  </span>
+                  <div className="mh-reason-chips">
+                    {KYC_DECLINE_REASON_OPTIONS.map((opt) => {
+                      const active = declineReasons.includes(opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`mh-reason-chip ${active ? 'active' : ''}`}
+                          onClick={() => toggleDeclineReason(opt.id)}
+                        >
+                          {active && <Check size={11} strokeWidth={3} />}
+                          <span>{fr ? opt.labelFr : opt.labelEn}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    className="input"
+                    style={{ fontSize: 12.5, padding: '8px 11px' }}
+                    placeholder={fr ? 'Précision supplémentaire (optionnel)...' : 'Extra detail (optional)...'}
+                    value={customDeclineNote}
+                    onChange={(e) => {
+                      setCopiedNotifyMsg(false);
+                      setCustomDeclineNote(e.target.value);
+                    }}
+                  />
+                </div>
+              )}
 
               <div className="mh-kyc-msg-preview">{message}</div>
 
