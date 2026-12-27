@@ -334,9 +334,9 @@ export const Layout: React.FC<LayoutProps> = ({
 
       {/* Main Content Area */}
       <div className="main-area">
-        <header className="topbar">
-          <div className="topbar-left">
-            <div className="mobile-brand" style={{ alignItems: 'center', gap: 8 }}>
+        <header className="topbar topbar-admin">
+          <div className="topbar-main-row">
+            <div className="mobile-brand">
               <button
                 type="button"
                 className="icon-btn"
@@ -348,10 +348,59 @@ export const Layout: React.FC<LayoutProps> = ({
               <MenzilLogo size="sm" />
             </div>
 
+            <div className="topbar-icon-actions">
+              {/* KYC Review Notification Bell (Admin) */}
+              {isAdmin && (
+                <button
+                  id="btn-kyc-notifications"
+                  type="button"
+                  className={`icon-btn mh-bell-btn ${kycReviewBadge > 0 ? 'has-alert' : ''}`}
+                  onClick={() => (onOpenKycReview ? onOpenKycReview() : handleSelectNav('contracts'))}
+                  title={
+                    kycReviewBadge > 0
+                      ? fr
+                        ? `${kycReviewBadge} document(s) KYC reçu(s) à vérifier`
+                        : `${kycReviewBadge} submitted KYC document(s) to review`
+                      : fr
+                        ? 'Aucune validation KYC en attente'
+                        : 'No pending KYC reviews'
+                  }
+                  aria-label={
+                    kycReviewBadge > 0
+                      ? fr
+                        ? `${kycReviewBadge} document(s) KYC à vérifier`
+                        : `${kycReviewBadge} KYC document(s) to review`
+                      : fr
+                        ? 'Notifications KYC'
+                        : 'KYC notifications'
+                  }
+                >
+                  <Bell size={16} />
+                  {kycReviewBadge > 0 && (
+                    <span className="mh-bell-count">{kycReviewBadge > 9 ? '9+' : kycReviewBadge}</span>
+                  )}
+                </button>
+              )}
+
+              {/* Light / Dark Toggle */}
+              <button
+                id="theme-toggle"
+                type="button"
+                className="icon-btn"
+                onClick={toggleTheme}
+                title={state.theme === 'light' ? t.common.darkMode : t.common.lightMode}
+                aria-label={state.theme === 'light' ? t.common.darkMode : t.common.lightMode}
+              >
+                {state.theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+              </button>
+            </div>
+          </div>
+
+          <div className="topbar-utility-row">
             <select
               id="month-selector"
               aria-label={t.common.month}
-              className="control-select"
+              className="control-select topbar-month-select"
               value={state.selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
             >
@@ -375,14 +424,12 @@ export const Layout: React.FC<LayoutProps> = ({
                 <kbd>Ctrl K</kbd>
               </button>
             )}
-          </div>
 
-          <div className="topbar-controls">
             {/* Currency Switcher */}
             <select
               id="currency-selector"
               aria-label="Currency"
-              className="control-select mono"
+              className="control-select mono topbar-currency-select"
               value={state.currency}
               onChange={(e) => setCurrency(e.target.value as Currency)}
             >
@@ -394,7 +441,7 @@ export const Layout: React.FC<LayoutProps> = ({
             </select>
 
             {/* FR / EN Toggle */}
-            <div className="segmented" role="group" aria-label="Language">
+            <div className="segmented topbar-lang-toggle" role="group" aria-label="Language">
               <button
                 id="lang-fr"
                 type="button"
@@ -412,51 +459,6 @@ export const Layout: React.FC<LayoutProps> = ({
                 EN
               </button>
             </div>
-
-            {/* KYC Review Notification Bell (Admin) */}
-            {isAdmin && (
-              <button
-                id="btn-kyc-notifications"
-                type="button"
-                className={`icon-btn mh-bell-btn ${kycReviewBadge > 0 ? 'has-alert' : ''}`}
-                onClick={() => (onOpenKycReview ? onOpenKycReview() : handleSelectNav('contracts'))}
-                title={
-                  kycReviewBadge > 0
-                    ? fr
-                      ? `${kycReviewBadge} document(s) KYC reçu(s) à vérifier`
-                      : `${kycReviewBadge} submitted KYC document(s) to review`
-                    : fr
-                      ? 'Aucune validation KYC en attente'
-                      : 'No pending KYC reviews'
-                }
-                aria-label={
-                  kycReviewBadge > 0
-                    ? fr
-                      ? `${kycReviewBadge} document(s) KYC à vérifier`
-                      : `${kycReviewBadge} KYC document(s) to review`
-                    : fr
-                      ? 'Notifications KYC'
-                      : 'KYC notifications'
-                }
-              >
-                <Bell size={16} />
-                {kycReviewBadge > 0 && (
-                  <span className="mh-bell-count">{kycReviewBadge > 9 ? '9+' : kycReviewBadge}</span>
-                )}
-              </button>
-            )}
-
-            {/* Light / Dark Toggle */}
-            <button
-              id="theme-toggle"
-              type="button"
-              className="icon-btn"
-              onClick={toggleTheme}
-              title={state.theme === 'light' ? t.common.darkMode : t.common.lightMode}
-              aria-label={state.theme === 'light' ? t.common.darkMode : t.common.lightMode}
-            >
-              {state.theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-            </button>
           </div>
         </header>
 

@@ -311,8 +311,8 @@ a {
 .topbar {
   position: sticky;
   top: 0;
-  height: var(--topbar-height);
-  background: color-mix(in srgb, var(--bg-canvas) 88%, transparent);
+  min-height: var(--topbar-height);
+  background: color-mix(in srgb, var(--bg-canvas) 92%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
@@ -336,6 +336,7 @@ a {
   gap: 8px;
   font-weight: 700;
   font-size: 15px;
+  min-width: 0;
 }
 
 .topbar-controls {
@@ -343,6 +344,47 @@ a {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.topbar-admin {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.topbar-main-row {
+  order: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.topbar-icon-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.topbar-utility-row {
+  display: contents;
+}
+
+.topbar-month-select {
+  order: 1;
+}
+
+.topbar-admin .cmd-trigger-btn {
+  order: 2;
+}
+
+.topbar-currency-select {
+  order: 3;
+  margin-left: auto;
+}
+
+.topbar-lang-toggle {
+  order: 4;
 }
 
 .control-select {
@@ -1542,7 +1584,66 @@ a {
     display: flex;
   }
   .topbar {
-    padding: 0 14px;
+    padding: 10px 14px;
+    min-height: 0;
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 8px;
+    column-gap: 10px;
+  }
+  .topbar-controls {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .topbar-admin {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .topbar-main-row {
+    order: 0;
+    width: 100%;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .topbar-utility-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    flex-wrap: nowrap;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
+  }
+  .topbar-month-select {
+    order: 0;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 34px;
+    font-size: 12px;
+    padding: 0 8px;
+  }
+  .topbar-currency-select {
+    order: 0;
+    margin-left: 0;
+    flex: 0 0 auto;
+    max-width: 104px;
+    height: 34px;
+    font-size: 12px;
+    padding: 0 6px;
+  }
+  .topbar-lang-toggle {
+    order: 0;
+    flex: 0 0 auto;
+    height: 34px;
+    align-items: center;
+    padding: 2px;
+  }
+  .topbar-lang-toggle button {
+    padding: 4px 8px;
+    font-size: 11.5px;
+    line-height: 1;
   }
   .page-content {
     padding: 18px 14px 36px;
