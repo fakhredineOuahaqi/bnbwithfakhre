@@ -884,14 +884,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       {/* Sub-tab 1: Per-Apartment Breakdown */}
       {subTab === 'by_property' && (
         <div className="card">
-          <div className="mh-card-head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Building2 size={16} color="#FF385C" />
+          <div className="mh-fin-head">
+            <div className="mh-fin-head-title">
+              <Building2 size={16} color="#FF385C" style={{ flexShrink: 0 }} />
               <strong>
                 {fr ? 'Rentabilité par logement' : 'Profitability by Apartment'}
               </strong>
             </div>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            <span className="mh-fin-head-sub">
               {periodFilter === 'all'
                 ? fr
                   ? 'Cumul de tous les mois'
@@ -899,7 +899,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 : formatMonthLabel(periodFilter, lang)}
             </span>
           </div>
-          <div className="table-wrap">
+
+          <div className="table-wrap mh-fin-table-desktop">
             <table className="data-table mh-res-table">
               <thead>
                 <tr>
@@ -928,7 +929,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     return (
                       <tr key={row.propertyId || row.name}>
                         <td>
-                          <div style={{ fontWeight: 700 }}>{row.name}</div>
+                          <div className="mh-fin-prop-cell" title={row.name}>{row.name}</div>
                           {row.subtitle && (
                             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                               {row.subtitle}
@@ -1025,6 +1026,103 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               </tbody>
             </table>
           </div>
+
+          <div className="mh-fin-mobile-list">
+            {propertyBreakdown.length === 0 ? (
+              <div className="mh-fin-empty-mobile">
+                {fr ? 'Aucun logement enregistré.' : 'No properties yet.'}
+              </div>
+            ) : (
+              propertyBreakdown.map((row) => {
+                const margin = row.netMad > 0 ? Math.round((row.profitMad / row.netMad) * 100) : 0;
+                const barWidth = Math.min(100, Math.round((Math.abs(row.profitMad) / maxAbsBar) * 100));
+                return (
+                  <div key={row.propertyId || row.name} className="mh-fin-mcard">
+                    <div className="mh-fin-mcard-top">
+                      <div style={{ minWidth: 0 }}>
+                        <div className="mh-fin-mcard-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {row.name}
+                        </div>
+                        <div className="mh-fin-mcard-meta" style={{ marginTop: 2 }}>
+                          <span>{row.stays} {fr ? 'séj.' : 'stays'} · {row.nights} {fr ? 'nuits' : 'nights'}</span>
+                          {row.subtitle && (
+                            <>
+                              <span>·</span>
+                              <span>{row.subtitle}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mh-fin-mcard-amount num" style={{ color: row.profitMad >= 0 ? '#059669' : '#dc2626' }}>
+                        {formatMoney(row.profitMad, cur, lang)}
+                      </div>
+                    </div>
+
+                    {(row.netMad > 0 || row.expensesMad > 0) && (
+                      <div className="mh-profit-track">
+                        <div
+                          className={`mh-profit-fill ${row.profitMad >= 0 ? 'pos' : 'neg'}`}
+                          style={{ width: `${Math.max(4, barWidth)}%` }}
+                        />
+                      </div>
+                    )}
+
+                    <div className="mh-fin-mcard-metrics">
+                      <div className="mh-fin-mcard-metric">
+                        <span>{fr ? 'Revenu Net' : 'Net'}</span>
+                        <strong className="num" style={{ color: 'var(--success)' }}>
+                          {formatMoney(row.netMad, cur, lang)}
+                        </strong>
+                      </div>
+                      <div className="mh-fin-mcard-metric">
+                        <span>{fr ? 'Frais' : 'Fees'}</span>
+                        <strong className="num" style={{ color: row.feeMad > 0 ? '#dc2626' : 'var(--text-muted)' }}>
+                          {row.feeMad > 0 ? `-${formatMoney(row.feeMad, cur, lang)}` : '—'}
+                        </strong>
+                      </div>
+                      <div className="mh-fin-mcard-metric">
+                        <span>{fr ? 'Dépenses' : 'Expenses'}</span>
+                        <strong className="num" style={{ color: row.expensesMad > 0 ? 'var(--warning)' : 'var(--text-muted)' }}>
+                          {row.expensesMad > 0 ? `-${formatMoney(row.expensesMad, cur, lang)}` : '—'}
+                        </strong>
+                      </div>
+                    </div>
+
+                    <div className="mh-fin-mcard-foot">
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 11.5 }}>
+                        {row.pendingMad > 0 && (
+                          <span style={{ color: '#b45309', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                            <Clock size={11} />
+                            {formatMoney(row.pendingMad, cur, lang)} {fr ? 'en attente' : 'pending'}
+                          </span>
+                        )}
+                        {row.extraIncomeMad > 0 && row.pendingMad === 0 && (
+                          <span style={{ color: '#047857', fontWeight: 600 }}>
+                            +{formatMoney(row.extraIncomeMad, cur, lang)} {fr ? 'remb.' : 'refund'}
+                          </span>
+                        )}
+                        {row.netMad > 0 && (
+                          <span style={{ color: 'var(--text-muted)' }}>
+                            {fr ? 'Marge' : 'Margin'} {margin}%
+                          </span>
+                        )}
+                      </div>
+                      {row.propertyId && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => openAddExpense(row.propertyId)}
+                        >
+                          <Plus size={12} />
+                          <span>{fr ? 'Dépense' : 'Expense'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       )}
 
@@ -1032,25 +1130,27 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       {subTab === 'income' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="card">
-            <div className="mh-card-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <RotateCcw size={16} color="#059669" />
+            <div className="mh-fin-head">
+              <div className="mh-fin-head-title">
+                <RotateCcw size={16} color="#059669" style={{ flexShrink: 0 }} />
                 <strong>
-                  {fr ? 'Remboursements annulation & autres revenus' : 'Cancellation Payouts & Other Income'} ({visibleExtraIncomes.length})
+                  {fr ? 'Remboursements & autres' : 'Refunds & Other Income'} ({visibleExtraIncomes.length})
                 </strong>
               </div>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                style={{ borderColor: 'rgba(5, 150, 105, 0.4)', color: '#047857' }}
+                style={{ borderColor: 'rgba(5, 150, 105, 0.4)', color: '#047857', whiteSpace: 'nowrap', flexShrink: 0 }}
                 onClick={() => openAddIncome()}
               >
                 <Plus size={13} />
-                <span>{fr ? 'Ajouter un remboursement' : 'Add refund'}</span>
+                <span>{fr ? 'Ajouter' : 'Add refund'}</span>
               </button>
             </div>
-            <div className="table-wrap">
-              <table className="data-table">
+
+            {/* Desktop Table */}
+            <div className="table-wrap mh-fin-table-desktop">
+              <table className="data-table mh-fin-desktop-table">
                 <thead>
                   <tr>
                     <th>{t.common.date}</th>
@@ -1072,7 +1172,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             ? 'Aucun remboursement ne correspond à ce filtre de statut.'
                             : 'No refunds match this status filter.'
                           : fr
-                            ? 'Aucun remboursement Airbnb ou revenu additionnel enregistré. Cliquez sur « Ajouter un remboursement » lorsqu’un client annule.'
+                            ? 'Aucun remboursement Airbnb ou revenu additionnel enregistré. Cliquez sur « Ajouter » lorsqu’un client annule.'
                             : 'No Airbnb cancellation payouts or extra income logged yet. Click "Add refund" when a guest cancels.'}
                       </td>
                     </tr>
@@ -1088,20 +1188,29 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                             {formatDate(inc.date, lang)}
                           </td>
-                          <td style={{ fontWeight: 700 }}>{prop?.name || '—'}</td>
-                          <td style={{ fontWeight: 600 }}>{inc.guestName || '—'}</td>
+                          <td>
+                            <div className="mh-fin-prop-cell" title={prop?.name || ''}>
+                              {prop?.name || '—'}
+                            </div>
+                          </td>
+                          <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{inc.guestName || '—'}</td>
                           <td>
                             <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
                               {getIncomeSourceShortLabel(inc.source, fr)}
                             </span>
                           </td>
-                          <td style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>
-                            {inc.reference && (
-                              <span className="mono" style={{ fontWeight: 700, marginRight: inc.notes ? 6 : 0 }}>
-                                {inc.reference}
-                              </span>
-                            )}
-                            {inc.notes || (!inc.reference ? '—' : '')}
+                          <td>
+                            <div
+                              className="mh-fin-note-cell"
+                              title={[inc.reference, inc.notes].filter(Boolean).join(' — ')}
+                            >
+                              {inc.reference && (
+                                <span className="mono" style={{ fontWeight: 700, marginRight: inc.notes ? 6 : 0 }}>
+                                  {inc.reference}
+                                </span>
+                              )}
+                              {inc.notes || (!inc.reference ? '—' : '')}
+                            </div>
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>
                             <button
@@ -1126,15 +1235,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               ) : (
                                 <Clock size={11} />
                               )}
-                              <span>
-                                {payout === 'paid'
-                                  ? fr
-                                    ? 'Reçu'
-                                    : 'Paid'
-                                  : fr
-                                    ? 'En attente'
-                                    : 'Pending'}
-                              </span>
+                              <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
                             </button>
                             {payout === 'paid' && inc.payoutPaidAt && (
                               <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -1142,7 +1243,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               </div>
                             )}
                           </td>
-                          <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: payout === 'paid' ? '#059669' : '#b45309' }}>
+                          <td
+                            className="text-right num"
+                            style={{ whiteSpace: 'nowrap', fontWeight: 800, color: payout === 'paid' ? '#059669' : '#b45309' }}
+                          >
                             +{formatMoney(inc.amountMad, cur, lang)}
                           </td>
                           <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
@@ -1176,99 +1280,60 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </tbody>
               </table>
             </div>
-          </div>
 
-          <div className="card">
-          <div className="mh-card-head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Wallet size={16} color="#059669" />
-              <strong>
-                {fr ? 'Revenus des contrats signés' : 'Income from Signed Contracts'} ({visibleSignedContracts.length})
-              </strong>
-            </div>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              {fr
-                ? 'Brut client vs frais Airbnb vs net hôte (privé)'
-                : 'Guest gross vs Airbnb fee vs host net (private)'}
-            </span>
-          </div>
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>{fr ? 'Arrivée' : 'Check-in'}</th>
-                  <th>{fr ? 'Logement & Réf.' : 'Property & Ref'}</th>
-                  <th>{fr ? 'Voyageur' : 'Guest'}</th>
-                  <th>{fr ? 'Canal' : 'Channel'}</th>
-                  <th>{fr ? 'Statut' : 'Status'}</th>
-                  <th className="text-right">{fr ? 'Brut payé' : 'Gross'}</th>
-                  <th className="text-right">{fr ? 'Frais Airbnb' : 'Airbnb fee'}</th>
-                  <th className="text-right">{fr ? 'Revenu Net' : 'Net payout'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleSignedContracts.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
-                      {payoutFilter !== 'all'
-                        ? fr
-                          ? 'Aucun contrat signé ne correspond à ce filtre de statut.'
-                          : 'No signed contracts match this status filter.'
-                        : fr
-                          ? 'Aucun contrat signé pour cette période.'
-                          : 'No signed contracts for this period.'}
-                    </td>
-                  </tr>
-                ) : (
-                  visibleSignedContracts.map((c) => {
-                    const isAirbnb = c.bookingSource === 'airbnb';
-                    const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
-                    const netMad = getContractNetPayout(c);
-                    const nights = computeNightsCount(c.startDate, c.endDate);
-                    const payout = getContractPayoutStatus(c);
-                    const toggling = updatingContractId === c.id;
-                    return (
-                      <tr key={c.id}>
-                        <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
-                          <div>{c.startDate ? formatDate(c.startDate, lang) : '—'}</div>
-                          {nights > 0 && (
-                            <div style={{ fontSize: 11 }}>
-                              {nights} {fr ? 'nuits' : 'nights'}
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <div style={{ fontWeight: 700 }}>{c.propertyName || '—'}</div>
-                          <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            {getRefCode(c.id)}
-                          </div>
-                        </td>
-                        <td>
-                          <div style={{ fontWeight: 600 }}>{c.userName || '—'}</div>
-                          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            {c.userEmail || c.userPhone || ''}
-                          </div>
-                        </td>
-                        <td>
-                          <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                            {isAirbnb ? 'Airbnb' : 'Direct'}
-                          </span>
-                        </td>
-                        <td style={{ whiteSpace: 'nowrap' }}>
+            {/* Mobile Card List (zero horizontal scroll) */}
+            <div className="mh-fin-mobile-list">
+              {visibleExtraIncomes.length === 0 ? (
+                <div className="mh-fin-empty-mobile">
+                  {payoutFilter !== 'all'
+                    ? fr
+                      ? 'Aucun remboursement ne correspond à ce filtre.'
+                      : 'No refunds match this status filter.'
+                    : fr
+                      ? 'Aucun remboursement Airbnb enregistré pour cette période.'
+                      : 'No Airbnb refunds logged for this period.'}
+                </div>
+              ) : (
+                visibleExtraIncomes.map((inc) => {
+                  const prop = state.properties.find((p) => p.id === inc.propertyId);
+                  const deleting = isBusy(`income.delete:${inc.id}`);
+                  const toggling = isBusy(`income.status:${inc.id}`);
+                  const payout = getExtraIncomePayoutStatus(inc);
+                  const isAirbnb = inc.source === 'airbnb_cancellation' || inc.source === 'airbnb_adjustment';
+                  return (
+                    <div key={inc.id} className={`mh-fin-mcard ${deleting ? 'mh-item-deleting' : ''}`}>
+                      <div className="mh-fin-mcard-top">
+                        <div className="mh-fin-mcard-name">{inc.guestName || '—'}</div>
+                        <div className="mh-fin-mcard-amount num" style={{ color: payout === 'paid' ? '#059669' : '#b45309' }}>
+                          +{formatMoney(inc.amountMad, cur, lang)}
+                        </div>
+                      </div>
+                      <div className="mh-fin-mcard-meta">
+                        <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                          {getIncomeSourceShortLabel(inc.source, fr)}
+                        </span>
+                        <span>·</span>
+                        <span>{formatDate(inc.date, lang)}</span>
+                        {inc.reference && (
+                          <>
+                            <span>·</span>
+                            <span className="mono" style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>
+                              {inc.reference}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="mh-fin-mcard-prop" title={prop?.name || ''}>
+                        {prop?.name || '—'}
+                      </div>
+                      {inc.notes && <div className="mh-fin-mcard-note">{inc.notes}</div>}
+                      <div className="mh-fin-mcard-foot">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             className={`mh-payout-pill ${payout}`}
-                            disabled={toggling}
-                            onClick={() => void handleToggleContractPayout(c)}
-                            title={
-                              payout === 'pending'
-                                ? fr
-                                  ? 'Cliquer pour marquer comme reçu sur votre compte'
-                                  : 'Click to mark as received'
-                                : fr
-                                  ? 'Cliquer pour remettre en attente'
-                                  : 'Click to mark as pending'
-                            }
+                            disabled={toggling || deleting}
+                            onClick={() => void handleToggleIncomeStatus(inc)}
                           >
                             {toggling ? (
                               <Loader2 size={11} className="spin" />
@@ -1277,45 +1342,258 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             ) : (
                               <Clock size={11} />
                             )}
-                            <span>
-                              {payout === 'paid'
-                                ? fr
-                                  ? 'Reçu'
-                                  : 'Paid'
-                                : fr
-                                  ? 'En attente'
-                                  : 'Pending'}
-                            </span>
+                            <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
                           </button>
-                          {payout === 'paid' && c.payoutPaidAt && (
-                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                              {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
-                            </div>
+                          {payout === 'paid' && inc.payoutPaidAt && (
+                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              {formatDate(inc.payoutPaidAt.slice(0, 10), lang)}
+                            </span>
                           )}
-                        </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
-                          {formatMoney(c.rentMad || 0, cur, lang)}
-                        </td>
-                        <td
-                          className="text-right num"
-                          style={{
-                            whiteSpace: 'nowrap',
-                            color: feeMad > 0 ? '#dc2626' : 'var(--text-muted)',
-                            fontWeight: feeMad > 0 ? 600 : 400,
-                          }}
-                        >
-                          {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
-                        </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: payout === 'paid' ? '#059669' : '#b45309' }}>
-                          {formatMoney(netMad, cur, lang)}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                        </div>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            disabled={deleting}
+                            onClick={() => openEditIncome(inc)}
+                            title={fr ? 'Modifier' : 'Edit'}
+                            aria-label={fr ? 'Modifier ce remboursement' : 'Edit this refund'}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            disabled={deleting}
+                            onClick={() => void handleDeleteIncome(inc)}
+                            title={t.common.delete}
+                            aria-label={t.common.delete}
+                          >
+                            {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
+
+          <div className="card">
+            <div className="mh-fin-head">
+              <div className="mh-fin-head-title">
+                <Wallet size={16} color="#059669" style={{ flexShrink: 0 }} />
+                <strong>
+                  {fr ? 'Contrats signés' : 'Signed Contracts'} ({visibleSignedContracts.length})
+                </strong>
+              </div>
+              <span className="mh-fin-head-sub">
+                {fr ? 'Brut · frais Airbnb · net hôte' : 'Gross · Airbnb fee · net host'}
+              </span>
+            </div>
+
+            {/* Desktop Table */}
+            <div className="table-wrap mh-fin-table-desktop">
+              <table className="data-table mh-fin-desktop-table">
+                <thead>
+                  <tr>
+                    <th>{fr ? 'Arrivée' : 'Check-in'}</th>
+                    <th>{fr ? 'Logement & Réf.' : 'Property & Ref'}</th>
+                    <th>{fr ? 'Voyageur' : 'Guest'}</th>
+                    <th>{fr ? 'Canal' : 'Channel'}</th>
+                    <th>{fr ? 'Statut' : 'Status'}</th>
+                    <th className="text-right">{fr ? 'Brut payé' : 'Gross'}</th>
+                    <th className="text-right">{fr ? 'Frais Airbnb' : 'Airbnb fee'}</th>
+                    <th className="text-right">{fr ? 'Revenu Net' : 'Net payout'}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleSignedContracts.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                        {payoutFilter !== 'all'
+                          ? fr
+                            ? 'Aucun contrat signé ne correspond à ce filtre de statut.'
+                            : 'No signed contracts match this status filter.'
+                          : fr
+                            ? 'Aucun contrat signé pour cette période.'
+                            : 'No signed contracts for this period.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleSignedContracts.map((c) => {
+                      const isAirbnb = c.bookingSource === 'airbnb';
+                      const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
+                      const netMad = getContractNetPayout(c);
+                      const nights = computeNightsCount(c.startDate, c.endDate);
+                      const payout = getContractPayoutStatus(c);
+                      const toggling = updatingContractId === c.id;
+                      return (
+                        <tr key={c.id}>
+                          <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
+                            <div>{c.startDate ? formatDate(c.startDate, lang) : '—'}</div>
+                            {nights > 0 && (
+                              <div style={{ fontSize: 11 }}>
+                                {nights} {fr ? 'nuits' : 'nights'}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <div className="mh-fin-prop-cell" title={c.propertyName || ''}>
+                              {c.propertyName || '—'}
+                            </div>
+                            <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              {getRefCode(c.id)}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{c.userName || '—'}</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                              {c.userEmail || c.userPhone || ''}
+                            </div>
+                          </td>
+                          <td>
+                            <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                              {isAirbnb ? 'Airbnb' : 'Direct'}
+                            </span>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <button
+                              type="button"
+                              className={`mh-payout-pill ${payout}`}
+                              disabled={toggling}
+                              onClick={() => void handleToggleContractPayout(c)}
+                              title={
+                                payout === 'pending'
+                                  ? fr
+                                    ? 'Cliquer pour marquer comme reçu sur votre compte'
+                                    : 'Click to mark as received'
+                                  : fr
+                                    ? 'Cliquer pour remettre en attente'
+                                    : 'Click to mark as pending'
+                              }
+                            >
+                              {toggling ? (
+                                <Loader2 size={11} className="spin" />
+                              ) : payout === 'paid' ? (
+                                <CheckCircle2 size={11} />
+                              ) : (
+                                <Clock size={11} />
+                              )}
+                              <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
+                            </button>
+                            {payout === 'paid' && c.payoutPaidAt && (
+                              <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                                {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
+                            {formatMoney(c.rentMad || 0, cur, lang)}
+                          </td>
+                          <td
+                            className="text-right num"
+                            style={{
+                              whiteSpace: 'nowrap',
+                              color: feeMad > 0 ? '#dc2626' : 'var(--text-muted)',
+                              fontWeight: feeMad > 0 ? 600 : 400,
+                            }}
+                          >
+                            {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
+                          </td>
+                          <td
+                            className="text-right num"
+                            style={{ whiteSpace: 'nowrap', fontWeight: 800, color: payout === 'paid' ? '#059669' : '#b45309' }}
+                          >
+                            {formatMoney(netMad, cur, lang)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="mh-fin-mobile-list">
+              {visibleSignedContracts.length === 0 ? (
+                <div className="mh-fin-empty-mobile">
+                  {payoutFilter !== 'all'
+                    ? fr
+                      ? 'Aucun contrat signé ne correspond à ce filtre.'
+                      : 'No signed contracts match this status filter.'
+                    : fr
+                      ? 'Aucun contrat signé pour cette période.'
+                      : 'No signed contracts for this period.'}
+                </div>
+              ) : (
+                visibleSignedContracts.map((c) => {
+                  const isAirbnb = c.bookingSource === 'airbnb';
+                  const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
+                  const netMad = getContractNetPayout(c);
+                  const nights = computeNightsCount(c.startDate, c.endDate);
+                  const payout = getContractPayoutStatus(c);
+                  const toggling = updatingContractId === c.id;
+                  return (
+                    <div key={c.id} className="mh-fin-mcard">
+                      <div className="mh-fin-mcard-top">
+                        <div className="mh-fin-mcard-name">{c.userName || '—'}</div>
+                        <div className="mh-fin-mcard-amount num" style={{ color: payout === 'paid' ? '#059669' : '#b45309' }}>
+                          {formatMoney(netMad, cur, lang)}
+                        </div>
+                      </div>
+                      <div className="mh-fin-mcard-meta">
+                        <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                          {isAirbnb ? 'Airbnb' : 'Direct'}
+                        </span>
+                        <span>·</span>
+                        <span>{c.startDate ? formatDate(c.startDate, lang) : '—'}</span>
+                        {nights > 0 && <span>({nights} {fr ? 'nuits' : 'nights'})</span>}
+                      </div>
+                      <div className="mh-fin-mcard-prop">
+                        {c.propertyName || '—'} · <span className="mono">{getRefCode(c.id)}</span>
+                      </div>
+                      <div className="mh-fin-mcard-metrics" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                        <div className="mh-fin-mcard-metric">
+                          <span>{fr ? 'Brut payé' : 'Gross'}</span>
+                          <strong className="num">{formatMoney(c.rentMad || 0, cur, lang)}</strong>
+                        </div>
+                        <div className="mh-fin-mcard-metric">
+                          <span>{fr ? 'Frais Airbnb' : 'Airbnb fee'}</span>
+                          <strong className="num" style={{ color: feeMad > 0 ? '#dc2626' : 'var(--text-muted)' }}>
+                            {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
+                          </strong>
+                        </div>
+                      </div>
+                      <div className="mh-fin-mcard-foot">
+                        <button
+                          type="button"
+                          className={`mh-payout-pill ${payout}`}
+                          disabled={toggling}
+                          onClick={() => void handleToggleContractPayout(c)}
+                        >
+                          {toggling ? (
+                            <Loader2 size={11} className="spin" />
+                          ) : payout === 'paid' ? (
+                            <CheckCircle2 size={11} />
+                          ) : (
+                            <Clock size={11} />
+                          )}
+                          <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
+                        </button>
+                        {payout === 'paid' && c.payoutPaidAt && (
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1335,8 +1613,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               ))}
             </div>
           )}
-          <div className="table-wrap">
-            <table className="data-table">
+          <div className="table-wrap mh-fin-table-desktop">
+            <table className="data-table mh-fin-desktop-table">
               <thead>
                 <tr>
                   <th>{t.common.date}</th>
@@ -1366,7 +1644,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                           {formatDate(exp.date, lang)}
                         </td>
-                        <td style={{ fontWeight: 600 }}>{prop?.name || '—'}</td>
+                        <td>
+                          <div className="mh-fin-prop-cell" title={prop?.name || ''}>
+                            {prop?.name || '—'}
+                          </div>
+                        </td>
                         <td>
                           <div>{exp.title}</div>
                           {exp.maintenanceTicketId && (
@@ -1384,7 +1666,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         <td style={{ color: 'var(--text-secondary)' }}>
                           {exp.vendor || '—'}
                         </td>
-                        <td className="text-right num" style={{ fontWeight: 700, color: 'var(--warning)' }}>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--warning)' }}>
                           -{formatMoney(exp.amountMad, cur, lang)}
                         </td>
                         <td className="text-right">
@@ -1407,6 +1689,64 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="mh-fin-mobile-list">
+            {filteredExpenses.length === 0 ? (
+              <div className="mh-fin-empty-mobile">
+                {fr
+                  ? 'Aucune dépense enregistrée pour cette période.'
+                  : 'No expenses logged for this period.'}
+              </div>
+            ) : (
+              filteredExpenses.map((exp) => {
+                const prop = state.properties.find((p) => p.id === exp.propertyId);
+                const deleting = isBusy(`expense.delete:${exp.id}`);
+                return (
+                  <div key={exp.id} className={`mh-fin-mcard ${deleting ? 'mh-item-deleting' : ''}`}>
+                    <div className="mh-fin-mcard-top">
+                      <div className="mh-fin-mcard-name">{exp.title}</div>
+                      <div className="mh-fin-mcard-amount num" style={{ color: 'var(--warning)' }}>
+                        -{formatMoney(exp.amountMad, cur, lang)}
+                      </div>
+                    </div>
+                    <div className="mh-fin-mcard-meta">
+                      <span className="badge badge-neutral">{t.expenseCategories[exp.category]}</span>
+                      <span>·</span>
+                      <span>{formatDate(exp.date, lang)}</span>
+                      {exp.vendor && (
+                        <>
+                          <span>·</span>
+                          <span>{exp.vendor}</span>
+                        </>
+                      )}
+                    </div>
+                    <div className="mh-fin-mcard-prop">{prop?.name || '—'}</div>
+                    <div className="mh-fin-mcard-foot">
+                      <div>
+                        {exp.maintenanceTicketId && (
+                          <span className="badge badge-info">
+                            <Wrench size={11} />
+                            {t.financials.linkedMaintenance}
+                          </span>
+                        )}
+                      </div>
+                      {!exp.maintenanceTicketId && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          disabled={deleting}
+                          onClick={() => void deleteExpense(exp.id)}
+                          title={t.common.delete}
+                        >
+                          {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       )}
