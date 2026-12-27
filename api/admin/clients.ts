@@ -251,6 +251,15 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
     platformFeeVatRate: Number(c.platform_fee_vat_rate ?? 0),
     platformFeeMad,
     netPayoutMad,
+    payoutStatus:
+      c.payout_status === 'paid'
+        ? 'paid'
+        : c.payout_status === 'pending'
+          ? 'pending'
+          : bookingSource === 'airbnb'
+            ? 'pending'
+            : 'paid',
+    payoutPaidAt: isoOrNull(c.payout_paid_at),
     termsText: String(c.terms_text ?? ''),
     houseRules: normalizeStoredHouseRules(c.house_rules),
     customHouseRules: String(c.custom_house_rules ?? ''),
@@ -430,6 +439,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           SELECT id, user_id, user_email, user_name, user_phone, property_id, property_name,
                  contract_type, title, start_date, end_date, rent_mad, deposit_mad,
                  booking_source, platform_fee_rate, platform_fee_vat_rate, platform_fee_mad, net_payout_mad,
+                 payout_status, payout_paid_at,
                  terms_text, house_rules, custom_house_rules,
                  house_rules_accepted, house_rules_accepted_at, house_rules_declined_at,
                  decline_reason, privacy_consent_accepted, privacy_consent_at,
@@ -660,6 +670,27 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'client_contract',
           id,
           `Updated contract financials source=${earnings.bookingSource} gross=${rentMad} fee=${earnings.platformFeeMad} net=${earnings.netPayoutMad}`
+        );
+        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
+      }
+
+      if (kind === 'contract.payout') {
+        const nextStatus = body.status === 'paid' ? 'paid' : 'pending';
+        const updated = await sql`
+          UPDATE client_contracts
+          SET payout_status = ${nextStatus},
+              payout_paid_at = ${nextStatus === 'paid' ? new Date().toISOString() : null},
+              updated_at = NOW()
+          WHERE id = ${id}
+          RETURNING *
+        `;
+        if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.contract_payout',
+          'client_contract',
+          id,
+          `Set contract payout status to ${nextStatus}`
         );
         return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
       }
@@ -943,6 +974,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             owner_id, user_id, user_email, user_name, user_phone, property_id, property_name,
             contract_type, title, start_date, end_date, rent_mad, deposit_mad, guests_count, children_count,
             booking_source, platform_fee_rate, platform_fee_vat_rate, platform_fee_mad, net_payout_mad,
+            payout_status,
             terms_text, house_rules, custom_house_rules,
             share_token, token_expires_at,
             document_data_url, document_name, status
@@ -953,6 +985,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${startDate}, ${endDate}, ${rentMad}, ${depositMad}, ${guestsCount}, ${childrenCount},
             ${earnings.bookingSource}, ${earnings.platformFeeRate}, ${earnings.platformFeeVatRate},
             ${earnings.platformFeeMad}, ${earnings.netPayoutMad},
+            ${earnings.bookingSource === 'airbnb' ? 'pending' : 'paid'},
             ${termsText}, ${JSON.stringify(houseRules)}::jsonb, ${customHouseRules},
             ${shareToken}, NOW() + make_interval(days => ${expiryDays}),
             ${documentDataUrl || null}, ${documentName}, 'sent'

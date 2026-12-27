@@ -203,6 +203,8 @@ export interface ClientContract {
   platformFeeVatRate?: number;
   platformFeeMad?: number;
   netPayoutMad?: number;
+  payoutStatus?: PayoutStatus;
+  payoutPaidAt?: string | null;
   termsText: string;
   houseRules?: HouseRuleItem[];
   customHouseRules?: string;
@@ -399,6 +401,8 @@ export interface Expense {
   notes?: string;
 }
 
+export type PayoutStatus = 'pending' | 'paid';
+
 export type ExtraIncomeSource =
   | 'airbnb_cancellation'
   | 'airbnb_adjustment'
@@ -411,6 +415,8 @@ export interface ExtraIncome {
   guestName: string;
   source: ExtraIncomeSource;
   amountMad: number;
+  payoutStatus?: PayoutStatus;
+  payoutPaidAt?: string | null;
   date: string; // YYYY-MM-DD
   month: string; // YYYY-MM
   reference?: string;

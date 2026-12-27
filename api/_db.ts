@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 const REQUIRED_TABLES = [
   'users',
   'sessions',
@@ -390,6 +390,8 @@ async function runSchemaMigrations(
           guest_name TEXT NOT NULL DEFAULT '',
           source TEXT NOT NULL DEFAULT 'airbnb_cancellation',
           amount_mad NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          payout_status TEXT NOT NULL DEFAULT 'pending',
+          payout_paid_at TIMESTAMPTZ,
           date TEXT NOT NULL,
           month TEXT NOT NULL,
           reference TEXT NOT NULL DEFAULT '',
@@ -397,6 +399,8 @@ async function runSchemaMigrations(
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      await sql`ALTER TABLE extra_incomes ADD COLUMN IF NOT EXISTS payout_status TEXT NOT NULL DEFAULT 'pending'`;
+      await sql`ALTER TABLE extra_incomes ADD COLUMN IF NOT EXISTS payout_paid_at TIMESTAMPTZ`;
 
       await sql`
         CREATE TABLE IF NOT EXISTS maintenance_tickets (
@@ -614,6 +618,8 @@ async function runSchemaMigrations(
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS platform_fee_vat_rate NUMERIC(5,2) NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS platform_fee_mad INT NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS net_payout_mad INT NOT NULL DEFAULT 0`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS payout_status TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS payout_paid_at TIMESTAMPTZ`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guests_count INT NOT NULL DEFAULT 1`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS children_count INT NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS co_guests_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
@@ -622,6 +628,12 @@ async function runSchemaMigrations(
         SET net_payout_mad = rent_mad
         WHERE booking_source = 'direct' AND net_payout_mad = 0 AND rent_mad > 0
       `;
+      await sql`
+        UPDATE client_contracts
+        SET payout_status = CASE WHEN booking_source = 'airbnb' THEN 'pending' ELSE 'paid' END
+        WHERE payout_status = ''
+      `;
+      await sql`ALTER TABLE client_contracts ALTER COLUMN payout_status SET DEFAULT 'pending'`;
 
       // Indexes
       await sql`CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)`;

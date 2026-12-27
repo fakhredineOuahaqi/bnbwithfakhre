@@ -97,6 +97,8 @@ interface AppContextValue {
 
   // Extra Incomes (Airbnb cancellation payouts, adjustments, retained deposits)
   addExtraIncome: (income: Omit<ExtraIncome, 'id'>) => Promise<boolean>;
+  updateExtraIncome: (id: string, patch: Partial<Omit<ExtraIncome, 'id'>>) => Promise<boolean>;
+  setExtraIncomeStatus: (id: string, payoutStatus: 'pending' | 'paid') => Promise<boolean>;
   deleteExtraIncome: (id: string) => Promise<boolean>;
 
   // Maintenance (auto-synced with expenses in PostgreSQL!)
@@ -296,6 +298,18 @@ function getActionToastLabels(
       ok: [`Revenu ajouté${suffix} !`, `Income added${suffix}!`],
       err: ['Impossible d’ajouter le revenu.', 'Failed to add income.'],
       variant: 'create',
+    },
+    'income.update': {
+      loading: [`Modification du revenu${suffix}...`, `Updating income${suffix}...`],
+      ok: [`Revenu modifié${suffix} !`, `Income updated${suffix}!`],
+      err: ['Impossible de modifier le revenu.', 'Failed to update income.'],
+      variant: 'update',
+    },
+    'income.status': {
+      loading: [`Mise à jour du paiement${suffix}...`, `Updating payout status${suffix}...`],
+      ok: [`Statut mis à jour${suffix} !`, `Payout status updated${suffix}!`],
+      err: ['Impossible de mettre à jour le statut.', 'Failed to update payout status.'],
+      variant: 'update',
     },
     'income.delete': {
       loading: [`Suppression du revenu${suffix}...`, `Deleting income${suffix}...`],
@@ -715,6 +729,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const updateExtraIncome = (id: string, patch: Partial<Omit<ExtraIncome, 'id'>>) => {
+    const label = patch.guestName || (state.extraIncomes ?? []).find((x) => x.id === id)?.guestName;
+    return mutateEntity('income.update', {
+      id,
+      data: patch as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const setExtraIncomeStatus = (id: string, payoutStatus: 'pending' | 'paid') => {
+    const label = (state.extraIncomes ?? []).find((x) => x.id === id)?.guestName;
+    return mutateEntity('income.status', {
+      id,
+      data: { payoutStatus },
+      itemLabel: label,
+    });
+  };
+
   const deleteExtraIncome = (id: string) => {
     const label = (state.extraIncomes ?? []).find((x) => x.id === id)?.guestName;
     return mutateEntity('income.delete', { id, itemLabel: label });
@@ -809,6 +841,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateExpense,
         deleteExpense,
         addExtraIncome,
+        updateExtraIncome,
+        setExtraIncomeStatus,
         deleteExtraIncome,
         addMaintenanceTicket,
         updateMaintenanceTicket,

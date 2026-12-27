@@ -48,7 +48,7 @@ async function buildPortfolioContext(
     `,
     sql`
       SELECT property_name, user_name, start_date, end_date, rent_mad, booking_source,
-             platform_fee_mad, net_payout_mad, status, guests_count, children_count, kyc_status
+             platform_fee_mad, net_payout_mad, payout_status, status, guests_count, children_count, kyc_status
       FROM client_contracts
       ORDER BY sent_at DESC
       LIMIT 60
@@ -74,7 +74,7 @@ async function buildPortfolioContext(
       LIMIT 30
     `,
     sql`
-      SELECT property_id, guest_name, source, amount_mad, date, reference, notes
+      SELECT property_id, guest_name, source, amount_mad, payout_status, date, reference, notes
       FROM extra_incomes
       WHERE owner_id = ${ownerId}
       ORDER BY date DESC
@@ -88,6 +88,20 @@ async function buildPortfolioContext(
     propNameById.set(String(p.id), String(p.name ?? ''));
   }
 
+  const getContractPayoutStatus = (c: Record<string, unknown>): 'pending' | 'paid' => {
+    if (c.payout_status === 'paid') return 'paid';
+    if (c.payout_status === 'pending') return 'pending';
+    return String(c.booking_source) === 'airbnb' ? 'pending' : 'paid';
+  };
+  const getContractNet = (c: Record<string, unknown>): number => {
+    if (String(c.booking_source) === 'airbnb') {
+      const net = Number(c.net_payout_mad);
+      if (Number.isFinite(net) && net > 0) return net;
+      return Math.max(0, (Number(c.rent_mad) || 0) - (Number(c.platform_fee_mad) || 0));
+    }
+    return Number(c.rent_mad) || 0;
+  };
+
   const signedContracts = (contractRows as Array<Record<string, unknown>>).filter(
     (c) => String(c.status) === 'signed'
   );
@@ -96,19 +110,22 @@ async function buildPortfolioContext(
     (sum, c) => sum + (String(c.booking_source) === 'airbnb' ? Number(c.platform_fee_mad) || 0 : 0),
     0
   );
-  const totalContractNetMad = signedContracts.reduce((sum, c) => {
-    if (String(c.booking_source) === 'airbnb') {
-      const net = Number(c.net_payout_mad);
-      if (Number.isFinite(net) && net > 0) return sum + net;
-      return sum + Math.max(0, (Number(c.rent_mad) || 0) - (Number(c.platform_fee_mad) || 0));
-    }
-    return sum + (Number(c.rent_mad) || 0);
-  }, 0);
+  const totalContractNetMad = signedContracts.reduce((sum, c) => sum + getContractNet(c), 0);
+  const totalContractPendingMad = signedContracts.reduce(
+    (sum, c) => sum + (getContractPayoutStatus(c) === 'pending' ? getContractNet(c) : 0),
+    0
+  );
   const totalExtraIncomeMad = (extraIncomeRows as Array<Record<string, unknown>>).reduce(
     (sum, x) => sum + (Number(x.amount_mad) || 0),
     0
   );
+  const totalExtraPendingMad = (extraIncomeRows as Array<Record<string, unknown>>).reduce(
+    (sum, x) => sum + (String(x.payout_status) === 'paid' ? 0 : Number(x.amount_mad) || 0),
+    0
+  );
   const totalNetMad = totalContractNetMad + totalExtraIncomeMad;
+  const totalPendingMad = totalContractPendingMad + totalExtraPendingMad;
+  const totalReceivedMad = Math.max(0, totalNetMad - totalPendingMad);
   const totalExpensesMad = (expenseRows as Array<Record<string, unknown>>).reduce(
     (sum, e) => sum + (Number(e.amount_mad) || 0),
     0
@@ -123,16 +140,15 @@ async function buildPortfolioContext(
   const contractsSummary = (contractRows as Array<Record<string, unknown>>).slice(0, 35).map((c) => {
     const gross = Number(c.rent_mad || 0);
     const fee = Number(c.platform_fee_mad || 0);
-    const net =
-      String(c.booking_source) === 'airbnb'
-        ? Number(c.net_payout_mad || Math.max(0, gross - fee))
-        : gross;
-    return `- ${String(c.user_name || 'Guest')} @ ${String(c.property_name || '')} | ${String(c.start_date)} → ${String(c.end_date)} | ${String(c.status)} | KYC=${String(c.kyc_status || 'none')} | ${String(c.booking_source || 'direct')} | brut=${gross} MAD, frais=${fee} MAD, net=${net} MAD | ${Number(c.guests_count || 1)} voyageurs (${Number(c.children_count || 0)} enfants <18)`;
+    const net = getContractNet(c);
+    const payout = getContractPayoutStatus(c);
+    return `- ${String(c.user_name || 'Guest')} @ ${String(c.property_name || '')} | ${String(c.start_date)} → ${String(c.end_date)} | ${String(c.status)} | payout=${payout} | KYC=${String(c.kyc_status || 'none')} | ${String(c.booking_source || 'direct')} | brut=${gross} MAD, frais=${fee} MAD, net=${net} MAD | ${Number(c.guests_count || 1)} voyageurs (${Number(c.children_count || 0)} enfants <18)`;
   });
 
   const extraIncomeSummary = (extraIncomeRows as Array<Record<string, unknown>>).slice(0, 20).map((x) => {
     const pName = propNameById.get(String(x.property_id)) || 'Général';
-    return `- ${String(x.date)} | ${pName} | ${String(x.source)} | ${String(x.guest_name || 'Client')} | +${Number(x.amount_mad || 0)} MAD${x.reference ? ` (ref ${String(x.reference)})` : ''}`;
+    const payout = String(x.payout_status) === 'paid' ? 'paid' : 'pending';
+    return `- ${String(x.date)} | ${pName} | ${String(x.source)} | ${String(x.guest_name || 'Client')} | +${Number(x.amount_mad || 0)} MAD | payout=${payout}${x.reference ? ` (ref ${String(x.reference)})` : ''}`;
   });
 
   const expensesSummary = (expenseRows as Array<Record<string, unknown>>).slice(0, 25).map((e) => {
@@ -167,6 +183,8 @@ async function buildPortfolioContext(
     `- Net host payout (signed): ${totalContractNetMad} MAD`,
     `- Airbnb cancellation payouts / extra income: ${totalExtraIncomeMad} MAD (${extraIncomeRows.length} entries)`,
     `- Total net income (stays + extra income): ${totalNetMad} MAD`,
+    `- Payouts received / paid into bank: ${totalReceivedMad} MAD`,
+    `- Payouts pending transfer (awaiting Airbnb/guest): ${totalPendingMad} MAD`,
     `- Recorded expenses (last 50): ${totalExpensesMad} MAD`,
     `- Estimated net profit (total net income - expenses): ${totalNetMad - totalExpensesMad} MAD`,
     ``,

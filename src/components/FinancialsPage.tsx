@@ -3,10 +3,12 @@ import {
   Building2,
   CalendarCheck2,
   CheckCircle2,
+  Clock,
   CreditCard,
   FileText,
   Loader2,
   MessageCircle,
+  Pencil,
   Plus,
   Receipt,
   RotateCcw,
@@ -23,6 +25,7 @@ import type {
   ExtraIncomeSource,
   PaymentMethod,
   PaymentStatus,
+  PayoutStatus,
   Property,
   RentPayment,
   Tenant,
@@ -81,9 +84,25 @@ function getIncomeSourceShortLabel(src: ExtraIncomeSource, fr: boolean): string 
   }
 }
 
+function getDefaultIncomePayoutStatus(src: ExtraIncomeSource): PayoutStatus {
+  return src === 'airbnb_cancellation' || src === 'airbnb_adjustment' ? 'pending' : 'paid';
+}
+
+function getContractPayoutStatus(c: ClientContract): PayoutStatus {
+  if (c.payoutStatus === 'paid') return 'paid';
+  if (c.payoutStatus === 'pending') return 'pending';
+  return c.bookingSource === 'airbnb' ? 'pending' : 'paid';
+}
+
+function getExtraIncomePayoutStatus(inc: ExtraIncome): PayoutStatus {
+  return inc.payoutStatus === 'paid' ? 'paid' : 'pending';
+}
+
 interface FinancialsPageProps {
   contracts?: ClientContract[];
   onOpenReservations?: () => void;
+  onPatchContract?: (updated: ClientContract) => void;
+  onNotify?: (kind: 'ok' | 'err', text: string) => void;
 }
 
 function getContractMonth(c: ClientContract): string {
@@ -99,6 +118,8 @@ function getRefCode(id: string): string {
 export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   contracts = [],
   onOpenReservations,
+  onPatchContract,
+  onNotify,
 }) => {
   const {
     state,
@@ -108,6 +129,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     addExpense,
     deleteExpense,
     addExtraIncome,
+    updateExtraIncome,
+    setExtraIncomeStatus,
     deleteExtraIncome,
   } = useApp();
   const confirm = useConfirm();
@@ -119,7 +142,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const [subTab, setSubTab] = useState<'by_property' | 'income' | 'expenses' | 'rents'>('by_property');
   const [periodFilter, setPeriodFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
+  const [payoutFilter, setPayoutFilter] = useState<'all' | PayoutStatus>('all');
   const [propertyFilter, setPropertyFilter] = useState('all');
+  const [updatingContractId, setUpdatingContractId] = useState<string | null>(null);
+  const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
 
   const [payModalTarget, setPayModalTarget] = useState<RentPayment | null>(null);
   const [payForm, setPayForm] = useState({
@@ -160,6 +186,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     propertyId: state.properties[0]?.id || '',
     guestName: '',
     source: 'airbnb_cancellation' as ExtraIncomeSource,
+    payoutStatus: 'pending' as PayoutStatus,
     amountMad: 0,
     date: new Date().toISOString().slice(0, 10),
     reference: '',
@@ -226,8 +253,22 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       0
     );
     const signedNetMad = signedContracts.reduce((acc, c) => acc + getContractNetPayout(c), 0);
+    const signedPendingMad = signedContracts.reduce(
+      (acc, c) => acc + (getContractPayoutStatus(c) === 'pending' ? getContractNetPayout(c) : 0),
+      0
+    );
     const extraIncomeMad = filteredExtraIncomes.reduce((acc, x) => acc + (x.amountMad || 0), 0);
+    const extraPendingMad = filteredExtraIncomes.reduce(
+      (acc, x) => acc + (getExtraIncomePayoutStatus(x) === 'pending' ? x.amountMad || 0 : 0),
+      0
+    );
     const netIncomeMad = signedNetMad + extraIncomeMad;
+    const pendingMad = signedPendingMad + extraPendingMad;
+    const receivedMad = Math.max(0, netIncomeMad - pendingMad);
+    const pendingCount =
+      signedContracts.filter((c) => getContractPayoutStatus(c) === 'pending').length +
+      filteredExtraIncomes.filter((x) => getExtraIncomePayoutStatus(x) === 'pending').length;
+    const paidCount = signedContracts.length + filteredExtraIncomes.length - pendingCount;
     const totalNights = signedContracts.reduce(
       (acc, c) => acc + computeNightsCount(c.startDate, c.endDate),
       0
@@ -246,11 +287,25 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       signedNetMad,
       extraIncomeMad,
       netIncomeMad,
+      pendingMad,
+      receivedMad,
+      pendingCount,
+      paidCount,
       expensesMad,
       realProfitMad,
       marginPct,
     };
   }, [signedContracts, filteredExtraIncomes, filteredExpenses]);
+
+  const visibleSignedContracts = useMemo(() => {
+    if (payoutFilter === 'all') return signedContracts;
+    return signedContracts.filter((c) => getContractPayoutStatus(c) === payoutFilter);
+  }, [signedContracts, payoutFilter]);
+
+  const visibleExtraIncomes = useMemo(() => {
+    if (payoutFilter === 'all') return filteredExtraIncomes;
+    return filteredExtraIncomes.filter((x) => getExtraIncomePayoutStatus(x) === payoutFilter);
+  }, [filteredExtraIncomes, payoutFilter]);
 
   const propertyBreakdown = useMemo(() => {
     const rowsMap = new Map<
@@ -265,6 +320,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         feeMad: number;
         extraIncomeMad: number;
         extraCount: number;
+        pendingMad: number;
         netMad: number;
         expensesMad: number;
         expenseCount: number;
@@ -284,6 +340,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         feeMad: 0,
         extraIncomeMad: 0,
         extraCount: 0,
+        pendingMad: 0,
         netMad: 0,
         expensesMad: 0,
         expenseCount: 0,
@@ -304,6 +361,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           feeMad: 0,
           extraIncomeMad: 0,
           extraCount: 0,
+          pendingMad: 0,
           netMad: 0,
           expensesMad: 0,
           expenseCount: 0,
@@ -311,20 +369,24 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         });
       }
       const row = rowsMap.get(key)!;
+      const net = getContractNetPayout(c);
       row.stays += 1;
       row.nights += computeNightsCount(c.startDate, c.endDate);
       row.grossMad += c.rentMad || 0;
       row.feeMad += c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0;
-      row.netMad += getContractNetPayout(c);
+      row.netMad += net;
+      if (getContractPayoutStatus(c) === 'pending') row.pendingMad += net;
     }
 
     for (const inc of filteredExtraIncomes) {
       const key = inc.propertyId;
       if (!rowsMap.has(key)) continue;
       const row = rowsMap.get(key)!;
-      row.extraIncomeMad += inc.amountMad || 0;
+      const amt = inc.amountMad || 0;
+      row.extraIncomeMad += amt;
       row.extraCount += 1;
-      row.netMad += inc.amountMad || 0;
+      row.netMad += amt;
+      if (getExtraIncomePayoutStatus(inc) === 'pending') row.pendingMad += amt;
     }
 
     for (const exp of filteredExpenses) {
@@ -433,6 +495,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       periodFilter !== 'all'
         ? `${periodFilter}-15`
         : new Date().toISOString().slice(0, 10);
+    setEditingIncomeId(null);
     setSelectedCancelledId('');
     setIncomeForm({
       propertyId:
@@ -440,6 +503,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         (propertyFilter !== 'all' ? propertyFilter : state.properties[0]?.id || ''),
       guestName: '',
       source: 'airbnb_cancellation',
+      payoutStatus: 'pending',
       amountMad: 0,
       date: defaultDate,
       reference: '',
@@ -448,15 +512,34 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     setIncomeModalOpen(true);
   };
 
+  const openEditIncome = (inc: ExtraIncome) => {
+    setEditingIncomeId(inc.id);
+    setSelectedCancelledId('');
+    setIncomeForm({
+      propertyId: inc.propertyId || state.properties[0]?.id || '',
+      guestName: inc.guestName || '',
+      source: inc.source,
+      payoutStatus: getExtraIncomePayoutStatus(inc),
+      amountMad: Number(inc.amountMad) || 0,
+      date: inc.date || new Date().toISOString().slice(0, 10),
+      reference: inc.reference || '',
+      notes: inc.notes || '',
+    });
+    setIncomeModalOpen(true);
+  };
+
   const handlePickCancelledContract = (contractId: string) => {
     setSelectedCancelledId(contractId);
     const found = cancelledContracts.find((c) => c.id === contractId);
     if (!found) return;
+    const nextSource: ExtraIncomeSource =
+      found.bookingSource === 'airbnb' ? 'airbnb_cancellation' : 'direct_cancellation';
     setIncomeForm((prev) => ({
       ...prev,
       propertyId: found.propertyId || prev.propertyId,
       guestName: found.userName || prev.guestName,
-      source: found.bookingSource === 'airbnb' ? 'airbnb_cancellation' : 'direct_cancellation',
+      source: nextSource,
+      payoutStatus: getDefaultIncomePayoutStatus(nextSource),
       date: found.startDate || prev.date,
       reference: getRefCode(found.id),
       notes:
@@ -467,29 +550,73 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     }));
   };
 
-  const handleAddIncome = async (e: React.FormEvent) => {
+  const handleSaveIncome = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!incomeForm.guestName.trim() || !incomeForm.propertyId || !(Number(incomeForm.amountMad) > 0)) {
       return;
     }
     setSavingIncome(true);
     try {
-      const ok = await addExtraIncome({
+      const payload = {
         propertyId: incomeForm.propertyId,
         guestName: incomeForm.guestName.trim(),
         source: incomeForm.source,
+        payoutStatus: incomeForm.payoutStatus,
         amountMad: Math.round(Number(incomeForm.amountMad) * 100) / 100,
         date: incomeForm.date,
         month: incomeForm.date.slice(0, 7),
         reference: incomeForm.reference.trim(),
         notes: incomeForm.notes.trim(),
-      });
+      };
+      const ok = editingIncomeId
+        ? await updateExtraIncome(editingIncomeId, payload)
+        : await addExtraIncome(payload);
       if (ok) {
         setIncomeModalOpen(false);
+        setEditingIncomeId(null);
         setSubTab('income');
       }
     } finally {
       setSavingIncome(false);
+    }
+  };
+
+  const handleToggleIncomeStatus = async (inc: ExtraIncome) => {
+    const nextStatus: PayoutStatus = getExtraIncomePayoutStatus(inc) === 'paid' ? 'pending' : 'paid';
+    await setExtraIncomeStatus(inc.id, nextStatus);
+  };
+
+  const handleToggleContractPayout = async (c: ClientContract) => {
+    if (updatingContractId === c.id) return;
+    const nextStatus: PayoutStatus = getContractPayoutStatus(c) === 'paid' ? 'pending' : 'paid';
+    setUpdatingContractId(c.id);
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'contract.payout', id: c.id, status: nextStatus }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.contract) {
+        onNotify?.('err', fr ? 'Impossible de mettre à jour le versement.' : 'Failed to update payout status.');
+        return;
+      }
+      onPatchContract?.(data.contract as ClientContract);
+      onNotify?.(
+        'ok',
+        nextStatus === 'paid'
+          ? fr
+            ? `Versement marqué reçu (${c.userName || c.propertyName}).`
+            : `Marked as received (${c.userName || c.propertyName}).`
+          : fr
+            ? `Versement remis en attente (${c.userName || c.propertyName}).`
+            : `Marked as pending (${c.userName || c.propertyName}).`
+      );
+    } catch {
+      onNotify?.('err', fr ? 'Erreur réseau lors de la mise à jour.' : 'Network error while updating payout.');
+    } finally {
+      setUpdatingContractId(null);
     }
   };
 
@@ -585,17 +712,25 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           <div className="kpi-value num" style={{ color: 'var(--success)' }}>
             {formatMoney(totals.netIncomeMad, cur, lang)}
           </div>
-          <div className="kpi-meta">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Wallet size={11} />
-              {totals.extraIncomeMad > 0
-                ? fr
-                  ? `dont +${formatMoney(totals.extraIncomeMad, cur, lang)} remb. / autre`
-                  : `incl. +${formatMoney(totals.extraIncomeMad, cur, lang)} refunds/other`
-                : fr
-                  ? 'Après frais plateforme'
-                  : 'After platform fees'}
+          <div className="kpi-meta" style={{ flexWrap: 'wrap', gap: '4px 8px' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#047857', fontWeight: 600 }}>
+              <CheckCircle2 size={11} />
+              {formatMoney(totals.receivedMad, cur, lang)} {fr ? 'reçu' : 'paid'}
             </span>
+            {totals.pendingMad > 0 && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#b45309', fontWeight: 700 }}>
+                <Clock size={11} />
+                {formatMoney(totals.pendingMad, cur, lang)} {fr ? 'en attente' : 'pending'}
+              </span>
+            )}
+            {totals.extraIncomeMad > 0 && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <Wallet size={11} />
+                {fr
+                  ? `dont +${formatMoney(totals.extraIncomeMad, cur, lang)} remb.`
+                  : `incl. +${formatMoney(totals.extraIncomeMad, cur, lang)} ref.`}
+              </span>
+            )}
           </div>
         </div>
         <div className="kpi-card">
@@ -703,6 +838,32 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             ))}
           </select>
 
+          {subTab === 'income' && (
+            <div className="segmented">
+              <button
+                type="button"
+                className={payoutFilter === 'all' ? 'active' : ''}
+                onClick={() => setPayoutFilter('all')}
+              >
+                {fr ? 'Tout' : 'All'}
+              </button>
+              <button
+                type="button"
+                className={payoutFilter === 'pending' ? 'active' : ''}
+                onClick={() => setPayoutFilter('pending')}
+              >
+                {fr ? `En attente (${totals.pendingCount})` : `Pending (${totals.pendingCount})`}
+              </button>
+              <button
+                type="button"
+                className={payoutFilter === 'paid' ? 'active' : ''}
+                onClick={() => setPayoutFilter('paid')}
+              >
+                {fr ? `Reçu (${totals.paidCount})` : `Paid (${totals.paidCount})`}
+              </button>
+            </div>
+          )}
+
           {subTab === 'rents' && (
             <div className="segmented">
               {(['all', 'paid', 'partial', 'pending', 'overdue'] as const).map((st) => (
@@ -800,6 +961,12 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               +{formatMoney(row.extraIncomeMad, cur, lang)} {fr ? 'remb.' : 'refund'}
                             </div>
                           )}
+                          {row.pendingMad > 0 && (
+                            <div style={{ fontSize: 10.5, color: '#b45309', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <Clock size={10} />
+                              {formatMoney(row.pendingMad, cur, lang)} {fr ? 'en attente' : 'pending'}
+                            </div>
+                          )}
                         </td>
                         <td
                           className="text-right num"
@@ -869,7 +1036,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <RotateCcw size={16} color="#059669" />
                 <strong>
-                  {fr ? 'Remboursements annulation & autres revenus' : 'Cancellation Payouts & Other Income'} ({filteredExtraIncomes.length})
+                  {fr ? 'Remboursements annulation & autres revenus' : 'Cancellation Payouts & Other Income'} ({visibleExtraIncomes.length})
                 </strong>
               </div>
               <button
@@ -891,23 +1058,30 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <th>{fr ? 'Client' : 'Guest'}</th>
                     <th>{fr ? 'Type' : 'Type'}</th>
                     <th>{fr ? 'Réf. / Notes' : 'Ref / Notes'}</th>
-                    <th className="text-right">{fr ? 'Montant reçu' : 'Payout'}</th>
+                    <th>{fr ? 'Statut' : 'Status'}</th>
+                    <th className="text-right">{fr ? 'Versement' : 'Payout'}</th>
                     <th className="text-right">{t.common.actions}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredExtraIncomes.length === 0 ? (
+                  {visibleExtraIncomes.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)', fontSize: 13 }}>
-                        {fr
-                          ? 'Aucun remboursement Airbnb ou revenu additionnel enregistré. Cliquez sur « Ajouter un remboursement » lorsqu’un client annule.'
-                          : 'No Airbnb cancellation payouts or extra income logged yet. Click "Add refund" when a guest cancels.'}
+                      <td colSpan={8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)', fontSize: 13 }}>
+                        {payoutFilter !== 'all'
+                          ? fr
+                            ? 'Aucun remboursement ne correspond à ce filtre de statut.'
+                            : 'No refunds match this status filter.'
+                          : fr
+                            ? 'Aucun remboursement Airbnb ou revenu additionnel enregistré. Cliquez sur « Ajouter un remboursement » lorsqu’un client annule.'
+                            : 'No Airbnb cancellation payouts or extra income logged yet. Click "Add refund" when a guest cancels.'}
                       </td>
                     </tr>
                   ) : (
-                    filteredExtraIncomes.map((inc) => {
+                    visibleExtraIncomes.map((inc) => {
                       const prop = state.properties.find((p) => p.id === inc.propertyId);
                       const deleting = isBusy(`income.delete:${inc.id}`);
+                      const toggling = isBusy(`income.status:${inc.id}`);
+                      const payout = getExtraIncomePayoutStatus(inc);
                       const isAirbnb = inc.source === 'airbnb_cancellation' || inc.source === 'airbnb_adjustment';
                       return (
                         <tr key={inc.id} className={deleting ? 'mh-item-deleting' : undefined}>
@@ -929,20 +1103,71 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             )}
                             {inc.notes || (!inc.reference ? '—' : '')}
                           </td>
-                          <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#059669' }}>
-                            +{formatMoney(inc.amountMad, cur, lang)}
-                          </td>
-                          <td className="text-right">
+                          <td style={{ whiteSpace: 'nowrap' }}>
                             <button
                               type="button"
-                              className="icon-btn"
-                              style={{ marginLeft: 'auto' }}
-                              disabled={deleting}
-                              onClick={() => void handleDeleteIncome(inc)}
-                              title={t.common.delete}
+                              className={`mh-payout-pill ${payout}`}
+                              disabled={toggling || deleting}
+                              onClick={() => void handleToggleIncomeStatus(inc)}
+                              title={
+                                payout === 'pending'
+                                  ? fr
+                                    ? 'Cliquer pour marquer comme reçu sur votre compte'
+                                    : 'Click to mark as received'
+                                  : fr
+                                    ? 'Cliquer pour remettre en attente'
+                                    : 'Click to mark as pending'
+                              }
                             >
-                              {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                              {toggling ? (
+                                <Loader2 size={11} className="spin" />
+                              ) : payout === 'paid' ? (
+                                <CheckCircle2 size={11} />
+                              ) : (
+                                <Clock size={11} />
+                              )}
+                              <span>
+                                {payout === 'paid'
+                                  ? fr
+                                    ? 'Reçu'
+                                    : 'Paid'
+                                  : fr
+                                    ? 'En attente'
+                                    : 'Pending'}
+                              </span>
                             </button>
+                            {payout === 'paid' && inc.payoutPaidAt && (
+                              <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                                {formatDate(inc.payoutPaidAt.slice(0, 10), lang)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: payout === 'paid' ? '#059669' : '#b45309' }}>
+                            +{formatMoney(inc.amountMad, cur, lang)}
+                          </td>
+                          <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                disabled={deleting}
+                                onClick={() => openEditIncome(inc)}
+                                title={fr ? 'Modifier' : 'Edit'}
+                                aria-label={fr ? 'Modifier ce remboursement' : 'Edit this refund'}
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                disabled={deleting}
+                                onClick={() => void handleDeleteIncome(inc)}
+                                title={t.common.delete}
+                                aria-label={t.common.delete}
+                              >
+                                {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -958,7 +1183,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Wallet size={16} color="#059669" />
               <strong>
-                {fr ? 'Revenus des contrats signés' : 'Income from Signed Contracts'} ({signedContracts.length})
+                {fr ? 'Revenus des contrats signés' : 'Income from Signed Contracts'} ({visibleSignedContracts.length})
               </strong>
             </div>
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -975,26 +1200,33 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   <th>{fr ? 'Logement & Réf.' : 'Property & Ref'}</th>
                   <th>{fr ? 'Voyageur' : 'Guest'}</th>
                   <th>{fr ? 'Canal' : 'Channel'}</th>
+                  <th>{fr ? 'Statut' : 'Status'}</th>
                   <th className="text-right">{fr ? 'Brut payé' : 'Gross'}</th>
                   <th className="text-right">{fr ? 'Frais Airbnb' : 'Airbnb fee'}</th>
                   <th className="text-right">{fr ? 'Revenu Net' : 'Net payout'}</th>
                 </tr>
               </thead>
               <tbody>
-                {signedContracts.length === 0 ? (
+                {visibleSignedContracts.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
-                      {fr
-                        ? 'Aucun contrat signé pour cette période.'
-                        : 'No signed contracts for this period.'}
+                    <td colSpan={8} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+                      {payoutFilter !== 'all'
+                        ? fr
+                          ? 'Aucun contrat signé ne correspond à ce filtre de statut.'
+                          : 'No signed contracts match this status filter.'
+                        : fr
+                          ? 'Aucun contrat signé pour cette période.'
+                          : 'No signed contracts for this period.'}
                     </td>
                   </tr>
                 ) : (
-                  signedContracts.map((c) => {
+                  visibleSignedContracts.map((c) => {
                     const isAirbnb = c.bookingSource === 'airbnb';
                     const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                     const netMad = getContractNetPayout(c);
                     const nights = computeNightsCount(c.startDate, c.endDate);
+                    const payout = getContractPayoutStatus(c);
+                    const toggling = updatingContractId === c.id;
                     return (
                       <tr key={c.id}>
                         <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
@@ -1022,6 +1254,45 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             {isAirbnb ? 'Airbnb' : 'Direct'}
                           </span>
                         </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          <button
+                            type="button"
+                            className={`mh-payout-pill ${payout}`}
+                            disabled={toggling}
+                            onClick={() => void handleToggleContractPayout(c)}
+                            title={
+                              payout === 'pending'
+                                ? fr
+                                  ? 'Cliquer pour marquer comme reçu sur votre compte'
+                                  : 'Click to mark as received'
+                                : fr
+                                  ? 'Cliquer pour remettre en attente'
+                                  : 'Click to mark as pending'
+                            }
+                          >
+                            {toggling ? (
+                              <Loader2 size={11} className="spin" />
+                            ) : payout === 'paid' ? (
+                              <CheckCircle2 size={11} />
+                            ) : (
+                              <Clock size={11} />
+                            )}
+                            <span>
+                              {payout === 'paid'
+                                ? fr
+                                  ? 'Reçu'
+                                  : 'Paid'
+                                : fr
+                                  ? 'En attente'
+                                  : 'Pending'}
+                            </span>
+                          </button>
+                          {payout === 'paid' && c.payoutPaidAt && (
+                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                              {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
+                            </div>
+                          )}
+                        </td>
                         <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
                           {formatMoney(c.rentMad || 0, cur, lang)}
                         </td>
@@ -1035,7 +1306,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         >
                           {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
                         </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#059669' }}>
+                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: payout === 'paid' ? '#059669' : '#b45309' }}>
                           {formatMoney(netMad, cur, lang)}
                         </td>
                       </tr>
@@ -1475,27 +1746,52 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         </div>
       )}
 
-      {/* Add Income / Airbnb Cancellation Refund Modal */}
+      {/* Add / Edit Income or Airbnb Cancellation Refund Modal */}
       {incomeModalOpen && (
-        <div className="modal-backdrop" onClick={() => setIncomeModalOpen(false)}>
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            setIncomeModalOpen(false);
+            setEditingIncomeId(null);
+          }}
+        >
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h2>{fr ? 'Ajouter un revenu / Remb. Airbnb' : 'Add Refund / Extra Income'}</h2>
+                <h2>
+                  {editingIncomeId
+                    ? fr
+                      ? 'Modifier le remboursement / revenu'
+                      : 'Edit Refund / Extra Income'
+                    : fr
+                      ? 'Ajouter un revenu / Remb. Airbnb'
+                      : 'Add Refund / Extra Income'}
+                </h2>
                 <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {fr
-                    ? 'Ajoutez un client ayant annulé et le montant exact versé par Airbnb (sans bloquer le calendrier).'
-                    : 'Log a cancelled guest and the exact payout Airbnb sent you (does not block dates).'}
+                  {editingIncomeId
+                    ? fr
+                      ? 'Corrigez le client, le montant, la date, la référence ou le statut du versement.'
+                      : 'Fix the guest name, amount, date, reference, or payout status.'
+                    : fr
+                      ? 'Ajoutez un client ayant annulé et le montant versé par Airbnb (sans bloquer le calendrier).'
+                      : 'Log a cancelled guest and the Airbnb payout (does not block dates).'}
                 </div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setIncomeModalOpen(false)}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  setIncomeModalOpen(false);
+                  setEditingIncomeId(null);
+                }}
+              >
                 <X size={16} />
               </button>
             </div>
-            <form onSubmit={(e) => void handleAddIncome(e)}>
+            <form onSubmit={(e) => void handleSaveIncome(e)}>
               <div className="modal-body">
                 <div className="form-grid">
-                  {cancelledContracts.length > 0 && (
+                  {!editingIncomeId && cancelledContracts.length > 0 && (
                     <div className="form-field full">
                       <label>{fr ? 'Pré-remplir depuis un contrat annulé (optionnel)' : 'Prefill from cancelled contract (optional)'}</label>
                       <select
@@ -1547,9 +1843,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <select
                       className="select"
                       value={incomeForm.source}
-                      onChange={(e) =>
-                        setIncomeForm({ ...incomeForm, source: e.target.value as ExtraIncomeSource })
-                      }
+                      onChange={(e) => {
+                        const nextSrc = e.target.value as ExtraIncomeSource;
+                        setIncomeForm({
+                          ...incomeForm,
+                          source: nextSrc,
+                          payoutStatus: editingIncomeId
+                            ? incomeForm.payoutStatus
+                            : getDefaultIncomePayoutStatus(nextSrc),
+                        });
+                      }}
                     >
                       {EXTRA_INCOME_SOURCES.map((src) => (
                         <option key={src} value={src}>
@@ -1560,7 +1863,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   </div>
 
                   <div className="form-field">
-                    <label>{fr ? 'Montant reçu (MAD) *' : 'Payout received (MAD) *'}</label>
+                    <label>{fr ? 'Montant du versement (MAD) *' : 'Payout amount (MAD) *'}</label>
                     <input
                       type="number"
                       step="0.01"
@@ -1573,6 +1876,30 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         setIncomeForm({ ...incomeForm, amountMad: Number(e.target.value) })
                       }
                     />
+                  </div>
+
+                  <div className="form-field full">
+                    <label>{fr ? 'Statut du versement' : 'Payout status'}</label>
+                    <div className="segmented" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+                      <button
+                        type="button"
+                        className={incomeForm.payoutStatus === 'pending' ? 'active' : ''}
+                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '7px 10px' }}
+                        onClick={() => setIncomeForm({ ...incomeForm, payoutStatus: 'pending' })}
+                      >
+                        <Clock size={13} />
+                        <span>{fr ? 'En attente (Airbnb)' : 'Pending payout'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={incomeForm.payoutStatus === 'paid' ? 'active' : ''}
+                        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '7px 10px' }}
+                        onClick={() => setIncomeForm({ ...incomeForm, payoutStatus: 'paid' })}
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>{fr ? 'Reçu / Payé' : 'Received / Paid'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="form-field">
@@ -1612,7 +1939,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setIncomeModalOpen(false)}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setIncomeModalOpen(false);
+                    setEditingIncomeId(null);
+                  }}
+                >
                   {t.common.cancel}
                 </button>
                 <button
@@ -1622,7 +1956,17 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   disabled={savingIncome}
                 >
                   {savingIncome ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-                  <span>{savingIncome ? (fr ? 'Enregistrement...' : 'Saving...') : t.common.save}</span>
+                  <span>
+                    {savingIncome
+                      ? fr
+                        ? 'Enregistrement...'
+                        : 'Saving...'
+                      : editingIncomeId
+                        ? fr
+                          ? 'Enregistrer la modification'
+                          : 'Save changes'
+                        : t.common.save}
+                  </span>
                 </button>
               </div>
             </form>

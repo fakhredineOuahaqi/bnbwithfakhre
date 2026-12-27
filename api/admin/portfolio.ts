@@ -43,6 +43,7 @@ const PAYMENT_STATUSES = ['paid', 'partial', 'pending', 'overdue'];
 const PAYMENT_METHODS = ['bank_transfer', 'cash', 'check', 'card'];
 const EXPENSE_CATEGORIES = ['cleaning', 'utilities', 'internet', 'supplies', 'maintenance', 'syndic', 'insurance', 'tax', 'management', 'other'];
 const EXTRA_INCOME_SOURCES = ['airbnb_cancellation', 'airbnb_adjustment', 'direct_cancellation', 'other'];
+const PAYOUT_STATUSES = ['pending', 'paid'] as const;
 const MAINT_PRIORITIES = ['urgent', 'high', 'medium', 'low'];
 const MAINT_STATUSES = ['open', 'in_progress', 'resolved'];
 const MAINT_CATEGORIES = ['plumbing', 'electrical', 'hvac', 'carpentry', 'painting', 'elevator', 'security', 'general'];
@@ -248,6 +249,12 @@ function mapExtraIncome(r: Record<string, unknown>) {
     guestName: String(r.guest_name ?? ''),
     source: enumOr(r.source, EXTRA_INCOME_SOURCES, 'airbnb_cancellation'),
     amountMad: Number(r.amount_mad ?? 0),
+    payoutStatus: r.payout_status === 'paid' ? 'paid' : 'pending',
+    payoutPaidAt: r.payout_paid_at
+      ? r.payout_paid_at instanceof Date
+        ? r.payout_paid_at.toISOString()
+        : String(r.payout_paid_at)
+      : null,
     date: String(r.date),
     month: String(r.month),
     reference: r.reference ? String(r.reference) : undefined,
@@ -1329,14 +1336,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const date = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
         const month = isValidMonth(data.month) ? data.month : date.slice(0, 7);
         const source = enumOr(data.source, EXTRA_INCOME_SOURCES, 'airbnb_cancellation');
+        const defaultPayout =
+          source === 'airbnb_cancellation' || source === 'airbnb_adjustment' ? 'pending' : 'paid';
+        const payoutStatus = enumOr(data.payoutStatus, PAYOUT_STATUSES, defaultPayout);
+        const payoutPaidAt = payoutStatus === 'paid' ? new Date().toISOString() : null;
         const reference = sanitizeText(data.reference, 120);
         const notes = sanitizeText(data.notes, 1000);
 
         await sql`
-          INSERT INTO extra_incomes (id, owner_id, property_id, guest_name, source, amount_mad, date, month, reference, notes)
+          INSERT INTO extra_incomes (
+            id, owner_id, property_id, guest_name, source, amount_mad,
+            payout_status, payout_paid_at, date, month, reference, notes
+          )
           VALUES (
-            ${newId}, ${ownerId}, ${propertyId}, ${guestName}, ${source},
-            ${amountMad}, ${date}, ${month}, ${reference}, ${notes}
+            ${newId}, ${ownerId}, ${propertyId}, ${guestName}, ${source}, ${amountMad},
+            ${payoutStatus}, ${payoutPaidAt}, ${date}, ${month}, ${reference}, ${notes}
           )
         `;
         await logAudit(
@@ -1344,10 +1358,90 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           'income.create',
           'extra_income',
           newId,
-          `Logged ${source} income +${amountMad} MAD for ${guestName}`
+          `Logged ${source} income +${amountMad} MAD (${payoutStatus}) for ${guestName}`
         );
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'income.status' && SAFE_ID_REGEX.test(id)) {
+        const nextStatus = enumOr(data.payoutStatus ?? body.status, PAYOUT_STATUSES, 'pending');
+        const updated = await sql`
+          UPDATE extra_incomes
+          SET payout_status = ${nextStatus},
+              payout_paid_at = ${nextStatus === 'paid' ? new Date().toISOString() : null}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+          RETURNING id
+        `;
+        if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'income.status',
+          'extra_income',
+          id,
+          `Updated extra income ${id} payout status to ${nextStatus}`
+        );
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'income.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`
+          SELECT * FROM extra_incomes WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1
+        `;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+
+        const propertyId = data.propertyId !== undefined ? sanitizeText(data.propertyId, 120) : String(cur.property_id);
+        const propCheck = await sql`SELECT id FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
+
+        const guestName = data.guestName !== undefined ? sanitizeText(data.guestName, 160) : String(cur.guest_name ?? '');
+        if (!guestName) return sendJson(res, 400, { error: 'invalid_guest_name', message: 'Guest name is required.' });
+
+        const rawAmount = data.amountMad !== undefined ? Number(data.amountMad) : Number(cur.amount_mad ?? 0);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 50_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const amountMad = Math.round(rawAmount * 100) / 100;
+        if (!(amountMad > 0)) return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+
+        const date = data.date !== undefined && isValidIsoDate(data.date) ? data.date : String(cur.date);
+        const month = data.month !== undefined && isValidMonth(data.month) ? data.month : date.slice(0, 7);
+        const source = enumOr(data.source ?? cur.source, EXTRA_INCOME_SOURCES, 'airbnb_cancellation');
+        const payoutStatus = enumOr(data.payoutStatus ?? cur.payout_status, PAYOUT_STATUSES, 'pending');
+        const payoutPaidAt =
+          payoutStatus === 'paid'
+            ? cur.payout_status === 'paid' && cur.payout_paid_at
+              ? cur.payout_paid_at
+              : new Date().toISOString()
+            : null;
+        const reference = data.reference !== undefined ? sanitizeText(data.reference, 120) : String(cur.reference ?? '');
+        const notes = data.notes !== undefined ? sanitizeText(data.notes, 1000) : String(cur.notes ?? '');
+
+        await sql`
+          UPDATE extra_incomes
+          SET property_id = ${propertyId},
+              guest_name = ${guestName},
+              source = ${source},
+              amount_mad = ${amountMad},
+              payout_status = ${payoutStatus},
+              payout_paid_at = ${payoutPaidAt},
+              date = ${date},
+              month = ${month},
+              reference = ${reference},
+              notes = ${notes}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'income.update',
+          'extra_income',
+          id,
+          `Edited ${source} income ${amountMad} MAD (${payoutStatus}) for ${guestName}`
+        );
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
       }
 
       if (action === 'income.delete' && SAFE_ID_REGEX.test(id)) {

@@ -465,6 +465,13 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <FinancialsPage
                 contracts={hub.contracts}
                 onOpenReservations={() => handleSelectTab('reservations')}
+                onPatchContract={(updated) =>
+                  setHub((prev) => ({
+                    ...prev,
+                    contracts: prev.contracts.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)),
+                  }))
+                }
+                onNotify={notify}
               />
             )}
 

@@ -2233,6 +2233,64 @@
   color: #e2e8f0;
 }
 
+.mh-payout-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.mh-payout-pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-xs);
+}
+
+.mh-payout-pill:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.mh-payout-pill.pending {
+  background: rgba(245, 158, 11, 0.13);
+  border-color: rgba(245, 158, 11, 0.34);
+  color: #b45309;
+}
+
+.mh-payout-pill.pending:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.22);
+}
+
+.mh-payout-pill.paid {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(5, 150, 105, 0.3);
+  color: #047857;
+}
+
+.mh-payout-pill.paid:hover:not(:disabled) {
+  background: rgba(5, 150, 105, 0.2);
+}
+
+:root[data-theme='dark'] .mh-payout-pill.pending,
+[data-theme='dark'] .mh-payout-pill.pending {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fcd34d;
+}
+
+:root[data-theme='dark'] .mh-payout-pill.paid,
+[data-theme='dark'] .mh-payout-pill.paid {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+
 .mh-res-table {
   min-width: 980px;
 }
