@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertCircle, ExternalLink, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import type {
   AuthConfig,
   AuthUser,
@@ -88,6 +88,10 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   const [previewContractToken, setPreviewContractToken] = useState<string | null>(null);
   const [maintenancePropertyId, setMaintenancePropertyId] = useState<string | null>(null);
   const [expSubTab, setExpSubTab] = useState<'exp_bookings' | 'experiences'>('experiences');
+  const [contractsPreset, setContractsPreset] = useState<{ filter: 'all' | 'kyc_review'; seq: number }>({
+    filter: 'all',
+    seq: 0,
+  });
 
   // Shared live hospitality hub state from /api/admin/clients
   const [hub, setHub] = useState<HubState>(EMPTY_HUB);
@@ -122,6 +126,23 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
   useEffect(() => {
     void refreshHub();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshHub();
+      }
+    }, 25_000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshHub();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, [refreshHub]);
 
   useEffect(() => {
@@ -136,8 +157,17 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   }, []);
 
   const handleSelectTab = (tab: NavTab) => {
+    if (tab === 'contracts' && activeTab !== 'contracts') {
+      setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1 }));
+    }
     setActiveTab(tab);
     onRouteChange(tab === 'admin' ? '/admin' : '/');
+  };
+
+  const openKycReview = () => {
+    setContractsPreset((prev) => ({ filter: 'kyc_review', seq: prev.seq + 1 }));
+    setActiveTab('contracts');
+    onRouteChange('/');
   };
 
   const updateReservationStatus = async (id: string, status: ClientReservation['status']) => {
@@ -212,6 +242,15 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     return keys.size;
   })();
 
+  const kycReviewContracts = hub.contracts.filter(
+    (c) => c.kycStatus === 'review' && (c.status === 'sent' || c.status === 'viewed')
+  );
+
+  const kycPreviewNames = kycReviewContracts
+    .slice(0, 3)
+    .map((c) => `${c.userName || (fr ? 'Client' : 'Guest')}${c.propertyName ? ` (${c.propertyName})` : ''}`)
+    .join(' · ');
+
   return (
     <>
       <Layout
@@ -223,7 +262,49 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         reservationsBadge={hub.contracts.filter((c) => c.status === 'signed').length}
         contractsBadge={hub.contracts.filter((c) => c.status === 'sent' || c.status === 'viewed').length}
         guestsBadge={stayedGuestsCount}
+        kycReviewBadge={kycReviewContracts.length}
+        onOpenKycReview={openKycReview}
       >
+        {kycReviewContracts.length > 0 && activeTab !== 'overview' && (
+          <div className="mh-kyc-alert-strip" role="alert">
+            <div className="mh-kyc-alert-strip-left">
+              <span className="mh-kyc-alert-icon" aria-hidden="true">
+                <ShieldCheck size={17} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 13.5 }}>
+                  {fr
+                    ? `${kycReviewContracts.length} document(s) KYC reçu(s) — validation requise`
+                    : `${kycReviewContracts.length} KYC document(s) received — review required`}
+                </div>
+                <div style={{ fontSize: 12, opacity: 0.9, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {kycPreviewNames}
+                  {kycReviewContracts.length > 3 ? ` +${kycReviewContracts.length - 3}` : ''}
+                </div>
+              </div>
+            </div>
+            <div className="mh-kyc-alert-actions">
+              <a
+                href="https://portal2.idanalyzer.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-secondary btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <ExternalLink size={13} />
+                <span>{fr ? 'Ouvrir ID Analyzer' : 'Open ID Analyzer'}</span>
+              </a>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={openKycReview}
+              >
+                <span>{fr ? 'Vérifier maintenant' : 'Review now'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {dbError && (
           <div
             className="admin-banner err"
@@ -271,6 +352,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                 contracts={hub.contracts}
                 messages={hub.messages}
                 onNavigate={handleSelectTab}
+                onOpenKycReview={openKycReview}
                 onUpdateReservation={updateReservationStatus}
                 onUpdateExpBooking={updateExpBookingStatus}
               />
@@ -352,6 +434,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'contracts' && (
               <AdminContractsPanel
+                key={contractsPreset.seq}
+                initialFilter={contractsPreset.filter}
                 language={state.language}
                 contracts={hub.contracts}
                 clients={hub.clients}

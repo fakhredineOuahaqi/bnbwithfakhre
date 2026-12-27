@@ -80,6 +80,13 @@ interface AdminContractsPanelProps {
   onReload: () => Promise<void>;
   onNotify?: (kind: 'ok' | 'err', text: string) => void;
   onPreviewContract?: (shareToken: string) => void;
+  initialFilter?: 'all' | 'kyc_review';
+}
+
+const ID_ANALYZER_PORTAL_URL = 'https://portal2.idanalyzer.com/';
+
+function isKycReviewContract(c: ClientContract): boolean {
+  return c.kycStatus === 'review' && (c.status === 'sent' || c.status === 'viewed');
 }
 
 const ALLOWED_DOC_TYPES = new Set([
@@ -182,6 +189,44 @@ function buildContractEmailHref(c: ClientContract, lang: Language): string {
   return `mailto:${encodeURIComponent(c.userEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
+function buildKycDecisionMessage(
+  c: ClientContract,
+  decision: 'approved' | 'declined',
+  lang: Language
+): string {
+  const link = c.shareToken ? getContractShareUrl(c.shareToken) : window.location.origin;
+  const label = (c.propertyName || formatContractMessageLabel(c) || 'MarrakechHost').trim();
+  const name = (c.userName || '').trim() || (lang === 'fr' ? 'Bonjour' : 'Guest');
+  if (lang === 'fr') {
+    if (decision === 'approved') {
+      return `Bonjour ${name} ! Vos documents d’identité pour « ${label} » ont été validés ✅. Vous pouvez maintenant signer votre contrat ici :\n${link}\n\nL’équipe MarrakechHost Concierge`;
+    }
+    return `Bonjour ${name}, vos documents d’identité pour « ${label} » n’ont pas pu être validés. Merci d’envoyer de nouvelles photos nettes ici :\n${link}\n\nL’équipe MarrakechHost Concierge`;
+  }
+  if (decision === 'approved') {
+    return `Hello ${name}! Your ID documents for "${label}" have been approved ✅. You can now sign your contract here:\n${link}\n\nMarrakechHost Concierge`;
+  }
+  return `Hello ${name}, your ID documents for "${label}" could not be approved. Please upload new clear photos here:\n${link}\n\nMarrakechHost Concierge`;
+}
+
+function buildKycDecisionEmailHref(
+  c: ClientContract,
+  decision: 'approved' | 'declined',
+  lang: Language
+): string {
+  const label = (c.propertyName || formatContractMessageLabel(c) || 'MarrakechHost').trim();
+  const subject =
+    lang === 'fr'
+      ? decision === 'approved'
+        ? `Documents validés — Signez votre contrat (${label}) | MarrakechHost`
+        : `Nouveaux documents requis — ${label} | MarrakechHost`
+      : decision === 'approved'
+        ? `Documents Approved — Sign Your Contract (${label}) | MarrakechHost`
+        : `New ID Photos Required — ${label} | MarrakechHost`;
+  const body = buildKycDecisionMessage(c, decision, lang);
+  return `mailto:${encodeURIComponent(c.userEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
 export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   language,
   contracts,
@@ -189,6 +234,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   properties,
   onReload,
   onPreviewContract,
+  initialFilter = 'all',
 }) => {
   const { state } = useApp();
   const toast = useToast();
@@ -205,14 +251,19 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     email: state.landlord.email || '',
     ice: state.landlord.ice || '',
   };
-  const [filter, setFilter] = useState<'all' | ClientContract['status']>('all');
+  const [filter, setFilter] = useState<'all' | 'kyc_review' | ClientContract['status']>(initialFilter);
   const [search, setSearch] = useState('');
   const [composeOpen, setComposeOpen] = useState(false);
   const [editingContractId, setEditingContractId] = useState<string | null>(null);
   const [existingDocName, setExistingDocName] = useState<string>('');
   const [removeExistingDoc, setRemoveExistingDoc] = useState(false);
   const [shareTarget, setShareTarget] = useState<ClientContract | null>(null);
+  const [notifyKycTarget, setNotifyKycTarget] = useState<{
+    contract: ClientContract;
+    decision: 'approved' | 'declined';
+  } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedNotifyMsg, setCopiedNotifyMsg] = useState(false);
 
   // Compose Contract Form
   const [recipientMode, setRecipientMode] = useState<'direct' | 'registered'>('direct');
@@ -262,6 +313,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const counts = useMemo(() => {
     return {
       all: contracts.length,
+      kyc_review: contracts.filter(isKycReviewContract).length,
       sent: contracts.filter((c) => c.status === 'sent').length,
       viewed: contracts.filter((c) => c.status === 'viewed').length,
       signed: contracts.filter((c) => c.status === 'signed').length,
@@ -312,7 +364,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return contracts.filter((c) => {
-      if (filter !== 'all' && c.status !== filter) return false;
+      if (filter === 'kyc_review') {
+        if (!isKycReviewContract(c)) return false;
+      } else if (filter !== 'all' && c.status !== filter) {
+        return false;
+      }
       if (
         q &&
         !`${c.title} ${c.userName} ${c.userEmail} ${c.userPhone ?? ''} ${c.propertyName}`
@@ -921,6 +977,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 
   const syncContractKyc = async (contractId: string) => {
     if (syncingKyc) return;
+    const prevStatus = contracts.find((x) => x.id === contractId)?.kycStatus;
     setSyncingKyc(true);
     setBusyContract({ id: contractId, action: 'kyc' });
     const tid = toast.loading(fr ? 'Synchronisation ID Analyzer...' : 'Syncing KYC status...', {
@@ -965,6 +1022,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             : `KYC status updated: ${updatedContract.kycStatus || 'pending'}`,
           { variant: 'sync' }
         );
+        if (
+          (updatedContract.kycStatus === 'approved' || updatedContract.kycStatus === 'declined') &&
+          prevStatus !== updatedContract.kycStatus
+        ) {
+          setCopiedNotifyMsg(false);
+          setNotifyKycTarget({ contract: updatedContract, decision: updatedContract.kycStatus });
+        }
       }
       await onReload();
     } catch {
@@ -1008,7 +1072,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         });
         return;
       }
-      setInspecting((cur) => (cur && cur.id === contractId ? (data.contract as ClientContract) : cur));
+      const updatedContract = data.contract as ClientContract;
+      setInspecting((cur) => (cur && cur.id === contractId ? updatedContract : cur));
       toast.update(
         tid,
         'ok',
@@ -1021,6 +1086,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             : 'KYC marked as declined.',
         { variant: 'update' }
       );
+      setCopiedNotifyMsg(false);
+      setNotifyKycTarget({ contract: updatedContract, decision });
       await onReload();
     } catch {
       toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
@@ -1099,7 +1166,23 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       {/* Filters */}
       <div className="toolbar" style={{ marginBottom: 0 }}>
         <div className="segmented" style={{ flexWrap: 'wrap' }}>
-          {(['all', 'sent', 'viewed', 'signed', 'declined', 'cancelled'] as const).map((s) => (
+          <button
+            type="button"
+            className={filter === 'all' ? 'active' : ''}
+            onClick={() => setFilter('all')}
+          >
+            ALL ({counts.all})
+          </button>
+          {(counts.kyc_review > 0 || filter === 'kyc_review') && (
+            <button
+              type="button"
+              className={`mh-kyc-filter-btn ${filter === 'kyc_review' ? 'active' : ''}`}
+              onClick={() => setFilter('kyc_review')}
+            >
+              {fr ? 'KYC À VÉRIFIER' : 'KYC REVIEW'} ({counts.kyc_review})
+            </button>
+          )}
+          {(['sent', 'viewed', 'signed', 'declined', 'cancelled'] as const).map((s) => (
             <button
               key={s}
               type="button"
@@ -1340,22 +1423,65 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   >
                     <span style={{ color: '#92400e', fontWeight: 600 }}>
                       {c.kycTransactionId
-                        ? fr
-                          ? `ID Analyzer · ${c.kycTransactionId.slice(0, 10)}`
-                          : `ID Analyzer · ${c.kycTransactionId.slice(0, 10)}`
+                        ? `ID Analyzer · ${c.kycTransactionId.slice(0, 10)}`
                         : fr
                           ? 'Session ID Analyzer ouverte'
                           : 'ID Analyzer session active'}
                     </span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <a
+                        href={ID_ANALYZER_PORTAL_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: 11.3, padding: '3px 9px', textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={11} />
+                        <span>{fr ? 'Ouvrir ID Analyzer' : 'Open ID Analyzer'}</span>
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: 11.3, padding: '3px 9px' }}
+                        disabled={syncingKyc}
+                        onClick={() => void syncContractKyc(c.id)}
+                      >
+                        <RefreshCw size={11} className={isKycBusy ? 'spin' : undefined} />
+                        <span>{isKycBusy ? (fr ? 'Sync...' : 'Syncing...') : fr ? 'Sync ID Analyzer' : 'Sync ID Analyzer'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {c.kycStatus === 'approved' && (c.status === 'sent' || c.status === 'viewed') && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      padding: '8px 10px',
+                      borderRadius: 10,
+                      background: 'rgba(16, 185, 129, 0.09)',
+                      border: '1px solid rgba(5, 150, 105, 0.3)',
+                      fontSize: 11.8,
+                    }}
+                  >
+                    <span style={{ color: '#047857', fontWeight: 700 }}>
+                      {fr ? 'KYC validé — en attente de signature client' : 'KYC approved — awaiting guest signature'}
+                    </span>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ fontSize: 11.3, padding: '3px 9px' }}
-                      disabled={syncingKyc}
-                      onClick={() => void syncContractKyc(c.id)}
+                      className="btn btn-sm"
+                      style={{ background: '#16a34a', color: '#fff', borderColor: '#16a34a', fontSize: 11.5, padding: '4px 10px' }}
+                      onClick={() => {
+                        setCopiedNotifyMsg(false);
+                        setNotifyKycTarget({ contract: c, decision: 'approved' });
+                      }}
                     >
-                      <RefreshCw size={11} className={isKycBusy ? 'spin' : undefined} />
-                      <span>{isKycBusy ? (fr ? 'Sync...' : 'Syncing...') : fr ? 'Sync ID Analyzer' : 'Sync ID Analyzer'}</span>
+                      <MessageCircle size={12} />
+                      <span>{fr ? 'Prévenir client' : 'Notify guest'}</span>
                     </button>
                   </div>
                 )}
@@ -1376,11 +1502,39 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     }}
                   >
                     <span style={{ color: '#92400e', fontWeight: 700 }}>
-                      {fr
-                        ? `Validation admin requise${c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` (visage ${Math.round(c.kycFaceMatch)}%)` : ''}`
-                        : `Admin review needed${c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` (face ${Math.round(c.kycFaceMatch)}%)` : ''}`}
+                      {c.kycStatus === 'declined'
+                        ? fr
+                          ? 'KYC refusé — nouvelles photos requises'
+                          : 'KYC declined — new ID photos needed'
+                        : fr
+                          ? `Validation admin requise${c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` (visage ${Math.round(c.kycFaceMatch)}%)` : ''}`
+                          : `Admin review needed${c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` (face ${Math.round(c.kycFaceMatch)}%)` : ''}`}
                     </span>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <a
+                        href={ID_ANALYZER_PORTAL_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: 11.3, padding: '4px 9px', textDecoration: 'none' }}
+                      >
+                        <ExternalLink size={11} />
+                        <span>ID Analyzer</span>
+                      </a>
+                      {c.kycStatus === 'declined' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ fontSize: 11.3, padding: '4px 9px', color: '#92400e', borderColor: 'rgba(217, 119, 6, 0.45)' }}
+                          onClick={() => {
+                            setCopiedNotifyMsg(false);
+                            setNotifyKycTarget({ contract: c, decision: 'declined' });
+                          }}
+                        >
+                          <MessageCircle size={11} />
+                          <span>{fr ? 'Prévenir client' : 'Notify guest'}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -2381,6 +2535,115 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
           </div>
         </div>
       )}
+
+      {/* 1-Click Guest Notification Modal (KYC Approved / Declined) */}
+      {notifyKycTarget && (() => {
+        const { contract: target, decision } = notifyKycTarget;
+        const isApproved = decision === 'approved';
+        const message = buildKycDecisionMessage(target, decision, language);
+        const waHref = buildWhatsAppUrl(target.userPhone || '', message);
+        const emailHref = buildKycDecisionEmailHref(target, decision, language);
+        const copyNotifyMessage = async () => {
+          try {
+            await navigator.clipboard.writeText(message);
+            setCopiedNotifyMsg(true);
+            toast.ok(fr ? 'Message copié !' : 'Message copied!');
+            window.setTimeout(() => setCopiedNotifyMsg(false), 1800);
+          } catch {
+            toast.err(fr ? 'Copie impossible.' : 'Could not copy message.');
+          }
+        };
+        return (
+          <div className="auth-modal-backdrop" onClick={() => setNotifyKycTarget(null)}>
+            <div
+              className="mk-modal-card"
+              style={{ padding: 26, maxWidth: 560, display: 'flex', flexDirection: 'column', gap: 16 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div>
+                  <span
+                    className={`badge ${isApproved ? 'badge-success' : 'badge-warning'}`}
+                    style={{ marginBottom: 8 }}
+                  >
+                    {isApproved ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
+                    {isApproved
+                      ? fr
+                        ? 'Documents validés — Prévenir le client'
+                        : 'KYC Approved — Notify Guest'
+                      : fr
+                        ? 'Documents refusés — Demander nouvelles photos'
+                        : 'KYC Declined — Request New Photos'}
+                  </span>
+                  <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>
+                    {target.userName || (fr ? 'Client' : 'Guest')}
+                  </h2>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                    {target.propertyName || target.title}
+                    {target.userPhone ? ` · ${target.userPhone}` : ''}
+                    {target.userEmail ? ` · ${target.userEmail}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setNotifyKycTarget(null)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="mh-kyc-msg-preview">{message}</div>
+
+              <div className="pro-share-grid">
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pro-share-btn whatsapp"
+                >
+                  <MessageCircle size={15} />
+                  <span>{fr ? 'Envoyer WhatsApp' : 'WhatsApp'}</span>
+                </a>
+                <a
+                  href={emailHref}
+                  className="pro-share-btn email"
+                >
+                  <Mail size={15} />
+                  <span>{fr ? 'Envoyer Email' : 'Email'}</span>
+                </a>
+                <button
+                  type="button"
+                  className="pro-share-btn copy"
+                  onClick={() => void copyNotifyMessage()}
+                >
+                  {copiedNotifyMsg ? <Check size={15} /> : <Copy size={15} />}
+                  <span>{copiedNotifyMsg ? (fr ? 'Copié !' : 'Copied!') : fr ? 'Copier le message' : 'Copy Message'}</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingTop: 6, borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {isApproved
+                    ? fr
+                      ? 'La signature du client est déjà débloquée automatiquement sur son lien (actualisation toutes les 8s).'
+                      : 'Signing is already unlocked automatically on the guest link (refreshes every 8s).'
+                    : fr
+                      ? 'Le client pourra re-soumettre de nouvelles photos directement depuis le même lien.'
+                      : 'The guest can re-upload new photos straight from the same link.'}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setNotifyKycTarget(null)}
+                >
+                  {fr ? 'Fermer' : 'Done'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Inspect / Print Contract Modal */}
       {inspecting && (

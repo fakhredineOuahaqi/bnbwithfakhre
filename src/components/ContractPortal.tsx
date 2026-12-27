@@ -2352,7 +2352,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
                     {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
                   </div>
-                  <div style={{ fontSize: 11.8, color: '#047857' }}>
+                  <div style={{ fontSize: 12.2, color: '#047857', fontWeight: 600 }}>
+                    {fr
+                      ? '✅ Vos documents sont acceptés ! Cliquez sur « Signature → » ci-dessous pour terminer.'
+                      : '✅ Your documents are approved! Click "Signature →" below to finish.'}
+                  </div>
+                  <div style={{ fontSize: 11.6, color: '#047857' }}>
                     {fr
                       ? '🔒 Aucune photo brute n’est stockée sur MarrakechHost.'
                       : '🔒 Zero raw ID photos are stored on MarrakechHost.'}
@@ -2390,8 +2395,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   </div>
                   <div style={{ fontSize: 12.4, color: '#92400e', lineHeight: 1.5 }}>
                     {fr
-                      ? 'Merci ! Nous allons vérifier vos documents et vous envoyer un message dès qu’ils seront acceptés. La signature du contrat se débloquera automatiquement juste après.'
-                      : 'Thank you! We will review your documents and send you a message as soon as they are accepted. Contract signing will unlock automatically right after.'}
+                      ? 'Merci ! Nous allons vérifier vos documents et vous envoyer un message WhatsApp dès qu’ils seront acceptés. La signature du contrat se débloque automatiquement ici (vérification toutes les 8 secondes — vous pouvez aussi fermer cette page et revenir via le même lien).'
+                      : 'Thank you! We will review your documents and send you a WhatsApp message as soon as they are accepted. Signing unlocks automatically here (checked every 8 seconds — you can also close this page and reopen the same link later).'}
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
                     <button

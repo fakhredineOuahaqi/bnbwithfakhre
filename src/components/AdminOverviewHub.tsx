@@ -5,10 +5,12 @@ import {
   CalendarCheck2,
   Check,
   CreditCard,
+  ExternalLink,
   FileSignature,
   MapPin,
   MessageCircle,
   Plus,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import type {
@@ -34,6 +36,7 @@ interface AdminOverviewHubProps {
   contracts: ClientContract[];
   messages: ClientMessage[];
   onNavigate: (tab: NavTab) => void;
+  onOpenKycReview?: () => void;
   onUpdateReservation: (id: string, status: ClientReservation['status']) => Promise<void>;
   onUpdateExpBooking: (id: string, status: ExperienceBooking['status']) => Promise<void>;
 }
@@ -44,6 +47,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
   contracts,
   messages,
   onNavigate,
+  onOpenKycReview,
   onUpdateReservation,
 }) => {
   const fr = language === 'fr';
@@ -52,6 +56,9 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
 
   const pendingStays = reservations.filter((r) => r.status === 'pending');
   const awaitingContracts = contracts.filter((c) => c.status === 'sent' || c.status === 'viewed');
+  const kycReviewContracts = contracts.filter(
+    (c) => c.kycStatus === 'review' && (c.status === 'sent' || c.status === 'viewed')
+  );
   const declinedContracts = contracts.filter((c) => c.status === 'declined');
   const signedContracts = contracts.filter((c) => c.status === 'signed');
   const publicStaysCount = state.properties.filter((p) => p.isPublic !== false).length;
@@ -72,8 +79,8 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
           </h1>
           <p>
             {fr
-              ? `${pendingStays.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur MarrakechHost.`
-              : `${pendingStays.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on MarrakechHost.`}
+              ? `${kycReviewContracts.length > 0 ? `${kycReviewContracts.length} KYC à vérifier · ` : ''}${pendingStays.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur MarrakechHost.`
+              : `${kycReviewContracts.length > 0 ? `${kycReviewContracts.length} KYC to review · ` : ''}${pendingStays.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on MarrakechHost.`}
           </p>
         </div>
 
@@ -98,6 +105,57 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Urgent KYC Verification Queue */}
+      {kycReviewContracts.length > 0 && (
+        <section className="pro-panel" style={{ borderColor: 'rgba(217, 119, 6, 0.45)', background: 'rgba(245, 158, 11, 0.06)' }}>
+          <div className="pro-panel-head" style={{ borderBottomColor: 'rgba(217, 119, 6, 0.2)' }}>
+            <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: '#92400e' }}>
+              <ShieldCheck size={18} />
+              <span>
+                {fr
+                  ? `Documents reçus — validation KYC requise (${kycReviewContracts.length})`
+                  : `ID documents submitted — review required (${kycReviewContracts.length})`}
+              </span>
+            </h2>
+            <a
+              href="https://portal2.idanalyzer.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              <ExternalLink size={13} />
+              <span>{fr ? 'Ouvrir ID Analyzer' : 'Open ID Analyzer'}</span>
+            </a>
+          </div>
+          <div>
+            {kycReviewContracts.map((c) => (
+              <div key={c.id} className="pro-queue-item" style={{ borderBottomColor: 'rgba(217, 119, 6, 0.14)' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                    <span className="badge badge-warning">KYC</span>
+                    <strong style={{ fontSize: 13.5 }}>{c.userName || 'Guest'}</strong>
+                    <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>· {c.propertyName}</span>
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+                    {c.startDate && c.endDate ? `${formatDate(c.startDate, language)} → ${formatDate(c.endDate, language)}` : c.title}
+                    {c.kycTransactionId ? ` · TX ${c.kycTransactionId.slice(0, 10)}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => (onOpenKycReview ? onOpenKycReview() : onNavigate('contracts'))}
+                >
+                  <span>{fr ? 'Valider / Refuser' : 'Review'}</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Executive KPI Strip */}
       <div className="pro-kpi-grid">

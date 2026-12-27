@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Bell,
   Building2,
   CalendarCheck2,
   CreditCard,
@@ -32,6 +33,8 @@ interface LayoutProps {
   reservationsBadge?: number;
   contractsBadge?: number;
   guestsBadge?: number;
+  kycReviewBadge?: number;
+  onOpenKycReview?: () => void;
   children: React.ReactNode;
 }
 
@@ -44,6 +47,8 @@ export const Layout: React.FC<LayoutProps> = ({
   reservationsBadge,
   contractsBadge,
   guestsBadge,
+  kycReviewBadge = 0,
+  onOpenKycReview,
   children,
 }) => {
   const {
@@ -78,6 +83,7 @@ export const Layout: React.FC<LayoutProps> = ({
       icon: React.ReactNode;
       badge?: number;
       badgeNeutral?: boolean;
+      badgeUrgent?: boolean;
       isAdmin?: boolean;
     }[];
   }[] = [
@@ -108,7 +114,8 @@ export const Layout: React.FC<LayoutProps> = ({
           id: 'contracts',
           label: fr ? 'Contrats Clients' : 'Contracts',
           icon: <FileSignature size={17} />,
-          badge: contractsBadge && contractsBadge > 0 ? contractsBadge : undefined,
+          badge: kycReviewBadge > 0 ? kycReviewBadge : contractsBadge && contractsBadge > 0 ? contractsBadge : undefined,
+          badgeUrgent: kycReviewBadge > 0,
         },
         {
           id: 'tenants',
@@ -211,7 +218,16 @@ export const Layout: React.FC<LayoutProps> = ({
                   <span>{item.label}</span>
                 </span>
                 {item.badge !== undefined && (
-                  <span className={`nav-badge ${item.badgeNeutral ? 'neutral' : ''}`}>
+                  <span
+                    className={`nav-badge ${item.badgeUrgent ? 'urgent' : item.badgeNeutral ? 'neutral' : ''}`}
+                    title={
+                      item.badgeUrgent
+                        ? fr
+                          ? `${item.badge} document(s) KYC à vérifier`
+                          : `${item.badge} KYC document(s) to review`
+                        : undefined
+                    }
+                  >
                     {item.badge}
                   </span>
                 )}
@@ -396,6 +412,39 @@ export const Layout: React.FC<LayoutProps> = ({
                 EN
               </button>
             </div>
+
+            {/* KYC Review Notification Bell (Admin) */}
+            {isAdmin && (
+              <button
+                id="btn-kyc-notifications"
+                type="button"
+                className={`icon-btn mh-bell-btn ${kycReviewBadge > 0 ? 'has-alert' : ''}`}
+                onClick={() => (onOpenKycReview ? onOpenKycReview() : handleSelectNav('contracts'))}
+                title={
+                  kycReviewBadge > 0
+                    ? fr
+                      ? `${kycReviewBadge} document(s) KYC reçu(s) à vérifier`
+                      : `${kycReviewBadge} submitted KYC document(s) to review`
+                    : fr
+                      ? 'Aucune validation KYC en attente'
+                      : 'No pending KYC reviews'
+                }
+                aria-label={
+                  kycReviewBadge > 0
+                    ? fr
+                      ? `${kycReviewBadge} document(s) KYC à vérifier`
+                      : `${kycReviewBadge} KYC document(s) to review`
+                    : fr
+                      ? 'Notifications KYC'
+                      : 'KYC notifications'
+                }
+              >
+                <Bell size={16} />
+                {kycReviewBadge > 0 && (
+                  <span className="mh-bell-count">{kycReviewBadge > 9 ? '9+' : kycReviewBadge}</span>
+                )}
+              </button>
+            )}
 
             {/* Light / Dark Toggle */}
             <button
