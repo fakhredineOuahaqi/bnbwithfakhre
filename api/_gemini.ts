@@ -36,7 +36,7 @@ async function buildPortfolioContext(
   ownerId: string,
   language: 'fr' | 'en'
 ): Promise<string> {
-  const [landlordRows, propRows, contractRows, expenseRows, maintRows, resRows] = await Promise.all([
+  const [landlordRows, propRows, contractRows, expenseRows, maintRows, resRows, extraIncomeRows] = await Promise.all([
     sql`SELECT name, company, city, currency FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
     sql`
       SELECT id, name, type, status, city, neighborhood, nightly_rate_mad, max_guests, rooms, beds, bathrooms,
@@ -73,6 +73,13 @@ async function buildPortfolioContext(
       ORDER BY created_at DESC
       LIMIT 30
     `,
+    sql`
+      SELECT property_id, guest_name, source, amount_mad, date, reference, notes
+      FROM extra_incomes
+      WHERE owner_id = ${ownerId}
+      ORDER BY date DESC
+      LIMIT 50
+    `.catch(() => []),
   ]);
 
   const landlord = (landlordRows[0] ?? {}) as Record<string, unknown>;
@@ -89,7 +96,7 @@ async function buildPortfolioContext(
     (sum, c) => sum + (String(c.booking_source) === 'airbnb' ? Number(c.platform_fee_mad) || 0 : 0),
     0
   );
-  const totalNetMad = signedContracts.reduce((sum, c) => {
+  const totalContractNetMad = signedContracts.reduce((sum, c) => {
     if (String(c.booking_source) === 'airbnb') {
       const net = Number(c.net_payout_mad);
       if (Number.isFinite(net) && net > 0) return sum + net;
@@ -97,6 +104,11 @@ async function buildPortfolioContext(
     }
     return sum + (Number(c.rent_mad) || 0);
   }, 0);
+  const totalExtraIncomeMad = (extraIncomeRows as Array<Record<string, unknown>>).reduce(
+    (sum, x) => sum + (Number(x.amount_mad) || 0),
+    0
+  );
+  const totalNetMad = totalContractNetMad + totalExtraIncomeMad;
   const totalExpensesMad = (expenseRows as Array<Record<string, unknown>>).reduce(
     (sum, e) => sum + (Number(e.amount_mad) || 0),
     0
@@ -116,6 +128,11 @@ async function buildPortfolioContext(
         ? Number(c.net_payout_mad || Math.max(0, gross - fee))
         : gross;
     return `- ${String(c.user_name || 'Guest')} @ ${String(c.property_name || '')} | ${String(c.start_date)} → ${String(c.end_date)} | ${String(c.status)} | KYC=${String(c.kyc_status || 'none')} | ${String(c.booking_source || 'direct')} | brut=${gross} MAD, frais=${fee} MAD, net=${net} MAD | ${Number(c.guests_count || 1)} voyageurs (${Number(c.children_count || 0)} enfants <18)`;
+  });
+
+  const extraIncomeSummary = (extraIncomeRows as Array<Record<string, unknown>>).slice(0, 20).map((x) => {
+    const pName = propNameById.get(String(x.property_id)) || 'Général';
+    return `- ${String(x.date)} | ${pName} | ${String(x.source)} | ${String(x.guest_name || 'Client')} | +${Number(x.amount_mad || 0)} MAD${x.reference ? ` (ref ${String(x.reference)})` : ''}`;
   });
 
   const expensesSummary = (expenseRows as Array<Record<string, unknown>>).slice(0, 25).map((e) => {
@@ -147,12 +164,17 @@ async function buildPortfolioContext(
     `- Signed stays (contracts): ${signedContracts.length}`,
     `- Gross guest paid (signed): ${totalGrossMad} MAD`,
     `- Total Airbnb fees (signed): ${totalFeesMad} MAD`,
-    `- Net host payout (signed): ${totalNetMad} MAD`,
+    `- Net host payout (signed): ${totalContractNetMad} MAD`,
+    `- Airbnb cancellation payouts / extra income: ${totalExtraIncomeMad} MAD (${extraIncomeRows.length} entries)`,
+    `- Total net income (stays + extra income): ${totalNetMad} MAD`,
     `- Recorded expenses (last 50): ${totalExpensesMad} MAD`,
-    `- Estimated net profit (net payout - expenses): ${totalNetMad - totalExpensesMad} MAD`,
+    `- Estimated net profit (total net income - expenses): ${totalNetMad - totalExpensesMad} MAD`,
     ``,
     `=== PROPERTIES (${propRows.length}) ===`,
     propertiesSummary.length ? propertiesSummary.join('\n') : '(none yet)',
+    ``,
+    `=== EXTRA INCOME / AIRBNB CANCELLATION PAYOUTS (${extraIncomeRows.length}) ===`,
+    extraIncomeSummary.length ? extraIncomeSummary.join('\n') : '(none yet)',
     ``,
     `=== CONTRACTS & STAYS (${contractRows.length} total, showing up to 35) ===`,
     contractsSummary.length ? contractsSummary.join('\n') : '(none yet)',

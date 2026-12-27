@@ -399,6 +399,24 @@ export interface Expense {
   notes?: string;
 }
 
+export type ExtraIncomeSource =
+  | 'airbnb_cancellation'
+  | 'airbnb_adjustment'
+  | 'direct_cancellation'
+  | 'other';
+
+export interface ExtraIncome {
+  id: string;
+  propertyId: string;
+  guestName: string;
+  source: ExtraIncomeSource;
+  amountMad: number;
+  date: string; // YYYY-MM-DD
+  month: string; // YYYY-MM
+  reference?: string;
+  notes?: string;
+}
+
 export type MaintenancePriority = 'urgent' | 'high' | 'medium' | 'low';
 export type MaintenanceStatus = 'open' | 'in_progress' | 'resolved';
 export type MaintenanceCategory =
@@ -474,6 +492,7 @@ export interface AppState {
   leases: Lease[];
   payments: RentPayment[];
   expenses: Expense[];
+  extraIncomes?: ExtraIncome[];
   maintenance: MaintenanceTicket[];
   onboardingInvites: OnboardingInvite[];
   customMonths?: string[];

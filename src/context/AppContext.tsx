@@ -3,6 +3,7 @@ import type {
   AppState,
   Currency,
   Expense,
+  ExtraIncome,
   IdDocType,
   LandlordProfile,
   Language,
@@ -94,6 +95,10 @@ interface AppContextValue {
   updateExpense: (id: string, patch: Partial<Expense>) => void;
   deleteExpense: (id: string) => Promise<boolean>;
 
+  // Extra Incomes (Airbnb cancellation payouts, adjustments, retained deposits)
+  addExtraIncome: (income: Omit<ExtraIncome, 'id'>) => Promise<boolean>;
+  deleteExtraIncome: (id: string) => Promise<boolean>;
+
   // Maintenance (auto-synced with expenses in PostgreSQL!)
   addMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id'>) => void;
   updateMaintenanceTicket: (id: string, patch: Partial<MaintenanceTicket>) => void;
@@ -138,6 +143,7 @@ function emptyState(): AppState {
     leases: [],
     payments: [],
     expenses: [],
+    extraIncomes: [],
     maintenance: [],
     onboardingInvites: [],
   };
@@ -149,6 +155,7 @@ function hydrateSnapshot(raw: AppState): AppState {
     ...raw,
     customMonths: Array.isArray(raw.customMonths) ? raw.customMonths : [],
     auditLog: Array.isArray(raw.auditLog) ? raw.auditLog : [],
+    extraIncomes: Array.isArray(raw.extraIncomes) ? raw.extraIncomes : [],
     properties: (raw.properties ?? []).map((p) => ({
       ...p,
       imageUrl: resolvePropertyImage(p.imageUrl),
@@ -282,6 +289,18 @@ function getActionToastLabels(
       loading: [`Suppression de la dépense${suffix}...`, `Deleting expense${suffix}...`],
       ok: [`Dépense supprimée${suffix}.`, `Expense deleted${suffix}.`],
       err: ['Impossible de supprimer la dépense.', 'Failed to delete expense.'],
+      variant: 'delete',
+    },
+    'income.create': {
+      loading: [`Ajout du revenu${suffix}...`, `Adding income${suffix}...`],
+      ok: [`Revenu ajouté${suffix} !`, `Income added${suffix}!`],
+      err: ['Impossible d’ajouter le revenu.', 'Failed to add income.'],
+      variant: 'create',
+    },
+    'income.delete': {
+      loading: [`Suppression du revenu${suffix}...`, `Deleting income${suffix}...`],
+      ok: [`Revenu supprimé${suffix}.`, `Income deleted${suffix}.`],
+      err: ['Impossible de supprimer le revenu.', 'Failed to delete income.'],
       variant: 'delete',
     },
     'maintenance.create': {
@@ -688,6 +707,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return mutateEntity('expense.delete', { id, itemLabel: label });
   };
 
+  // Extra Incomes (Airbnb cancellation payouts, adjustments, retained deposits)
+  const addExtraIncome = (income: Omit<ExtraIncome, 'id'>) => {
+    return mutateEntity('income.create', {
+      data: income as unknown as Record<string, unknown>,
+      itemLabel: income.guestName,
+    });
+  };
+
+  const deleteExtraIncome = (id: string) => {
+    const label = (state.extraIncomes ?? []).find((x) => x.id === id)?.guestName;
+    return mutateEntity('income.delete', { id, itemLabel: label });
+  };
+
   // Maintenance (auto-synced with expenses server-side in PostgreSQL)
   const addMaintenanceTicket = (ticket: Omit<MaintenanceTicket, 'id'>) => {
     void mutateEntity('maintenance.create', { data: ticket as unknown as Record<string, unknown>, itemLabel: ticket.title });
@@ -776,6 +808,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addExpense,
         updateExpense,
         deleteExpense,
+        addExtraIncome,
+        deleteExtraIncome,
         addMaintenanceTicket,
         updateMaintenanceTicket,
         deleteMaintenanceTicket,

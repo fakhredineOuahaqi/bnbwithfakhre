@@ -312,6 +312,22 @@ export async function ensureSchema(): Promise<void> {
       `;
 
       await sql`
+        CREATE TABLE IF NOT EXISTS extra_incomes (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+          guest_name TEXT NOT NULL DEFAULT '',
+          source TEXT NOT NULL DEFAULT 'airbnb_cancellation',
+          amount_mad NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          date TEXT NOT NULL,
+          month TEXT NOT NULL,
+          reference TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
         CREATE TABLE IF NOT EXISTS maintenance_tickets (
           id TEXT PRIMARY KEY,
           owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -549,6 +565,7 @@ export async function ensureSchema(): Promise<void> {
       await sql`CREATE INDEX IF NOT EXISTS idx_leases_owner ON leases(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_payments_owner_month ON rent_payments(owner_id, month)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_expenses_owner_month ON expenses(owner_id, month)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_extra_incomes_owner_month ON extra_incomes(owner_id, month)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_maint_owner ON maintenance_tickets(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_invites_owner ON onboarding_invites(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`;

@@ -42,6 +42,7 @@ const PROPERTY_STATUSES = ['occupied', 'vacant', 'maintenance'];
 const PAYMENT_STATUSES = ['paid', 'partial', 'pending', 'overdue'];
 const PAYMENT_METHODS = ['bank_transfer', 'cash', 'check', 'card'];
 const EXPENSE_CATEGORIES = ['cleaning', 'utilities', 'internet', 'supplies', 'maintenance', 'syndic', 'insurance', 'tax', 'management', 'other'];
+const EXTRA_INCOME_SOURCES = ['airbnb_cancellation', 'airbnb_adjustment', 'direct_cancellation', 'other'];
 const MAINT_PRIORITIES = ['urgent', 'high', 'medium', 'low'];
 const MAINT_STATUSES = ['open', 'in_progress', 'resolved'];
 const MAINT_CATEGORIES = ['plumbing', 'electrical', 'hvac', 'carpentry', 'painting', 'elevator', 'security', 'general'];
@@ -240,6 +241,20 @@ function mapExpense(r: Record<string, unknown>) {
   };
 }
 
+function mapExtraIncome(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    propertyId: String(r.property_id),
+    guestName: String(r.guest_name ?? ''),
+    source: enumOr(r.source, EXTRA_INCOME_SOURCES, 'airbnb_cancellation'),
+    amountMad: Number(r.amount_mad ?? 0),
+    date: String(r.date),
+    month: String(r.month),
+    reference: r.reference ? String(r.reference) : undefined,
+    notes: r.notes ? String(r.notes) : undefined,
+  };
+}
+
 function mapTicket(r: Record<string, unknown>) {
   return {
     id: String(r.id),
@@ -283,7 +298,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
   await seedOwnerPortfolio(ownerId, ownerName, ownerEmail, false);
   const sql = getSql();
 
-  const [settingsRows, props, tens, leas, pays, exps, maints, invs, logs] =
+  const [settingsRows, props, tens, leas, pays, exps, extraIncs, maints, invs, logs] =
     await Promise.all([
       sql`SELECT * FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
       sql`SELECT * FROM properties WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
@@ -291,6 +306,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
       sql`SELECT * FROM leases WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
       sql`SELECT * FROM rent_payments WHERE owner_id = ${ownerId} ORDER BY month DESC, created_at DESC`,
       sql`SELECT * FROM expenses WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
+      sql`SELECT * FROM extra_incomes WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
       sql`SELECT * FROM maintenance_tickets WHERE owner_id = ${ownerId} ORDER BY reported_date DESC, created_at DESC`,
       sql`SELECT * FROM onboarding_invites WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
       sql`
@@ -338,6 +354,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     leases: leas.map(mapLease),
     payments: pays.map(mapPayment),
     expenses: exps.map(mapExpense),
+    extraIncomes: extraIncs.map(mapExtraIncome),
     maintenance: maints.map(mapTicket),
     onboardingInvites: invs.map(mapInvite),
     auditLog: logs.map((r) => ({
@@ -1291,6 +1308,47 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (action === 'expense.delete' && SAFE_ID_REGEX.test(id)) {
         await sql`DELETE FROM expenses WHERE id = ${id} AND owner_id = ${ownerId}`;
         await logAudit({ id: admin.id, email: admin.email }, 'expense.delete', 'expense', id, `Deleted expense ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- EXTRA INCOMES (Airbnb cancellation payouts, adjustments, retained deposits) ----
+      if (action === 'income.create') {
+        const propertyId = sanitizeText(data.propertyId, 120);
+        const propCheck = await sql`SELECT id FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
+        if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
+        const guestName = sanitizeText(data.guestName, 160);
+        if (!guestName) return sendJson(res, 400, { error: 'invalid_guest_name', message: 'Guest name is required.' });
+        const amountMad = Math.round(safeNumber(data.amountMad, 0, 0.01, 50_000_000) * 100) / 100;
+        if (!(amountMad > 0)) return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        const newId = makeId('inc', ownerId);
+        const date = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
+        const month = isValidMonth(data.month) ? data.month : date.slice(0, 7);
+        const source = enumOr(data.source, EXTRA_INCOME_SOURCES, 'airbnb_cancellation');
+        const reference = sanitizeText(data.reference, 120);
+        const notes = sanitizeText(data.notes, 1000);
+
+        await sql`
+          INSERT INTO extra_incomes (id, owner_id, property_id, guest_name, source, amount_mad, date, month, reference, notes)
+          VALUES (
+            ${newId}, ${ownerId}, ${propertyId}, ${guestName}, ${source},
+            ${amountMad}, ${date}, ${month}, ${reference}, ${notes}
+          )
+        `;
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'income.create',
+          'extra_income',
+          newId,
+          `Logged ${source} income +${amountMad} MAD for ${guestName}`
+        );
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'income.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM extra_incomes WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'income.delete', 'extra_income', id, `Deleted extra income ${id}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }

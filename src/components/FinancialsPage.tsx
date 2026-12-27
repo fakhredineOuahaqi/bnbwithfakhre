@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Plus,
   Receipt,
+  RotateCcw,
   Trash2,
   TrendingUp,
   Wallet,
@@ -18,6 +19,8 @@ import {
 import type {
   ClientContract,
   ExpenseCategory,
+  ExtraIncome,
+  ExtraIncomeSource,
   PaymentMethod,
   PaymentStatus,
   Property,
@@ -25,6 +28,7 @@ import type {
   Tenant,
 } from '../types';
 import { useApp } from '../context/AppContext';
+import { useConfirm } from '../context/confirmContext';
 import { getTranslations } from '../utils/i18n';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
 import { computeNightsCount, getContractNetPayout } from '../utils/contractMath';
@@ -44,6 +48,38 @@ const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'management',
   'other',
 ];
+const EXTRA_INCOME_SOURCES: ExtraIncomeSource[] = [
+  'airbnb_cancellation',
+  'airbnb_adjustment',
+  'direct_cancellation',
+  'other',
+];
+
+function getIncomeSourceLabel(src: ExtraIncomeSource, fr: boolean): string {
+  switch (src) {
+    case 'airbnb_cancellation':
+      return fr ? 'Remb. annulation Airbnb' : 'Airbnb cancellation payout';
+    case 'airbnb_adjustment':
+      return fr ? 'Ajustement Airbnb' : 'Airbnb adjustment';
+    case 'direct_cancellation':
+      return fr ? 'Acompte conservé (Direct)' : 'Retained deposit (Direct)';
+    default:
+      return fr ? 'Autre revenu' : 'Other income';
+  }
+}
+
+function getIncomeSourceShortLabel(src: ExtraIncomeSource, fr: boolean): string {
+  switch (src) {
+    case 'airbnb_cancellation':
+      return fr ? 'Remb. Airbnb' : 'Airbnb payout';
+    case 'airbnb_adjustment':
+      return fr ? 'Ajust. Airbnb' : 'Airbnb adj.';
+    case 'direct_cancellation':
+      return fr ? 'Acompte Direct' : 'Direct deposit';
+    default:
+      return fr ? 'Autre' : 'Other';
+  }
+}
 
 interface FinancialsPageProps {
   contracts?: ClientContract[];
@@ -64,7 +100,17 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   contracts = [],
   onOpenReservations,
 }) => {
-  const { state, availableMonths, isBusy, recordPayment, addExpense, deleteExpense } = useApp();
+  const {
+    state,
+    availableMonths,
+    isBusy,
+    recordPayment,
+    addExpense,
+    deleteExpense,
+    addExtraIncome,
+    deleteExtraIncome,
+  } = useApp();
+  const confirm = useConfirm();
   const t = getTranslations(state.language);
   const lang = state.language;
   const fr = lang === 'fr';
@@ -107,7 +153,33 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     notes: '',
   });
 
-  // Union of all relevant months across signed contracts, expenses & configured months
+  const [incomeModalOpen, setIncomeModalOpen] = useState(false);
+  const [savingIncome, setSavingIncome] = useState(false);
+  const [selectedCancelledId, setSelectedCancelledId] = useState('');
+  const [incomeForm, setIncomeForm] = useState(() => ({
+    propertyId: state.properties[0]?.id || '',
+    guestName: '',
+    source: 'airbnb_cancellation' as ExtraIncomeSource,
+    amountMad: 0,
+    date: new Date().toISOString().slice(0, 10),
+    reference: '',
+    notes: '',
+  }));
+
+  const allExtraIncomes: ExtraIncome[] = useMemo(
+    () => (Array.isArray(state.extraIncomes) ? state.extraIncomes : []),
+    [state.extraIncomes]
+  );
+
+  const cancelledContracts = useMemo(
+    () =>
+      contracts
+        .filter((c) => c.status === 'cancelled' || c.status === 'declined')
+        .sort((a, b) => (b.startDate || b.sentAt).localeCompare(a.startDate || a.sentAt)),
+    [contracts]
+  );
+
+  // Union of all relevant months across signed contracts, extra incomes, expenses & configured months
   const periodOptions = useMemo(() => {
     const set = new Set<string>(availableMonths);
     for (const c of contracts) {
@@ -116,11 +188,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         if (m) set.add(m);
       }
     }
+    for (const inc of allExtraIncomes) {
+      if (inc.month) set.add(inc.month);
+    }
     for (const e of state.expenses) {
       if (e.month) set.add(e.month);
     }
     return [...set].filter(Boolean).sort((a, b) => b.localeCompare(a));
-  }, [availableMonths, contracts, state.expenses]);
+  }, [availableMonths, contracts, allExtraIncomes, state.expenses]);
 
   const signedContracts = useMemo(() => {
     return contracts
@@ -129,6 +204,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       .filter((c) => (propertyFilter === 'all' ? true : c.propertyId === propertyFilter))
       .sort((a, b) => (b.startDate || b.sentAt).localeCompare(a.startDate || a.sentAt));
   }, [contracts, periodFilter, propertyFilter]);
+
+  const filteredExtraIncomes = useMemo(() => {
+    return allExtraIncomes
+      .filter((inc) => (periodFilter === 'all' ? true : inc.month === periodFilter))
+      .filter((inc) => (propertyFilter === 'all' ? true : inc.propertyId === propertyFilter))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [allExtraIncomes, periodFilter, propertyFilter]);
 
   const filteredExpenses = useMemo(() => {
     return state.expenses
@@ -143,7 +225,9 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       (acc, c) => acc + (c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0),
       0
     );
-    const netIncomeMad = signedContracts.reduce((acc, c) => acc + getContractNetPayout(c), 0);
+    const signedNetMad = signedContracts.reduce((acc, c) => acc + getContractNetPayout(c), 0);
+    const extraIncomeMad = filteredExtraIncomes.reduce((acc, x) => acc + (x.amountMad || 0), 0);
+    const netIncomeMad = signedNetMad + extraIncomeMad;
     const totalNights = signedContracts.reduce(
       (acc, c) => acc + computeNightsCount(c.startDate, c.endDate),
       0
@@ -154,16 +238,19 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     const airbnbCount = signedContracts.filter((c) => c.bookingSource === 'airbnb').length;
     return {
       staysCount: signedContracts.length,
+      extraCount: filteredExtraIncomes.length,
       airbnbCount,
       totalNights,
       grossMad,
       feeMad,
+      signedNetMad,
+      extraIncomeMad,
       netIncomeMad,
       expensesMad,
       realProfitMad,
       marginPct,
     };
-  }, [signedContracts, filteredExpenses]);
+  }, [signedContracts, filteredExtraIncomes, filteredExpenses]);
 
   const propertyBreakdown = useMemo(() => {
     const rowsMap = new Map<
@@ -176,6 +263,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         nights: number;
         grossMad: number;
         feeMad: number;
+        extraIncomeMad: number;
+        extraCount: number;
         netMad: number;
         expensesMad: number;
         expenseCount: number;
@@ -193,6 +282,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         nights: 0,
         grossMad: 0,
         feeMad: 0,
+        extraIncomeMad: 0,
+        extraCount: 0,
         netMad: 0,
         expensesMad: 0,
         expenseCount: 0,
@@ -211,6 +302,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           nights: 0,
           grossMad: 0,
           feeMad: 0,
+          extraIncomeMad: 0,
+          extraCount: 0,
           netMad: 0,
           expensesMad: 0,
           expenseCount: 0,
@@ -223,6 +316,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       row.grossMad += c.rentMad || 0;
       row.feeMad += c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0;
       row.netMad += getContractNetPayout(c);
+    }
+
+    for (const inc of filteredExtraIncomes) {
+      const key = inc.propertyId;
+      if (!rowsMap.has(key)) continue;
+      const row = rowsMap.get(key)!;
+      row.extraIncomeMad += inc.amountMad || 0;
+      row.extraCount += 1;
+      row.netMad += inc.amountMad || 0;
     }
 
     for (const exp of filteredExpenses) {
@@ -239,7 +341,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     }));
 
     return rows.sort((a, b) => b.profitMad - a.profitMad || b.netMad - a.netMad);
-  }, [state.properties, signedContracts, filteredExpenses, propertyFilter, fr]);
+  }, [state.properties, signedContracts, filteredExtraIncomes, filteredExpenses, propertyFilter, fr]);
 
   const maxAbsBar = useMemo(() => {
     return Math.max(
@@ -326,6 +428,86 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     }
   };
 
+  const openAddIncome = (preselectPropertyId?: string) => {
+    const defaultDate =
+      periodFilter !== 'all'
+        ? `${periodFilter}-15`
+        : new Date().toISOString().slice(0, 10);
+    setSelectedCancelledId('');
+    setIncomeForm({
+      propertyId:
+        preselectPropertyId ||
+        (propertyFilter !== 'all' ? propertyFilter : state.properties[0]?.id || ''),
+      guestName: '',
+      source: 'airbnb_cancellation',
+      amountMad: 0,
+      date: defaultDate,
+      reference: '',
+      notes: '',
+    });
+    setIncomeModalOpen(true);
+  };
+
+  const handlePickCancelledContract = (contractId: string) => {
+    setSelectedCancelledId(contractId);
+    const found = cancelledContracts.find((c) => c.id === contractId);
+    if (!found) return;
+    setIncomeForm((prev) => ({
+      ...prev,
+      propertyId: found.propertyId || prev.propertyId,
+      guestName: found.userName || prev.guestName,
+      source: found.bookingSource === 'airbnb' ? 'airbnb_cancellation' : 'direct_cancellation',
+      date: found.startDate || prev.date,
+      reference: getRefCode(found.id),
+      notes:
+        prev.notes ||
+        (fr
+          ? `Annulation séjour (${found.startDate || '—'} → ${found.endDate || '—'})`
+          : `Cancelled stay (${found.startDate || '—'} → ${found.endDate || '—'})`),
+    }));
+  };
+
+  const handleAddIncome = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!incomeForm.guestName.trim() || !incomeForm.propertyId || !(Number(incomeForm.amountMad) > 0)) {
+      return;
+    }
+    setSavingIncome(true);
+    try {
+      const ok = await addExtraIncome({
+        propertyId: incomeForm.propertyId,
+        guestName: incomeForm.guestName.trim(),
+        source: incomeForm.source,
+        amountMad: Math.round(Number(incomeForm.amountMad) * 100) / 100,
+        date: incomeForm.date,
+        month: incomeForm.date.slice(0, 7),
+        reference: incomeForm.reference.trim(),
+        notes: incomeForm.notes.trim(),
+      });
+      if (ok) {
+        setIncomeModalOpen(false);
+        setSubTab('income');
+      }
+    } finally {
+      setSavingIncome(false);
+    }
+  };
+
+  const handleDeleteIncome = async (inc: ExtraIncome) => {
+    const ok = await confirm({
+      tone: 'danger',
+      badge: fr ? 'Suppression' : 'Delete',
+      title: fr ? 'Supprimer ce revenu ?' : 'Delete this income entry?',
+      description: fr
+        ? `Le versement de +${formatMoney(inc.amountMad, cur, lang)} (${inc.guestName}) sera retiré de vos revenus.`
+        : `The +${formatMoney(inc.amountMad, cur, lang)} payout (${inc.guestName}) will be removed from your income.`,
+      confirmLabel: fr ? 'Supprimer' : 'Delete',
+      cancelLabel: fr ? 'Annuler' : 'Cancel',
+    });
+    if (!ok) return;
+    await deleteExtraIncome(inc.id);
+  };
+
   const statusBadge = (s: PaymentStatus) =>
     s === 'paid'
       ? 'badge-success'
@@ -353,6 +535,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               <span>{fr ? 'Voir réservations' : 'Reservations'}</span>
             </button>
           )}
+          <button
+            id="btn-add-income"
+            type="button"
+            className="btn btn-secondary"
+            style={{ borderColor: 'rgba(5, 150, 105, 0.4)', color: '#047857' }}
+            onClick={() => openAddIncome()}
+          >
+            <RotateCcw size={14} />
+            <span>{fr ? 'Revenu / Remb. Airbnb' : 'Add Refund / Income'}</span>
+          </button>
           <button
             id="btn-add-expense"
             type="button"
@@ -396,7 +588,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           <div className="kpi-meta">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <Wallet size={11} />
-              {fr ? 'Après frais plateforme' : 'After platform fees'}
+              {totals.extraIncomeMad > 0
+                ? fr
+                  ? `dont +${formatMoney(totals.extraIncomeMad, cur, lang)} remb. / autre`
+                  : `incl. +${formatMoney(totals.extraIncomeMad, cur, lang)} refunds/other`
+                : fr
+                  ? 'Après frais plateforme'
+                  : 'After platform fees'}
             </span>
           </div>
         </div>
@@ -453,7 +651,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           >
             <Wallet size={15} />
             <span>{fr ? 'Revenus' : 'Income'}</span>
-            <span className="mh-tab-count">{signedContracts.length}</span>
+            <span className="mh-tab-count">{signedContracts.length + filteredExtraIncomes.length}</span>
           </button>
           <button
             id="tab-fin-expenses"
@@ -597,6 +795,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         </td>
                         <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--success)' }}>
                           {formatMoney(row.netMad, cur, lang)}
+                          {row.extraIncomeMad > 0 && (
+                            <div style={{ fontSize: 10.5, color: '#047857', fontWeight: 600 }}>
+                              +{formatMoney(row.extraIncomeMad, cur, lang)} {fr ? 'remb.' : 'refund'}
+                            </div>
+                          )}
                         </td>
                         <td
                           className="text-right num"
@@ -658,9 +861,99 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         </div>
       )}
 
-      {/* Sub-tab 2: Itemized Income from Signed Contracts */}
+      {/* Sub-tab 2: Itemized Income (Signed Contracts + Airbnb Refunds / Extra Income) */}
       {subTab === 'income' && (
-        <div className="card">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="card">
+            <div className="mh-card-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <RotateCcw size={16} color="#059669" />
+                <strong>
+                  {fr ? 'Remboursements annulation & autres revenus' : 'Cancellation Payouts & Other Income'} ({filteredExtraIncomes.length})
+                </strong>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                style={{ borderColor: 'rgba(5, 150, 105, 0.4)', color: '#047857' }}
+                onClick={() => openAddIncome()}
+              >
+                <Plus size={13} />
+                <span>{fr ? 'Ajouter un remboursement' : 'Add refund'}</span>
+              </button>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{t.common.date}</th>
+                    <th>{fr ? 'Logement' : 'Property'}</th>
+                    <th>{fr ? 'Client' : 'Guest'}</th>
+                    <th>{fr ? 'Type' : 'Type'}</th>
+                    <th>{fr ? 'Réf. / Notes' : 'Ref / Notes'}</th>
+                    <th className="text-right">{fr ? 'Montant reçu' : 'Payout'}</th>
+                    <th className="text-right">{t.common.actions}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredExtraIncomes.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)', fontSize: 13 }}>
+                        {fr
+                          ? 'Aucun remboursement Airbnb ou revenu additionnel enregistré. Cliquez sur « Ajouter un remboursement » lorsqu’un client annule.'
+                          : 'No Airbnb cancellation payouts or extra income logged yet. Click "Add refund" when a guest cancels.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredExtraIncomes.map((inc) => {
+                      const prop = state.properties.find((p) => p.id === inc.propertyId);
+                      const deleting = isBusy(`income.delete:${inc.id}`);
+                      const isAirbnb = inc.source === 'airbnb_cancellation' || inc.source === 'airbnb_adjustment';
+                      return (
+                        <tr key={inc.id} className={deleting ? 'mh-item-deleting' : undefined}>
+                          <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
+                            {formatDate(inc.date, lang)}
+                          </td>
+                          <td style={{ fontWeight: 700 }}>{prop?.name || '—'}</td>
+                          <td style={{ fontWeight: 600 }}>{inc.guestName || '—'}</td>
+                          <td>
+                            <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                              {getIncomeSourceShortLabel(inc.source, fr)}
+                            </span>
+                          </td>
+                          <td style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>
+                            {inc.reference && (
+                              <span className="mono" style={{ fontWeight: 700, marginRight: inc.notes ? 6 : 0 }}>
+                                {inc.reference}
+                              </span>
+                            )}
+                            {inc.notes || (!inc.reference ? '—' : '')}
+                          </td>
+                          <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: '#059669' }}>
+                            +{formatMoney(inc.amountMad, cur, lang)}
+                          </td>
+                          <td className="text-right">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              style={{ marginLeft: 'auto' }}
+                              disabled={deleting}
+                              onClick={() => void handleDeleteIncome(inc)}
+                              title={t.common.delete}
+                            >
+                              {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="card">
           <div className="mh-card-head">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Wallet size={16} color="#059669" />
@@ -751,6 +1044,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 )}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}
@@ -1174,6 +1468,161 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 <button type="submit" className="btn btn-primary" disabled={savingExpense}>
                   {savingExpense ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
                   <span>{savingExpense ? (fr ? 'Ajout...' : 'Saving...') : t.common.save}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Income / Airbnb Cancellation Refund Modal */}
+      {incomeModalOpen && (
+        <div className="modal-backdrop" onClick={() => setIncomeModalOpen(false)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2>{fr ? 'Ajouter un revenu / Remb. Airbnb' : 'Add Refund / Extra Income'}</h2>
+                <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {fr
+                    ? 'Ajoutez un client ayant annulé et le montant exact versé par Airbnb (sans bloquer le calendrier).'
+                    : 'Log a cancelled guest and the exact payout Airbnb sent you (does not block dates).'}
+                </div>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setIncomeModalOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleAddIncome(e)}>
+              <div className="modal-body">
+                <div className="form-grid">
+                  {cancelledContracts.length > 0 && (
+                    <div className="form-field full">
+                      <label>{fr ? 'Pré-remplir depuis un contrat annulé (optionnel)' : 'Prefill from cancelled contract (optional)'}</label>
+                      <select
+                        className="select"
+                        value={selectedCancelledId}
+                        onChange={(e) => handlePickCancelledContract(e.target.value)}
+                      >
+                        <option value="">
+                          {fr ? '— Saisir un client manuellement —' : '— Enter guest manually —'}
+                        </option>
+                        {cancelledContracts.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.userName || 'Guest'} · {c.propertyName || '—'} ({c.startDate || '—'})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="form-field full">
+                    <label>{fr ? 'Logement concerné *' : 'Apartment / Villa *'}</label>
+                    <select
+                      className="select"
+                      required
+                      value={incomeForm.propertyId}
+                      onChange={(e) => setIncomeForm({ ...incomeForm, propertyId: e.target.value })}
+                    >
+                      {state.properties.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.city})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-field full">
+                    <label>{fr ? 'Nom du client *' : 'Guest name *'}</label>
+                    <input
+                      className="input"
+                      required
+                      placeholder={fr ? 'Ex : Sophie Martin' : 'e.g. Sophie Martin'}
+                      value={incomeForm.guestName}
+                      onChange={(e) => setIncomeForm({ ...incomeForm, guestName: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label>{fr ? 'Type de revenu' : 'Income type'}</label>
+                    <select
+                      className="select"
+                      value={incomeForm.source}
+                      onChange={(e) =>
+                        setIncomeForm({ ...incomeForm, source: e.target.value as ExtraIncomeSource })
+                      }
+                    >
+                      {EXTRA_INCOME_SOURCES.map((src) => (
+                        <option key={src} value={src}>
+                          {getIncomeSourceLabel(src, fr)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-field">
+                    <label>{fr ? 'Montant reçu (MAD) *' : 'Payout received (MAD) *'}</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      className="input"
+                      required
+                      placeholder="Ex : 450.00"
+                      value={incomeForm.amountMad > 0 ? incomeForm.amountMad : ''}
+                      onChange={(e) =>
+                        setIncomeForm({ ...incomeForm, amountMad: Number(e.target.value) })
+                      }
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label>{t.common.date} *</label>
+                    <input
+                      type="date"
+                      className="input"
+                      required
+                      value={incomeForm.date}
+                      onChange={(e) => setIncomeForm({ ...incomeForm, date: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label>{fr ? 'Réf. Airbnb (optionnel)' : 'Airbnb Ref (optional)'}</label>
+                    <input
+                      className="input mono"
+                      placeholder="Ex : HM9XABC123"
+                      value={incomeForm.reference}
+                      onChange={(e) => setIncomeForm({ ...incomeForm, reference: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="form-field full">
+                    <label>{fr ? 'Notes (optionnel)' : 'Notes (optional)'}</label>
+                    <input
+                      className="input"
+                      placeholder={
+                        fr
+                          ? 'Ex : Annulation 48h avant arrivée — 50% versé par Airbnb'
+                          : 'e.g. Cancelled 48h before check-in — 50% Airbnb payout'
+                      }
+                      value={incomeForm.notes}
+                      onChange={(e) => setIncomeForm({ ...incomeForm, notes: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setIncomeModalOpen(false)}>
+                  {t.common.cancel}
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ background: '#059669', borderColor: '#059669' }}
+                  disabled={savingIncome}
+                >
+                  {savingIncome ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
+                  <span>{savingIncome ? (fr ? 'Enregistrement...' : 'Saving...') : t.common.save}</span>
                 </button>
               </div>
             </form>
