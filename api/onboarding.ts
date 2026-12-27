@@ -610,12 +610,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: 'Veuillez indiquer une date de naissance valide.',
           });
         }
-        const birthYear = Number(dob.slice(0, 4));
-        const curYear = new Date().getUTCFullYear();
-        if (birthYear < curYear - 115 || birthYear > curYear - 16) {
+        const [birthYear, birthMonth, birthDay] = dob.split('-').map(Number);
+        const now = new Date();
+        const curYear = now.getUTCFullYear();
+        let holderAge = curYear - birthYear;
+        const mDiff = now.getUTCMonth() - (birthMonth - 1);
+        if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < birthDay)) holderAge -= 1;
+        if (birthYear < curYear - 115 || holderAge < 18) {
           return sendJson(res, 400, {
             error: 'invalid_dob_range',
-            message: 'Vérifiez l’année de naissance (le titulaire du contrat doit avoir au moins 16 ans).',
+            message: 'Vérifiez l’année de naissance (le titulaire du contrat doit avoir au moins 18 ans).',
           });
         }
 
