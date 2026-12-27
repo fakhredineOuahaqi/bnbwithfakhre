@@ -33,6 +33,7 @@ import {
 import {
   evaluateKycSummary,
   fetchDocupassSummary,
+  fetchTransactionDocNumberMap,
   fetchTransactionSummary,
   isIdAnalyzerConfigured,
   parseKycIssuesJson,
@@ -340,7 +341,39 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           `;
           if (updated[0]) row = updated[0];
         }
-        return sendJson(res, 200, { contract: mapContractSummary(row, true) });
+        const contract = mapContractSummary(row, true);
+        const txIdsToFetch: string[] = [];
+        if (contract.kycTransactionId) {
+          txIdsToFetch.push(contract.kycTransactionId);
+        }
+        const coGuestsList = Array.isArray(contract.coGuests) ? contract.coGuests : [];
+        for (const g of coGuestsList) {
+          if (!g.isMinor && g.idType !== 'minor' && g.transactionId) {
+            txIdsToFetch.push(g.transactionId);
+          }
+        }
+        if (txIdsToFetch.length > 0 && isIdAnalyzerConfigured()) {
+          const liveDocNumbers = await fetchTransactionDocNumberMap(txIdsToFetch).catch(
+            () => new Map<string, string>()
+          );
+          if (contract.kycTransactionId) {
+            const livePrimary = liveDocNumbers.get(contract.kycTransactionId);
+            if (livePrimary) {
+              contract.guestIdNumber = livePrimary;
+            }
+          }
+          if (coGuestsList.length > 0) {
+            contract.coGuests = coGuestsList.map((g) => {
+              if (!g.isMinor && g.idType !== 'minor' && g.transactionId) {
+                const liveCoNum = liveDocNumbers.get(g.transactionId);
+                if (liveCoNum) return { ...g, idNumber: liveCoNum };
+              }
+              return g;
+            });
+          }
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        return sendJson(res, 200, { contract });
       }
 
       await ensureMarrakechCatalog(sql);

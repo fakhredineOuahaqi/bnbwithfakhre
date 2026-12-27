@@ -222,6 +222,38 @@ function parseContractIdHint(customData: string): string {
   return m ? m[1] : '';
 }
 
+const DOC_NUMBER_KEYS = [
+  'documentNumber',
+  'document_number',
+  'idNumber',
+  'id_number',
+  'personalNumber',
+  'personal_number',
+];
+
+function extractRawDocNumber(payload: Record<string, unknown>): string {
+  const nestedFinalTx = asRecord(payload.finalTransaction) || asRecord(payload.final_transaction);
+  const nestedData = asRecord(payload.data);
+  const nestedResult = asRecord(payload.result);
+  const nestedTransaction = asRecord(payload.transaction);
+  const candidates = [
+    asRecord(nestedFinalTx?.data),
+    asRecord(nestedResult?.data),
+    asRecord(nestedTransaction?.data),
+    asRecord(nestedData?.data),
+    nestedData,
+    nestedResult,
+    nestedFinalTx,
+    nestedTransaction,
+    payload,
+  ];
+  for (const obj of candidates) {
+    const val = readFieldString(obj, DOC_NUMBER_KEYS);
+    if (val) return sanitizeText(val.toUpperCase(), 60);
+  }
+  return '';
+}
+
 /**
  * Extracts strictly non-image verified identity metadata from an ID Analyzer v2
  * webhook event, DocuPass lookup (incl. `finalTransaction` & string `docupass`),
@@ -334,14 +366,8 @@ export function extractVerifiedKycSummary(payload: Record<string, unknown>): Kyc
     readFieldString(payload, ['documentType', 'document_type']);
   const docType = normalizeDocType(rawDocType);
 
-  const rawDocNumber = readFieldString(ocrData, [
-    'documentNumber',
-    'document_number',
-    'idNumber',
-    'id_number',
-    'personalNumber',
-  ]);
-  const docNumberMasked = rawDocNumber ? maskIdNumber(rawDocNumber.toUpperCase()) : '';
+  const rawDocNumber = extractRawDocNumber(payload);
+  const docNumberMasked = rawDocNumber ? maskIdNumber(rawDocNumber) : '';
 
   const dob = sanitizeText(readFieldString(ocrData, ['dob', 'dateOfBirth', 'date_of_birth', 'birthDate']), 32);
   const expiry = sanitizeText(readFieldString(ocrData, ['expiry', 'expirationDate', 'expiryDate', 'dateOfExpiry']), 32);
@@ -1136,6 +1162,43 @@ export async function fetchTransactionSummary(
   return { ok: true, summary, warnings: extractScanWarnings(json) };
 }
 
+/**
+ * Fetches raw document numbers (CNIE / Passport) live from ID Analyzer for
+ * authenticated admin contract viewing/printing only. Numbers are NEVER persisted
+ * unmasked to PostgreSQL and images are ignored.
+ */
+export async function fetchTransactionDocNumberMap(
+  transactionIds: string[]
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const cfg = getIdAnalyzerConfig();
+  if (!cfg.apiKey) return result;
+  const uniqueIds = Array.from(
+    new Set(
+      transactionIds
+        .map((id) => sanitizeText(id, 120))
+        .filter((id) => Boolean(id))
+    )
+  ).slice(0, 12);
+  if (uniqueIds.length === 0) return result;
+
+  await Promise.all(
+    uniqueIds.map(async (txId) => {
+      const res = await idAnalyzerFetchJson(`${cfg.baseUrl}/transaction/${encodeURIComponent(txId)}`, {
+        method: 'GET',
+        apiKey: cfg.apiKey,
+        timeoutMs: 8_000,
+        retryOnTimeout: false,
+        retryOn504: false,
+      });
+      if (!res.ok) return;
+      const docNum = extractRawDocNumber(res.json);
+      if (docNum) result.set(txId, docNum);
+    })
+  );
+  return result;
+}
+
 function stripDataUrlPrefix(dataUrl: string): string {
   const trimmed = dataUrl.trim();
   const commaIdx = trimmed.indexOf(',');
@@ -1390,14 +1453,7 @@ export async function scanCoGuestArchiveWithIdAnalyzer(input: {
     readFieldString(json, ['documentType', 'document_type']);
   const idType: 'cin' | 'passport' = normalizeDocType(rawDocType) === 'passport' ? 'passport' : 'cin';
 
-  const rawDocNumber = readFieldString(ocrData, [
-    'documentNumber',
-    'document_number',
-    'idNumber',
-    'id_number',
-    'personalNumber',
-  ]);
-  const idNumber = sanitizeText(rawDocNumber ? rawDocNumber.toUpperCase() : '', 60);
+  const idNumber = extractRawDocNumber(json);
   const idNumberMasked = idNumber ? maskIdNumber(idNumber) : '';
 
   const ocrFieldsFound = [fullName, nationality, dob, idNumber].filter(Boolean).length;
