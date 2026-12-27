@@ -1319,7 +1319,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
         const guestName = sanitizeText(data.guestName, 160);
         if (!guestName) return sendJson(res, 400, { error: 'invalid_guest_name', message: 'Guest name is required.' });
-        const amountMad = Math.round(safeNumber(data.amountMad, 0, 0.01, 50_000_000) * 100) / 100;
+        const rawAmount = Number(data.amountMad);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 50_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const amountMad = Math.round(rawAmount * 100) / 100;
         if (!(amountMad > 0)) return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
         const newId = makeId('inc', ownerId);
         const date = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);

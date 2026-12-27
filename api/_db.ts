@@ -59,24 +59,95 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 11;
-let schemaReadyPromise: Promise<void> | null = null;
+const SCHEMA_VERSION = 12;
+const REQUIRED_TABLES = [
+  'users',
+  'sessions',
+  'audit_logs',
+  'rate_limits',
+  'client_reservations',
+  'client_tickets',
+  'client_messages',
+  'landlord_settings',
+  'properties',
+  'tenants',
+  'leases',
+  'rent_payments',
+  'expenses',
+  'extra_incomes',
+  'maintenance_tickets',
+  'onboarding_invites',
+  'experiences',
+  'restaurants',
+  'experience_bookings',
+  'client_contracts',
+  '_schema_meta',
+];
 
-export async function ensureSchema(): Promise<void> {
+let schemaReadyPromise: Promise<void> | null = null;
+let cachedSchemaHash: string | null = null;
+
+function getSchemaHash(): string {
+  if (!cachedSchemaHash) {
+    cachedSchemaHash = crypto
+      .createHash('sha256')
+      .update(runSchemaMigrations.toString())
+      .digest('hex')
+      .slice(0, 16);
+  }
+  return cachedSchemaHash;
+}
+
+export async function ensureSchema(force = false): Promise<void> {
+  if (force) {
+    schemaReadyPromise = null;
+  }
   if (!schemaReadyPromise) {
     schemaReadyPromise = (async () => {
       const sql = getSql();
+      const expectedHash = getSchemaHash();
 
-      // Fast path: 1 tiny SELECT (~4ms in fra1) instead of 76 sequential DDL statements on every cold start!
-      try {
-        const meta = await sql`SELECT version FROM _schema_meta WHERE id = 1 LIMIT 1`;
-        if (Number(meta[0]?.version ?? 0) >= SCHEMA_VERSION) {
-          return;
+      if (!force) {
+        // Fast path: 1 tiny SELECT (~4ms in fra1) verifying version, DDL hash, and all required tables exist.
+        // Automatically heals if a migration was added without bumping SCHEMA_VERSION or if any table is missing.
+        try {
+          const meta = await sql`
+            SELECT
+              COALESCE((SELECT version FROM _schema_meta WHERE id = 1 LIMIT 1), 0) AS version,
+              COALESCE((SELECT schema_hash FROM _schema_meta WHERE id = 1 LIMIT 1), '') AS schema_hash,
+              (
+                SELECT COUNT(*)::int
+                FROM pg_tables
+                WHERE schemaname = 'public'
+                  AND tablename = ANY(${REQUIRED_TABLES})
+              ) AS table_count
+          `;
+          const row = meta[0];
+          if (
+            Number(row?.version ?? 0) >= SCHEMA_VERSION &&
+            String(row?.schema_hash ?? '') === expectedHash &&
+            Number(row?.table_count ?? 0) === REQUIRED_TABLES.length
+          ) {
+            return;
+          }
+        } catch {
+          // _schema_meta or schema_hash column does not exist yet — run full idempotent schema setup below
         }
-      } catch {
-        // _schema_meta does not exist yet — run full idempotent schema setup below
       }
 
+      await runSchemaMigrations(sql, expectedHash);
+    })().catch((err) => {
+      schemaReadyPromise = null;
+      throw err;
+    });
+  }
+  return schemaReadyPromise;
+}
+
+async function runSchemaMigrations(
+  sql: ReturnType<typeof neon<false, false>>,
+  schemaHash: string
+): Promise<void> {
       // Core Auth & Audit
       await sql`
         CREATE TABLE IF NOT EXISTS users (
@@ -603,24 +674,27 @@ export async function ensureSchema(): Promise<void> {
         WHERE status IN ('sent', 'viewed') AND kyc_status = '' AND kyc_mode = 'upload'
       `;
 
+      // Housekeeping: drop expired rate limit buckets and sessions so database stays clean
+      await sql`DELETE FROM rate_limits WHERE reset_at <= NOW()`;
+      await sql`DELETE FROM sessions WHERE expires_at <= NOW()`;
+
       await sql`
         CREATE TABLE IF NOT EXISTS _schema_meta (
           id INT PRIMARY KEY,
           version INT NOT NULL,
+          schema_hash TEXT NOT NULL DEFAULT '',
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      await sql`ALTER TABLE _schema_meta ADD COLUMN IF NOT EXISTS schema_hash TEXT NOT NULL DEFAULT ''`;
       await sql`
-        INSERT INTO _schema_meta (id, version, updated_at)
-        VALUES (1, ${SCHEMA_VERSION}, NOW())
-        ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, updated_at = NOW()
+        INSERT INTO _schema_meta (id, version, schema_hash, updated_at)
+        VALUES (1, ${SCHEMA_VERSION}, ${schemaHash}, NOW())
+        ON CONFLICT (id) DO UPDATE SET
+          version = EXCLUDED.version,
+          schema_hash = EXCLUDED.schema_hash,
+          updated_at = NOW()
       `;
-    })().catch((err) => {
-      schemaReadyPromise = null;
-      throw err;
-    });
-  }
-  return schemaReadyPromise;
 }
 
 export async function enforceRateLimit(
