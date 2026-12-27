@@ -26,6 +26,7 @@ import type { ClientContract, CoGuestInfo, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
 import { estimateDataUrlBytes, readAndOptimizeIdFile, rotateDataUrl90 } from '../utils/imageCompress';
+import { compareContractIdentity } from '../utils/identityMatch';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { LegalContractDocument } from './LegalContractDocument';
 import { MenzilLogo } from './MenzilLogo';
@@ -2422,36 +2423,109 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </div>
               ) : contract.kycConfigured ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  {kycDeclined && (
-                    <div
-                      role="alert"
-                      style={{
-                        padding: '14px 16px',
-                        borderRadius: 14,
-                        border: '1.5px solid rgba(220, 38, 38, 0.45)',
-                        background: 'rgba(239, 68, 68, 0.08)',
-                        color: '#991b1b',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14 }}>
-                          <AlertTriangle size={16} />
-                          <span>{fr ? 'Documents refusés' : 'Documents rejected'}</span>
-                        </strong>
-                        <span className="badge badge-danger">
-                          {fr ? 'Nouvelles photos requises' : 'New photos required'}
-                        </span>
+                  {kycDeclined && (() => {
+                    const idCmp = compareContractIdentity(contract);
+                    const savedIssues = Array.isArray(contract.kycIssues) ? contract.kycIssues : [];
+                    const hasNameIssue = savedIssues.some((iss) => iss.field === 'name');
+                    const hasDobIssue = savedIssues.some((iss) => iss.field === 'dob');
+                    const lines: { key: string; text: string; tip?: string }[] = savedIssues.map((iss, i) => ({
+                      key: `saved-${iss.field}-${i}`,
+                      text: fr ? iss.messageFr : iss.messageEn,
+                      tip: fr ? iss.tipFr : iss.tipEn,
+                    }));
+                    if (!hasNameIssue && (idCmp.nameStatus === 'mismatch' || idCmp.nameStatus === 'partial')) {
+                      lines.unshift({
+                        key: 'auto-name',
+                        text:
+                          idCmp.nameStatus === 'mismatch'
+                            ? fr
+                              ? `Le nom saisi (« ${idCmp.typedName || '—'} ») ne correspond pas au nom figurant sur votre pièce d’identité.`
+                              : `The name you entered ("${idCmp.typedName || '—'}") does not match the name on your ID.`
+                            : fr
+                              ? `L’orthographe du nom saisi (« ${idCmp.typedName || '—'} ») présente un écart avec votre pièce d’identité.`
+                              : `The spelling of the name you entered ("${idCmp.typedName || '—'}") does not exactly match your ID.`,
+                      });
+                    }
+                    if (!hasDobIssue && idCmp.dobStatus === 'mismatch') {
+                      lines.push({
+                        key: 'auto-dob',
+                        text: fr
+                          ? `La date de naissance saisie (${idCmp.typedDob || '—'}) ne correspond pas à celle figurant sur votre pièce d’identité.`
+                          : `The date of birth you entered (${idCmp.typedDob || '—'}) does not match your ID.`,
+                      });
+                    }
+                    const needsInfoEdit =
+                      savedIssues.some((iss) => iss.field === 'name' || iss.field === 'dob') ||
+                      idCmp.nameStatus === 'mismatch' ||
+                      idCmp.nameStatus === 'partial' ||
+                      idCmp.dobStatus === 'mismatch';
+                    return (
+                      <div
+                        role="alert"
+                        style={{
+                          padding: '14px 16px',
+                          borderRadius: 14,
+                          border: '1.5px solid rgba(220, 38, 38, 0.45)',
+                          background: 'rgba(239, 68, 68, 0.08)',
+                          color: '#991b1b',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14 }}>
+                            <AlertTriangle size={16} />
+                            <span>{fr ? 'Documents refusés' : 'Documents rejected'}</span>
+                          </strong>
+                          <span className="badge badge-danger">
+                            {fr ? 'Action requise' : 'Action required'}
+                          </span>
+                        </div>
+                        {lines.length > 0 ? (
+                          <>
+                            <span style={{ fontSize: 12.2, fontWeight: 700 }}>
+                              {fr ? 'Motif(s) du refus :' : 'Reason(s):'}
+                            </span>
+                            <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.4, lineHeight: 1.45 }}>
+                              {lines.map((line) => (
+                                <li key={line.key}>
+                                  <span style={{ fontWeight: 600 }}>{line.text}</span>
+                                </li>
+                              ))}
+                            </ul>
+                            <span style={{ fontSize: 12, lineHeight: 1.45, opacity: 0.92 }}>
+                              {needsInfoEdit
+                                ? fr
+                                  ? 'Corrigez vos informations si besoin, puis renvoyez de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet).'
+                                  : 'Please update your details if needed, then upload clear new photos (all 4 corners visible, bright light, no glare).'
+                                : fr
+                                  ? 'Merci d’ajouter de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet) pour une nouvelle vérification.'
+                                  : 'Please upload new clear photos (all 4 corners visible, bright light, no glare) for a fresh review.'}
+                            </span>
+                            {needsInfoEdit && (
+                              <div>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  style={{ borderColor: 'rgba(220, 38, 38, 0.4)', color: '#991b1b', fontWeight: 700 }}
+                                  onClick={() => setStep(2)}
+                                >
+                                  <span>{fr ? 'Modifier mon nom / date de naissance' : 'Edit my name / date of birth'}</span>
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <span style={{ fontSize: 12.4, lineHeight: 1.48 }}>
+                            {fr
+                              ? 'Votre pièce d’identité a été refusée. Merci d’ajouter de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet) pour une nouvelle vérification.'
+                              : 'Your ID document was rejected. Please upload new clear photos (all 4 corners visible, bright light, no glare) for a fresh review.'}
+                          </span>
+                        )}
                       </div>
-                      <span style={{ fontSize: 12.4, lineHeight: 1.48 }}>
-                        {fr
-                          ? 'Votre pièce d’identité a été refusée. Merci d’ajouter de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet) pour une nouvelle vérification.'
-                          : 'Your ID document was rejected. Please upload new clear photos (all 4 corners visible, bright light, no glare) for a fresh review.'}
-                      </span>
-                    </div>
-                  )}
+                    );
+                  })()}
                   {/* 1. Document Type Selection FIRST */}
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: 0 }}>
                     <span style={{ fontSize: 12.8, fontWeight: 800, color: 'var(--text-primary)' }}>

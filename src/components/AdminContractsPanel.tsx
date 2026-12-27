@@ -25,7 +25,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
-import type { ClientContract, ContractBookingSource, HouseRuleCategory, Language } from '../types';
+import type { ClientContract, ContractBookingSource, HouseRuleCategory, KycIssue, Language } from '../types';
 import {
   DEFAULT_HOUSE_RULE_IDS,
   HOUSE_RULE_CATEGORY_META,
@@ -285,6 +285,83 @@ function buildDeclineReasonLines(
   return lines;
 }
 
+function buildDeclineIssues(
+  c: ClientContract,
+  reasons: KycDeclineReasonId[],
+  customNote: string
+): KycIssue[] {
+  const idCmp = compareContractIdentity(c);
+  const issues: KycIssue[] = [];
+  for (const r of reasons) {
+    if (r === 'name_mismatch') {
+      issues.push({
+        field: 'name',
+        messageFr:
+          idCmp.nameStatus === 'partial' && idCmp.typedName
+            ? `L’orthographe du nom saisi (« ${idCmp.typedName} ») ne correspond pas exactement à votre pièce d’identité.`
+            : idCmp.typedName
+              ? `Le nom saisi (« ${idCmp.typedName} ») ne correspond pas au nom figurant sur votre pièce d’identité.`
+              : 'Le nom saisi ne correspond pas au nom figurant sur votre pièce d’identité.',
+        messageEn:
+          idCmp.nameStatus === 'partial' && idCmp.typedName
+            ? `The spelling of the name you entered ("${idCmp.typedName}") does not exactly match your ID.`
+            : idCmp.typedName
+              ? `The name you entered ("${idCmp.typedName}") does not match the name on your ID.`
+              : 'The name you entered does not match the name on your ID.',
+        tipFr: 'Revenez à l’étape 2 pour saisir votre nom exactement comme sur votre CNIE ou passeport.',
+        tipEn: 'Go back to Step 2 and enter your name exactly as printed on your ID.',
+      });
+    } else if (r === 'dob_mismatch') {
+      issues.push({
+        field: 'dob',
+        messageFr: idCmp.typedDob
+          ? `La date de naissance saisie (${idCmp.typedDob}) ne correspond pas à celle figurant sur votre pièce d’identité.`
+          : 'La date de naissance saisie ne correspond pas à celle figurant sur votre pièce d’identité.',
+        messageEn: idCmp.typedDob
+          ? `The date of birth you entered (${idCmp.typedDob}) does not match your ID.`
+          : 'The date of birth you entered does not match your ID.',
+        tipFr: 'Revenez à l’étape 2 pour corriger votre date de naissance.',
+        tipEn: 'Go back to Step 2 to fix your date of birth.',
+      });
+    } else if (r === 'blurry') {
+      issues.push({
+        field: 'photo',
+        messageFr: 'La photo est floue, sombre ou illisible (reflet détecté).',
+        messageEn: 'The photo is blurry, dark, or unreadable (glare detected).',
+        tipFr: 'Reprenez une photo bien nette avec bonne lumière et sans flash.',
+        tipEn: 'Retake a sharp photo with good lighting and no flash.',
+      });
+    } else if (r === 'missing_back') {
+      issues.push({
+        field: 'back',
+        messageFr: 'Le recto ou le verso de la CNIE est manquant ou coupé.',
+        messageEn: 'The front or back of your ID is missing or cut off.',
+        tipFr: 'Assurez-vous que les 4 coins de chaque face sont bien visibles.',
+        tipEn: 'Make sure all 4 corners of each side are clearly visible.',
+      });
+    } else if (r === 'expired') {
+      issues.push({
+        field: 'expiry',
+        messageFr: 'La pièce d’identité envoyée semble expirée.',
+        messageEn: 'The ID document submitted appears to be expired.',
+        tipFr: 'Veuillez envoyer une pièce d’identité en cours de validité.',
+        tipEn: 'Please upload a valid, non-expired ID document.',
+      });
+    }
+  }
+  const trimmedNote = customNote.trim();
+  if (trimmedNote) {
+    issues.push({
+      field: 'document',
+      messageFr: trimmedNote,
+      messageEn: trimmedNote,
+      tipFr: '',
+      tipEn: '',
+    });
+  }
+  return issues;
+}
+
 function buildKycDecisionMessage(
   c: ClientContract,
   decision: 'approved' | 'declined',
@@ -384,9 +461,12 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [copiedNotifyMsg, setCopiedNotifyMsg] = useState(false);
   const [declineReasons, setDeclineReasons] = useState<KycDeclineReasonId[]>([]);
   const [customDeclineNote, setCustomDeclineNote] = useState('');
+  const [savingDeclineReasons, setSavingDeclineReasons] = useState(false);
+  const [declineReasonsSaved, setDeclineReasonsSaved] = useState(false);
 
   const openNotifyModal = (contract: ClientContract, decision: 'approved' | 'declined') => {
     setCopiedNotifyMsg(false);
+    setDeclineReasonsSaved(false);
     setCustomDeclineNote('');
     setDeclineReasons(decision === 'declined' ? detectDefaultDeclineReasons(contract) : []);
     setNotifyKycTarget({ contract, decision });
@@ -1193,11 +1273,20 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       { variant: 'update' }
     );
     try {
+      const autoDeclineIssues =
+        decision === 'declined' && targetRow
+          ? buildDeclineIssues(targetRow, detectDefaultDeclineReasons(targetRow), '')
+          : undefined;
       const res = await fetch('/api/admin/clients', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ kind: 'contract.kyc_manual', id: contractId, decision }),
+        body: JSON.stringify({
+          kind: 'contract.kyc_manual',
+          id: contractId,
+          decision,
+          ...(autoDeclineIssues ? { issues: autoDeclineIssues } : {}),
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
@@ -1227,6 +1316,39 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     } finally {
       setSyncingKyc(false);
       setBusyContract(null);
+    }
+  };
+
+  const saveDeclineReasonsToContract = async (target: ClientContract) => {
+    if (savingDeclineReasons) return;
+    setSavingDeclineReasons(true);
+    try {
+      const issues = buildDeclineIssues(target, declineReasons, customDeclineNote);
+      const res = await fetch('/api/admin/clients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'contract.kyc_manual',
+          id: target.id,
+          decision: 'declined',
+          issues,
+          note: customDeclineNote.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.contract) {
+        toast.err(data.message || (fr ? 'Enregistrement du motif impossible.' : 'Could not save reason.'));
+        return;
+      }
+      setDeclineReasonsSaved(true);
+      setNotifyKycTarget({ contract: data.contract as ClientContract, decision: 'declined' });
+      toast.ok(fr ? 'Motif affiché sur la page du client !' : 'Reason saved to guest page!');
+      await onReload();
+    } catch {
+      toast.err(fr ? 'Erreur réseau.' : 'Network error.');
+    } finally {
+      setSavingDeclineReasons(false);
     }
   };
 
@@ -2728,6 +2850,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         const emailHref = buildKycDecisionEmailHref(target, decision, language, activeReasons, activeNote);
         const toggleDeclineReason = (id: KycDeclineReasonId) => {
           setCopiedNotifyMsg(false);
+          setDeclineReasonsSaved(false);
           setDeclineReasons((prev) =>
             prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
           );
@@ -2785,7 +2908,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               {!isApproved && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    {fr ? 'Motif(s) du refus (inclus dans le message)' : 'Rejection reason(s) included in message'}
+                    {fr ? 'Motif(s) du refus (WhatsApp + page client)' : 'Rejection reason(s) (WhatsApp + guest page)'}
                   </span>
                   <div className="mh-reason-chips">
                     {KYC_DECLINE_REASON_OPTIONS.map((opt) => {
@@ -2803,17 +2926,44 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       );
                     })}
                   </div>
-                  <input
-                    type="text"
-                    className="input"
-                    style={{ fontSize: 12.5, padding: '8px 11px' }}
-                    placeholder={fr ? 'Précision supplémentaire (optionnel)...' : 'Extra detail (optional)...'}
-                    value={customDeclineNote}
-                    onChange={(e) => {
-                      setCopiedNotifyMsg(false);
-                      setCustomDeclineNote(e.target.value);
-                    }}
-                  />
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      className="input"
+                      style={{ fontSize: 12.5, padding: '8px 11px', flex: '1 1 200px' }}
+                      placeholder={fr ? 'Précision supplémentaire (optionnel)...' : 'Extra detail (optional)...'}
+                      value={customDeclineNote}
+                      onChange={(e) => {
+                        setCopiedNotifyMsg(false);
+                        setDeclineReasonsSaved(false);
+                        setCustomDeclineNote(e.target.value);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={savingDeclineReasons}
+                      style={{
+                        whiteSpace: 'nowrap',
+                        borderColor: declineReasonsSaved ? 'rgba(5, 150, 105, 0.45)' : undefined,
+                        color: declineReasonsSaved ? '#047857' : undefined,
+                      }}
+                      onClick={() => void saveDeclineReasonsToContract(target)}
+                    >
+                      {savingDeclineReasons ? (
+                        <Loader2 size={13} className="spin" />
+                      ) : declineReasonsSaved ? (
+                        <CheckCircle2 size={13} />
+                      ) : (
+                        <ShieldCheck size={13} />
+                      )}
+                      <span>
+                        {declineReasonsSaved
+                          ? fr ? 'Affiché au client' : 'Saved on guest page'
+                          : fr ? 'Afficher sur la page client' : 'Save to guest page'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               )}
 

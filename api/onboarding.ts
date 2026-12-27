@@ -443,7 +443,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
                 kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
                 kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
-                kyc_issues_json = ${JSON.stringify(evaluated.issues)}::jsonb,
+                kyc_issues_json = CASE
+                  WHEN ${nextStatus} = 'declined' AND ${evaluated.issues.length} = 0 THEN kyc_issues_json
+                  ELSE ${JSON.stringify(evaluated.issues)}::jsonb
+                END,
                 kyc_warnings_json = ${JSON.stringify(evaluated.warnings)}::jsonb,
                 guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
                 guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
@@ -792,7 +795,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 kyc_face_match = COALESCE(${s.faceMatch}, kyc_face_match),
                 kyc_liveness = COALESCE(NULLIF(${s.liveness}, ''), kyc_liveness),
                 kyc_verified_at = COALESCE(${s.verifiedAt}::timestamptz, kyc_verified_at),
-                kyc_issues_json = ${JSON.stringify(evaluated.issues)}::jsonb,
+                kyc_issues_json = CASE
+                  WHEN ${nextStatus} = 'declined' AND ${evaluated.issues.length} = 0 THEN kyc_issues_json
+                  ELSE ${JSON.stringify(evaluated.issues)}::jsonb
+                END,
                 kyc_warnings_json = ${JSON.stringify(evaluated.warnings)}::jsonb,
                 guest_id_type = COALESCE(NULLIF(guest_id_type, ''), NULLIF(${s.docType}, ''), guest_id_type),
                 guest_id_number = COALESCE(NULLIF(guest_id_number, ''), NULLIF(${s.docNumberMasked}, ''), guest_id_number),
