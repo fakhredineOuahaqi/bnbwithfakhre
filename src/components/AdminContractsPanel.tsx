@@ -47,6 +47,7 @@ import {
   isValidDateStr,
 } from '../utils/contractMath';
 import { useApp } from '../context/AppContext';
+import { compareContractIdentity } from '../utils/identityMatch';
 import { LegalContractDocument } from './LegalContractDocument';
 import { ContractAvailabilityCalendar } from './ContractAvailabilityCalendar';
 import { useToast } from './ToastSystem';
@@ -1041,11 +1042,19 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 
   const manualContractKyc = async (contractId: string, decision: 'approved' | 'declined') => {
     if (syncingKyc) return;
+    const targetRow = contracts.find((x) => x.id === contractId) || (inspecting?.id === contractId ? inspecting : null);
+    const idCmp = targetRow ? compareContractIdentity(targetRow) : null;
+    const mismatchWarn =
+      decision === 'approved' && idCmp?.hasMismatch
+        ? fr
+          ? `\n\n⚠️ ATTENTION — ÉCART D’IDENTITÉ :\n• Saisi par le client : ${idCmp.typedName}${idCmp.typedDob ? ` (${idCmp.typedDob})` : ''}\n• Lu sur la pièce : ${idCmp.verifiedName || '—'}${idCmp.verifiedDob ? ` (${idCmp.verifiedDob})` : ''}\n\nValider quand même ?`
+          : `\n\n⚠️ WARNING — IDENTITY MISMATCH:\n• Typed by guest: ${idCmp.typedName}${idCmp.typedDob ? ` (${idCmp.typedDob})` : ''}\n• Read on ID: ${idCmp.verifiedName || '—'}${idCmp.verifiedDob ? ` (${idCmp.verifiedDob})` : ''}\n\nApprove anyway?`
+        : '';
     const msg =
       decision === 'approved'
-        ? fr
-          ? 'Confirmer manuellement l’identité de ce client (après vérification visuelle de sa CNIE/Passeport) ?'
-          : 'Manually approve this guest identity after visually checking their ID?'
+        ? (fr
+            ? 'Confirmer manuellement l’identité de ce client (après vérification visuelle de sa CNIE/Passeport) ?'
+            : 'Manually approve this guest identity after visually checking their ID?') + mismatchWarn
         : fr
           ? 'Marquer le KYC de ce client comme refusé ?'
           : 'Mark this guest KYC as declined?';
@@ -1485,6 +1494,60 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     </button>
                   </div>
                 )}
+
+                {(c.kycVerifiedName || c.kycDob) && (c.status === 'sent' || c.status === 'viewed') && (() => {
+                  const idCmp = compareContractIdentity(c);
+                  const stateCls = idCmp.hasMismatch ? 'mismatch' : idCmp.hasPartial ? 'partial' : idCmp.nameStatus === 'match' ? 'match' : '';
+                  const headColor = idCmp.hasMismatch ? '#b91c1c' : idCmp.hasPartial ? '#92400e' : idCmp.nameStatus === 'match' ? '#047857' : 'var(--text-secondary)';
+                  const headText = idCmp.hasMismatch
+                    ? idCmp.nameStatus === 'mismatch' && idCmp.dobStatus === 'mismatch'
+                      ? fr ? '⚠️ Nom et date différents — vérifier avant d’accepter' : '⚠️ Name & DOB mismatch — check before approving'
+                      : idCmp.nameStatus === 'mismatch'
+                        ? fr ? '⚠️ Nom différent de la pièce — vérifier !' : '⚠️ Name does not match ID — check!'
+                        : fr ? '⚠️ Date de naissance différente de la pièce !' : '⚠️ DOB does not match ID!'
+                    : idCmp.hasPartial
+                      ? fr ? 'Orthographe proche — vérifier avant d’accepter' : 'Close spelling — check before approving'
+                      : idCmp.nameStatus === 'match'
+                        ? fr ? 'Identité conforme à la pièce (OCR)' : 'Name matches ID (OCR)'
+                        : fr ? 'Comparaison identité (OCR)' : 'Identity check (OCR)';
+                  return (
+                    <div className={`mh-id-compare ${stateCls}`}>
+                      <div className="mh-id-compare-head" style={{ color: headColor }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          {idCmp.hasMismatch ? <AlertTriangle size={13} /> : idCmp.nameStatus === 'match' ? <CheckCircle2 size={13} /> : <ShieldCheck size={13} />}
+                          <span>{headText}</span>
+                        </span>
+                        {idCmp.dobStatus === 'match' && (
+                          <span style={{ fontSize: 10.5, color: '#047857' }}>
+                            {fr ? 'Date OK' : 'DOB OK'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mh-id-compare-grid">
+                        <div className="mh-id-compare-cell">
+                          <span className="mh-id-compare-label">{fr ? 'Saisi par le client' : 'Typed by guest'}</span>
+                          <span className="mh-id-compare-val">{idCmp.typedName || '—'}</span>
+                          {idCmp.typedDob && (
+                            <span className="mono" style={{ fontSize: 10.8, color: idCmp.dobStatus === 'mismatch' ? '#b91c1c' : 'var(--text-muted)' }}>
+                              {idCmp.typedDob}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mh-id-compare-cell">
+                          <span className="mh-id-compare-label">{fr ? 'Lu sur la pièce (CNIE)' : 'Read from ID (OCR)'}</span>
+                          <span className="mh-id-compare-val" style={{ color: idCmp.nameStatus === 'mismatch' ? '#b91c1c' : undefined }}>
+                            {idCmp.verifiedName || '—'}
+                          </span>
+                          {idCmp.verifiedDob && (
+                            <span className="mono" style={{ fontSize: 10.8, color: idCmp.dobStatus === 'mismatch' ? '#b91c1c' : 'var(--text-muted)' }}>
+                              {idCmp.verifiedDob}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {(c.kycStatus === 'review' || c.kycStatus === 'declined') && (c.status === 'sent' || c.status === 'viewed') && (
                   <div

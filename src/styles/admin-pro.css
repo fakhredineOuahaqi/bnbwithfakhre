@@ -4360,6 +4360,77 @@
   background: rgba(245, 158, 11, 0.2) !important;
 }
 
+/* Typed vs ID Document (OCR) Comparison Box */
+.mh-id-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 11.8px;
+}
+
+.mh-id-compare.mismatch {
+  background: rgba(220, 38, 38, 0.08);
+  border-color: rgba(220, 38, 38, 0.42);
+}
+
+.mh-id-compare.partial {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(217, 119, 6, 0.38);
+}
+
+.mh-id-compare.match {
+  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(5, 150, 105, 0.32);
+}
+
+.mh-id-compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-weight: 800;
+  font-size: 11.2px;
+}
+
+.mh-id-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mh-id-compare-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mh-id-compare-label {
+  font-size: 10.3px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.mh-id-compare-val {
+  font-weight: 700;
+  word-break: break-word;
+  color: var(--text-primary);
+}
+
+@media (max-width: 520px) {
+  .mh-id-compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
 
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Building2,
   CalendarCheck2,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { compareContractIdentity } from '../utils/identityMatch';
 import type {
   ClientContract,
   ClientMessage,
@@ -130,29 +132,55 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
             </a>
           </div>
           <div>
-            {kycReviewContracts.map((c) => (
-              <div key={c.id} className="pro-queue-item" style={{ borderBottomColor: 'rgba(217, 119, 6, 0.14)' }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                    <span className="badge badge-warning">KYC</span>
-                    <strong style={{ fontSize: 13.5 }}>{c.userName || 'Guest'}</strong>
-                    <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>· {c.propertyName}</span>
+            {kycReviewContracts.map((c) => {
+              const idCmp = compareContractIdentity(c);
+              return (
+                <div key={c.id} className="pro-queue-item" style={{ borderBottomColor: 'rgba(217, 119, 6, 0.14)' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                      <span className="badge badge-warning">KYC</span>
+                      {idCmp.hasMismatch ? (
+                        <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <AlertTriangle size={11} />
+                          {idCmp.nameStatus === 'mismatch' && idCmp.dobStatus === 'mismatch'
+                            ? fr ? 'Nom & date différents !' : 'Name & DOB mismatch!'
+                            : idCmp.nameStatus === 'mismatch'
+                              ? fr ? 'Nom différent !' : 'Name mismatch!'
+                              : fr ? 'Date différente !' : 'DOB mismatch!'}
+                        </span>
+                      ) : idCmp.hasPartial ? (
+                        <span className="badge badge-warning">
+                          {fr ? 'Orthographe proche' : 'Close spelling'}
+                        </span>
+                      ) : idCmp.nameStatus === 'match' ? (
+                        <span className="badge badge-success">
+                          {fr ? 'Nom conforme' : 'Name match'}
+                        </span>
+                      ) : null}
+                      <strong style={{ fontSize: 13.5 }}>{c.userName || 'Guest'}</strong>
+                      <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>· {c.propertyName}</span>
+                    </div>
+                    {(idCmp.hasMismatch || idCmp.hasPartial) && idCmp.verifiedName && (
+                      <div style={{ fontSize: 12, color: idCmp.hasMismatch ? '#b91c1c' : '#92400e', fontWeight: 700, marginTop: 3 }}>
+                        {fr ? 'Saisi :' : 'Typed:'} « {idCmp.typedName || '—'} » → {fr ? 'CNIE :' : 'ID:'} « {idCmp.verifiedName} »
+                      </div>
+                    )}
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+                      {c.startDate && c.endDate ? `${formatDate(c.startDate, language)} → ${formatDate(c.endDate, language)}` : c.title}
+                      {c.kycTransactionId ? ` · TX ${c.kycTransactionId.slice(0, 10)}` : ''}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                    {c.startDate && c.endDate ? `${formatDate(c.startDate, language)} → ${formatDate(c.endDate, language)}` : c.title}
-                    {c.kycTransactionId ? ` · TX ${c.kycTransactionId.slice(0, 10)}` : ''}
-                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => (onOpenKycReview ? onOpenKycReview() : onNavigate('contracts'))}
+                  >
+                    <span>{fr ? 'Valider / Refuser' : 'Review'}</span>
+                    <ArrowRight size={13} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => (onOpenKycReview ? onOpenKycReview() : onNavigate('contracts'))}
-                >
-                  <span>{fr ? 'Valider / Refuser' : 'Review'}</span>
-                  <ArrowRight size={13} />
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

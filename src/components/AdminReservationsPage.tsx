@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   CalendarCheck2,
   Check,
@@ -38,6 +39,7 @@ import {
   getContractNetPayout,
   isValidDateStr,
 } from '../utils/contractMath';
+import { compareContractIdentity } from '../utils/identityMatch';
 import { LegalContractDocument } from './LegalContractDocument';
 import { useToast } from './ToastSystem';
 
@@ -1110,12 +1112,59 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                         {c.guestIdNumber || c.guestIdNumberMasked || c.kycDocNumberMasked || '—'}
                       </strong>
                     </div>
-                    {c.kycVerifiedName && (
-                      <div className="mh-detail-kv">
-                        <span>{fr ? 'Nom vérifié' : 'Verified name'}</span>
-                        <strong>{c.kycVerifiedName}</strong>
-                      </div>
-                    )}
+                    {c.kycVerifiedName && (() => {
+                      const idCmp = compareContractIdentity(c);
+                      return (
+                        <>
+                          <div className="mh-detail-kv">
+                            <span>{fr ? 'Nom vérifié (CNIE)' : 'ID name (OCR)'}</span>
+                            <strong>{c.kycVerifiedName}</strong>
+                          </div>
+                          {idCmp.hasMismatch && (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                padding: '7px 9px',
+                                borderRadius: 8,
+                                background: 'rgba(220, 38, 38, 0.1)',
+                                border: '1px solid rgba(220, 38, 38, 0.35)',
+                                color: '#b91c1c',
+                                fontSize: 11.8,
+                                fontWeight: 700,
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: 6,
+                              }}
+                            >
+                              <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
+                              <span>
+                                {fr
+                                  ? `Écart détecté — Saisi : « ${idCmp.typedName} » vs Pièce : « ${idCmp.verifiedName} »${idCmp.dobStatus === 'mismatch' ? ` · Date : ${idCmp.typedDob} vs ${idCmp.verifiedDob}` : ''}`
+                                  : `Mismatch — Typed: "${idCmp.typedName}" vs ID: "${idCmp.verifiedName}"${idCmp.dobStatus === 'mismatch' ? ` · DOB: ${idCmp.typedDob} vs ${idCmp.verifiedDob}` : ''}`}
+                              </span>
+                            </div>
+                          )}
+                          {!idCmp.hasMismatch && idCmp.hasPartial && (
+                            <div
+                              style={{
+                                marginTop: 6,
+                                padding: '6px 9px',
+                                borderRadius: 8,
+                                background: 'rgba(245, 158, 11, 0.12)',
+                                border: '1px solid rgba(217, 119, 6, 0.35)',
+                                color: '#92400e',
+                                fontSize: 11.6,
+                                fontWeight: 700,
+                              }}
+                            >
+                              {fr
+                                ? `Orthographe proche : « ${idCmp.typedName} » / « ${idCmp.verifiedName} »`
+                                : `Close spelling: "${idCmp.typedName}" / "${idCmp.verifiedName}"`}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                     {typeof c.kycFaceMatch === 'number' && (
                       <div className="mh-detail-kv">
                         <span>{fr ? 'Correspondance visage' : 'Face match'}</span>
