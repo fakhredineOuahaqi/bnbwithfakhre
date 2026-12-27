@@ -25,6 +25,7 @@ import type {
 } from '../types';
 import { formatDate, formatMoney } from '../utils/currency';
 import { resolvePropertyImage } from '../utils/propertyAssets';
+import { useConfirm } from '../context/confirmContext';
 import { MarrakechMapShowcase } from './MarrakechMapShowcase';
 
 interface ClientExperiencesTabProps {
@@ -57,6 +58,7 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
   onNotify,
 }) => {
   const fr = language === 'fr';
+  const confirm = useConfirm();
   const [cat, setCat] = useState<'all' | ExperienceCategory>('all');
   const [selected, setSelected] = useState<MarrakechExperience | null>(null);
   const [bookDate, setBookDate] = useState('2027-01-10');
@@ -114,7 +116,17 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
   };
 
   const cancelBooking = async (id: string) => {
-    if (!window.confirm(fr ? 'Annuler cette réservation ?' : 'Cancel this tour booking?')) return;
+    const ok = await confirm({
+      tone: 'danger',
+      badge: fr ? 'Annulation' : 'Cancel',
+      title: fr ? 'Annuler cette réservation ?' : 'Cancel this tour booking?',
+      description: fr
+        ? 'Votre demande de réservation d’excursion sera annulée.'
+        : 'Your tour booking request will be cancelled.',
+      confirmLabel: fr ? 'Oui, annuler' : 'Yes, cancel',
+      cancelLabel: fr ? 'Garder' : 'Keep',
+    });
+    if (!ok) return;
     const res = await fetch('/api/client/hub', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

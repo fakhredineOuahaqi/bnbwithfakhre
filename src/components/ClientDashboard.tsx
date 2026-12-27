@@ -48,6 +48,7 @@ import { CURRENCY_META, formatDate, formatMoney } from '../utils/currency';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { MenzilLogo } from './MenzilLogo';
 import { ClientContractsTab } from './ClientContractsTab';
+import { useConfirm } from '../context/confirmContext';
 import { useToast } from './ToastSystem';
 
 type ClientTab =
@@ -101,6 +102,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const fr = language === 'fr';
   const cur = currency;
   const toastApi = useToast();
+  const confirm = useConfirm();
 
   const [tab, setTab] = useState<ClientTab>('home');
   const [reservations, setReservations] = useState<ClientReservation[]>([]);
@@ -299,7 +301,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   };
 
   const handleCancelReservation = async (id: string) => {
-    if (!window.confirm(fr ? 'Annuler cette demande ?' : 'Cancel this reservation request?')) return;
+    const ok = await confirm({
+      tone: 'danger',
+      badge: fr ? 'Annulation' : 'Cancel',
+      title: fr ? 'Annuler cette demande ?' : 'Cancel this reservation request?',
+      description: fr
+        ? 'Votre demande de réservation sera annulée et ne sera plus traitée.'
+        : 'Your reservation request will be cancelled and removed from review.',
+      confirmLabel: fr ? 'Oui, annuler' : 'Yes, cancel',
+      cancelLabel: fr ? 'Garder' : 'Keep',
+    });
+    if (!ok) return;
     const tid = toastApi.loading(fr ? 'Annulation en cours...' : 'Cancelling reservation...', {
       variant: 'delete',
     });

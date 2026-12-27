@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser, Language } from '../types';
 import { formatDate } from '../utils/currency';
+import { useConfirm } from '../context/confirmContext';
 import { useToast } from './ToastSystem';
 
 interface AdminUserRow extends AuthUser {
@@ -70,6 +71,7 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
 }) => {
   const fr = language === 'fr';
   const toast = useToast();
+  const confirm = useConfirm();
   const [section, setSection] = useState<'users' | 'sessions' | 'audit'>('users');
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
@@ -153,11 +155,16 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
   };
 
   const deleteUser = async (user: AdminUserRow) => {
-    const confirmed = window.confirm(
-      fr
-        ? `Supprimer définitivement le compte ${user.email} et toutes ses sessions ?`
-        : `Permanently delete ${user.email} and all their sessions?`
-    );
+    const confirmed = await confirm({
+      tone: 'danger',
+      badge: fr ? 'Action irréversible' : 'Irreversible action',
+      title: fr ? 'Supprimer ce compte ?' : 'Delete this account?',
+      description: fr
+        ? `Le compte ${user.email} et toutes ses sessions actives seront supprimés définitivement.`
+        : `${user.email} and all active sessions will be permanently deleted.`,
+      confirmLabel: fr ? 'Supprimer le compte' : 'Delete account',
+      cancelLabel: fr ? 'Annuler' : 'Cancel',
+    });
     if (!confirmed || busyKey) return;
     setBusyKey(`user:del:${user.id}`);
     const tid = toast.loading(

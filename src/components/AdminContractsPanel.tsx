@@ -50,6 +50,7 @@ import { useApp } from '../context/AppContext';
 import { compareContractIdentity } from '../utils/identityMatch';
 import { LegalContractDocument } from './LegalContractDocument';
 import { ContractAvailabilityCalendar } from './ContractAvailabilityCalendar';
+import { useConfirm } from '../context/confirmContext';
 import { useToast } from './ToastSystem';
 
 interface ClientRef {
@@ -433,6 +434,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 }) => {
   const { state } = useApp();
   const toast = useToast();
+  const confirm = useConfirm();
   const fr = language === 'fr';
   const platformLegal = {
     company: state.landlord.company || 'MarrakechHost',
@@ -1032,16 +1034,24 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   };
 
   const cancelContract = async (contract: ClientContract) => {
-    if (
-      !window.confirm(
-        fr
-          ? `Annuler « ${contract.title} » et libérer ses dates (${contract.startDate} → ${contract.endDate}) ?`
-          : `Cancel "${contract.title}" and free up its dates (${contract.startDate} → ${contract.endDate})?`
-      )
-    ) {
-      return;
-    }
-    if (busyContract) return;
+    const ok = await confirm({
+      tone: 'warning',
+      badge: fr ? 'Annulation' : 'Cancel contract',
+      title: fr ? 'Annuler ce contrat ?' : 'Cancel this contract?',
+      description: fr
+        ? `Le contrat « ${contract.title} » sera annulé et les dates bloquées redeviendront immédiatement disponibles.`
+        : `"${contract.title}" will be cancelled and its blocked dates will become available again.`,
+      compareRows:
+        contract.startDate || contract.endDate
+          ? [
+              { label: fr ? 'Arrivée' : 'Check-in', value: contract.startDate ? formatDate(contract.startDate, language) : '—' },
+              { label: fr ? 'Départ' : 'Check-out', value: contract.endDate ? formatDate(contract.endDate, language) : '—' },
+            ]
+          : undefined,
+      confirmLabel: fr ? 'Annuler & libérer les dates' : 'Cancel & free dates',
+      cancelLabel: fr ? 'Garder actif' : 'Keep active',
+    });
+    if (!ok || busyContract) return;
     setBusyContract({ id: contract.id, action: 'cancel' });
     const tid = toast.loading(fr ? 'Annulation et libération des dates...' : 'Cancelling & freeing dates...', {
       variant: 'update',
@@ -1153,8 +1163,17 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   };
 
   const deleteContract = async (contract: ClientContract) => {
-    if (!window.confirm(fr ? 'Supprimer définitivement ce contrat ?' : 'Permanently delete this contract?')) return;
-    if (busyContract) return;
+    const ok = await confirm({
+      tone: 'danger',
+      badge: fr ? 'Suppression définitive' : 'Permanent delete',
+      title: fr ? 'Supprimer ce contrat ?' : 'Delete this contract?',
+      description: fr
+        ? `Le contrat « ${contract.title} » (${contract.userName || 'client'}) sera supprimé définitivement.`
+        : `"${contract.title}" (${contract.userName || 'guest'}) will be permanently deleted.`,
+      confirmLabel: fr ? 'Supprimer définitivement' : 'Delete permanently',
+      cancelLabel: fr ? 'Annuler' : 'Cancel',
+    });
+    if (!ok || busyContract) return;
     setBusyContract({ id: contract.id, action: 'delete' });
     const tid = toast.loading(
       fr ? `Suppression de « ${contract.title} »...` : `Deleting "${contract.title}"...`,
@@ -1249,21 +1268,58 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     if (syncingKyc) return;
     const targetRow = contracts.find((x) => x.id === contractId) || (inspecting?.id === contractId ? inspecting : null);
     const idCmp = targetRow ? compareContractIdentity(targetRow) : null;
-    const mismatchWarn =
-      decision === 'approved' && idCmp?.hasMismatch
+    const isApprove = decision === 'approved';
+    const hasMismatch = isApprove && Boolean(idCmp?.hasMismatch);
+    const hasPartial = isApprove && !hasMismatch && Boolean(idCmp?.hasPartial);
+    const ok = await confirm({
+      tone: hasMismatch ? 'danger' : isApprove ? (hasPartial ? 'warning' : 'success') : 'danger',
+      badge: hasMismatch
+        ? fr ? 'Écart d’identité détecté' : 'Identity mismatch'
+        : isApprove
+          ? fr ? 'Validation KYC' : 'Approve KYC'
+          : fr ? 'Refus KYC' : 'Decline KYC',
+      title: hasMismatch
+        ? fr ? 'Valider malgré un écart ?' : 'Approve despite mismatch?'
+        : isApprove
+          ? fr ? 'Confirmer l’identité du client ?' : 'Approve guest identity?'
+          : fr ? 'Refuser ces documents KYC ?' : 'Decline these KYC documents?',
+      description: isApprove
         ? fr
-          ? `\n\n⚠️ ATTENTION — ÉCART D’IDENTITÉ :\n• Saisi par le client : ${idCmp.typedName}${idCmp.typedDob ? ` (${idCmp.typedDob})` : ''}\n• Lu sur la pièce : ${idCmp.verifiedName || '—'}${idCmp.verifiedDob ? ` (${idCmp.verifiedDob})` : ''}\n\nValider quand même ?`
-          : `\n\n⚠️ WARNING — IDENTITY MISMATCH:\n• Typed by guest: ${idCmp.typedName}${idCmp.typedDob ? ` (${idCmp.typedDob})` : ''}\n• Read on ID: ${idCmp.verifiedName || '—'}${idCmp.verifiedDob ? ` (${idCmp.verifiedDob})` : ''}\n\nApprove anyway?`
-        : '';
-    const msg =
-      decision === 'approved'
-        ? (fr
-            ? 'Confirmer manuellement l’identité de ce client (après vérification visuelle de sa CNIE/Passeport) ?'
-            : 'Manually approve this guest identity after visually checking their ID?') + mismatchWarn
+          ? 'Confirmez uniquement après vérification visuelle de la CNIE ou du passeport sur ID Analyzer. La signature du contrat sera débloquée.'
+          : 'Confirm only after visually verifying the CNIE or passport in ID Analyzer. Contract signing will be unlocked.'
         : fr
-          ? 'Marquer le KYC de ce client comme refusé ?'
-          : 'Mark this guest KYC as declined?';
-    if (!window.confirm(msg)) return;
+          ? 'Le client sera invité à envoyer de nouvelles photos nettes. Vous pourrez ensuite ajuster le motif et l’envoyer via WhatsApp ou Email.'
+          : 'The guest will be asked to upload new clear photos. You can customize the exact reason right after.',
+      compareRows:
+        idCmp && (hasMismatch || hasPartial)
+          ? [
+              {
+                label: fr ? 'Saisi par le client' : 'Typed by guest',
+                value: idCmp.typedName || '—',
+                sub: idCmp.typedDob || undefined,
+                highlight: 'normal',
+              },
+              {
+                label: fr ? 'Lu sur la pièce (CNIE)' : 'Read from ID (OCR)',
+                value: idCmp.verifiedName || '—',
+                sub: idCmp.verifiedDob || undefined,
+                highlight: hasMismatch ? 'danger' : 'normal',
+              },
+            ]
+          : undefined,
+      note: hasMismatch
+        ? fr
+          ? 'Attention : le nom ou la date saisis par le client figureront tels quels sur le contrat signé.'
+          : 'Warning: the name/date entered by the guest will appear on the signed contract.'
+        : undefined,
+      confirmLabel: hasMismatch
+        ? fr ? 'Valider quand même' : 'Approve anyway'
+        : isApprove
+          ? fr ? 'Valider KYC' : 'Approve KYC'
+          : fr ? 'Refuser les documents' : 'Decline documents',
+      cancelLabel: fr ? 'Annuler' : 'Cancel',
+    });
+    if (!ok) return;
     setSyncingKyc(true);
     setBusyContract({ id: contractId, action: 'kyc' });
     const tid = toast.loading(

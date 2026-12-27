@@ -21,6 +21,7 @@ import type {
 import { formatDate, formatMoney } from '../utils/currency';
 import { MARRAKECH_MEDIA_OPTIONS } from '../data/marrakechSeed';
 import { resolvePropertyImage } from '../utils/propertyAssets';
+import { useConfirm } from '../context/confirmContext';
 import { useToast } from './ToastSystem';
 
 interface AdminClientRef {
@@ -51,6 +52,7 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
 }) => {
   const fr = language === 'fr';
   const toast = useToast();
+  const confirm = useConfirm();
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // New Experience form state
@@ -125,10 +127,19 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
   };
 
   const deleteExperience = async (exp: MarrakechExperience) => {
-    if (!window.confirm(fr ? 'Supprimer cette expérience ?' : 'Delete this experience?')) return;
-    if (busyKey) return;
-    setBusyKey(`exp:del:${exp.id}`);
     const label = fr ? exp.titleFr : exp.titleEn;
+    const ok = await confirm({
+      tone: 'danger',
+      badge: fr ? 'Suppression' : 'Delete',
+      title: fr ? 'Supprimer cette expérience ?' : 'Delete this experience?',
+      description: fr
+        ? `« ${label} » sera retirée définitivement de votre catalogue.`
+        : `"${label}" will be permanently removed from your catalog.`,
+      confirmLabel: fr ? 'Supprimer' : 'Delete',
+      cancelLabel: fr ? 'Annuler' : 'Cancel',
+    });
+    if (!ok || busyKey) return;
+    setBusyKey(`exp:del:${exp.id}`);
     const tid = toast.loading(fr ? `Suppression de « ${label} »...` : `Deleting "${label}"...`, {
       variant: 'delete',
     });
@@ -262,8 +273,17 @@ export const AdminMarrakechPanel: React.FC<AdminMarrakechPanelProps> = ({
   };
 
   const deleteRestaurant = async (rest: MarrakechRestaurant) => {
-    if (!window.confirm(fr ? 'Supprimer ce restaurant ?' : 'Delete this restaurant?')) return;
-    if (busyKey) return;
+    const ok = await confirm({
+      tone: 'danger',
+      badge: fr ? 'Suppression' : 'Delete',
+      title: fr ? 'Supprimer ce restaurant ?' : 'Delete this restaurant?',
+      description: fr
+        ? `« ${rest.name} » sera retiré définitivement de votre carte.`
+        : `"${rest.name}" will be permanently removed from your map.`,
+      confirmLabel: fr ? 'Supprimer' : 'Delete',
+      cancelLabel: fr ? 'Annuler' : 'Cancel',
+    });
+    if (!ok || busyKey) return;
     setBusyKey(`rest:del:${rest.id}`);
     const tid = toast.loading(fr ? `Suppression de « ${rest.name} »...` : `Deleting "${rest.name}"...`, {
       variant: 'delete',
