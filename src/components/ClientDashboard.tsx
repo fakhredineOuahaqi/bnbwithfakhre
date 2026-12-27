@@ -104,7 +104,40 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const toastApi = useToast();
   const confirm = useConfirm();
 
-  const [tab, setTab] = useState<ClientTab>('home');
+  const [tab, setTab] = useState<ClientTab>(() => {
+    const valid = new Set<ClientTab>(['home', 'reservations', 'contract', 'repairs', 'messages', 'profile']);
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('tab');
+      if (fromUrl && valid.has(fromUrl as ClientTab)) return fromUrl as ClientTab;
+      const saved = sessionStorage.getItem('mh_client_tab');
+      if (saved && valid.has(saved as ClientTab)) return saved as ClientTab;
+    } catch {
+      // ignore
+    }
+    return 'home';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('mh_client_tab', tab);
+      const url = new URL(window.location.href);
+      if (tab === 'home') url.searchParams.delete('tab');
+      else url.searchParams.set('tab', tab);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // ignore
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    const valid = new Set<ClientTab>(['home', 'reservations', 'contract', 'repairs', 'messages', 'profile']);
+    const onPop = () => {
+      const fromUrl = new URLSearchParams(window.location.search).get('tab');
+      setTab(fromUrl && valid.has(fromUrl as ClientTab) ? (fromUrl as ClientTab) : 'home');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [reservations, setReservations] = useState<ClientReservation[]>([]);
   const [tickets, setTickets] = useState<ClientTicket[]>([]);
   const [messages, setMessages] = useState<ClientMessage[]>([]);

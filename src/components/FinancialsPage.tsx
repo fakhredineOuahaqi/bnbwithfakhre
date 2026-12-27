@@ -139,7 +139,30 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const fr = lang === 'fr';
   const cur = state.currency;
 
-  const [subTab, setSubTab] = useState<'by_property' | 'income' | 'expenses' | 'rents'>('by_property');
+  const [subTab, setSubTab] = useState<'by_property' | 'income' | 'expenses' | 'rents'>(() => {
+    const valid = new Set(['by_property', 'income', 'expenses', 'rents']);
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('sub');
+      if (fromUrl && valid.has(fromUrl)) return fromUrl as 'by_property' | 'income' | 'expenses' | 'rents';
+      const saved = sessionStorage.getItem('mh_fin_subtab');
+      if (saved && valid.has(saved)) return saved as 'by_property' | 'income' | 'expenses' | 'rents';
+    } catch {
+      // ignore storage/URL errors
+    }
+    return 'by_property';
+  });
+
+  React.useEffect(() => {
+    try {
+      sessionStorage.setItem('mh_fin_subtab', subTab);
+      const url = new URL(window.location.href);
+      if (subTab === 'by_property') url.searchParams.delete('sub');
+      else url.searchParams.set('sub', subTab);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // ignore
+    }
+  }, [subTab]);
   const [periodFilter, setPeriodFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
   const [payoutFilter, setPayoutFilter] = useState<'all' | PayoutStatus>('all');

@@ -73,6 +73,61 @@ const EMPTY_HUB: HubState = {
   propertiesList: [],
 };
 
+const ADMIN_TAB_STORAGE_KEY = 'mh_admin_tab';
+const ADMIN_VALID_TABS: ReadonlySet<NavTab> = new Set<NavTab>([
+  'overview',
+  'properties',
+  'reservations',
+  'experiences',
+  'dining',
+  'contracts',
+  'clients',
+  'tenants',
+  'financials',
+  'maintenance',
+  'assistant',
+  'admin',
+]);
+
+function isValidAdminTab(val: string | null | undefined): val is NavTab {
+  return Boolean(val && ADMIN_VALID_TABS.has(val as NavTab));
+}
+
+function getInitialAdminTab(fallback: NavTab): NavTab {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('tab');
+    if (isValidAdminTab(fromUrl)) return fromUrl;
+  } catch {
+    // ignore URL errors
+  }
+  if (fallback !== 'overview') return fallback;
+  try {
+    const saved = sessionStorage.getItem(ADMIN_TAB_STORAGE_KEY);
+    if (isValidAdminTab(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function buildAdminRoute(tab: NavTab, preserveSub = false): string {
+  if (tab === 'admin') return '/admin';
+  const params = new URLSearchParams();
+  if (tab !== 'overview') {
+    params.set('tab', tab);
+  }
+  if (preserveSub && tab === 'financials') {
+    try {
+      const sub = new URLSearchParams(window.location.search).get('sub');
+      if (sub) params.set('sub', sub);
+    } catch {
+      // ignore
+    }
+  }
+  const qs = params.toString();
+  return qs ? `/?${qs}` : '/';
+}
+
 const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   authUser,
   authConfig,
@@ -83,7 +138,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   const { state, dbLoading, dbError, refreshPortfolio } = useApp();
   const toast = useToast();
   const fr = state.language === 'fr';
-  const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialAdminTab(initialTab));
   const [commandOpen, setCommandOpen] = useState(false);
   const [previewContractToken, setPreviewContractToken] = useState<string | null>(null);
   const [maintenancePropertyId, setMaintenancePropertyId] = useState<string | null>(null);
@@ -156,18 +211,60 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Ensure URL reflects the restored tab on reload and follow browser Back/Forward
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, activeTab);
+    } catch {
+      // ignore storage errors
+    }
+    const target = buildAdminRoute(activeTab, true);
+    const current = `${window.location.pathname.replace(/\/+$/, '') || '/'}${window.location.search}`;
+    if (current !== target) {
+      window.history.replaceState({}, '', target);
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const path = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (path === '/admin' || path.startsWith('/admin/')) {
+        setActiveTab('admin');
+        return;
+      }
+      const fromUrl = new URLSearchParams(window.location.search).get('tab');
+      setActiveTab(isValidAdminTab(fromUrl) ? fromUrl : 'overview');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   const handleSelectTab = (tab: NavTab) => {
     if (tab === 'contracts' && activeTab !== 'contracts') {
       setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1 }));
     }
+    try {
+      sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, tab);
+      if (tab !== 'financials') {
+        sessionStorage.removeItem('mh_fin_subtab');
+      }
+    } catch {
+      // ignore storage errors
+    }
     setActiveTab(tab);
-    onRouteChange(tab === 'admin' ? '/admin' : '/');
+    onRouteChange(buildAdminRoute(tab, tab === 'financials'));
   };
 
   const openKycReview = () => {
     setContractsPreset((prev) => ({ filter: 'kyc_review', seq: prev.seq + 1 }));
+    try {
+      sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'contracts');
+      sessionStorage.removeItem('mh_fin_subtab');
+    } catch {
+      // ignore storage errors
+    }
     setActiveTab('contracts');
-    onRouteChange('/');
+    onRouteChange(buildAdminRoute('contracts'));
   };
 
   const updateReservationStatus = async (id: string, status: ClientReservation['status']) => {

@@ -201,13 +201,21 @@ export function App() {
   }, [theme, language, contractToken, onboardingToken, onAdminRoute, onAuthRoute, pathname, authUser, isUnknownRoute]);
 
   const navigatePath = (nextPath: string, replace = false) => {
-    const clean = normalizePath(nextPath);
+    const hashIdx = nextPath.indexOf('#');
+    const withoutHash = hashIdx >= 0 ? nextPath.slice(0, hashIdx) : nextPath;
+    const hashPart = hashIdx >= 0 ? nextPath.slice(hashIdx) : '';
+    const qIdx = withoutHash.indexOf('?');
+    const rawPath = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+    const searchPart = qIdx >= 0 ? withoutHash.slice(qIdx) : '';
+    const cleanPath = normalizePath(rawPath);
+    const fullTarget = `${cleanPath}${searchPart}${hashPart}`;
+    const currentFull = `${normalizePath(window.location.pathname)}${window.location.search}${window.location.hash}`;
     if (replace) {
-      window.history.replaceState({}, '', clean);
-    } else if (normalizePath(window.location.pathname) !== clean) {
-      window.history.pushState({}, '', clean);
+      window.history.replaceState({}, '', fullTarget);
+    } else if (currentFull !== fullTarget) {
+      window.history.pushState({}, '', fullTarget);
     }
-    setPathname(clean);
+    setPathname(cleanPath);
     window.scrollTo({ top: 0 });
   };
 
@@ -274,6 +282,13 @@ export function App() {
       // Ignore network errors
     }
     setSessionHint(false);
+    try {
+      sessionStorage.removeItem('mh_admin_tab');
+      sessionStorage.removeItem('mh_fin_subtab');
+      sessionStorage.removeItem('mh_client_tab');
+    } catch {
+      // ignore storage errors
+    }
     setAuthUser(null);
     setAuthError(null);
     navigatePath(redirectTo, true);
