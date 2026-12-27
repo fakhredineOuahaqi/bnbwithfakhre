@@ -27,6 +27,7 @@ import { AdminReservationsPage } from './AdminReservationsPage';
 import { AdminGuestsPage, type GuestClientRef } from './AdminGuestsPage';
 import { CommandPalette } from './CommandPalette';
 import { ContractPortal } from './ContractPortal';
+import { BrandLoader } from './BrandLoader';
 import { useToast } from './ToastSystem';
 
 interface AdminWorkspaceProps {
@@ -431,12 +432,10 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         )}
 
         {dbLoading && state.properties.length === 0 ? (
-          <div
-            className="card card-pad"
-            style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)', fontSize: 14, fontWeight: 600 }}
-          >
-            {fr ? 'Chargement de votre console hôte...' : 'Loading Host Console from PostgreSQL...'}
-          </div>
+          <BrandLoader
+            mode="skeleton"
+            label={fr ? 'Chargement de votre console hôte...' : 'Loading your Host Console...'}
+          />
         ) : (
           <>
             {activeTab === 'overview' && (

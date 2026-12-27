@@ -29,6 +29,7 @@ import { estimateDataUrlBytes, readAndOptimizeIdFile, rotateDataUrl90 } from '..
 import { compareContractIdentity } from '../utils/identityMatch';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { LegalContractDocument } from './LegalContractDocument';
+import { BrandLoader } from './BrandLoader';
 import { MenzilLogo } from './MenzilLogo';
 import { SignaturePaintPad } from './SignaturePaintPad';
 import fallbackPhoto from '../assets/gallery/photo2.jpg';
@@ -1094,8 +1095,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   if (loading) {
     return (
       <div className="onboarding-page">
-        <div className="onboarding-card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>
-          {fr ? 'Chargement sécurisé du contrat MarrakechHost...' : 'Loading secure MarrakechHost contract...'}
+        <div className="onboarding-card">
+          <BrandLoader
+            mode="panel"
+            caption={fr ? 'Portail sécurisé' : 'Secure Portal'}
+            label={fr ? 'Préparation de votre contrat...' : 'Preparing your contract...'}
+            secureNote={fr ? 'Connexion chiffrée · Loi 09-08' : 'Encrypted · Law 09-08'}
+          />
         </div>
       </div>
     );

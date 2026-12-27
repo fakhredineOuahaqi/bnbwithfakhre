@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import type { AuthConfig, AuthUser, Currency, Language, Theme } from './types';
 import { LandingPage } from './components/LandingPage';
+import { BrandLoader } from './components/BrandLoader';
 import { applyRouteSeo, type SeoRoute } from './utils/seo';
 
 // Lazy-loaded routes so anonymous visitors & contract guests download minimal JS
@@ -78,22 +79,16 @@ function loadPref<T extends string>(key: string, fallback: T): T {
   }
 }
 
-function LoadingScreen({ dark = false, label = 'MarrakechHost...' }: { dark?: boolean; label?: string }) {
-  return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        background: dark ? '#0f0f12' : '#f7f7f7',
-        color: dark ? '#a1a1aa' : '#717171',
-        fontSize: 14,
-        fontWeight: 600,
-      }}
-    >
-      {label}
-    </div>
-  );
+function LoadingScreen({
+  dark = false,
+  label = 'Chargement de votre espace...',
+  caption,
+}: {
+  dark?: boolean;
+  label?: string;
+  caption?: string;
+}) {
+  return <BrandLoader mode="fullscreen" dark={dark} label={label} caption={caption} />;
 }
 
 function getInitialLang(): Language {
@@ -297,7 +292,14 @@ export function App() {
   // Standalone guest contract signing link (WhatsApp / Email — zero auth roundtrip!)
   if (contractToken) {
     return (
-      <Suspense fallback={<LoadingScreen label="MarrakechHost..." />}>
+      <Suspense
+        fallback={
+          <LoadingScreen
+            caption={language === 'fr' ? 'Portail sécurisé' : 'Secure Portal'}
+            label={language === 'fr' ? 'Ouverture de votre contrat...' : 'Opening your contract...'}
+          />
+        }
+      >
         <ContractPortalLazy
           token={contractToken}
           initialLanguage="fr"
@@ -317,7 +319,14 @@ export function App() {
   // Standalone tenant WhatsApp onboarding link
   if (onboardingToken) {
     return (
-      <Suspense fallback={<LoadingScreen label="MarrakechHost..." />}>
+      <Suspense
+        fallback={
+          <LoadingScreen
+            caption={language === 'fr' ? 'Intégration sécurisée' : 'Secure Onboarding'}
+            label={language === 'fr' ? 'Ouverture de votre bail...' : 'Opening your lease...'}
+          />
+        }
+      >
         <OnboardingPortalLazy
           token={onboardingToken}
           language={language}
@@ -337,8 +346,21 @@ export function App() {
   if (authLoading) {
     return (
       <LoadingScreen
-        dark={onAdminRoute}
-        label={onAdminRoute ? 'MarrakechHost Admin Console...' : 'MarrakechHost...'}
+        dark={onAdminRoute && theme === 'dark'}
+        caption={
+          onAdminRoute
+            ? language === 'fr'
+              ? 'Console Hôte'
+              : 'Host Console'
+            : language === 'fr'
+              ? 'Marrakech · Séjours & Contrats'
+              : 'Marrakech · Stays & Contracts'
+        }
+        label={
+          language === 'fr'
+            ? 'Vérification de votre session...'
+            : 'Checking your session...'
+        }
       />
     );
   }
@@ -347,7 +369,15 @@ export function App() {
   if (onAdminRoute) {
     if (!authUser) {
       return (
-        <Suspense fallback={<LoadingScreen dark label="MarrakechHost Admin Console..." />}>
+        <Suspense
+          fallback={
+            <LoadingScreen
+              dark
+              caption={language === 'fr' ? 'Console Hôte' : 'Host Console'}
+              label={language === 'fr' ? 'Chargement de la connexion...' : 'Loading sign in...'}
+            />
+          }
+        >
           <AdminLoginPage
             language={language}
             authConfig={authConfig}
@@ -369,7 +399,15 @@ export function App() {
 
     if (!isAdmin) {
       return (
-        <Suspense fallback={<LoadingScreen dark label="MarrakechHost..." />}>
+        <Suspense
+          fallback={
+            <LoadingScreen
+              dark
+              caption={language === 'fr' ? 'Accès restreint' : 'Restricted Access'}
+              label={language === 'fr' ? 'Chargement...' : 'Loading...'}
+            />
+          }
+        >
           <AdminAccessDenied
             language={language}
             userEmail={authUser.email}
@@ -384,7 +422,14 @@ export function App() {
   // Dedicated full-page /login and /register (split screen: rounded photo left, clean form right)
   if (!authUser && onAuthRoute) {
     return (
-      <Suspense fallback={<LoadingScreen label="MarrakechHost..." />}>
+      <Suspense
+        fallback={
+          <LoadingScreen
+            caption={language === 'fr' ? 'Espace Membre' : 'Member Area'}
+            label={language === 'fr' ? 'Préparation de la connexion...' : 'Preparing sign in...'}
+          />
+        }
+      >
         <AuthPage
           mode={pathname === '/register' ? 'register' : 'login'}
           language={language}
@@ -480,7 +525,15 @@ export function App() {
   // Non-admin clients get ONLY the lazy-loaded ClientDashboard
   if (!isAdmin) {
     return (
-      <Suspense fallback={<LoadingScreen label="MarrakechHost..." />}>
+      <Suspense
+        fallback={
+          <LoadingScreen
+            dark={theme === 'dark'}
+            caption={language === 'fr' ? 'Espace Voyageur' : 'Guest Portal'}
+            label={language === 'fr' ? 'Ouverture de votre espace...' : 'Opening your space...'}
+          />
+        }
+      >
         <ClientDashboard
           authUser={authUser}
           language={language}
@@ -498,7 +551,15 @@ export function App() {
 
   // Verified owner admin gets the full Admin/Landlord workspace (lazy-loaded)
   return (
-    <Suspense fallback={<LoadingScreen dark label="Loading MarrakechHost Admin Console..." />}>
+    <Suspense
+      fallback={
+        <LoadingScreen
+          dark={theme === 'dark'}
+          caption={language === 'fr' ? 'Console Hôte' : 'Host Console'}
+          label={language === 'fr' ? 'Préparation de votre tableau de bord...' : 'Preparing your dashboard...'}
+        />
+      }
+    >
       <AdminWorkspace
         authUser={authUser}
         authConfig={authConfig}

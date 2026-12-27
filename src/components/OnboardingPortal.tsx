@@ -12,6 +12,7 @@ import type { IdDocType, Language, PropertyType } from '../types';
 import { getTranslations } from '../utils/i18n';
 import { formatDate, formatMoney } from '../utils/currency';
 import { resolvePropertyImage } from '../utils/propertyAssets';
+import { BrandLoader } from './BrandLoader';
 
 interface OnboardingPortalProps {
   token: string;
@@ -163,8 +164,13 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
   if (loading) {
     return (
       <div className="onboarding-page">
-        <div className="onboarding-card" style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)' }}>
-          {lang === 'fr' ? 'Chargement sécurisé du bail...' : 'Loading secure lease...'}
+        <div className="onboarding-card">
+          <BrandLoader
+            mode="panel"
+            caption={lang === 'fr' ? 'Intégration sécurisée' : 'Secure Onboarding'}
+            label={lang === 'fr' ? 'Préparation de votre bail...' : 'Preparing your lease...'}
+            secureNote={lang === 'fr' ? 'Connexion chiffrée · Loi 09-08' : 'Encrypted · Law 09-08'}
+          />
         </div>
       </div>
     );
