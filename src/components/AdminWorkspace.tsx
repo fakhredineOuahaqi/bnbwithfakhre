@@ -157,21 +157,16 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   const [previewContractToken, setPreviewContractToken] = useState<string | null>(null);
   const [maintenancePropertyId, setMaintenancePropertyId] = useState<string | null>(null);
   const [expSubTab, setExpSubTab] = useState<'exp_bookings' | 'experiences'>('experiences');
-  const [contractsPreset, setContractsPreset] = useState<{ filter: 'all' | 'kyc_review'; seq: number }>({
+  const [contractsPreset, setContractsPreset] = useState<{
+    filter: 'all' | 'kyc_review';
+    seq: number;
+    draft?: { propertyId: string; startDate: string; endDate: string } | null;
+  }>({
     filter: 'all',
     seq: 0,
+    draft: null,
   });
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
-  const [snoozedKey, setSnoozedKey] = useState<string>(() => {
-    try {
-      const raw = window.localStorage.getItem('mh_due_bills_snoozed_v1');
-      if (!raw) return '';
-      const parsed = JSON.parse(raw) as { date?: string; sig?: string };
-      return parsed.date === new Date().toISOString().slice(0, 10) ? String(parsed.sig || '') : '';
-    } catch {
-      return '';
-    }
-  });
   const [manualDueOpen, setManualDueOpen] = useState(false);
 
   const dueBills = useMemo(() => {
@@ -180,23 +175,11 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
       .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate));
   }, [state.moneyBills, todayIso]);
 
-  const dueSignature = useMemo(() => dueBills.map((b) => b.id).sort().join(','), [dueBills]);
-  const showDueModal = manualDueOpen || (!dbLoading && dueBills.length > 0 && dueSignature !== snoozedKey);
+  const showDueModal = manualDueOpen || (!dbLoading && dueBills.length > 0);
 
-  const handleSnoozeDueModal = useCallback(() => {
+  const handleCloseDueModal = useCallback(() => {
     setManualDueOpen(false);
-    if (dueSignature) {
-      setSnoozedKey(dueSignature);
-      try {
-        window.localStorage.setItem(
-          'mh_due_bills_snoozed_v1',
-          JSON.stringify({ date: todayIso, sig: dueSignature })
-        );
-      } catch {
-        // ignore storage errors
-      }
-    }
-  }, [dueSignature, todayIso]);
+  }, []);
 
   // Shared live hospitality hub state from /api/admin/clients
   const [hub, setHub] = useState<HubState>(EMPTY_HUB);
@@ -525,7 +508,14 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <CalendarHeatmapPage
                 contracts={hub.contracts}
                 reservations={hub.reservations}
-                onOpenContracts={() => handleSelectTab('contracts')}
+                onOpenContracts={() => {
+                  setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1, draft: null }));
+                  handleSelectTab('contracts');
+                }}
+                onCreateContractForRange={(draft) => {
+                  setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1, draft }));
+                  handleSelectTab('contracts');
+                }}
                 onOpenProperties={() => handleSelectTab('properties')}
               />
             )}
@@ -596,6 +586,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <AdminContractsPanel
                 key={contractsPreset.seq}
                 initialFilter={contractsPreset.filter}
+                initialDraft={contractsPreset.draft ?? null}
                 language={state.language}
                 contracts={hub.contracts}
                 clients={hub.clients}
@@ -692,9 +683,9 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         open={showDueModal}
         dueBills={dueBills}
         todayIso={todayIso}
-        onCloseSnooze={handleSnoozeDueModal}
+        onCloseSnooze={handleCloseDueModal}
         onViewAllBills={() => {
-          handleSnoozeDueModal();
+          handleCloseDueModal();
           try {
             sessionStorage.setItem('mh_wallet_subtab', 'bills');
             const url = new URL(window.location.href);
@@ -707,7 +698,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
           handleSelectTab('wallet');
         }}
         onAddAccount={() => {
-          handleSnoozeDueModal();
+          handleCloseDueModal();
           try {
             sessionStorage.setItem('mh_wallet_subtab', 'accounts');
             const url = new URL(window.location.href);

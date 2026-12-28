@@ -97,26 +97,30 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
     }
   };
 
+  const canDismiss = allCleared || activeAccounts.length === 0;
+
   return (
     <div
       className="modal-backdrop mh-due-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="due-bills-modal-title"
-      onClick={onCloseSnooze}
+      onClick={canDismiss ? onCloseSnooze : undefined}
     >
       <div className="mh-due-dialog" onClick={(e) => e.stopPropagation()}>
         {/* Obsidian-Crimson Glowing Hero Header */}
         <div className={`mh-due-hero ${allCleared ? 'cleared' : overdueCount > 0 ? 'overdue' : 'today'}`}>
           <div className="mh-due-hero-glow" aria-hidden="true" />
-          <button
-            type="button"
-            className="mh-due-close"
-            onClick={onCloseSnooze}
-            aria-label={fr ? 'Fermer' : 'Close'}
-          >
-            <X size={16} />
-          </button>
+          {canDismiss && (
+            <button
+              type="button"
+              className="mh-due-close"
+              onClick={onCloseSnooze}
+              aria-label={fr ? 'Fermer' : 'Close'}
+            >
+              <X size={16} />
+            </button>
+          )}
 
           <div className="mh-due-hero-row">
             <span className="mh-due-hero-icon" aria-hidden="true">
@@ -127,8 +131,8 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                 {allCleared
                   ? fr ? 'Bravo · Tout est réglé' : 'All caught up'
                   : overdueCount > 0
-                    ? fr ? 'Échéance dépassée / du jour' : 'Overdue / due today'
-                    : fr ? 'Rappel d’échéance' : 'Due today'}
+                    ? fr ? 'Action requise · Échéance dépassée' : 'Action required · Overdue'
+                    : fr ? 'Action requise · À payer aujourd’hui' : 'Action required · Due today'}
               </div>
               <h2 id="due-bills-modal-title" className="mh-due-title">
                 {allCleared
@@ -137,11 +141,11 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                     : `${paidCountSession > 0 ? `${paidCountSession} bill(s) paid` : 'No bills due'}!`
                   : dueBills.length === 1
                     ? fr
-                      ? '1 facture prête à être payée'
-                      : '1 bill ready to pay'
+                      ? '1 facture à régler pour continuer'
+                      : '1 bill to mark paid'
                     : fr
-                      ? `${dueBills.length} factures prêtes à être payées`
-                      : `${dueBills.length} bills ready to pay`}
+                      ? `${dueBills.length} factures à régler pour continuer`
+                      : `${dueBills.length} bills to mark paid`}
               </h2>
             </div>
           </div>
@@ -294,19 +298,26 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
 
         {/* Footer */}
         <div className="mh-due-foot">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onViewAllBills}>
-            <Sparkles size={13} />
-            <span>{fr ? 'Voir toutes les factures' : 'View all bills'}</span>
-          </button>
-          <button
-            type="button"
-            className={allCleared ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'}
-            onClick={onCloseSnooze}
-          >
-            {allCleared
-              ? fr ? 'Fermer' : 'Done'
-              : fr ? 'Plus tard aujourd’hui' : 'Remind me later'}
-          </button>
+          {canDismiss ? (
+            <>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onViewAllBills}>
+                <Sparkles size={13} />
+                <span>{fr ? 'Voir toutes les factures' : 'View all bills'}</span>
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={onCloseSnooze}>
+                {fr ? 'Fermer' : 'Done'}
+              </button>
+            </>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 700, color: '#be123c' }}>
+              <AlertTriangle size={13} />
+              <span>
+                {fr
+                  ? 'Cliquez sur « Payer maintenant » pour chaque facture due afin de fermer cette fenêtre.'
+                  : 'Tap "Pay now" on each due bill to dismiss this alert.'}
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </div>

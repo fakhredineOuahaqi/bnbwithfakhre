@@ -83,6 +83,11 @@ interface AdminContractsPanelProps {
   onNotify?: (kind: 'ok' | 'err', text: string) => void;
   onPreviewContract?: (shareToken: string) => void;
   initialFilter?: 'all' | 'kyc_review';
+  initialDraft?: {
+    propertyId: string;
+    startDate: string;
+    endDate: string;
+  } | null;
 }
 
 const ID_ANALYZER_PORTAL_URL = 'https://portal2.idanalyzer.com/';
@@ -431,11 +436,19 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   onReload,
   onPreviewContract,
   initialFilter = 'all',
+  initialDraft = null,
 }) => {
   const { state } = useApp();
   const toast = useToast();
   const confirm = useConfirm();
   const fr = language === 'fr';
+  const draftProp = initialDraft
+    ? properties.find((p) => p.id === initialDraft.propertyId) ?? properties[0]
+    : properties[0];
+  const draftNights =
+    initialDraft && isValidDateStr(initialDraft.startDate) && isValidDateStr(initialDraft.endDate)
+      ? Math.max(1, computeNightsCount(initialDraft.startDate, initialDraft.endDate))
+      : 7;
   const platformLegal = {
     company: state.landlord.company || 'MarrakechHost',
     legalName: state.landlord.legalName || '',
@@ -450,7 +463,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   };
   const [filter, setFilter] = useState<'all' | 'kyc_review' | ClientContract['status']>(initialFilter);
   const [search, setSearch] = useState('');
-  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeOpen, setComposeOpen] = useState(Boolean(initialDraft));
   const [editingContractId, setEditingContractId] = useState<string | null>(null);
   const [existingDocName, setExistingDocName] = useState<string>('');
   const [removeExistingDoc, setRemoveExistingDoc] = useState(false);
@@ -480,16 +493,24 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('+212 6 ');
   const [guestEmail, setGuestEmail] = useState('');
-  const [propertyId, setPropertyId] = useState<string>(properties[0]?.id ?? '');
+  const [propertyId, setPropertyId] = useState<string>(initialDraft?.propertyId || properties[0]?.id || '');
   const [contractType, setContractType] = useState<ClientContract['contractType']>('villa_rental');
-  const [title, setTitle] = useState('');
-  const [startDate, setStartDate] = useState('2027-01-10');
-  const [endDate, setEndDate] = useState('2027-01-17');
+  const [title, setTitle] = useState(
+    initialDraft && draftProp
+      ? fr
+        ? `Contrat de séjour — ${draftProp.name}`
+        : `Stay Agreement — ${draftProp.name}`
+      : ''
+  );
+  const [startDate, setStartDate] = useState(initialDraft?.startDate || '2027-01-10');
+  const [endDate, setEndDate] = useState(initialDraft?.endDate || '2027-01-17');
   const [rentMad, setRentMad] = useState<number>(
-    properties[0]?.nightlyRateMad ? properties[0].nightlyRateMad * 7 : properties[0]?.baseRentMad ?? 14000
+    draftProp?.nightlyRateMad
+      ? draftProp.nightlyRateMad * draftNights
+      : draftProp?.baseRentMad ?? 14000
   );
   const [requireDeposit, setRequireDeposit] = useState<boolean>(false);
-  const [depositMad, setDepositMad] = useState<number>(properties[0]?.depositMad ?? 0);
+  const [depositMad, setDepositMad] = useState<number>(draftProp?.depositMad ?? 0);
   const [adultsCount, setAdultsCount] = useState<number>(2);
   const [childrenCount, setChildrenCount] = useState<number>(0);
   const [bookingSource, setBookingSource] = useState<ContractBookingSource>('direct');
@@ -499,8 +520,10 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [earningsTab, setEarningsTab] = useState<'earn' | 'guest'>('earn');
   const [expiryDays, setExpiryDays] = useState<number>(30);
   const [termsText, setTermsText] = useState(fr ? DEFAULT_TERMS_FR : DEFAULT_TERMS_EN);
-  const [selectedRuleIds, setSelectedRuleIds] = useState<string[]>(DEFAULT_HOUSE_RULE_IDS);
-  const [activePreset, setActivePreset] = useState<string>('');
+  const [selectedRuleIds, setSelectedRuleIds] = useState<string[]>(
+    initialDraft ? HOUSE_RULE_PRESETS[0].ruleIds : DEFAULT_HOUSE_RULE_IDS
+  );
+  const [activePreset, setActivePreset] = useState<string>(initialDraft ? HOUSE_RULE_PRESETS[0].id : '');
   const [customHouseRules, setCustomHouseRules] = useState('');
   const [docName, setDocName] = useState('');
   const [docDataUrl, setDocDataUrl] = useState('');

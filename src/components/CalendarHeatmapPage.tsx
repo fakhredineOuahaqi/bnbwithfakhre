@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -8,6 +8,8 @@ import {
   ChevronRight,
   Clock,
   Flame,
+  MousePointerClick,
+  Plus,
   Sparkles,
   Users,
   X,
@@ -22,6 +24,11 @@ interface CalendarHeatmapPageProps {
   reservations?: ClientReservation[];
   onOpenContracts?: () => void;
   onOpenProperties?: () => void;
+  onCreateContractForRange?: (draft: {
+    propertyId: string;
+    startDate: string;
+    endDate: string;
+  }) => void;
 }
 
 interface PeakEventInfo {
@@ -98,6 +105,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
   reservations = [],
   onOpenContracts,
   onOpenProperties,
+  onCreateContractForRange,
 }) => {
   const { state } = useApp();
   const lang = state.language;
@@ -108,12 +116,35 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
   const [activeMonth, setActiveMonth] = useState<string>(() => new Date().toISOString().slice(0, 7));
   const [selectedStay, setSelectedStay] = useState<ClientContract | null>(null);
   const [selectedFreeNight, setSelectedFreeNight] = useState<{
+    propertyId: string;
     propertyName: string;
     date: string;
     baseRate: number;
     peak: PeakEventInfo | null;
     isWeekend: boolean;
   } | null>(null);
+  const [rangeSel, setRangeSel] = useState<{
+    propertyId: string;
+    anchorDate: string;
+    endDate: string;
+    isDragging: boolean;
+    hitConflict: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!rangeSel?.isDragging) return;
+    const stopDrag = () => {
+      setRangeSel((prev) => (prev ? { ...prev, isDragging: false } : null));
+    };
+    window.addEventListener('mouseup', stopDrag);
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
+    return () => {
+      window.removeEventListener('mouseup', stopDrag);
+      window.removeEventListener('pointerup', stopDrag);
+      window.removeEventListener('pointercancel', stopDrag);
+    };
+  }, [rangeSel?.isDragging]);
 
   const days = useMemo(() => getMonthDays(activeMonth), [activeMonth]);
   const properties = useMemo(() => state.properties ?? [], [state.properties]);
@@ -251,6 +282,116 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
     return (dow + 6) % 7;
   }, [days]);
 
+  const rowByPropId = useMemo(() => new Map(rows.map((r) => [r.prop.id, r])), [rows]);
+
+  const clampRangeForProperty = (propertyId: string, anchorDate: string, targetDate: string) => {
+    const row = rowByPropId.get(propertyId);
+    if (!row) return { endDate: anchorDate, hitConflict: false };
+    const anchorIdx = days.indexOf(anchorDate);
+    const targetIdx = days.indexOf(targetDate);
+    if (anchorIdx === -1 || targetIdx === -1) return { endDate: anchorDate, hitConflict: false };
+    const step = targetIdx >= anchorIdx ? 1 : -1;
+    let lastValidIdx = anchorIdx;
+    let hitConflict = false;
+    for (let i = anchorIdx + step; step > 0 ? i <= targetIdx : i >= targetIdx; i += step) {
+      const c = row.cells[i];
+      if (!c || c.status === 'signed' || c.status === 'pending') {
+        hitConflict = true;
+        break;
+      }
+      lastValidIdx = i;
+    }
+    return { endDate: days[lastValidIdx], hitConflict };
+  };
+
+  const handleCellPointerDown = (propertyId: string, iso: string, cell: NightCellInfo) => {
+    if (cell.status === 'signed' || cell.status === 'pending') {
+      if (cell.contract) setSelectedStay(cell.contract);
+      return;
+    }
+    setRangeSel({
+      propertyId,
+      anchorDate: iso,
+      endDate: iso,
+      isDragging: true,
+      hitConflict: false,
+    });
+  };
+
+  const handleCellPointerEnter = (propertyId: string, iso: string) => {
+    setRangeSel((prev) => {
+      if (!prev || !prev.isDragging || prev.propertyId !== propertyId) return prev;
+      const clamped = clampRangeForProperty(propertyId, prev.anchorDate, iso);
+      if (clamped.endDate === prev.endDate && clamped.hitConflict === prev.hitConflict) return prev;
+      return {
+        ...prev,
+        endDate: clamped.endDate,
+        hitConflict: clamped.hitConflict,
+      };
+    });
+  };
+
+  const handleMobileNightClick = (row: (typeof rows)[number], iso: string, cell: NightCellInfo) => {
+    if (cell.status === 'signed' || cell.status === 'pending') {
+      if (cell.contract) setSelectedStay(cell.contract);
+      return;
+    }
+    if (rangeSel && rangeSel.propertyId === row.prop.id && rangeSel.anchorDate === rangeSel.endDate && rangeSel.anchorDate !== iso) {
+      const clamped = clampRangeForProperty(row.prop.id, rangeSel.anchorDate, iso);
+      setRangeSel({
+        propertyId: row.prop.id,
+        anchorDate: rangeSel.anchorDate,
+        endDate: clamped.endDate,
+        isDragging: false,
+        hitConflict: clamped.hitConflict,
+      });
+      return;
+    }
+    setRangeSel({
+      propertyId: row.prop.id,
+      anchorDate: iso,
+      endDate: iso,
+      isDragging: false,
+      hitConflict: false,
+    });
+  };
+
+  const selBounds = useMemo(() => {
+    if (!rangeSel) return null;
+    const minDate = rangeSel.anchorDate <= rangeSel.endDate ? rangeSel.anchorDate : rangeSel.endDate;
+    const maxDate = rangeSel.anchorDate <= rangeSel.endDate ? rangeSel.endDate : rangeSel.anchorDate;
+    const checkoutDate = addDaysIso(maxDate, 1);
+    const nights = Math.max(1, computeNightsCount(minDate, checkoutDate));
+    const row = rowByPropId.get(rangeSel.propertyId);
+    const rate = row?.prop.baseRentMad || 0;
+    return {
+      propertyId: rangeSel.propertyId,
+      propertyName: row?.prop.name || '',
+      startDate: minDate,
+      lastNight: maxDate,
+      endDate: checkoutDate,
+      nights,
+      estimatedMad: Math.round(rate * nights),
+      rate,
+      hitConflict: rangeSel.hitConflict,
+    };
+  }, [rangeSel, rowByPropId]);
+
+  const handleLaunchContractFromRange = () => {
+    if (!selBounds) return;
+    const draft = {
+      propertyId: selBounds.propertyId,
+      startDate: selBounds.startDate,
+      endDate: selBounds.endDate,
+    };
+    setRangeSel(null);
+    if (onCreateContractForRange) {
+      onCreateContractForRange(draft);
+    } else if (onOpenContracts) {
+      onOpenContracts();
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* Page Header */}
@@ -359,6 +500,14 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
         <span><i className="dot pending" /> {fr ? 'Contrat en attente' : 'Pending contract'}</span>
         <span><i className="dot turnover" /> {fr ? 'Rotation / Ménage' : 'Turnover / Clean'}</span>
         <span><i className="dot peak" /> {fr ? 'Pic / Week-end libre' : 'Peak / Weekend open'}</span>
+        <span className="mh-cal-drag-hint">
+          <MousePointerClick size={13} color="#FF385C" />
+          <span>
+            {fr
+              ? 'Glissez sur les nuits libres pour créer un contrat'
+              : 'Drag across open nights to create a contract'}
+          </span>
+        </span>
       </div>
 
       {properties.length === 0 ? (
@@ -377,7 +526,10 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           {/* Desktop Multi-Property Timeline Heatmap */}
           <div className="card mh-cal-timeline-card">
             <div className="mh-cal-scroll">
-              <div className="mh-cal-grid" style={{ ['--days' as string]: days.length }}>
+              <div
+                className={`mh-cal-grid ${rangeSel?.isDragging ? 'dragging' : ''}`}
+                style={{ ['--days' as string]: days.length }}
+              >
                 {/* Header row */}
                 <div className="mh-cal-sticky-head">
                   {fr ? 'Logement & perf.' : 'Property & perf.'}
@@ -422,7 +574,30 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
 
                     {row.cells.map((cell, idx) => {
                       const iso = days[idx];
-                      const cls = `mh-cal-cell ${cell.status} ${cell.isWeekend ? 'wk' : ''} ${cell.peak ? 'peak' : ''} ${iso === todayIso ? 'today' : ''}`;
+                      const inSel =
+                        Boolean(selBounds) &&
+                        selBounds!.propertyId === row.prop.id &&
+                        iso >= selBounds!.startDate &&
+                        iso <= selBounds!.lastNight;
+                      const isSelStart = inSel && iso === selBounds!.startDate;
+                      const isSelEnd = inSel && iso === selBounds!.lastNight;
+                      const isBlockedWhileDragging =
+                        Boolean(rangeSel?.isDragging) &&
+                        rangeSel!.propertyId === row.prop.id &&
+                        (cell.status === 'signed' || cell.status === 'pending');
+                      const cls = [
+                        'mh-cal-cell',
+                        cell.status,
+                        cell.isWeekend ? 'wk' : '',
+                        cell.peak ? 'peak' : '',
+                        iso === todayIso ? 'today' : '',
+                        inSel ? 'sel' : '',
+                        isSelStart ? 'sel-start' : '',
+                        isSelEnd ? 'sel-end' : '',
+                        isBlockedWhileDragging ? 'sel-blocked' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
                       return (
                         <button
                           key={iso}
@@ -432,26 +607,28 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                             cell.contract
                               ? `${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
                               : cell.status === 'turnover'
-                                ? fr ? 'Rotation / ménage' : 'Turnover / cleaning'
-                                : `${row.prop.name} · ${iso} (${formatMoney(row.prop.baseRentMad || 0, cur, lang)})`
+                                ? fr ? 'Rotation / ménage — libre pour nouvelle arrivée' : 'Turnover — free for check-in'
+                                : fr
+                                  ? `${row.prop.name} · ${iso} — glissez pour créer un contrat`
+                                  : `${row.prop.name} · ${iso} — drag to create contract`
                           }
-                          onClick={() => {
-                            if (cell.contract) setSelectedStay(cell.contract);
-                            else
-                              setSelectedFreeNight({
-                                propertyName: row.prop.name,
-                                date: iso,
-                                baseRate: row.prop.baseRentMad || 0,
-                                peak: cell.peak,
-                                isWeekend: cell.isWeekend,
-                              });
+                          onPointerDown={(e) => {
+                            if (e.button !== 0 && e.pointerType === 'mouse') return;
+                            e.preventDefault();
+                            handleCellPointerDown(row.prop.id, iso, cell);
                           }}
+                          onPointerEnter={() => handleCellPointerEnter(row.prop.id, iso)}
+                          onDragStart={(e) => e.preventDefault()}
                         >
-                          {cell.status === 'signed' && cell.contract && (
+                          {inSel && isSelEnd && selBounds ? (
+                            <span className="mh-cal-sel-tag">{selBounds.nights}n</span>
+                          ) : cell.status === 'signed' && cell.contract ? (
                             <span className={`mh-cal-dot ${cell.contract.bookingSource === 'airbnb' ? 'airbnb' : 'direct'}`} />
-                          )}
-                          {cell.status === 'pending' && <Clock size={10} />}
-                          {cell.status === 'turnover' && <Sparkles size={9} />}
+                          ) : cell.status === 'pending' ? (
+                            <Clock size={10} />
+                          ) : cell.status === 'turnover' ? (
+                            <Sparkles size={9} />
+                          ) : null}
                         </button>
                       );
                     })}
@@ -501,22 +678,28 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                   ))}
                   {row.cells.map((cell, idx) => {
                     const iso = days[idx];
+                    const inSel =
+                      Boolean(selBounds) &&
+                      selBounds!.propertyId === row.prop.id &&
+                      iso >= selBounds!.startDate &&
+                      iso <= selBounds!.lastNight;
+                    const cls = [
+                      'mh-cal-mini-cell',
+                      cell.status,
+                      cell.peak ? 'peak' : '',
+                      iso === todayIso ? 'today' : '',
+                      inSel ? 'sel' : '',
+                      inSel && iso === selBounds!.startDate ? 'sel-start' : '',
+                      inSel && iso === selBounds!.lastNight ? 'sel-end' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
                     return (
                       <button
                         key={iso}
                         type="button"
-                        className={`mh-cal-mini-cell ${cell.status} ${cell.peak ? 'peak' : ''} ${iso === todayIso ? 'today' : ''}`}
-                        onClick={() => {
-                          if (cell.contract) setSelectedStay(cell.contract);
-                          else
-                            setSelectedFreeNight({
-                              propertyName: row.prop.name,
-                              date: iso,
-                              baseRate: row.prop.baseRentMad || 0,
-                              peak: cell.peak,
-                              isWeekend: cell.isWeekend,
-                            });
-                        }}
+                        className={cls}
+                        onClick={() => handleMobileNightClick(row, iso, cell)}
                       >
                         {Number(iso.slice(8, 10))}
                       </button>
@@ -527,6 +710,62 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
             ))}
           </div>
         </>
+      )}
+
+      {/* Floating Bottom Action Bar when Nights are Selected */}
+      {selBounds && (
+        <div className="mh-cal-drag-bar" role="region" aria-label={fr ? 'Sélection de dates' : 'Selected dates'}>
+          <div className="mh-cal-drag-bar-info">
+            <div className="mh-cal-drag-bar-title">{selBounds.propertyName}</div>
+            <div className="mh-cal-drag-bar-meta">
+              <span>
+                {formatDate(selBounds.startDate, lang)} → {formatDate(selBounds.endDate, lang)}
+              </span>
+              <span>·</span>
+              <span>
+                {selBounds.nights} {fr ? (selBounds.nights > 1 ? 'nuits' : 'nuit') : selBounds.nights > 1 ? 'nights' : 'night'}
+              </span>
+              {selBounds.estimatedMad > 0 && (
+                <>
+                  <span>·</span>
+                  <strong className="num">~{formatMoney(selBounds.estimatedMad, cur, lang)}</strong>
+                </>
+              )}
+            </div>
+            {selBounds.hitConflict ? (
+              <div className="mh-cal-drag-bar-warn">
+                {fr
+                  ? 'Sélection arrêtée avant un contrat existant (aucun chevauchement).'
+                  : 'Selection stopped before an existing contract (no overlap).'}
+              </div>
+            ) : selBounds.nights === 1 ? (
+              <div style={{ fontSize: 11, color: 'rgba(248,250,252,0.68)' }}>
+                {fr
+                  ? 'Astuce : glissez (ou touchez une 2e nuit) pour étendre le séjour.'
+                  : 'Tip: drag (or tap an end night on mobile) to extend this stay.'}
+              </div>
+            ) : null}
+          </div>
+          <div className="mh-cal-drag-bar-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.2)', color: '#fff' }}
+              onClick={() => setRangeSel(null)}
+            >
+              <X size={13} />
+              <span>{fr ? 'Annuler' : 'Clear'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleLaunchContractFromRange}
+            >
+              <Plus size={14} />
+              <span>{fr ? 'Créer ce contrat' : 'Create contract'}</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Stay Details Modal */}
