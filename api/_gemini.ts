@@ -6,10 +6,27 @@ export interface GeminiChatMessage {
   text: string;
 }
 
+export interface ProposedWalletTx {
+  kind: 'wallet.tx';
+  type: 'income' | 'expense' | 'transfer';
+  amount: number;
+  accountId: string;
+  accountName: string;
+  toAccountId?: string | null;
+  toAccountName?: string | null;
+  category: string;
+  title: string;
+  merchant?: string;
+  date: string;
+  status: 'completed' | 'pending';
+  notes?: string;
+}
+
 export interface GeminiChatResult {
   ok: true;
   reply: string;
   model: string;
+  proposedAction?: ProposedWalletTx | null;
 }
 
 export interface GeminiChatError {
@@ -17,6 +34,13 @@ export interface GeminiChatError {
   code: 'not_configured' | 'invalid_key' | 'rate_limited' | 'provider_error' | 'timeout' | 'bad_request';
   message: string;
 }
+
+const VALID_WALLET_TYPES = ['income', 'expense', 'transfer'] as const;
+const VALID_WALLET_CATEGORIES = [
+  'housing', 'groceries', 'dining', 'transport', 'bills', 'shopping', 'health',
+  'subscriptions', 'taxes', 'family', 'travel', 'business', 'marrakechhost',
+  'salary', 'freelance', 'refund', 'investment', 'gift', 'transfer', 'other',
+] as const;
 
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const FALLBACK_MODEL = 'gemini-3.8-flash';
@@ -31,11 +55,16 @@ export function getGeminiModel(): string {
   return configured || DEFAULT_MODEL;
 }
 
+interface PortfolioContextBundle {
+  systemInstruction: string;
+  activeAccounts: Array<{ id: string; name: string; currency: string }>;
+}
+
 async function buildPortfolioContext(
   sql: ReturnType<typeof getSql>,
   ownerId: string,
   language: 'fr' | 'en'
-): Promise<string> {
+): Promise<PortfolioContextBundle> {
   const [
     landlordRows,
     propRows,
@@ -47,6 +76,8 @@ async function buildPortfolioContext(
     walletAccRows,
     walletTxRows,
     walletBudgetRows,
+    walletBillRows,
+    walletGoalRows,
   ] = await Promise.all([
     sql`SELECT name, company, city, currency FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
     sql`
@@ -109,6 +140,20 @@ async function buildPortfolioContext(
       SELECT category, monthly_limit_mad
       FROM money_budgets
       WHERE owner_id = ${ownerId}
+    `.catch(() => []),
+    sql`
+      SELECT name, category, amount_mad, frequency, next_due_date, is_active, last_paid_month
+      FROM money_recurring_bills
+      WHERE owner_id = ${ownerId}
+      ORDER BY is_active DESC, next_due_date ASC
+      LIMIT 40
+    `.catch(() => []),
+    sql`
+      SELECT name, target_amount_mad, current_amount_mad, linked_account_id, sync_with_account, target_date, is_completed
+      FROM money_goals
+      WHERE owner_id = ${ownerId}
+      ORDER BY is_completed ASC, created_at ASC
+      LIMIT 25
     `.catch(() => []),
   ]);
 
@@ -205,6 +250,23 @@ async function buildPortfolioContext(
   const walletBudgetsSummary = (walletBudgetRows as Array<Record<string, unknown>>).map(
     (b) => `- ${String(b.category)}: limit ${Number(b.monthly_limit_mad || 0)} MAD/mo (spent ${Math.round((walletCatSpend.get(String(b.category)) || 0) * 100) / 100} MAD)`
   );
+  const walletBillsSummary = (walletBillRows as Array<Record<string, unknown>>).map(
+    (b) =>
+      `- ${String(b.name)} | ${String(b.category)} | ${Number(b.amount_mad || 0)} MAD (${String(b.frequency)}) | next_due=${String(b.next_due_date)} | active=${b.is_active ? 'yes' : 'no'}`
+  );
+  const walletGoalsSummary = (walletGoalRows as Array<Record<string, unknown>>).map((g) => {
+    const saved =
+      g.sync_with_account && g.linked_account_id && accBalMap.has(String(g.linked_account_id))
+        ? Math.round((accBalMap.get(String(g.linked_account_id)) || 0) * 100) / 100
+        : Number(g.current_amount_mad || 0);
+    return `- ${String(g.name)} | saved=${saved} MAD / target=${Number(g.target_amount_mad || 0)} MAD${g.target_date ? ` | deadline=${String(g.target_date)}` : ''}${g.is_completed ? ' | COMPLETED' : ''}`;
+  });
+  const activeAccounts = wAccs.map((a) => ({
+    id: String(a.id),
+    name: String(a.name),
+    currency: String(a.currency || 'MAD'),
+  }));
+  const accountLookupBlock = activeAccounts.map((a) => `- id="${a.id}" name="${a.name}" (${a.currency})`);
 
   // Privacy-by-design: NO emails, NO phone numbers, NO CIN/passport numbers, NO ID docs, NO card digits or signatures are ever sent to Gemini.
   const propertiesSummary = (propRows as Array<Record<string, unknown>>).map((p) => {
@@ -241,14 +303,23 @@ async function buildPortfolioContext(
   });
 
   const today = new Date().toISOString().slice(0, 10);
-  return [
-    `You are MarrakechHost AI, an expert executive hospitality assistant for a short-term rental host in Marrakech, Morocco.`,
+  const systemInstruction = [
+    `You are MarrakechHost AI, an expert executive hospitality CFO assistant for a short-term rental host in Marrakech, Morocco.`,
     `Today's date (UTC): ${today}.`,
     `Host brand: ${String(landlord.company || 'MarrakechHost')} (${String(landlord.name || 'Host')}), City: ${String(landlord.city || 'Marrakech')}, Default display currency: ${String(landlord.currency || 'MAD')}.`,
     `Always reply in the user's language (default: ${language === 'fr' ? 'French' : 'English'}). Be sharp, concise, practical, and well-formatted with Markdown (headings, bullet lists, bold numbers, compact tables when helpful).`,
     `Airbnb Morocco host-only fee formula used by MarrakechHost: 15.5% + 20% VAT on the fee = 18.6% effective fee deducted from guest total.`,
     `Privacy rule: you do NOT have access to guest CIN/passport photos, raw ID numbers, card/account numbers, emails, or phone numbers (protected under Moroccan Law 09-08). Never invent missing data.`,
     `Contract rule: dates in our calendar use Airbnb-style inclusive nights in the UI, stored in the database as start_date (check-in) and end_date (check-out morning, exclusive).`,
+    ``,
+    `=== NATURAL-LANGUAGE TRANSACTION LOGGING ===`,
+    `If the user clearly wants to log/record a personal expense, income, or internal transfer (e.g. "j'ai payé 180 DH café avec CIH", "virement 2000 DH de principal vers épargne", "reçu 500 DH freelance"), briefly summarize what you prepared and ask them to confirm via the card below, then append EXACTLY ONE fenced block at the VERY END of your reply:`,
+    '```mh_action',
+    `{"kind":"wallet.tx","type":"expense|income|transfer","amount":180,"accountId":"EXACT_ID_FROM_LIST","toAccountId":"","category":"ONE_OF(${VALID_WALLET_CATEGORIES.join('|')})","title":"Short label","merchant":"Optional merchant","date":"${today}","status":"completed","notes":""}`,
+    '```',
+    `Rules for mh_action: ONLY emit it when user actually wants to record a transaction with a positive numeric amount and at least one account exists. Pick exact accountId (and toAccountId for transfers, different from accountId) from the list below. Never emit mh_action for general analysis or questions.`,
+    `Account IDs for mh_action:`,
+    accountLookupBlock.length ? accountLookupBlock.join('\n') : '(no accounts created yet)',
     ``,
     `=== LIVE KPI SNAPSHOT ===`,
     `- Properties count: ${propRows.length}`,
@@ -273,6 +344,10 @@ async function buildPortfolioContext(
     walletTopCats.length ? walletTopCats.join('\n') : '(none yet)',
     `Monthly category budgets:`,
     walletBudgetsSummary.length ? walletBudgetsSummary.join('\n') : '(none yet)',
+    `Recurring bills & subscriptions:`,
+    walletBillsSummary.length ? walletBillsSummary.join('\n') : '(none yet)',
+    `Savings goals:`,
+    walletGoalsSummary.length ? walletGoalsSummary.join('\n') : '(none yet)',
     ``,
     `=== PROPERTIES (${propRows.length}) ===`,
     propertiesSummary.length ? propertiesSummary.join('\n') : '(none yet)',
@@ -292,6 +367,91 @@ async function buildPortfolioContext(
     `=== MAINTENANCE (${maintRows.length}) ===`,
     maintSummary.length ? maintSummary.join('\n') : '(none yet)',
   ].join('\n');
+
+  return { systemInstruction, activeAccounts };
+}
+
+function extractProposedWalletAction(
+  rawReply: string,
+  activeAccounts: Array<{ id: string; name: string; currency: string }>
+): { cleanReply: string; proposedAction: ProposedWalletTx | null } {
+  const re = /```mh_action\s*([\s\S]*?)```/i;
+  const match = re.exec(rawReply);
+  if (!match) return { cleanReply: rawReply, proposedAction: null };
+  const cleanReply = rawReply.replace(re, '').trim();
+  if (activeAccounts.length === 0) return { cleanReply, proposedAction: null };
+
+  try {
+    const parsed = JSON.parse(match[1].trim()) as Record<string, unknown>;
+    if (parsed.kind !== 'wallet.tx') return { cleanReply, proposedAction: null };
+    const txType =
+      typeof parsed.type === 'string' && (VALID_WALLET_TYPES as readonly string[]).includes(parsed.type)
+        ? (parsed.type as 'income' | 'expense' | 'transfer')
+        : null;
+    const rawAmount = Number(parsed.amount);
+    if (!txType || !Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+      return { cleanReply, proposedAction: null };
+    }
+    const amount = Math.round(rawAmount * 100) / 100;
+    const byId = new Map(activeAccounts.map((a) => [a.id, a]));
+    let srcAcc = typeof parsed.accountId === 'string' ? byId.get(parsed.accountId.trim()) : undefined;
+    if (!srcAcc && typeof parsed.accountId === 'string') {
+      const needle = parsed.accountId.toLowerCase();
+      srcAcc = activeAccounts.find((a) => a.name.toLowerCase().includes(needle));
+    }
+    if (!srcAcc) srcAcc = activeAccounts[0];
+
+    let dstAcc: { id: string; name: string; currency: string } | undefined;
+    if (txType === 'transfer') {
+      if (activeAccounts.length < 2) return { cleanReply, proposedAction: null };
+      dstAcc = typeof parsed.toAccountId === 'string' ? byId.get(parsed.toAccountId.trim()) : undefined;
+      if (!dstAcc && typeof parsed.toAccountId === 'string' && parsed.toAccountId.trim()) {
+        const needle = parsed.toAccountId.toLowerCase();
+        dstAcc = activeAccounts.find((a) => a.id !== srcAcc!.id && a.name.toLowerCase().includes(needle));
+      }
+      if (!dstAcc || dstAcc.id === srcAcc.id) {
+        dstAcc = activeAccounts.find((a) => a.id !== srcAcc!.id);
+      }
+      if (!dstAcc) return { cleanReply, proposedAction: null };
+    }
+
+    const rawCat = typeof parsed.category === 'string' ? parsed.category.trim() : '';
+    const category =
+      txType === 'transfer'
+        ? 'transfer'
+        : (VALID_WALLET_CATEGORIES as readonly string[]).includes(rawCat)
+          ? rawCat
+          : txType === 'income'
+            ? 'other'
+            : 'other';
+    const today = new Date().toISOString().slice(0, 10);
+    const date = typeof parsed.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date) ? parsed.date : today;
+    const status = parsed.status === 'pending' ? 'pending' : 'completed';
+    const title = sanitizeText(parsed.title, 120) || (txType === 'transfer' ? 'Virement interne' : category);
+    const merchant = sanitizeText(parsed.merchant, 100);
+    const notes = sanitizeText(parsed.notes, 300);
+
+    return {
+      cleanReply,
+      proposedAction: {
+        kind: 'wallet.tx',
+        type: txType,
+        amount,
+        accountId: srcAcc.id,
+        accountName: srcAcc.name,
+        toAccountId: dstAcc ? dstAcc.id : null,
+        toAccountName: dstAcc ? dstAcc.name : null,
+        category,
+        title,
+        merchant: merchant || undefined,
+        date,
+        status,
+        notes: notes || undefined,
+      },
+    };
+  } catch {
+    return { cleanReply, proposedAction: null };
+  }
 }
 
 function sanitizeHistory(rawHistory: unknown, currentMessage: string): GeminiChatMessage[] {
@@ -388,7 +548,7 @@ export async function askGeminiWithPortfolioContext(params: {
   }
 
   try {
-    const systemInstruction = await buildPortfolioContext(params.sql, params.ownerId, params.language);
+    const { systemInstruction, activeAccounts } = await buildPortfolioContext(params.sql, params.ownerId, params.language);
     const turns = sanitizeHistory(params.history, cleanMsg);
     const contents = turns.map((t) => ({
       role: t.role,
@@ -411,13 +571,19 @@ export async function askGeminiWithPortfolioContext(params: {
         const first = (candidates[0] ?? {}) as Record<string, unknown>;
         const content = (first.content ?? {}) as Record<string, unknown>;
         const parts = Array.isArray(content.parts) ? content.parts : [];
-        const reply = parts
+        const rawReply = parts
           .map((p) => (p && typeof p === 'object' && typeof (p as Record<string, unknown>).text === 'string' ? String((p as Record<string, unknown>).text) : ''))
           .join('')
           .trim();
 
-        if (reply) {
-          return { ok: true, reply, model };
+        if (rawReply) {
+          const { cleanReply, proposedAction } = extractProposedWalletAction(rawReply, activeAccounts);
+          return {
+            ok: true,
+            reply: cleanReply || rawReply,
+            model,
+            proposedAction,
+          };
         }
         return {
           ok: false,

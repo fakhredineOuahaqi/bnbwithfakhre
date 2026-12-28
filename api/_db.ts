@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 16;
 const REQUIRED_TABLES = [
   'users',
   'sessions',
@@ -78,6 +78,8 @@ const REQUIRED_TABLES = [
   'money_accounts',
   'money_transactions',
   'money_budgets',
+  'money_recurring_bills',
+  'money_goals',
   'maintenance_tickets',
   'onboarding_invites',
   'experiences',
@@ -462,6 +464,49 @@ async function runSchemaMigrations(
       `;
 
       await sql`
+        CREATE TABLE IF NOT EXISTS money_recurring_bills (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          category TEXT NOT NULL DEFAULT 'bills',
+          account_id TEXT REFERENCES money_accounts(id) ON DELETE SET NULL,
+          property_id TEXT REFERENCES properties(id) ON DELETE SET NULL,
+          amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          currency TEXT NOT NULL DEFAULT 'MAD',
+          amount_mad NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          frequency TEXT NOT NULL DEFAULT 'monthly',
+          due_day INT NOT NULL DEFAULT 1,
+          next_due_date TEXT NOT NULL,
+          auto_remind BOOLEAN NOT NULL DEFAULT TRUE,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          last_paid_date TEXT,
+          last_paid_month TEXT,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS money_goals (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          target_amount_mad NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          current_amount_mad NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          linked_account_id TEXT REFERENCES money_accounts(id) ON DELETE SET NULL,
+          sync_with_account BOOLEAN NOT NULL DEFAULT FALSE,
+          target_date TEXT,
+          color TEXT NOT NULL DEFAULT '#7C3AED',
+          icon TEXT NOT NULL DEFAULT 'target',
+          notes TEXT NOT NULL DEFAULT '',
+          is_completed BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
         CREATE TABLE IF NOT EXISTS maintenance_tickets (
           id TEXT PRIMARY KEY,
           owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -712,6 +757,8 @@ async function runSchemaMigrations(
       await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_owner_month ON money_transactions(owner_id, month, date DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_account ON money_transactions(account_id)`;
       await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_money_tx_source ON money_transactions(owner_id, source_type, source_id) WHERE source_id IS NOT NULL`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_money_bills_owner ON money_recurring_bills(owner_id, is_active, next_due_date)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_money_goals_owner ON money_goals(owner_id, is_completed)`;
       // Idempotent default payout account: prefer CIH Principal, else first active bank account
       await sql`
         UPDATE money_accounts ma

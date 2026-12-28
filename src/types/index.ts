@@ -262,6 +262,7 @@ export interface ClientContract {
 export type NavTab =
   | 'overview'
   | 'properties'
+  | 'calendar'
   | 'reservations'
   | 'experiences'
   | 'dining'
@@ -503,6 +504,8 @@ export interface AppState {
   moneyAccounts?: MoneyAccount[];
   moneyTransactions?: MoneyTransaction[];
   moneyBudgets?: MoneyBudget[];
+  moneyBills?: MoneyRecurringBill[];
+  moneyGoals?: MoneyGoal[];
   maintenance: MaintenanceTicket[];
   onboardingInvites: OnboardingInvite[];
   customMonths?: string[];
@@ -571,4 +574,65 @@ export interface MoneyBudget {
   id: string;
   category: MoneyCategory;
   monthlyLimitMad: number;
+}
+
+export type MoneyBillFrequency = 'weekly' | 'monthly' | 'yearly';
+
+export interface MoneyRecurringBill {
+  id: string;
+  name: string;
+  category: MoneyCategory;
+  accountId?: string | null;
+  propertyId?: string | null;
+  amount: number;
+  currency: Currency;
+  amountMad: number;
+  frequency: MoneyBillFrequency;
+  dueDay: number;
+  nextDueDate: string; // YYYY-MM-DD
+  autoRemind: boolean;
+  isActive: boolean;
+  lastPaidDate?: string | null;
+  lastPaidMonth?: string | null;
+  notes?: string;
+}
+
+export type MoneyGoalIcon =
+  | 'target'
+  | 'home'
+  | 'car'
+  | 'plane'
+  | 'shield'
+  | 'laptop'
+  | 'gem'
+  | 'rocket';
+
+export interface MoneyGoal {
+  id: string;
+  name: string;
+  targetAmountMad: number;
+  currentAmountMad: number;
+  linkedAccountId?: string | null;
+  syncWithAccount: boolean;
+  targetDate?: string | null;
+  color: string;
+  icon: MoneyGoalIcon;
+  notes?: string;
+  isCompleted: boolean;
+}
+
+export interface AiProposedWalletTx {
+  kind: 'wallet.tx';
+  type: MoneyTxType;
+  amount: number;
+  accountId: string;
+  accountName: string;
+  toAccountId?: string | null;
+  toAccountName?: string | null;
+  category: MoneyCategory;
+  title: string;
+  merchant?: string;
+  date: string;
+  status: MoneyTxStatus;
+  notes?: string;
 }

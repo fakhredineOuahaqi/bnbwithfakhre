@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
+  CalendarCheck2,
   CheckCheck,
   CreditCard,
   Download,
@@ -83,6 +84,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     })();
 
     return [
+      {
+        id: 'go-calendar',
+        label: fr ? 'Calendrier & Heatmap Marrakech' : 'Marrakech Calendar & Heatmap',
+        group: fr ? 'Navigation' : 'Navigate',
+        icon: <CalendarCheck2 size={16} />,
+        run: () => go('calendar'),
+      },
       {
         id: 'go-wallet',
         label: fr ? 'Mon Argent & Comptes' : 'My Wallet & Accounts',

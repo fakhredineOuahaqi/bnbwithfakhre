@@ -5,6 +5,7 @@ import {
   Bot,
   Calendar,
   Check,
+  CheckCircle2,
   Copy,
   History,
   KeyRound,
@@ -13,11 +14,13 @@ import {
   Sparkles,
   Trash2,
   TrendingUp,
+  Wallet,
   Wrench,
   X,
 } from 'lucide-react';
-import type { NavTab } from '../types';
+import type { AiProposedWalletTx, ClientContract, MoneyCategory, MoneyTxType, NavTab } from '../types';
 import { useApp } from '../context/AppContext';
+import { CfoBriefCard } from './CfoBriefCard';
 
 interface ChatMessage {
   id: string;
@@ -27,6 +30,8 @@ interface ChatMessage {
   model?: string;
   isError?: boolean;
   retryPrompt?: string;
+  proposedAction?: AiProposedWalletTx | null;
+  actionStatus?: 'pending' | 'executed' | 'dismissed';
 }
 
 interface ChatThread {
@@ -37,6 +42,7 @@ interface ChatThread {
 }
 
 interface AssistantPageProps {
+  contracts?: ClientContract[];
   onNavigate?: (tab: NavTab) => void;
 }
 
@@ -267,8 +273,152 @@ function renderMarkdown(raw: string): React.ReactNode {
   return blocks;
 }
 
-export const AssistantPage: React.FC<AssistantPageProps> = () => {
+const NL_CATEGORIES: Array<{ id: MoneyCategory; fr: string; en: string }> = [
+  { id: 'dining', fr: 'Restaurants & Cafés', en: 'Dining & Cafés' },
+  { id: 'groceries', fr: 'Courses', en: 'Groceries' },
+  { id: 'transport', fr: 'Transport & Essence', en: 'Transport & Fuel' },
+  { id: 'bills', fr: 'Factures & Télécom', en: 'Bills & Telecom' },
+  { id: 'housing', fr: 'Logement & Loyer', en: 'Housing' },
+  { id: 'shopping', fr: 'Shopping', en: 'Shopping' },
+  { id: 'health', fr: 'Santé & Sport', en: 'Health' },
+  { id: 'subscriptions', fr: 'Abonnements', en: 'Subscriptions' },
+  { id: 'taxes', fr: 'Impôts & Taxes', en: 'Taxes' },
+  { id: 'family', fr: 'Famille', en: 'Family' },
+  { id: 'travel', fr: 'Voyages', en: 'Travel' },
+  { id: 'business', fr: 'Business / Pro', en: 'Business' },
+  { id: 'marrakechhost', fr: 'MarrakechHost', en: 'MarrakechHost' },
+  { id: 'salary', fr: 'Salaire', en: 'Salary' },
+  { id: 'freelance', fr: 'Freelance', en: 'Freelance' },
+  { id: 'refund', fr: 'Remboursement', en: 'Refund' },
+  { id: 'transfer', fr: 'Virement interne', en: 'Transfer' },
+  { id: 'other', fr: 'Autre', en: 'Other' },
+];
+
+const AiTxConfirmCard: React.FC<{
+  action: AiProposedWalletTx;
+  status: 'pending' | 'executed' | 'dismissed';
+  fr: boolean;
+  onConfirm: (edited: AiProposedWalletTx) => Promise<void>;
+  onDismiss: () => void;
+}> = ({ action, status, fr, onConfirm, onDismiss }) => {
   const { state } = useApp();
+  const activeAccounts = (state.moneyAccounts ?? []).filter((a) => !a.isArchived);
+  const [draft, setDraft] = useState<AiProposedWalletTx>(action);
+  const [saving, setSaving] = useState(false);
+
+  if (status === 'executed') {
+    return (
+      <div className="mh-ai-action-card done">
+        <CheckCircle2 size={15} color="#059669" />
+        <span>
+          {fr
+            ? `Enregistré dans Mon Argent : ${draft.type === 'expense' ? '-' : draft.type === 'income' ? '+' : '⇄ '}${draft.amount} MAD (${draft.title}).`
+            : `Saved to My Wallet: ${draft.type === 'expense' ? '-' : draft.type === 'income' ? '+' : '⇄ '}${draft.amount} MAD (${draft.title}).`}
+        </span>
+      </div>
+    );
+  }
+  if (status === 'dismissed') {
+    return (
+      <div className="mh-ai-action-card dismissed">
+        <span>{fr ? 'Proposition annulée.' : 'Proposal cancelled.'}</span>
+      </div>
+    );
+  }
+
+  const toneColor = draft.type === 'income' ? '#059669' : draft.type === 'expense' ? '#e11d48' : '#4f46e5';
+  return (
+    <div className="mh-ai-action-card">
+      <div className="mh-ai-action-head">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, color: toneColor }}>
+          <Wallet size={14} />
+          {draft.type === 'income'
+            ? fr ? 'Revenu proposé' : 'Proposed Income'
+            : draft.type === 'expense'
+              ? fr ? 'Dépense proposée' : 'Proposed Expense'
+              : fr ? 'Virement proposé' : 'Proposed Transfer'}
+        </span>
+        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+          {fr ? 'Vérifiez puis confirmez en 1 clic' : 'Review & confirm in 1 click'}
+        </span>
+      </div>
+      <div className="mh-ai-action-grid">
+        <input
+          className="input"
+          value={draft.title}
+          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          aria-label={fr ? 'Libellé' : 'Title'}
+        />
+        <input
+          type="number"
+          step="0.01"
+          min="0.01"
+          className="input num"
+          value={String(draft.amount)}
+          onChange={(e) => setDraft({ ...draft, amount: Number(e.target.value) || 0 })}
+          aria-label={fr ? 'Montant' : 'Amount'}
+        />
+        <select
+          className="select"
+          value={draft.accountId}
+          onChange={(e) => setDraft({ ...draft, accountId: e.target.value })}
+        >
+          {activeAccounts.map((a) => (
+            <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
+          ))}
+        </select>
+        {draft.type === 'transfer' ? (
+          <select
+            className="select"
+            value={draft.toAccountId || ''}
+            onChange={(e) => setDraft({ ...draft, toAccountId: e.target.value })}
+          >
+            {activeAccounts
+              .filter((a) => a.id !== draft.accountId)
+              .map((a) => (
+                <option key={a.id} value={a.id}>→ {a.name} ({a.currency})</option>
+              ))}
+          </select>
+        ) : (
+          <select
+            className="select"
+            value={draft.category}
+            onChange={(e) => setDraft({ ...draft, category: e.target.value as MoneyCategory })}
+          >
+            {NL_CATEGORIES.filter((c) => c.id !== 'transfer').map((c) => (
+              <option key={c.id} value={c.id}>{fr ? c.fr : c.en}</option>
+            ))}
+          </select>
+        )}
+      </div>
+      <div className="mh-ai-action-foot">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onDismiss} disabled={saving}>
+          <X size={13} />
+          <span>{fr ? 'Annuler' : 'Cancel'}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={saving || draft.amount <= 0 || !draft.accountId || (draft.type === 'transfer' && (!draft.toAccountId || draft.toAccountId === draft.accountId))}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              await onConfirm(draft);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          {saving ? <RefreshCw size={13} className="spin" /> : <CheckCircle2 size={13} />}
+          <span>{fr ? 'Confirmer & enregistrer' : 'Confirm & Save'}</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], onNavigate }) => {
+  const { state, addMoneyTransaction } = useApp();
   const fr = state.language === 'fr';
 
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
@@ -328,11 +478,18 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
   const starterPrompts = useMemo(
     () => [
       {
-        icon: <TrendingUp size={15} />,
-        title: fr ? 'Analyser mes revenus' : 'Analyze revenue',
+        icon: <Wallet size={15} />,
+        title: fr ? 'Logger une dépense par texte' : 'Log expense by text',
         prompt: fr
-          ? 'Fais-moi un résumé clair de mes revenus bruts, frais Airbnb, net perçu et dépenses récentes.'
-          : 'Give me a clear summary of my gross revenue, Airbnb fees, net payout, and recent expenses.',
+          ? "J'ai payé 180 DH café et essence avec CIH Bank Principal"
+          : 'I spent 180 MAD on coffee and gas with CIH Bank Principal',
+      },
+      {
+        icon: <TrendingUp size={15} />,
+        title: fr ? 'Brief CFO de la semaine' : 'Weekly CFO brief',
+        prompt: fr
+          ? 'Fais-moi mon Brief CFO de la semaine : profit par bien, versements Airbnb en attente, factures à venir, fuites de dépenses et 3 actions concrètes.'
+          : 'Give me my Weekly CFO Brief: profit per property, pending Airbnb payouts, upcoming bills, spending leaks, and 3 concrete moves.',
       },
       {
         icon: <Calendar size={15} />,
@@ -340,13 +497,6 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
         prompt: fr
           ? 'Quels sont mes prochains séjours confirmés et quels logements sont actuellement libres ?'
           : 'What are my upcoming confirmed stays and which properties are currently free?',
-      },
-      {
-        icon: <Sparkles size={15} />,
-        title: fr ? 'Optimiser mes tarifs' : 'Pricing advice',
-        prompt: fr
-          ? 'Analyse mes tarifs actuels par nuit sur Marrakech et propose des conseils concrets pour augmenter mon net après frais Airbnb (18,6%).'
-          : 'Analyze my current Marrakech nightly rates and give concrete tips to boost net payout after Airbnb fees (18.6%).',
       },
       {
         icon: <Wrench size={15} />,
@@ -462,6 +612,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
         message?: string;
         error?: string;
         configured?: boolean;
+        proposedAction?: AiProposedWalletTx | null;
       };
 
       if (!res.ok || !json.reply) {
@@ -502,6 +653,8 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
         text: json.reply,
         model: json.model,
         timestamp: new Date().toISOString(),
+        proposedAction: json.proposedAction ?? null,
+        actionStatus: json.proposedAction ? 'pending' : undefined,
       };
       setThreads((prev) => {
         const next = prev.map((t) =>
@@ -534,6 +687,40 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
       scrollToBottom();
     } finally {
       setSending(false);
+    }
+  };
+
+  const updateMsgActionStatus = (threadId: string, msgId: string, nextStatus: 'executed' | 'dismissed') => {
+    setThreads((prev) => {
+      const next = prev.map((t) =>
+        t.id === threadId
+          ? {
+              ...t,
+              messages: t.messages.map((m) => (m.id === msgId ? { ...m, actionStatus: nextStatus } : m)),
+            }
+          : t
+      );
+      saveThreads(next);
+      return next;
+    });
+  };
+
+  const handleConfirmProposedAction = async (msgId: string, edited: AiProposedWalletTx) => {
+    const ok = await addMoneyTransaction({
+      type: edited.type as MoneyTxType,
+      accountId: edited.accountId,
+      toAccountId: edited.type === 'transfer' ? edited.toAccountId || null : null,
+      category: edited.type === 'transfer' ? 'transfer' : (edited.category as MoneyCategory),
+      title: edited.title.trim() || edited.category,
+      amount: edited.amount,
+      status: edited.status || 'completed',
+      date: edited.date,
+      month: edited.date.slice(0, 7),
+      merchant: edited.merchant || '',
+      notes: edited.notes || (fr ? 'Ajouté via Gemini IA' : 'Logged via Gemini AI'),
+    });
+    if (ok && activeThreadId) {
+      updateMsgActionStatus(activeThreadId, msgId, 'executed');
     }
   };
 
@@ -723,6 +910,12 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
                   : 'Ask anything about your revenue, Airbnb fees, calendar availability, expenses, or draft guest messages instantly.'}
               </p>
 
+              <CfoBriefCard
+                contracts={contracts}
+                onAskGemini={(prompt) => void sendMessage(prompt)}
+                onOpenWallet={onNavigate ? () => onNavigate('wallet') : undefined}
+              />
+
               <div className="mh-ai-starters">
                 {starterPrompts.map((s) => (
                   <button
@@ -755,6 +948,18 @@ export const AssistantPage: React.FC<AssistantPageProps> = () => {
                       <div style={{ whiteSpace: 'pre-wrap' }}>{msg.text}</div>
                     ) : (
                       <div className="mh-ai-md">{renderMarkdown(msg.text)}</div>
+                    )}
+
+                    {msg.role === 'assistant' && msg.proposedAction && (
+                      <AiTxConfirmCard
+                        action={msg.proposedAction}
+                        status={msg.actionStatus || 'pending'}
+                        fr={fr}
+                        onConfirm={(edited) => handleConfirmProposedAction(msg.id, edited)}
+                        onDismiss={() => {
+                          if (activeThreadId) updateMsgActionStatus(activeThreadId, msg.id, 'dismissed');
+                        }}
+                      />
                     )}
 
                     <div className="mh-ai-bubble-foot">

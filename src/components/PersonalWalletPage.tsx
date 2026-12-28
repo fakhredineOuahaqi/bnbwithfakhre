@@ -8,8 +8,10 @@ import {
   Banknote,
   Briefcase,
   Building2,
+  CalendarClock,
   Car,
   CheckCircle2,
+  ChevronDown,
   Clock,
   CreditCard,
   Download,
@@ -31,6 +33,7 @@ import {
   Repeat,
   RotateCcw,
   Search,
+  ShieldCheck,
   ShoppingBag,
   Smartphone,
   Target,
@@ -55,12 +58,16 @@ import { useApp } from '../context/AppContext';
 import { useConfirm } from '../context/confirmContext';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
 import { getContractNetPayout } from '../utils/contractMath';
+import { WalletBillsSection } from './WalletBillsSection';
+import { WalletGoalsSection } from './WalletGoalsSection';
+import { CfoBriefCard } from './CfoBriefCard';
 
-type WalletSubTab = 'overview' | 'transactions' | 'accounts' | 'budgets';
+type WalletSubTab = 'overview' | 'transactions' | 'bills' | 'goals' | 'accounts' | 'budgets';
 
 interface PersonalWalletPageProps {
   contracts?: ClientContract[];
   onOpenFinancials?: () => void;
+  onOpenAssistant?: () => void;
 }
 
 const ACCOUNT_TYPES: { id: MoneyAccountType; fr: string; en: string }[] = [
@@ -203,10 +210,6 @@ function getTodayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function getCurrentMonth(): string {
-  return new Date().toISOString().slice(0, 7);
-}
-
 function getRecentMonths(baseMonth: string, count = 6): string[] {
   const [y, m] = baseMonth.split('-').map(Number);
   const out: string[] = [];
@@ -257,7 +260,7 @@ function convertBetweenCurrencies(
 }
 
 function getInitialWalletSubTab(): WalletSubTab {
-  const valid = new Set<WalletSubTab>(['overview', 'transactions', 'accounts', 'budgets']);
+  const valid = new Set<WalletSubTab>(['overview', 'transactions', 'bills', 'goals', 'accounts', 'budgets']);
   try {
     const fromUrl = new URLSearchParams(window.location.search).get('wtab');
     if (fromUrl && valid.has(fromUrl as WalletSubTab)) return fromUrl as WalletSubTab;
@@ -272,6 +275,7 @@ function getInitialWalletSubTab(): WalletSubTab {
 export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   contracts = [],
   onOpenFinancials,
+  onOpenAssistant,
 }) => {
   const {
     state,
@@ -301,10 +305,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     [state.exchangeRates]
   );
 
-  const todayIso = useMemo(() => getTodayIso(), []);
-  const thisMonth = useMemo(() => getCurrentMonth(), []);
+  const [todayIso] = useState(() => getTodayIso());
+  const thisMonth = todayIso.slice(0, 7);
 
   const [subTab, setSubTab] = useState<WalletSubTab>(() => getInitialWalletSubTab());
+  const [safeOpen, setSafeOpen] = useState(false);
+  const [includePendingInSafe, setIncludePendingInSafe] = useState(true);
   const [periodFilter, setPeriodFilter] = useState<string>(() => thisMonth);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<'all' | MoneyTxType>('all');
@@ -658,6 +664,81 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       pendingMad: Math.round(pendingMad * 100) / 100,
     };
   }, [contracts, state.extraIncomes]);
+
+  const bills = useMemo(() => (Array.isArray(state.moneyBills) ? state.moneyBills : []), [state.moneyBills]);
+  const goals = useMemo(() => (Array.isArray(state.moneyGoals) ? state.moneyGoals : []), [state.moneyGoals]);
+
+  const accountBalanceMad = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const acc of activeAccounts) {
+      const st = accountStats.get(acc.id);
+      const nativeBal = st ? st.completedBalance : acc.initialBalance;
+      map.set(acc.id, Math.round(convertBetweenCurrencies(nativeBal, acc.currency, 'MAD', rates) * 100) / 100);
+    }
+    return map;
+  }, [activeAccounts, accountStats, rates]);
+
+  // Average monthly net cashflow over last 3 months for Goal ETA calculation
+  const avgMonthlySavingsMad = useMemo(() => {
+    const recent3 = cashflowSeries.slice(-3);
+    if (recent3.length === 0) return 0;
+    const activeMonths = recent3.filter((m) => m.incomeMad > 0 || m.expenseMad > 0);
+    if (activeMonths.length === 0) return 0;
+    const total = activeMonths.reduce((s, m) => s + m.netMad, 0);
+    return Math.round((total / activeMonths.length) * 100) / 100;
+  }, [cashflowSeries]);
+
+  // Idea #2: Safe-to-Spend & Real Cash Runway
+  const safeToSpend = useMemo(() => {
+    const liquidTypes = new Set<MoneyAccountType>(['bank', 'cash', 'card', 'wallet']);
+    let liquidCashMad = 0;
+    for (const acc of activeAccounts) {
+      if (liquidTypes.has(acc.type)) {
+        liquidCashMad += accountBalanceMad.get(acc.id) ?? 0;
+      }
+    }
+    const pendingInMad = includePendingInSafe ? businessBridge.pendingMad : 0;
+    const activeBills = bills.filter((b) => b.isActive);
+    const billsNext30Mad = activeBills.reduce((sum, b) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b.nextDueDate)) return sum;
+      const days = Math.round(
+        (new Date(`${b.nextDueDate}T00:00:00Z`).getTime() - new Date(`${todayIso}T00:00:00Z`).getTime()) /
+          86_400_000
+      );
+      return days <= 30 ? sum + (b.amountMad || 0) : sum;
+    }, 0);
+    const monthlyBurnBills = activeBills.reduce((s, b) => {
+      if (b.frequency === 'weekly') return s + (b.amountMad || 0) * (52 / 12);
+      if (b.frequency === 'yearly') return s + (b.amountMad || 0) / 12;
+      return s + (b.amountMad || 0);
+    }, 0);
+    // Use monthly burn (bills + avg last-3-mo expenses, fallback 1) for runway calculation
+    const avgMonthlyExp = (() => {
+      const m3 = cashflowSeries.slice(-3).filter((m) => m.expenseMad > 0);
+      if (m3.length === 0) return 0;
+      return m3.reduce((s, m) => s + m.expenseMad, 0) / m3.length;
+    })();
+    const effectiveBurn = Math.max(monthlyBurnBills, avgMonthlyExp);
+    const totalAllActiveMad = activeAccounts.reduce((s, a) => s + (accountBalanceMad.get(a.id) ?? 0), 0);
+    const runwayMonths = effectiveBurn > 100 ? Math.round((totalAllActiveMad / effectiveBurn) * 10) / 10 : null;
+    const safeMad = Math.round((liquidCashMad + pendingInMad - billsNext30Mad) * 100) / 100;
+    const urgentBillsCount = activeBills.filter((b) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b.nextDueDate)) return false;
+      const days = Math.round(
+        (new Date(`${b.nextDueDate}T00:00:00Z`).getTime() - new Date(`${todayIso}T00:00:00Z`).getTime()) /
+          86_400_000
+      );
+      return days <= 7;
+    }).length;
+    return {
+      liquidCashMad: Math.round(liquidCashMad * 100) / 100,
+      pendingInMad: Math.round(pendingInMad * 100) / 100,
+      billsNext30Mad: Math.round(billsNext30Mad * 100) / 100,
+      safeMad,
+      runwayMonths,
+      urgentBillsCount,
+    };
+  }, [activeAccounts, accountBalanceMad, includePendingInSafe, businessBridge.pendingMad, bills, todayIso, cashflowSeries]);
 
   // Budgets calculation (always monthly vs selected month or current month)
   const budgetMonth = periodFilter === 'all' ? thisMonth : periodFilter;
@@ -1198,6 +1279,80 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         </div>
       )}
 
+      {/* Idea #2: Safe-to-Spend & Real Cash Runway */}
+      {activeAccounts.length > 0 && (
+        <section className="card mw-safe-card">
+          <button
+            type="button"
+            className="mw-safe-head"
+            onClick={() => setSafeOpen((v) => !v)}
+            aria-expanded={safeOpen}
+          >
+            <div className="mw-safe-left">
+              <span className="mw-safe-ico" style={{ background: safeToSpend.safeMad >= 0 ? 'rgba(5,150,105,0.12)' : 'rgba(225,29,72,0.12)', color: safeToSpend.safeMad >= 0 ? '#059669' : '#e11d48' }}>
+                <ShieldCheck size={18} />
+              </span>
+              <div>
+                <div className="mw-safe-lbl">
+                  {fr ? 'Disponible réel (Safe to Spend)' : 'Safe to Spend (Real cash)'}
+                </div>
+                <div className="mw-safe-val num" style={{ color: safeToSpend.safeMad >= 0 ? '#059669' : '#dc2626' }}>
+                  {fmtMoney(safeToSpend.safeMad)}
+                </div>
+              </div>
+            </div>
+            <div className="mw-safe-right">
+              {safeToSpend.runwayMonths !== null && (
+                <span className="mw-runway-pill">
+                  {fr ? `Autonomie ~${safeToSpend.runwayMonths} mois` : `Runway ~${safeToSpend.runwayMonths} mo`}
+                </span>
+              )}
+              {safeToSpend.urgentBillsCount > 0 && (
+                <span className="mw-due-pill overdue">
+                  <CalendarClock size={11} />
+                  <span>{safeToSpend.urgentBillsCount} {fr ? '≤ 7j' : 'due ≤7d'}</span>
+                </span>
+              )}
+              <ChevronDown size={16} style={{ transform: safeOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease', color: 'var(--text-muted)' }} />
+            </div>
+          </button>
+
+          {safeOpen && (
+            <div className="mw-safe-body">
+              <div className="mw-safe-row">
+                <span>{fr ? 'Cash disponible (Banque + Cash + Cartes)' : 'Liquid cash (Bank + Cash + Cards)'}</span>
+                <strong className="num" style={{ color: '#059669' }}>+{fmtMoney(safeToSpend.liquidCashMad)}</strong>
+              </div>
+              <div className="mw-safe-row">
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={includePendingInSafe}
+                    onChange={(e) => setIncludePendingInSafe(e.target.checked)}
+                    style={{ accentColor: '#059669' }}
+                  />
+                  <span>{fr ? 'Inclure versements Airbnb en attente' : 'Include pending Airbnb payouts'}</span>
+                </label>
+                <strong className="num" style={{ color: includePendingInSafe ? '#059669' : 'var(--text-muted)' }}>
+                  +{fmtMoney(businessBridge.pendingMad)}
+                </strong>
+              </div>
+              <div className="mw-safe-row">
+                <span>{fr ? 'Factures & abonnements à venir (30j)' : 'Upcoming bills & subscriptions (30d)'}</span>
+                <strong className="num" style={{ color: safeToSpend.billsNext30Mad > 0 ? '#e11d48' : 'var(--text-muted)' }}>
+                  -{fmtMoney(safeToSpend.billsNext30Mad)}
+                </strong>
+              </div>
+              <div style={{ fontSize: 11.3, color: 'var(--text-muted)' }}>
+                {fr
+                  ? 'Ton épargne (CIH BANK EPARGNE) reste protégée hors de ce montant pour éviter de la dépenser.'
+                  : 'Your savings accounts are kept separate from Safe-to-Spend so they stay protected.'}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Sub-tab Navigation */}
       <div className="mw-tabs-bar">
         <div className="tabs-bar" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
@@ -1220,6 +1375,24 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           </button>
           <button
             type="button"
+            className={`tab-btn ${subTab === 'bills' ? 'active' : ''}`}
+            onClick={() => setSubTab('bills')}
+          >
+            <CalendarClock size={15} />
+            <span>{fr ? 'Factures' : 'Bills'}</span>
+            <span className="mh-tab-count">{bills.filter((b) => b.isActive).length}</span>
+          </button>
+          <button
+            type="button"
+            className={`tab-btn ${subTab === 'goals' ? 'active' : ''}`}
+            onClick={() => setSubTab('goals')}
+          >
+            <Target size={15} />
+            <span>{fr ? 'Objectifs' : 'Goals'}</span>
+            <span className="mh-tab-count">{goals.length}</span>
+          </button>
+          <button
+            type="button"
             className={`tab-btn ${subTab === 'accounts' ? 'active' : ''}`}
             onClick={() => setSubTab('accounts')}
           >
@@ -1232,7 +1405,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             className={`tab-btn ${subTab === 'budgets' ? 'active' : ''}`}
             onClick={() => setSubTab('budgets')}
           >
-            <Target size={15} />
+            <PiggyBank size={15} />
             <span>{fr ? 'Budgets' : 'Budgets'}</span>
             <span className="mh-tab-count">{budgets.length}</span>
           </button>
@@ -1288,6 +1461,13 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       {/* SUB-TAB 1: OVERVIEW (Charts, Donut Breakdown, Top Merchants, MarrakechHost Bridge) */}
       {subTab === 'overview' && (
         <div className="mw-overview-grid">
+          <div style={{ gridColumn: '1 / -1' }}>
+            <CfoBriefCard
+              compact
+              contracts={contracts}
+              onAskGemini={onOpenAssistant ? () => onOpenAssistant() : undefined}
+            />
+          </div>
           {/* 6-Month Cashflow Bar Chart */}
           <div className="card mw-panel">
             <div className="mh-fin-head" style={{ padding: '14px 18px' }}>
@@ -1896,7 +2076,33 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         </div>
       )}
 
-      {/* SUB-TAB 3: ACCOUNTS MANAGEMENT */}
+      {/* SUB-TAB 3: RECURRING BILLS & SUBSCRIPTIONS */}
+      {subTab === 'bills' && (
+        <WalletBillsSection
+          bills={bills}
+          accounts={activeAccounts}
+          properties={state.properties ?? []}
+          cur={cur}
+          lang={lang}
+          hideBalances={hideBalances}
+          todayIso={todayIso}
+        />
+      )}
+
+      {/* SUB-TAB 4: SAVINGS GOAL JARS */}
+      {subTab === 'goals' && (
+        <WalletGoalsSection
+          goals={goals}
+          accounts={activeAccounts}
+          accountBalanceMad={accountBalanceMad}
+          avgMonthlySavingsMad={avgMonthlySavingsMad}
+          cur={cur}
+          lang={lang}
+          hideBalances={hideBalances}
+        />
+      )}
+
+      {/* SUB-TAB 5: ACCOUNTS MANAGEMENT */}
       {subTab === 'accounts' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="mh-fin-head card" style={{ borderRadius: 16 }}>

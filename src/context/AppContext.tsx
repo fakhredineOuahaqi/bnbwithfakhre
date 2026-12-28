@@ -12,6 +12,8 @@ import type {
   MoneyAccount,
   MoneyBudget,
   MoneyCategory,
+  MoneyGoal,
+  MoneyRecurringBill,
   MoneyTransaction,
   MoneyTxStatus,
   OnboardingInvite,
@@ -116,6 +118,14 @@ interface AppContextValue {
   setMoneyTransactionStatus: (id: string, status: MoneyTxStatus) => Promise<boolean>;
   deleteMoneyTransaction: (id: string) => Promise<boolean>;
   setMoneyBudget: (category: MoneyCategory, monthlyLimitMad: number) => Promise<boolean>;
+  addMoneyBill: (bill: Omit<MoneyRecurringBill, 'id' | 'amountMad' | 'lastPaidDate' | 'lastPaidMonth' | 'isActive'> & { amountMad?: number }) => Promise<boolean>;
+  updateMoneyBill: (id: string, patch: Partial<Omit<MoneyRecurringBill, 'id'>>) => Promise<boolean>;
+  payMoneyBill: (id: string, opts?: { accountId?: string; paidDate?: string; amount?: number; logPropertyExpense?: boolean }) => Promise<boolean>;
+  deleteMoneyBill: (id: string) => Promise<boolean>;
+  addMoneyGoal: (goal: Omit<MoneyGoal, 'id' | 'isCompleted'>) => Promise<boolean>;
+  updateMoneyGoal: (id: string, patch: Partial<Omit<MoneyGoal, 'id'>>) => Promise<boolean>;
+  contributeMoneyGoal: (id: string, amountMad: number, fromAccountId?: string) => Promise<boolean>;
+  deleteMoneyGoal: (id: string) => Promise<boolean>;
 
   // Maintenance (auto-synced with expenses in PostgreSQL!)
   addMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id'>) => void;
@@ -180,6 +190,8 @@ function hydrateSnapshot(raw: AppState): AppState {
     moneyAccounts: Array.isArray(raw.moneyAccounts) ? raw.moneyAccounts : [],
     moneyTransactions: Array.isArray(raw.moneyTransactions) ? raw.moneyTransactions : [],
     moneyBudgets: Array.isArray(raw.moneyBudgets) ? (raw.moneyBudgets as MoneyBudget[]) : [],
+    moneyBills: Array.isArray(raw.moneyBills) ? (raw.moneyBills as MoneyRecurringBill[]) : [],
+    moneyGoals: Array.isArray(raw.moneyGoals) ? (raw.moneyGoals as MoneyGoal[]) : [],
     properties: (raw.properties ?? []).map((p) => ({
       ...p,
       imageUrl: resolvePropertyImage(p.imageUrl),
@@ -386,6 +398,54 @@ function getActionToastLabels(
       ok: [`Budget enregistré${suffix} !`, `Budget saved${suffix}!`],
       err: ['Impossible d’enregistrer le budget.', 'Failed to save budget.'],
       variant: 'save',
+    },
+    'wallet.bill.create': {
+      loading: [`Ajout de la charge${suffix}...`, `Adding bill${suffix}...`],
+      ok: [`Charge récurrente ajoutée${suffix} !`, `Recurring bill added${suffix}!`],
+      err: ['Impossible d’ajouter la charge.', 'Failed to add bill.'],
+      variant: 'create',
+    },
+    'wallet.bill.update': {
+      loading: [`Mise à jour de la charge${suffix}...`, `Updating bill${suffix}...`],
+      ok: [`Charge mise à jour${suffix} !`, `Bill updated${suffix}!`],
+      err: ['Impossible de mettre à jour la charge.', 'Failed to update bill.'],
+      variant: 'update',
+    },
+    'wallet.bill.pay': {
+      loading: [`Paiement de la charge${suffix}...`, `Paying bill${suffix}...`],
+      ok: [`Facture payée${suffix} !`, `Bill marked paid${suffix}!`],
+      err: ['Impossible de payer la charge.', 'Failed to pay bill.'],
+      variant: 'save',
+    },
+    'wallet.bill.delete': {
+      loading: [`Suppression de la charge${suffix}...`, `Deleting bill${suffix}...`],
+      ok: [`Charge supprimée${suffix}.`, `Bill deleted${suffix}.`],
+      err: ['Impossible de supprimer la charge.', 'Failed to delete bill.'],
+      variant: 'delete',
+    },
+    'wallet.goal.create': {
+      loading: [`Création de l’objectif${suffix}...`, `Creating goal${suffix}...`],
+      ok: [`Objectif créé${suffix} !`, `Goal created${suffix}!`],
+      err: ['Impossible de créer l’objectif.', 'Failed to create goal.'],
+      variant: 'create',
+    },
+    'wallet.goal.update': {
+      loading: [`Mise à jour de l’objectif${suffix}...`, `Updating goal${suffix}...`],
+      ok: [`Objectif mis à jour${suffix} !`, `Goal updated${suffix}!`],
+      err: ['Impossible de mettre à jour l’objectif.', 'Failed to update goal.'],
+      variant: 'update',
+    },
+    'wallet.goal.contribute': {
+      loading: [`Contribution à l’objectif${suffix}...`, `Contributing to goal${suffix}...`],
+      ok: [`Montant ajouté${suffix} !`, `Contribution added${suffix}!`],
+      err: ['Impossible d’ajouter la contribution.', 'Failed to contribute to goal.'],
+      variant: 'save',
+    },
+    'wallet.goal.delete': {
+      loading: [`Suppression de l’objectif${suffix}...`, `Deleting goal${suffix}...`],
+      ok: [`Objectif supprimé${suffix}.`, `Goal deleted${suffix}.`],
+      err: ['Impossible de supprimer l’objectif.', 'Failed to delete goal.'],
+      variant: 'delete',
     },
     'maintenance.create': {
       loading: [`Création du ticket${suffix}...`, `Creating ticket${suffix}...`],
@@ -903,6 +963,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       itemLabel: category,
     });
 
+  const addMoneyBill: AppContextValue['addMoneyBill'] = (bill) =>
+    mutateEntity('wallet.bill.create', {
+      data: bill as unknown as Record<string, unknown>,
+      itemLabel: bill.name,
+    });
+
+  const updateMoneyBill: AppContextValue['updateMoneyBill'] = (id, patch) => {
+    const label = patch.name || (state.moneyBills ?? []).find((b) => b.id === id)?.name;
+    return mutateEntity('wallet.bill.update', {
+      id,
+      data: patch as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const payMoneyBill: AppContextValue['payMoneyBill'] = (id, opts) => {
+    const label = (state.moneyBills ?? []).find((b) => b.id === id)?.name;
+    return mutateEntity('wallet.bill.pay', {
+      id,
+      data: (opts ?? {}) as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const deleteMoneyBill: AppContextValue['deleteMoneyBill'] = (id) => {
+    const label = (state.moneyBills ?? []).find((b) => b.id === id)?.name;
+    return mutateEntity('wallet.bill.delete', { id, itemLabel: label });
+  };
+
+  const addMoneyGoal: AppContextValue['addMoneyGoal'] = (goal) =>
+    mutateEntity('wallet.goal.create', {
+      data: goal as unknown as Record<string, unknown>,
+      itemLabel: goal.name,
+    });
+
+  const updateMoneyGoal: AppContextValue['updateMoneyGoal'] = (id, patch) => {
+    const label = patch.name || (state.moneyGoals ?? []).find((g) => g.id === id)?.name;
+    return mutateEntity('wallet.goal.update', {
+      id,
+      data: patch as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const contributeMoneyGoal: AppContextValue['contributeMoneyGoal'] = (id, amountMad, fromAccountId) => {
+    const label = (state.moneyGoals ?? []).find((g) => g.id === id)?.name;
+    return mutateEntity('wallet.goal.contribute', {
+      id,
+      data: { amountMad, fromAccountId },
+      itemLabel: label,
+    });
+  };
+
+  const deleteMoneyGoal: AppContextValue['deleteMoneyGoal'] = (id) => {
+    const label = (state.moneyGoals ?? []).find((g) => g.id === id)?.name;
+    return mutateEntity('wallet.goal.delete', { id, itemLabel: label });
+  };
+
   // Maintenance (auto-synced with expenses server-side in PostgreSQL)
   const addMaintenanceTicket = (ticket: Omit<MaintenanceTicket, 'id'>) => {
     void mutateEntity('maintenance.create', { data: ticket as unknown as Record<string, unknown>, itemLabel: ticket.title });
@@ -1004,6 +1122,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setMoneyTransactionStatus,
         deleteMoneyTransaction,
         setMoneyBudget,
+        addMoneyBill,
+        updateMoneyBill,
+        payMoneyBill,
+        deleteMoneyBill,
+        addMoneyGoal,
+        updateMoneyGoal,
+        contributeMoneyGoal,
+        deleteMoneyGoal,
         addMaintenanceTicket,
         updateMaintenanceTicket,
         deleteMaintenanceTicket,

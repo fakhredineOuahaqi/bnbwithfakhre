@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   CalendarCheck2,
+  CalendarDays,
   CreditCard,
   FileSignature,
   LayoutDashboard,
@@ -98,6 +99,11 @@ export const Layout: React.FC<LayoutProps> = ({
           icon: <Building2 size={17} />,
           badge: state.properties.length,
           badgeNeutral: true,
+        },
+        {
+          id: 'calendar',
+          label: fr ? 'Calendrier' : 'Calendar',
+          icon: <CalendarDays size={17} />,
         },
         {
           id: 'reservations',

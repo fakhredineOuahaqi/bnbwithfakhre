@@ -18,6 +18,7 @@ import { AdminOverviewHub } from './AdminOverviewHub';
 import { PropertiesPage } from './PropertiesPage';
 import { FinancialsPage } from './FinancialsPage';
 import { PersonalWalletPage } from './PersonalWalletPage';
+import { CalendarHeatmapPage } from './CalendarHeatmapPage';
 import { MaintenancePage } from './MaintenancePage';
 import { AssistantPage } from './AssistantPage';
 import { AdminPage } from './AdminPage';
@@ -79,6 +80,7 @@ const ADMIN_TAB_STORAGE_KEY = 'mh_admin_tab';
 const ADMIN_VALID_TABS: ReadonlySet<NavTab> = new Set<NavTab>([
   'overview',
   'properties',
+  'calendar',
   'reservations',
   'experiences',
   'dining',
@@ -480,6 +482,15 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               />
             )}
 
+            {activeTab === 'calendar' && (
+              <CalendarHeatmapPage
+                contracts={hub.contracts}
+                reservations={hub.reservations}
+                onOpenContracts={() => handleSelectTab('contracts')}
+                onOpenProperties={() => handleSelectTab('properties')}
+              />
+            )}
+
             {activeTab === 'reservations' && (
               <AdminReservationsPage
                 language={state.language}
@@ -590,6 +601,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <PersonalWalletPage
                 contracts={hub.contracts}
                 onOpenFinancials={() => handleSelectTab('financials')}
+                onOpenAssistant={() => handleSelectTab('assistant')}
               />
             )}
 
@@ -600,7 +612,12 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               />
             )}
 
-            {activeTab === 'assistant' && <AssistantPage onNavigate={handleSelectTab} />}
+            {activeTab === 'assistant' && (
+              <AssistantPage
+                contracts={hub.contracts}
+                onNavigate={handleSelectTab}
+              />
+            )}
 
             {activeTab === 'admin' && (
               <AdminPage

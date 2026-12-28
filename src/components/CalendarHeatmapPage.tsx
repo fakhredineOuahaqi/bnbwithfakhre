@@ -1,0 +1,670 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Flame,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react';
+import type { ClientContract, ClientReservation, Currency } from '../types';
+import { useApp } from '../context/AppContext';
+import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
+import { computeNightsCount, getContractNetPayout } from '../utils/contractMath';
+
+interface CalendarHeatmapPageProps {
+  contracts?: ClientContract[];
+  reservations?: ClientReservation[];
+  onOpenContracts?: () => void;
+  onOpenProperties?: () => void;
+}
+
+interface PeakEventInfo {
+  labelFr: string;
+  labelEn: string;
+  upliftPct: number;
+  tone: 'hot' | 'peak';
+}
+
+function getMarrakechDemandForDate(iso: string): PeakEventInfo | null {
+  const mmdd = iso.slice(5, 10);
+  const month = Number(iso.slice(5, 7));
+  if (mmdd >= '12-23' || mmdd <= '01-04') {
+    return { labelFr: 'Réveillon & Nouvel An', labelEn: 'New Year Peak', upliftPct: 45, tone: 'hot' };
+  }
+  if (mmdd >= '11-24' && mmdd <= '12-08') {
+    return { labelFr: 'Festival du Film (FIFM)', labelEn: 'Film Festival', upliftPct: 30, tone: 'hot' };
+  }
+  if (mmdd >= '04-01' && mmdd <= '04-28') {
+    return { labelFr: 'Haute saison Printemps', labelEn: 'Spring Peak', upliftPct: 25, tone: 'peak' };
+  }
+  if (month === 10 || (mmdd >= '11-01' && mmdd <= '11-15')) {
+    return { labelFr: 'Haute saison Automne', labelEn: 'Autumn Peak', upliftPct: 20, tone: 'peak' };
+  }
+  if (mmdd >= '07-15' && mmdd <= '08-25') {
+    return { labelFr: 'Vacances d’été', labelEn: 'Summer Demand', upliftPct: 15, tone: 'peak' };
+  }
+  return null;
+}
+
+function getMonthDays(ym: string): string[] {
+  const [y, m] = ym.split('-').map(Number);
+  const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const out: string[] = [];
+  for (let d = 1; d <= count; d += 1) {
+    out.push(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+  }
+  return out;
+}
+
+function shiftMonth(ym: string, delta: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function isWeekendIso(iso: string): boolean {
+  const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  return dow === 5 || dow === 6; // Fri & Sat nights = Marrakech weekend peak
+}
+
+function dayShortLabel(iso: string, fr: boolean): string {
+  const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
+  const frDays = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+  const enDays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  return fr ? frDays[dow] : enDays[dow];
+}
+
+function addDaysIso(iso: string, days: number): string {
+  const dt = new Date(`${iso}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+interface NightCellInfo {
+  status: 'signed' | 'pending' | 'turnover' | 'free';
+  contract?: ClientContract;
+  isWeekend: boolean;
+  peak: PeakEventInfo | null;
+}
+
+export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
+  contracts = [],
+  reservations = [],
+  onOpenContracts,
+  onOpenProperties,
+}) => {
+  const { state } = useApp();
+  const lang = state.language;
+  const fr = lang === 'fr';
+  const cur: Currency = state.currency;
+
+  const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
+  const [activeMonth, setActiveMonth] = useState<string>(() => new Date().toISOString().slice(0, 7));
+  const [selectedStay, setSelectedStay] = useState<ClientContract | null>(null);
+  const [selectedFreeNight, setSelectedFreeNight] = useState<{
+    propertyName: string;
+    date: string;
+    baseRate: number;
+    peak: PeakEventInfo | null;
+    isWeekend: boolean;
+  } | null>(null);
+
+  const days = useMemo(() => getMonthDays(activeMonth), [activeMonth]);
+  const properties = useMemo(() => state.properties ?? [], [state.properties]);
+
+  const activeContracts = useMemo(
+    () =>
+      contracts.filter(
+        (c) =>
+          c.status !== 'cancelled' &&
+          c.status !== 'declined' &&
+          Boolean(c.startDate) &&
+          Boolean(c.endDate)
+      ),
+    [contracts]
+  );
+
+  const monthPeakSummary = useMemo(() => {
+    const map = new Map<string, PeakEventInfo>();
+    for (const iso of days) {
+      const p = getMarrakechDemandForDate(iso);
+      if (p) map.set(p.labelFr, p);
+    }
+    return [...map.values()];
+  }, [days]);
+
+  const rows = useMemo(() => {
+    return properties.map((prop) => {
+      const propContracts = activeContracts.filter(
+        (c) => c.propertyId === prop.id || (!c.propertyId && c.propertyName === prop.name)
+      );
+      const propResPending = reservations.filter(
+        (r) => r.status === 'pending' && r.propertyId === prop.id && r.checkIn && r.checkOut
+      );
+
+      let bookedNights = 0;
+      let pendingNights = 0;
+      let monthRevenueMad = 0;
+      let openPeakNights = 0;
+
+      // Determine turnover dates (check-out morning of any signed stay)
+      const turnoverSet = new Set<string>();
+      for (const c of propContracts) {
+        if (c.status === 'signed' && /^\d{4}-\d{2}-\d{2}/.test(c.endDate)) {
+          turnoverSet.add(c.endDate.slice(0, 10));
+        }
+      }
+
+      const cells = days.map((iso): NightCellInfo => {
+        const wk = isWeekendIso(iso);
+        const peak = getMarrakechDemandForDate(iso);
+
+        // Stay occupies nights where start_date <= iso < end_date
+        const signed = propContracts.find(
+          (c) =>
+            c.status === 'signed' &&
+            c.startDate.slice(0, 10) <= iso &&
+            iso < c.endDate.slice(0, 10)
+        );
+        if (signed) {
+          bookedNights += 1;
+          const totalNights = Math.max(1, computeNightsCount(signed.startDate, signed.endDate));
+          monthRevenueMad += getContractNetPayout(signed) / totalNights;
+          return { status: 'signed', contract: signed, isWeekend: wk, peak };
+        }
+
+        const pending = propContracts.find(
+          (c) =>
+            c.status !== 'signed' &&
+            c.startDate.slice(0, 10) <= iso &&
+            iso < c.endDate.slice(0, 10)
+        );
+        if (pending) {
+          pendingNights += 1;
+          return { status: 'pending', contract: pending, isWeekend: wk, peak };
+        }
+
+        const hasPortalPending = propResPending.some(
+          (r) => r.checkIn.slice(0, 10) <= iso && iso < r.checkOut.slice(0, 10)
+        );
+        if (hasPortalPending) {
+          pendingNights += 1;
+          return { status: 'pending', isWeekend: wk, peak };
+        }
+
+        if (peak || wk) openPeakNights += 1;
+        return {
+          status: turnoverSet.has(iso) ? 'turnover' : 'free',
+          isWeekend: wk,
+          peak,
+        };
+      });
+
+      const baseRate = prop.baseRentMad || 0;
+      const occupancyPct = days.length > 0 ? Math.round((bookedNights / days.length) * 100) : 0;
+      const revPanMad = days.length > 0 ? Math.round(monthRevenueMad / days.length) : 0;
+      const isPeakMonth = monthPeakSummary.length > 0;
+      const priceGapAlert = isPeakMonth && baseRate > 0 && baseRate < 650 && openPeakNights >= 4;
+
+      return {
+        prop,
+        cells,
+        bookedNights,
+        pendingNights,
+        monthRevenueMad: Math.round(monthRevenueMad),
+        occupancyPct,
+        revPanMad,
+        openPeakNights,
+        priceGapAlert,
+      };
+    });
+  }, [properties, activeContracts, reservations, days, monthPeakSummary]);
+
+  const globalStats = useMemo(() => {
+    const totalNightsCap = properties.length * days.length;
+    const totalBooked = rows.reduce((s, r) => s + r.bookedNights, 0);
+    const totalPending = rows.reduce((s, r) => s + r.pendingNights, 0);
+    const totalRevenue = rows.reduce((s, r) => s + r.monthRevenueMad, 0);
+    const alerts = rows.filter((r) => r.priceGapAlert).length;
+    const openHighDemand = rows.reduce((s, r) => s + r.openPeakNights, 0);
+    return {
+      occupancyPct: totalNightsCap > 0 ? Math.round((totalBooked / totalNightsCap) * 100) : 0,
+      totalBooked,
+      totalPending,
+      totalRevenue,
+      alerts,
+      openHighDemand,
+    };
+  }, [rows, properties.length, days.length]);
+
+  const firstDayDow = useMemo(() => {
+    const first = days[0];
+    if (!first) return 0;
+    // Monday-first grid offset (0=Mon .. 6=Sun)
+    const dow = new Date(`${first}T00:00:00Z`).getUTCDay();
+    return (dow + 6) % 7;
+  }, [days]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Page Header */}
+      <div className="page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <h1>{fr ? 'Calendrier & Heatmap Marrakech' : 'Marrakech Calendar & Heatmap'}</h1>
+          <p>
+            {fr
+              ? 'Occupation multi-logements, rotations ménage, tarifs par nuit et alertes haute saison.'
+              : 'Multi-property occupancy, turnover windows, nightly rates, and high-season demand alerts.'}
+          </p>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setActiveMonth((m) => shiftMonth(m, -1))}
+            aria-label={fr ? 'Mois précédent' : 'Previous month'}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span className="mh-cal-month-pill">{formatMonthLabel(activeMonth, lang)}</span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setActiveMonth((m) => shiftMonth(m, 1))}
+            aria-label={fr ? 'Mois suivant' : 'Next month'}
+          >
+            <ChevronRight size={16} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setActiveMonth(todayIso.slice(0, 7))}
+          >
+            {fr ? 'Aujourd’hui' : 'Today'}
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Row */}
+      <div className="mw-mini-kpis four">
+        <div className="card mw-mini-kpi">
+          <span>{fr ? 'Taux d’occupation' : 'Occupancy rate'}</span>
+          <strong className="num" style={{ color: globalStats.occupancyPct >= 60 ? '#059669' : '#2563EB' }}>
+            {globalStats.occupancyPct}%
+          </strong>
+          <small>
+            {globalStats.totalBooked} {fr ? 'nuits confirmées' : 'booked nights'}
+            {globalStats.totalPending > 0 ? ` · ${globalStats.totalPending} ${fr ? 'en attente' : 'pending'}` : ''}
+          </small>
+        </div>
+        <div className="card mw-mini-kpi">
+          <span>{fr ? 'Revenu net estimé' : 'Confirmed net rev.'}</span>
+          <strong className="num" style={{ color: '#059669' }}>
+            {formatMoney(globalStats.totalRevenue, cur, lang)}
+          </strong>
+          <small>{formatMonthLabel(activeMonth, lang)}</small>
+        </div>
+        <div className="card mw-mini-kpi">
+          <span>{fr ? 'Nuits peak libres' : 'Open peak nights'}</span>
+          <strong className="num" style={{ color: '#d97706' }}>
+            {globalStats.openHighDemand}
+          </strong>
+          <small>{fr ? 'Week-ends & pics Marrakech' : 'Weekends & Marrakech peaks'}</small>
+        </div>
+        <div className="card mw-mini-kpi">
+          <span>{fr ? 'Alertes tarifaires' : 'Price gap alerts'}</span>
+          <strong className="num" style={{ color: globalStats.alerts > 0 ? '#e11d48' : '#059669' }}>
+            {globalStats.alerts}
+          </strong>
+          <small>
+            {globalStats.alerts > 0
+              ? fr ? 'Hausse de prix conseillée' : 'Consider raising rate'
+              : fr ? 'Tarifs cohérents' : 'Rates look aligned'}
+          </small>
+        </div>
+      </div>
+
+      {/* Marrakech Demand Season Banner */}
+      {monthPeakSummary.length > 0 && (
+        <div className="mh-cal-season-bar">
+          <Flame size={16} color="#FF385C" style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <strong>
+              {fr ? 'Période à forte demande à Marrakech : ' : 'High-demand Marrakech window: '}
+              {monthPeakSummary.map((p) => (fr ? p.labelFr : p.labelEn)).join(' · ')}
+            </strong>
+            <span>
+              {fr
+                ? ` — Recommandation tarifaire : +${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}% sur vos nuits libres Airbnb.`
+                : ` — Pricing tip: test +${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}% on open Airbnb nights.`}
+            </span>
+          </div>
+          {onOpenProperties && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenProperties}>
+              {fr ? 'Ajuster prix' : 'Adjust rates'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Legend */}
+      <div className="mh-cal-legend">
+        <span><i className="dot signed" /> {fr ? 'Signé / Confirmé' : 'Signed / Booked'}</span>
+        <span><i className="dot pending" /> {fr ? 'Contrat en attente' : 'Pending contract'}</span>
+        <span><i className="dot turnover" /> {fr ? 'Rotation / Ménage' : 'Turnover / Clean'}</span>
+        <span><i className="dot peak" /> {fr ? 'Pic / Week-end libre' : 'Peak / Weekend open'}</span>
+      </div>
+
+      {properties.length === 0 ? (
+        <div className="card mw-empty-hero">
+          <div className="mw-empty-icon"><CalendarDays size={26} /></div>
+          <h2>{fr ? 'Ajoutez vos logements pour activer le calendrier' : 'Add properties to unlock the calendar'}</h2>
+          {onOpenProperties && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={onOpenProperties}>
+              <Building2 size={14} />
+              <span>{fr ? 'Voir mes logements' : 'Go to properties'}</span>
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Desktop Multi-Property Timeline Heatmap */}
+          <div className="card mh-cal-timeline-card">
+            <div className="mh-cal-scroll">
+              <div className="mh-cal-grid" style={{ ['--days' as string]: days.length }}>
+                {/* Header row */}
+                <div className="mh-cal-sticky-head">
+                  {fr ? 'Logement & perf.' : 'Property & perf.'}
+                </div>
+                {days.map((iso) => {
+                  const isToday = iso === todayIso;
+                  const wk = isWeekendIso(iso);
+                  const peak = getMarrakechDemandForDate(iso);
+                  return (
+                    <div
+                      key={iso}
+                      className={`mh-cal-day-head ${isToday ? 'today' : ''} ${wk ? 'wk' : ''} ${peak ? 'peak' : ''}`}
+                      title={peak ? (fr ? peak.labelFr : peak.labelEn) : iso}
+                    >
+                      <span className="dow">{dayShortLabel(iso, fr)}</span>
+                      <span className="num">{Number(iso.slice(8, 10))}</span>
+                      {peak && <i className={`peak-dot ${peak.tone}`} />}
+                    </div>
+                  );
+                })}
+
+                {/* Property rows */}
+                {rows.map((row) => (
+                  <React.Fragment key={row.prop.id}>
+                    <div className="mh-cal-sticky-prop">
+                      <div className="mh-cal-prop-name" title={row.prop.name}>{row.prop.name}</div>
+                      <div className="mh-cal-prop-meta">
+                        <span className="num">{formatMoney(row.prop.baseRentMad || 0, cur, lang)}/{fr ? 'nuit' : 'nt'}</span>
+                        <span className={`mh-cal-occ ${row.occupancyPct >= 60 ? 'high' : row.occupancyPct > 0 ? 'mid' : ''}`}>
+                          {row.occupancyPct}%
+                        </span>
+                      </div>
+                      <div className="mh-cal-prop-sub">
+                        RevPAN {formatMoney(row.revPanMad, cur, lang)}
+                        {row.priceGapAlert && (
+                          <span className="mh-cal-gap-badge" title={fr ? 'Tarif bas pour une période de pointe' : 'Rate looks low for peak season'}>
+                            <AlertTriangle size={10} /> {fr ? 'Sous-tarifé' : 'Low rate'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {row.cells.map((cell, idx) => {
+                      const iso = days[idx];
+                      const cls = `mh-cal-cell ${cell.status} ${cell.isWeekend ? 'wk' : ''} ${cell.peak ? 'peak' : ''} ${iso === todayIso ? 'today' : ''}`;
+                      return (
+                        <button
+                          key={iso}
+                          type="button"
+                          className={cls}
+                          title={
+                            cell.contract
+                              ? `${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
+                              : cell.status === 'turnover'
+                                ? fr ? 'Rotation / ménage' : 'Turnover / cleaning'
+                                : `${row.prop.name} · ${iso} (${formatMoney(row.prop.baseRentMad || 0, cur, lang)})`
+                          }
+                          onClick={() => {
+                            if (cell.contract) setSelectedStay(cell.contract);
+                            else
+                              setSelectedFreeNight({
+                                propertyName: row.prop.name,
+                                date: iso,
+                                baseRate: row.prop.baseRentMad || 0,
+                                peak: cell.peak,
+                                isWeekend: cell.isWeekend,
+                              });
+                          }}
+                        >
+                          {cell.status === 'signed' && cell.contract && (
+                            <span className={`mh-cal-dot ${cell.contract.bookingSource === 'airbnb' ? 'airbnb' : 'direct'}`} />
+                          )}
+                          {cell.status === 'pending' && <Clock size={10} />}
+                          {cell.status === 'turnover' && <Sparkles size={9} />}
+                        </button>
+                      );
+                    })}
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile Stacked Heatmap Cards (zero horizontal scroll!) */}
+          <div className="mh-cal-mobile-cards">
+            {rows.map((row) => (
+              <div key={row.prop.id} className="card mh-cal-mcard">
+                <div className="mh-cal-mcard-head">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="mh-cal-prop-name">{row.prop.name}</div>
+                    <div className="mh-cal-prop-meta">
+                      <span className="num">{formatMoney(row.prop.baseRentMad || 0, cur, lang)}/{fr ? 'nuit' : 'nt'}</span>
+                      <span>·</span>
+                      <span>RevPAN {formatMoney(row.revPanMad, cur, lang)}</span>
+                    </div>
+                  </div>
+                  <span className={`mh-cal-occ lg ${row.occupancyPct >= 60 ? 'high' : row.occupancyPct > 0 ? 'mid' : ''}`}>
+                    {row.occupancyPct}%
+                  </span>
+                </div>
+
+                {row.priceGapAlert && (
+                  <div className="mh-cal-m-alert">
+                    <AlertTriangle size={12} />
+                    <span>
+                      {fr
+                        ? `Tarif conseillé en hausse (+${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}%) sur ${row.openPeakNights} nuit(s) peak libre(s).`
+                        : `Consider raising rate (+${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}%) on ${row.openPeakNights} open peak nights.`}
+                    </span>
+                  </div>
+                )}
+
+                <div className="mh-cal-mini-dow">
+                  {(fr ? ['L', 'M', 'M', 'J', 'V', 'S', 'D'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S']).map((l, i) => (
+                    <span key={i}>{l}</span>
+                  ))}
+                </div>
+                <div className="mh-cal-mini-grid">
+                  {Array.from({ length: firstDayDow }).map((_, i) => (
+                    <span key={`pad-${i}`} className="mh-cal-mini-pad" />
+                  ))}
+                  {row.cells.map((cell, idx) => {
+                    const iso = days[idx];
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        className={`mh-cal-mini-cell ${cell.status} ${cell.peak ? 'peak' : ''} ${iso === todayIso ? 'today' : ''}`}
+                        onClick={() => {
+                          if (cell.contract) setSelectedStay(cell.contract);
+                          else
+                            setSelectedFreeNight({
+                              propertyName: row.prop.name,
+                              date: iso,
+                              baseRate: row.prop.baseRentMad || 0,
+                              peak: cell.peak,
+                              isWeekend: cell.isWeekend,
+                            });
+                        }}
+                      >
+                        {Number(iso.slice(8, 10))}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Stay Details Modal */}
+      {selectedStay && (
+        <div className="modal-backdrop" onClick={() => setSelectedStay(null)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+            <div className="modal-header">
+              <div>
+                <h2>{selectedStay.userName || (fr ? 'Séjour' : 'Stay')}</h2>
+                <div style={{ fontSize: 12.2, color: 'var(--text-muted)' }}>{selectedStay.propertyName}</div>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setSelectedStay(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <span className={`badge ${selectedStay.status === 'signed' ? 'badge-success' : 'badge-warning'}`}>
+                  {selectedStay.status === 'signed' ? (fr ? 'Signé' : 'Signed') : fr ? 'En attente' : 'Pending'}
+                </span>
+                <span className="badge badge-neutral">
+                  {selectedStay.bookingSource === 'airbnb' ? 'Airbnb' : 'Direct'}
+                </span>
+                <span className="badge badge-neutral">
+                  <Users size={11} /> {selectedStay.guestsCount || 1}
+                  {selectedStay.childrenCount ? ` (${selectedStay.childrenCount} enf.)` : ''}
+                </span>
+              </div>
+              <div className="mh-fin-mcard-grid">
+                <div>
+                  <span>{fr ? 'Arrivée' : 'Check-in'}</span>
+                  <strong>{formatDate(selectedStay.startDate, lang)}</strong>
+                </div>
+                <div>
+                  <span>{fr ? 'Départ' : 'Check-out'}</span>
+                  <strong>{formatDate(selectedStay.endDate, lang)}</strong>
+                </div>
+                <div>
+                  <span>{fr ? 'Nuits' : 'Nights'}</span>
+                  <strong>{computeNightsCount(selectedStay.startDate, selectedStay.endDate)}</strong>
+                </div>
+                <div>
+                  <span>{fr ? 'Revenu net' : 'Net payout'}</span>
+                  <strong className="num" style={{ color: '#059669' }}>
+                    {formatMoney(getContractNetPayout(selectedStay), cur, lang)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setSelectedStay(null)}>
+                {fr ? 'Fermer' : 'Close'}
+              </button>
+              {onOpenContracts && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setSelectedStay(null);
+                    onOpenContracts();
+                  }}
+                >
+                  <CheckCircle2 size={14} />
+                  <span>{fr ? 'Voir dans Contrats' : 'Open Contracts'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Open Night Quick Info Modal */}
+      {selectedFreeNight && (
+        <div className="modal-backdrop" onClick={() => setSelectedFreeNight(null)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+            <div className="modal-header">
+              <div>
+                <h2>{formatDate(selectedFreeNight.date, lang)}</h2>
+                <div style={{ fontSize: 12.2, color: 'var(--text-muted)' }}>{selectedFreeNight.propertyName}</div>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setSelectedFreeNight(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="badge badge-success" style={{ alignSelf: 'flex-start' }}>
+                {fr ? 'Nuit disponible' : 'Available night'} · {formatDate(selectedFreeNight.date, lang)} → {formatDate(addDaysIso(selectedFreeNight.date, 1), lang)}
+              </div>
+              <div className="mh-fin-mcard-grid">
+                <div>
+                  <span>{fr ? 'Tarif actuel' : 'Current rate'}</span>
+                  <strong className="num">{formatMoney(selectedFreeNight.baseRate, cur, lang)}</strong>
+                </div>
+                <div>
+                  <span>{fr ? 'Tarif suggéré' : 'Suggested rate'}</span>
+                  <strong className="num" style={{ color: '#FF385C' }}>
+                    {formatMoney(
+                      Math.round(
+                        selectedFreeNight.baseRate *
+                          (1 + ((selectedFreeNight.peak?.upliftPct || (selectedFreeNight.isWeekend ? 15 : 0)) / 100))
+                      ),
+                      cur,
+                      lang
+                    )}
+                  </strong>
+                </div>
+              </div>
+              {(selectedFreeNight.peak || selectedFreeNight.isWeekend) && (
+                <div style={{ fontSize: 12.2, color: 'var(--text-muted)' }}>
+                  <Flame size={12} color="#FF385C" style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                  {selectedFreeNight.peak
+                    ? `${fr ? selectedFreeNight.peak.labelFr : selectedFreeNight.peak.labelEn} (+${selectedFreeNight.peak.upliftPct}% conseillé)`
+                    : fr
+                      ? 'Nuit de week-end à Marrakech (+15% conseillé).'
+                      : 'Marrakech weekend night (+15% recommended).'}
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setSelectedFreeNight(null)}>
+                {fr ? 'Fermer' : 'Close'}
+              </button>
+              {onOpenContracts && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setSelectedFreeNight(null);
+                    onOpenContracts();
+                  }}
+                >
+                  <span>{fr ? 'Créer un contrat' : 'Create contract'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

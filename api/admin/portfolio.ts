@@ -74,6 +74,8 @@ const MONEY_CATEGORIES = [
   'transfer',
   'other',
 ] as const;
+const MONEY_BILL_FREQUENCIES = ['weekly', 'monthly', 'yearly'] as const;
+const MONEY_GOAL_ICONS = ['target', 'home', 'car', 'plane', 'shield', 'laptop', 'gem', 'rocket'] as const;
 const MAINT_PRIORITIES = ['urgent', 'high', 'medium', 'low'];
 const MAINT_STATUSES = ['open', 'in_progress', 'resolved'];
 const MAINT_CATEGORIES = ['plumbing', 'electrical', 'hvac', 'carpentry', 'painting', 'elevator', 'security', 'general'];
@@ -375,6 +377,43 @@ function mapMoneyBudget(r: Record<string, unknown>) {
   };
 }
 
+function mapMoneyBill(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    name: String(r.name ?? ''),
+    category: enumOr(r.category, MONEY_CATEGORIES, 'bills'),
+    accountId: r.account_id ? String(r.account_id) : null,
+    propertyId: r.property_id ? String(r.property_id) : null,
+    amount: Number(r.amount ?? 0),
+    currency: enumOr(r.currency, MONEY_CURRENCIES, 'MAD'),
+    amountMad: Number(r.amount_mad ?? r.amount ?? 0),
+    frequency: enumOr(r.frequency, MONEY_BILL_FREQUENCIES, 'monthly'),
+    dueDay: Number(r.due_day ?? 1),
+    nextDueDate: String(r.next_due_date ?? ''),
+    autoRemind: r.auto_remind !== false,
+    isActive: r.is_active !== false,
+    lastPaidDate: r.last_paid_date ? String(r.last_paid_date) : null,
+    lastPaidMonth: r.last_paid_month ? String(r.last_paid_month) : null,
+    notes: r.notes ? String(r.notes) : undefined,
+  };
+}
+
+function mapMoneyGoal(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    name: String(r.name ?? ''),
+    targetAmountMad: Number(r.target_amount_mad ?? 0),
+    currentAmountMad: Number(r.current_amount_mad ?? 0),
+    linkedAccountId: r.linked_account_id ? String(r.linked_account_id) : null,
+    syncWithAccount: Boolean(r.sync_with_account),
+    targetDate: r.target_date ? String(r.target_date) : null,
+    color: /^#[0-9a-fA-F]{6}$/.test(String(r.color ?? '')) ? String(r.color) : '#7C3AED',
+    icon: enumOr(r.icon, MONEY_GOAL_ICONS, 'target'),
+    notes: r.notes ? String(r.notes) : undefined,
+    isCompleted: Boolean(r.is_completed),
+  };
+}
+
 async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail: string) {
   await seedOwnerPortfolio(ownerId, ownerName, ownerEmail, false);
   const sql = getSql();
@@ -390,6 +429,8 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     moneyAccs,
     moneyTxs,
     moneyBuds,
+    moneyBills,
+    moneyGoals,
     maints,
     invs,
     logs,
@@ -404,6 +445,8 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     sql`SELECT * FROM money_accounts WHERE owner_id = ${ownerId} ORDER BY is_archived ASC, created_at ASC`,
     sql`SELECT * FROM money_transactions WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC LIMIT 1000`,
     sql`SELECT * FROM money_budgets WHERE owner_id = ${ownerId} ORDER BY category ASC`,
+    sql`SELECT * FROM money_recurring_bills WHERE owner_id = ${ownerId} ORDER BY is_active DESC, next_due_date ASC`,
+    sql`SELECT * FROM money_goals WHERE owner_id = ${ownerId} ORDER BY is_completed ASC, created_at ASC`,
     sql`SELECT * FROM maintenance_tickets WHERE owner_id = ${ownerId} ORDER BY reported_date DESC, created_at DESC`,
     sql`SELECT * FROM onboarding_invites WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
     sql`
@@ -455,6 +498,8 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     moneyAccounts: moneyAccs.map(mapMoneyAccount),
     moneyTransactions: moneyTxs.map(mapMoneyTransaction),
     moneyBudgets: moneyBuds.map(mapMoneyBudget),
+    moneyBills: moneyBills.map(mapMoneyBill),
+    moneyGoals: moneyGoals.map(mapMoneyGoal),
     maintenance: maints.map(mapTicket),
     onboardingInvites: invs.map(mapInvite),
     auditLog: logs.map((r) => ({
@@ -913,6 +958,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           ok: true,
           reply: result.reply,
           model: result.model,
+          proposedAction: result.proposedAction ?? null,
           timestamp: new Date().toISOString(),
         });
       }
@@ -1834,6 +1880,436 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           `;
         }
         await logAudit({ id: admin.id, email: admin.email }, 'wallet.budget.set', 'money_budget', category, `Set budget ${category} = ${limit} MAD/month`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- RECURRING BILLS & SUBSCRIPTIONS ----
+      const advanceBillDate = (isoDate: string, frequency: string, dueDay: number): string => {
+        const base = /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? isoDate : new Date().toISOString().slice(0, 10);
+        const [y, m, d] = base.split('-').map(Number);
+        if (frequency === 'weekly') {
+          const dt = new Date(Date.UTC(y, m - 1, d + 7));
+          return dt.toISOString().slice(0, 10);
+        }
+        if (frequency === 'yearly') {
+          const dt = new Date(Date.UTC(y + 1, m - 1, 1));
+          const maxD = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+          dt.setUTCDate(Math.min(Math.max(1, dueDay || d), maxD));
+          return dt.toISOString().slice(0, 10);
+        }
+        // monthly (default): clamp dueDay to next month's length (e.g. Feb 28/29)
+        const dt = new Date(Date.UTC(y, m, 1));
+        const maxD = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+        dt.setUTCDate(Math.min(Math.max(1, dueDay || d), maxD));
+        return dt.toISOString().slice(0, 10);
+      };
+
+      if (action === 'wallet.bill.create') {
+        const name = sanitizeText(data.name, 120);
+        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Bill name is required.' });
+        const rawAmount = Number(data.amount);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const amount = Math.round(rawAmount * 100) / 100;
+        const frequency = enumOr(data.frequency, MONEY_BILL_FREQUENCIES, 'monthly');
+        const category = enumOr(data.category, MONEY_CATEGORIES, 'bills');
+        const accountIdRaw = sanitizeText(data.accountId, 120);
+        let accountId: string | null = null;
+        let currency: (typeof MONEY_CURRENCIES)[number] = enumOr(data.currency, MONEY_CURRENCIES, 'MAD');
+        if (accountIdRaw) {
+          const accRow = (await sql`SELECT id, currency FROM money_accounts WHERE id = ${accountIdRaw} AND owner_id = ${ownerId} LIMIT 1`)[0];
+          if (accRow) {
+            accountId = String(accRow.id);
+            currency = enumOr(accRow.currency, MONEY_CURRENCIES, 'MAD');
+          }
+        }
+        const propIdRaw = sanitizeText(data.propertyId, 120);
+        let propertyId: string | null = null;
+        if (propIdRaw) {
+          const propRow = (await sql`SELECT id FROM properties WHERE id = ${propIdRaw} AND owner_id = ${ownerId} LIMIT 1`)[0];
+          if (propRow) propertyId = String(propRow.id);
+        }
+        const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+        const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
+          ? (settingsRow.exchange_rates as Record<string, unknown>)
+          : {};
+        const amountMad = toMadAmount(amount, currency, ratesObj, data.amountMad);
+        const nextDueDate = isValidIsoDate(data.nextDueDate) ? data.nextDueDate : new Date().toISOString().slice(0, 10);
+        const dueDay = safeInt(data.dueDay, Number(nextDueDate.slice(8, 10)) || 1, 1, 31);
+        const autoRemind = data.autoRemind !== false;
+        const notes = sanitizeText(data.notes, 500);
+        const newId = makeId('wbill', ownerId);
+
+        await sql`
+          INSERT INTO money_recurring_bills (
+            id, owner_id, name, category, account_id, property_id,
+            amount, currency, amount_mad, frequency, due_day, next_due_date,
+            auto_remind, is_active, notes
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${name}, ${category}, ${accountId}, ${propertyId},
+            ${amount}, ${currency}, ${amountMad}, ${frequency}, ${dueDay}, ${nextDueDate},
+            ${autoRemind}, TRUE, ${notes}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.bill.create', 'money_bill', newId, `Added recurring bill "${name}" (${amount} ${currency}/${frequency})`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'wallet.bill.update' && SAFE_ID_REGEX.test(id)) {
+        const cur = (await sql`SELECT * FROM money_recurring_bills WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`)[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const name = data.name !== undefined ? sanitizeText(data.name, 120) : String(cur.name);
+        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Bill name is required.' });
+        const rawAmount = data.amount !== undefined ? Number(data.amount) : Number(cur.amount ?? 0);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const amount = Math.round(rawAmount * 100) / 100;
+        const frequency = enumOr(data.frequency ?? cur.frequency, MONEY_BILL_FREQUENCIES, 'monthly');
+        const category = enumOr(data.category ?? cur.category, MONEY_CATEGORIES, 'bills');
+        let accountId: string | null = cur.account_id ? String(cur.account_id) : null;
+        let currency = enumOr(data.currency ?? cur.currency, MONEY_CURRENCIES, 'MAD');
+        if (data.accountId !== undefined) {
+          const rawAcc = sanitizeText(data.accountId, 120);
+          if (!rawAcc) {
+            accountId = null;
+          } else {
+            const accRow = (await sql`SELECT id, currency FROM money_accounts WHERE id = ${rawAcc} AND owner_id = ${ownerId} LIMIT 1`)[0];
+            if (accRow) {
+              accountId = String(accRow.id);
+              currency = enumOr(accRow.currency, MONEY_CURRENCIES, 'MAD');
+            }
+          }
+        }
+        let propertyId: string | null = cur.property_id ? String(cur.property_id) : null;
+        if (data.propertyId !== undefined) {
+          const rawProp = sanitizeText(data.propertyId, 120);
+          if (!rawProp) {
+            propertyId = null;
+          } else {
+            const propRow = (await sql`SELECT id FROM properties WHERE id = ${rawProp} AND owner_id = ${ownerId} LIMIT 1`)[0];
+            propertyId = propRow ? String(propRow.id) : null;
+          }
+        }
+        const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+        const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
+          ? (settingsRow.exchange_rates as Record<string, unknown>)
+          : {};
+        const amountMad = toMadAmount(
+          amount,
+          currency,
+          ratesObj,
+          data.amountMad !== undefined
+            ? data.amountMad
+            : currency === cur.currency && amount === Number(cur.amount)
+              ? cur.amount_mad
+              : undefined
+        );
+        const nextDueDate = data.nextDueDate !== undefined && isValidIsoDate(data.nextDueDate)
+          ? data.nextDueDate
+          : String(cur.next_due_date);
+        const dueDay = safeInt(data.dueDay, Number(nextDueDate.slice(8, 10)) || Number(cur.due_day) || 1, 1, 31);
+        const autoRemind = data.autoRemind !== undefined ? Boolean(data.autoRemind) : cur.auto_remind !== false;
+        const isActive = data.isActive !== undefined ? Boolean(data.isActive) : cur.is_active !== false;
+        const notes = data.notes !== undefined ? sanitizeText(data.notes, 500) : String(cur.notes ?? '');
+
+        await sql`
+          UPDATE money_recurring_bills
+          SET name = ${name},
+              category = ${category},
+              account_id = ${accountId},
+              property_id = ${propertyId},
+              amount = ${amount},
+              currency = ${currency},
+              amount_mad = ${amountMad},
+              frequency = ${frequency},
+              due_day = ${dueDay},
+              next_due_date = ${nextDueDate},
+              auto_remind = ${autoRemind},
+              is_active = ${isActive},
+              notes = ${notes},
+              updated_at = NOW()
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.bill.update', 'money_bill', id, `Updated recurring bill "${name}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'wallet.bill.pay' && SAFE_ID_REGEX.test(id)) {
+        const cur = (await sql`SELECT * FROM money_recurring_bills WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`)[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const accIdReq = sanitizeText(data.accountId, 120) || (cur.account_id ? String(cur.account_id) : '');
+        const accRow = accIdReq
+          ? (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${accIdReq} AND owner_id = ${ownerId} LIMIT 1`)[0]
+          : (await sql`SELECT id, name, currency FROM money_accounts WHERE owner_id = ${ownerId} AND is_archived = FALSE ORDER BY is_payout_default DESC, created_at ASC LIMIT 1`)[0];
+        if (!accRow) {
+          return sendJson(res, 400, { error: 'invalid_account', message: 'Please select an account to pay from.' });
+        }
+        const paidDate = isValidIsoDate(data.paidDate) ? data.paidDate : new Date().toISOString().slice(0, 10);
+        const paidMonth = paidDate.slice(0, 7);
+        const rawAmt = data.amount !== undefined ? Number(data.amount) : Number(cur.amount ?? 0);
+        if (!Number.isFinite(rawAmt) || rawAmt <= 0 || rawAmt > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const amountMadBase = Number(cur.amount_mad ?? rawAmt);
+        const accCurrency = enumOr(accRow.currency, MONEY_CURRENCIES, 'MAD');
+        const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+        const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
+          ? (settingsRow.exchange_rates as Record<string, unknown>)
+          : {};
+        const finalAmount =
+          accCurrency === cur.currency
+            ? Math.round(rawAmt * 100) / 100
+            : accCurrency === 'MAD'
+              ? Math.round(amountMadBase * 100) / 100
+              : Math.round(
+                  amountMadBase *
+                    (Number(ratesObj[accCurrency]) > 0.0001
+                      ? Number(ratesObj[accCurrency])
+                      : accCurrency === 'EUR'
+                        ? 1 / 10.85
+                        : accCurrency === 'USD'
+                          ? 1 / 10.0
+                          : 1 / 12.75) *
+                    100
+                ) / 100;
+        const amountMad = toMadAmount(finalAmount, accCurrency, ratesObj);
+        const billName = String(cur.name ?? 'Facture');
+        const txId = makeId('wtx', ownerId);
+        const cycleSourceId = `${id}:${String(cur.next_due_date || paidDate)}`;
+
+        await sql`
+          INSERT INTO money_transactions (
+            id, owner_id, type, account_id, category, title,
+            amount, currency, amount_mad, status, date, month, merchant, notes,
+            source_type, source_id
+          )
+          VALUES (
+            ${txId}, ${ownerId}, 'expense', ${String(accRow.id)}, ${enumOr(cur.category, MONEY_CATEGORIES, 'bills')},
+            ${billName}, ${finalAmount}, ${accCurrency}, ${amountMad}, 'completed', ${paidDate}, ${paidMonth},
+            ${billName}, ${`Paiement récurrent (${String(cur.frequency)})`}, 'recurring_bill', ${cycleSourceId}
+          )
+          ON CONFLICT (owner_id, source_type, source_id) WHERE source_id IS NOT NULL DO NOTHING
+        `;
+
+        // Optionally also log as apartment expense if bill is linked to a property
+        if (cur.property_id && data.logPropertyExpense === true) {
+          const expId = makeId('exp', ownerId);
+          await sql`
+            INSERT INTO expenses (id, owner_id, property_id, category, title, amount_mad, date, month, vendor, notes)
+            VALUES (
+              ${expId}, ${ownerId}, ${String(cur.property_id)}, 'utilities',
+              ${billName}, ${Math.round(amountMad)}, ${paidDate}, ${paidMonth},
+              ${billName}, ${'Loggé depuis Abonnements & Charges'}
+            )
+          `;
+        }
+
+        const nextDue = advanceBillDate(String(cur.next_due_date || paidDate), String(cur.frequency || 'monthly'), Number(cur.due_day || 1));
+        await sql`
+          UPDATE money_recurring_bills
+          SET last_paid_date = ${paidDate},
+              last_paid_month = ${paidMonth},
+              next_due_date = ${nextDue},
+              updated_at = NOW()
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.bill.pay', 'money_bill', id, `Paid recurring bill "${billName}" ${finalAmount} ${accCurrency} from ${String(accRow.name)}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, {
+          state,
+          walletSync: {
+            synced: true,
+            accountName: String(accRow.name),
+            amount: finalAmount,
+            currency: accCurrency,
+          },
+        });
+      }
+
+      if (action === 'wallet.bill.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM money_recurring_bills WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.bill.delete', 'money_bill', id, `Deleted recurring bill ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- SAVINGS GOALS / JARS ----
+      if (action === 'wallet.goal.create') {
+        const name = sanitizeText(data.name, 120);
+        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Goal name is required.' });
+        const rawTarget = Number(data.targetAmountMad);
+        if (!Number.isFinite(rawTarget) || rawTarget <= 0 || rawTarget > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Target amount must be greater than 0.' });
+        }
+        const targetAmountMad = Math.round(rawTarget * 100) / 100;
+        const rawCurrent = Number(data.currentAmountMad ?? 0);
+        const currentAmountMad = Number.isFinite(rawCurrent) && rawCurrent >= 0
+          ? Math.round(Math.min(rawCurrent, 500_000_000) * 100) / 100
+          : 0;
+        const linkedRaw = sanitizeText(data.linkedAccountId, 120);
+        let linkedAccountId: string | null = null;
+        if (linkedRaw) {
+          const accRow = (await sql`SELECT id FROM money_accounts WHERE id = ${linkedRaw} AND owner_id = ${ownerId} LIMIT 1`)[0];
+          if (accRow) linkedAccountId = String(accRow.id);
+        }
+        const syncWithAccount = Boolean(data.syncWithAccount && linkedAccountId);
+        const targetDate = isValidIsoDate(data.targetDate) ? data.targetDate : null;
+        const color = safeHexColor(data.color, '#7C3AED');
+        const icon = enumOr(data.icon, MONEY_GOAL_ICONS, 'target');
+        const notes = sanitizeText(data.notes, 500);
+        const isCompleted = !syncWithAccount && currentAmountMad >= targetAmountMad;
+        const newId = makeId('wgoal', ownerId);
+
+        await sql`
+          INSERT INTO money_goals (
+            id, owner_id, name, target_amount_mad, current_amount_mad,
+            linked_account_id, sync_with_account, target_date, color, icon, notes, is_completed
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${name}, ${targetAmountMad}, ${currentAmountMad},
+            ${linkedAccountId}, ${syncWithAccount}, ${targetDate}, ${color}, ${icon}, ${notes}, ${isCompleted}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.create', 'money_goal', newId, `Created savings goal "${name}" (${targetAmountMad} MAD)`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'wallet.goal.update' && SAFE_ID_REGEX.test(id)) {
+        const cur = (await sql`SELECT * FROM money_goals WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`)[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const name = data.name !== undefined ? sanitizeText(data.name, 120) : String(cur.name);
+        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Goal name is required.' });
+        const rawTarget = data.targetAmountMad !== undefined ? Number(data.targetAmountMad) : Number(cur.target_amount_mad ?? 0);
+        if (!Number.isFinite(rawTarget) || rawTarget <= 0 || rawTarget > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Target amount must be greater than 0.' });
+        }
+        const targetAmountMad = Math.round(rawTarget * 100) / 100;
+        const rawCurrent = data.currentAmountMad !== undefined ? Number(data.currentAmountMad) : Number(cur.current_amount_mad ?? 0);
+        const currentAmountMad = Number.isFinite(rawCurrent) && rawCurrent >= 0
+          ? Math.round(Math.min(rawCurrent, 500_000_000) * 100) / 100
+          : Number(cur.current_amount_mad ?? 0);
+        let linkedAccountId: string | null = cur.linked_account_id ? String(cur.linked_account_id) : null;
+        if (data.linkedAccountId !== undefined) {
+          const rawLink = sanitizeText(data.linkedAccountId, 120);
+          if (!rawLink) {
+            linkedAccountId = null;
+          } else {
+            const accRow = (await sql`SELECT id FROM money_accounts WHERE id = ${rawLink} AND owner_id = ${ownerId} LIMIT 1`)[0];
+            linkedAccountId = accRow ? String(accRow.id) : null;
+          }
+        }
+        const syncWithAccount = (data.syncWithAccount !== undefined ? Boolean(data.syncWithAccount) : Boolean(cur.sync_with_account)) && Boolean(linkedAccountId);
+        const targetDate = data.targetDate !== undefined ? (isValidIsoDate(data.targetDate) ? data.targetDate : null) : (cur.target_date ? String(cur.target_date) : null);
+        const color = data.color !== undefined ? safeHexColor(data.color, String(cur.color ?? '#7C3AED')) : String(cur.color ?? '#7C3AED');
+        const icon = enumOr(data.icon ?? cur.icon, MONEY_GOAL_ICONS, 'target');
+        const notes = data.notes !== undefined ? sanitizeText(data.notes, 500) : String(cur.notes ?? '');
+        const isCompleted = data.isCompleted !== undefined ? Boolean(data.isCompleted) : Boolean(cur.is_completed);
+
+        await sql`
+          UPDATE money_goals
+          SET name = ${name},
+              target_amount_mad = ${targetAmountMad},
+              current_amount_mad = ${currentAmountMad},
+              linked_account_id = ${linkedAccountId},
+              sync_with_account = ${syncWithAccount},
+              target_date = ${targetDate},
+              color = ${color},
+              icon = ${icon},
+              notes = ${notes},
+              is_completed = ${isCompleted},
+              updated_at = NOW()
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.update', 'money_goal', id, `Updated savings goal "${name}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'wallet.goal.contribute' && SAFE_ID_REGEX.test(id)) {
+        const cur = (await sql`SELECT * FROM money_goals WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`)[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const rawAmt = Number(data.amountMad);
+        if (!Number.isFinite(rawAmt) || rawAmt <= 0 || rawAmt > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Contribution must be greater than 0.' });
+        }
+        const amountMad = Math.round(rawAmt * 100) / 100;
+        const fromAccId = sanitizeText(data.fromAccountId, 120);
+        const linkedAccId = cur.linked_account_id ? String(cur.linked_account_id) : '';
+        let walletSync: { synced: boolean; accountName?: string; amount?: number; currency?: string } | null = null;
+
+        // Optional real internal bank transfer into the goal's linked account (e.g. Principal -> Épargne)
+        if (fromAccId && linkedAccId && fromAccId !== linkedAccId) {
+          const srcAcc = (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${fromAccId} AND owner_id = ${ownerId} LIMIT 1`)[0];
+          const dstAcc = (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${linkedAccId} AND owner_id = ${ownerId} LIMIT 1`)[0];
+          if (srcAcc && dstAcc) {
+            const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+            const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
+              ? (settingsRow.exchange_rates as Record<string, unknown>)
+              : {};
+            const srcCur = enumOr(srcAcc.currency, MONEY_CURRENCIES, 'MAD');
+            const txAmt =
+              srcCur === 'MAD'
+                ? amountMad
+                : Math.round(
+                    amountMad *
+                      (Number(ratesObj[srcCur]) > 0.0001
+                        ? Number(ratesObj[srcCur])
+                        : srcCur === 'EUR'
+                          ? 1 / 10.85
+                          : srcCur === 'USD'
+                            ? 1 / 10.0
+                            : 1 / 12.75) *
+                      100
+                  ) / 100;
+            const today = new Date().toISOString().slice(0, 10);
+            const txId = makeId('wtx', ownerId);
+            await sql`
+              INSERT INTO money_transactions (
+                id, owner_id, type, account_id, to_account_id, category, title,
+                amount, currency, amount_mad, status, date, month, merchant, notes
+              )
+              VALUES (
+                ${txId}, ${ownerId}, 'transfer', ${String(srcAcc.id)}, ${String(dstAcc.id)},
+                'transfer', ${`Épargne · ${String(cur.name)}`}, ${txAmt}, ${srcCur}, ${amountMad},
+                'completed', ${today}, ${today.slice(0, 7)}, ${String(dstAcc.name)}, ${'Versement objectif'}
+              )
+            `;
+            walletSync = {
+              synced: true,
+              accountName: String(dstAcc.name),
+              amount: txAmt,
+              currency: srcCur,
+            };
+          }
+        }
+
+        // If goal is NOT live-synced with account balance, increment jar amount directly
+        if (!cur.sync_with_account) {
+          const nextAmt = Math.round((Number(cur.current_amount_mad ?? 0) + amountMad) * 100) / 100;
+          const nextDone = nextAmt >= Number(cur.target_amount_mad ?? 0);
+          await sql`
+            UPDATE money_goals
+            SET current_amount_mad = ${nextAmt},
+                is_completed = ${nextDone},
+                updated_at = NOW()
+            WHERE id = ${id} AND owner_id = ${ownerId}
+          `;
+        }
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.contribute', 'money_goal', id, `Contributed +${amountMad} MAD to goal "${String(cur.name)}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state, walletSync });
+      }
+
+      if (action === 'wallet.goal.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM money_goals WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.delete', 'money_goal', id, `Deleted savings goal ${id}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }
