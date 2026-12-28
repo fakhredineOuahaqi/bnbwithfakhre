@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ExternalLink, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import type {
   AuthConfig,
@@ -19,6 +19,7 @@ import { PropertiesPage } from './PropertiesPage';
 import { FinancialsPage } from './FinancialsPage';
 import { PersonalWalletPage } from './PersonalWalletPage';
 import { CalendarHeatmapPage } from './CalendarHeatmapPage';
+import { BillDueReminderModal } from './BillDueReminderModal';
 import { MaintenancePage } from './MaintenancePage';
 import { AssistantPage } from './AssistantPage';
 import { AdminPage } from './AdminPage';
@@ -160,6 +161,42 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     filter: 'all',
     seq: 0,
   });
+  const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
+  const [snoozedKey, setSnoozedKey] = useState<string>(() => {
+    try {
+      const raw = window.localStorage.getItem('mh_due_bills_snoozed_v1');
+      if (!raw) return '';
+      const parsed = JSON.parse(raw) as { date?: string; sig?: string };
+      return parsed.date === new Date().toISOString().slice(0, 10) ? String(parsed.sig || '') : '';
+    } catch {
+      return '';
+    }
+  });
+  const [manualDueOpen, setManualDueOpen] = useState(false);
+
+  const dueBills = useMemo(() => {
+    return (state.moneyBills ?? [])
+      .filter((b) => b.isActive && /^\d{4}-\d{2}-\d{2}$/.test(b.nextDueDate) && b.nextDueDate <= todayIso)
+      .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate));
+  }, [state.moneyBills, todayIso]);
+
+  const dueSignature = useMemo(() => dueBills.map((b) => b.id).sort().join(','), [dueBills]);
+  const showDueModal = manualDueOpen || (!dbLoading && dueBills.length > 0 && dueSignature !== snoozedKey);
+
+  const handleSnoozeDueModal = useCallback(() => {
+    setManualDueOpen(false);
+    if (dueSignature) {
+      setSnoozedKey(dueSignature);
+      try {
+        window.localStorage.setItem(
+          'mh_due_bills_snoozed_v1',
+          JSON.stringify({ date: todayIso, sig: dueSignature })
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [dueSignature, todayIso]);
 
   // Shared live hospitality hub state from /api/admin/clients
   const [hub, setHub] = useState<HubState>(EMPTY_HUB);
@@ -378,6 +415,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         guestsBadge={stayedGuestsCount}
         kycReviewBadge={kycReviewContracts.length}
         onOpenKycReview={openKycReview}
+        dueBillsBadge={dueBills.length}
+        onOpenDueBills={() => setManualDueOpen(true)}
       >
         {kycReviewContracts.length > 0 && activeTab !== 'overview' && (
           <div className="mh-kyc-alert-strip" role="alert">
@@ -647,6 +686,39 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         open={commandOpen}
         onClose={() => setCommandOpen(false)}
         onNavigate={handleSelectTab}
+      />
+
+      <BillDueReminderModal
+        open={showDueModal}
+        dueBills={dueBills}
+        todayIso={todayIso}
+        onCloseSnooze={handleSnoozeDueModal}
+        onViewAllBills={() => {
+          handleSnoozeDueModal();
+          try {
+            sessionStorage.setItem('mh_wallet_subtab', 'bills');
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', 'wallet');
+            url.searchParams.set('wtab', 'bills');
+            window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+          } catch {
+            // ignore
+          }
+          handleSelectTab('wallet');
+        }}
+        onAddAccount={() => {
+          handleSnoozeDueModal();
+          try {
+            sessionStorage.setItem('mh_wallet_subtab', 'accounts');
+            const url = new URL(window.location.href);
+            url.searchParams.set('tab', 'wallet');
+            url.searchParams.set('wtab', 'accounts');
+            window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+          } catch {
+            // ignore
+          }
+          handleSelectTab('wallet');
+        }}
       />
     </>
   );

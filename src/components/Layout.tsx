@@ -3,6 +3,7 @@ import {
   Bell,
   Building2,
   CalendarCheck2,
+  CalendarClock,
   CalendarDays,
   CreditCard,
   FileSignature,
@@ -37,6 +38,8 @@ interface LayoutProps {
   guestsBadge?: number;
   kycReviewBadge?: number;
   onOpenKycReview?: () => void;
+  dueBillsBadge?: number;
+  onOpenDueBills?: () => void;
   children: React.ReactNode;
 }
 
@@ -51,6 +54,8 @@ export const Layout: React.FC<LayoutProps> = ({
   guestsBadge,
   kycReviewBadge = 0,
   onOpenKycReview,
+  dueBillsBadge = 0,
+  onOpenDueBills,
   children,
 }) => {
   const {
@@ -147,6 +152,8 @@ export const Layout: React.FC<LayoutProps> = ({
           id: 'wallet',
           label: fr ? 'Mon Argent' : 'My Wallet',
           icon: <Wallet size={17} />,
+          badge: dueBillsBadge > 0 ? dueBillsBadge : undefined,
+          badgeUrgent: dueBillsBadge > 0,
         },
         {
           id: 'maintenance',
@@ -361,6 +368,29 @@ export const Layout: React.FC<LayoutProps> = ({
             </div>
 
             <div className="topbar-icon-actions">
+              {/* Due Recurring Bills Pop-up Button */}
+              {isAdmin && dueBillsBadge > 0 && (
+                <button
+                  id="btn-due-bills"
+                  type="button"
+                  className="icon-btn mh-bell-btn mh-bill-bell-btn"
+                  onClick={() => (onOpenDueBills ? onOpenDueBills() : handleSelectNav('wallet'))}
+                  title={
+                    fr
+                      ? `${dueBillsBadge} facture(s) à payer aujourd’hui`
+                      : `${dueBillsBadge} bill(s) due today`
+                  }
+                  aria-label={
+                    fr
+                      ? `${dueBillsBadge} facture(s) à payer`
+                      : `${dueBillsBadge} bill(s) due`
+                  }
+                >
+                  <CalendarClock size={16} />
+                  <span className="mh-bell-count">{dueBillsBadge > 9 ? '9+' : dueBillsBadge}</span>
+                </button>
+              )}
+
               {/* KYC Review Notification Bell (Admin) */}
               {isAdmin && (
                 <button

@@ -646,10 +646,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           | undefined;
         let subtext: string | undefined;
         if (ws?.synced && ws.accountName) {
-          subtext =
-            state.language === 'fr'
-              ? `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} ajouté à ${ws.accountName}`
-              : `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} added to ${ws.accountName}`;
+          if (action === 'wallet.bill.pay') {
+            subtext =
+              state.language === 'fr'
+                ? `-${ws.amount ?? ''} ${ws.currency ?? 'MAD'} débité de ${ws.accountName}`
+                : `-${ws.amount ?? ''} ${ws.currency ?? 'MAD'} debited from ${ws.accountName}`;
+          } else {
+            subtext =
+              state.language === 'fr'
+                ? `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} ajouté à ${ws.accountName}`
+                : `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} added to ${ws.accountName}`;
+          }
         } else if (ws?.removed && ws.accountName) {
           subtext =
             state.language === 'fr'
