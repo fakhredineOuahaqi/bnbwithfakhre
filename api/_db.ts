@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 15;
 const REQUIRED_TABLES = [
   'users',
   'sessions',
@@ -418,10 +418,12 @@ async function runSchemaMigrations(
           last_four TEXT NOT NULL DEFAULT '',
           notes TEXT NOT NULL DEFAULT '',
           is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+          is_payout_default BOOLEAN NOT NULL DEFAULT FALSE,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      await sql`ALTER TABLE money_accounts ADD COLUMN IF NOT EXISTS is_payout_default BOOLEAN NOT NULL DEFAULT FALSE`;
 
       await sql`
         CREATE TABLE IF NOT EXISTS money_transactions (
@@ -440,9 +442,13 @@ async function runSchemaMigrations(
           month TEXT NOT NULL,
           merchant TEXT NOT NULL DEFAULT '',
           notes TEXT NOT NULL DEFAULT '',
+          source_type TEXT NOT NULL DEFAULT '',
+          source_id TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      await sql`ALTER TABLE money_transactions ADD COLUMN IF NOT EXISTS source_type TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE money_transactions ADD COLUMN IF NOT EXISTS source_id TEXT`;
 
       await sql`
         CREATE TABLE IF NOT EXISTS money_budgets (
@@ -705,6 +711,27 @@ async function runSchemaMigrations(
       await sql`CREATE INDEX IF NOT EXISTS idx_money_accounts_owner ON money_accounts(owner_id, is_archived)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_owner_month ON money_transactions(owner_id, month, date DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_account ON money_transactions(account_id)`;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_money_tx_source ON money_transactions(owner_id, source_type, source_id) WHERE source_id IS NOT NULL`;
+      // Idempotent default payout account: prefer CIH Principal, else first active bank account
+      await sql`
+        UPDATE money_accounts ma
+        SET is_payout_default = TRUE
+        WHERE ma.id IN (
+          SELECT DISTINCT ON (owner_id) id
+          FROM money_accounts
+          WHERE is_archived = FALSE
+            AND owner_id NOT IN (
+              SELECT owner_id FROM money_accounts WHERE is_payout_default = TRUE AND is_archived = FALSE
+            )
+          ORDER BY owner_id,
+            CASE
+              WHEN LOWER(name) LIKE '%cih%' AND LOWER(name) LIKE '%principal%' THEN 0
+              WHEN type = 'bank' THEN 1
+              ELSE 2
+            END ASC,
+            created_at ASC
+        )
+      `;
       await sql`CREATE INDEX IF NOT EXISTS idx_maint_owner ON maintenance_tickets(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_invites_owner ON onboarding_invites(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`;

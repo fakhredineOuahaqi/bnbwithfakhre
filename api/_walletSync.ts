@@ -1,0 +1,383 @@
+import crypto from 'node:crypto';
+import type { getSql } from './_db.js';
+
+type SqlClient = ReturnType<typeof getSql>;
+
+export interface WalletSyncResult {
+  synced: boolean;
+  removed?: boolean;
+  reason?: 'no_account' | 'zero_amount';
+  accountId?: string;
+  accountName?: string;
+  amount?: number;
+  currency?: string;
+  amountMad?: number;
+}
+
+export interface PayoutAccountInfo {
+  id: string;
+  name: string;
+  currency: string;
+}
+
+const VALID_CURRENCIES = ['MAD', 'EUR', 'USD', 'GBP'] as const;
+
+function normCurrency(raw: unknown): string {
+  const s = String(raw ?? 'MAD').toUpperCase();
+  return (VALID_CURRENCIES as readonly string[]).includes(s) ? s : 'MAD';
+}
+
+function makeTxId(ownerId: string): string {
+  return `${ownerId.slice(0, 8)}-wtx-${crypto.randomBytes(6).toString('hex')}`;
+}
+
+function convertMadToCurrency(
+  amountMad: number,
+  targetCurrency: string,
+  ratesObj: Record<string, unknown>
+): number {
+  const roundedMad = Math.round(amountMad * 100) / 100;
+  if (targetCurrency === 'MAD') return roundedMad;
+  const rawRate = Number(ratesObj[targetCurrency]);
+  const fallback =
+    targetCurrency === 'EUR'
+      ? 1 / 10.85
+      : targetCurrency === 'USD'
+        ? 1 / 10.0
+        : targetCurrency === 'GBP'
+          ? 1 / 12.75
+          : 1;
+  const rate = Number.isFinite(rawRate) && rawRate > 0.0001 ? rawRate : fallback;
+  return Math.round(roundedMad * rate * 100) / 100;
+}
+
+function isoDateOrToday(raw: unknown): string {
+  if (raw instanceof Date && !Number.isNaN(raw.getTime())) {
+    return raw.toISOString().slice(0, 10);
+  }
+  const s = String(raw ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  return new Date().toISOString().slice(0, 10);
+}
+
+export async function resolvePayoutAccount(
+  sql: SqlClient,
+  ownerId: string
+): Promise<PayoutAccountInfo | null> {
+  const rows = await sql`
+    SELECT id, name, currency, type, is_payout_default
+    FROM money_accounts
+    WHERE owner_id = ${ownerId} AND is_archived = FALSE
+    ORDER BY
+      is_payout_default DESC,
+      CASE
+        WHEN LOWER(name) LIKE '%cih%' AND LOWER(name) LIKE '%principal%' THEN 0
+        WHEN type = 'bank' THEN 1
+        ELSE 2
+      END ASC,
+      created_at ASC
+    LIMIT 1
+  `;
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    currency: normCurrency(r.currency),
+  };
+}
+
+async function getOwnerRates(sql: SqlClient, ownerId: string): Promise<Record<string, unknown>> {
+  const rows = await sql`
+    SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1
+  `;
+  const raw = rows[0]?.exchange_rates;
+  return raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+}
+
+export async function removePayoutFromWallet(
+  sql: SqlClient,
+  ownerId: string,
+  sourceType: 'contract_payout' | 'extra_income_payout',
+  sourceId: string
+): Promise<boolean> {
+  const deleted = await sql`
+    DELETE FROM money_transactions
+    WHERE owner_id = ${ownerId}
+      AND source_type = ${sourceType}
+      AND source_id = ${sourceId}
+    RETURNING id
+  `;
+  return deleted.length > 0;
+}
+
+export async function syncReservationPayoutToWallet(
+  sql: SqlClient,
+  params: {
+    ownerId: string;
+    contract: Record<string, unknown>;
+  }
+): Promise<WalletSyncResult> {
+  const { ownerId, contract } = params;
+  const contractId = String(contract.id ?? '').trim();
+  if (!contractId) return { synced: false, reason: 'zero_amount' };
+
+  const isPaid = String(contract.payout_status ?? '') === 'paid';
+  if (!isPaid) {
+    const existing = await sql`
+      SELECT a.name
+      FROM money_transactions t
+      LEFT JOIN money_accounts a ON a.id = t.account_id
+      WHERE t.owner_id = ${ownerId}
+        AND t.source_type = 'contract_payout'
+        AND t.source_id = ${contractId}
+      LIMIT 1
+    `;
+    const removed = await removePayoutFromWallet(sql, ownerId, 'contract_payout', contractId);
+    return {
+      synced: false,
+      removed,
+      accountName: existing[0]?.name ? String(existing[0].name) : undefined,
+    };
+  }
+
+  const netMad = Number(contract.net_payout_mad ?? 0);
+  const grossMad = Number(contract.rent_mad ?? 0);
+  const amountMad = Math.round((netMad > 0 ? netMad : grossMad) * 100) / 100;
+  if (!Number.isFinite(amountMad) || amountMad <= 0) {
+    return { synced: false, reason: 'zero_amount' };
+  }
+
+  const existingRows = await sql`
+    SELECT t.id, t.account_id, a.name AS account_name, a.currency AS account_currency
+    FROM money_transactions t
+    LEFT JOIN money_accounts a ON a.id = t.account_id
+    WHERE t.owner_id = ${ownerId}
+      AND t.source_type = 'contract_payout'
+      AND t.source_id = ${contractId}
+    LIMIT 1
+  `;
+
+  let targetAcc: PayoutAccountInfo | null = null;
+  if (existingRows[0]?.account_id && existingRows[0]?.account_currency) {
+    targetAcc = {
+      id: String(existingRows[0].account_id),
+      name: String(existingRows[0].account_name ?? ''),
+      currency: normCurrency(existingRows[0].account_currency),
+    };
+  } else {
+    targetAcc = await resolvePayoutAccount(sql, ownerId);
+  }
+  if (!targetAcc) {
+    return { synced: false, reason: 'no_account' };
+  }
+
+  const rates = await getOwnerRates(sql, ownerId);
+  const amount = convertMadToCurrency(amountMad, targetAcc.currency, rates);
+
+  const src = String(contract.booking_source ?? 'direct');
+  const sourceLabel = src === 'airbnb' ? 'Airbnb' : src === 'booking' ? 'Booking.com' : 'Direct';
+  const guestName = String(contract.user_name ?? '').trim();
+  const propName = String(contract.property_name ?? '').trim();
+  const titleParts = [sourceLabel, guestName || propName || 'Réservation'].filter(Boolean);
+  const title = titleParts.join(' · ').slice(0, 160);
+
+  const startDate = String(contract.start_date ?? '').trim();
+  const endDate = String(contract.end_date ?? '').trim();
+  const stayRange = startDate && endDate ? `${startDate} → ${endDate}` : startDate;
+  const notes = [propName, stayRange, `Auto-sync · ${sourceLabel}`].filter(Boolean).join(' · ').slice(0, 800);
+  const paidDate = isoDateOrToday(contract.payout_paid_at);
+  const month = paidDate.slice(0, 7);
+
+  if (existingRows[0]) {
+    await sql`
+      UPDATE money_transactions
+      SET type = 'income',
+          category = 'marrakechhost',
+          title = ${title},
+          amount = ${amount},
+          currency = ${targetAcc.currency},
+          amount_mad = ${amountMad},
+          status = 'completed',
+          merchant = ${sourceLabel},
+          notes = ${notes}
+      WHERE owner_id = ${ownerId}
+        AND source_type = 'contract_payout'
+        AND source_id = ${contractId}
+    `;
+  } else {
+    const newId = makeTxId(ownerId);
+    await sql`
+      INSERT INTO money_transactions (
+        id, owner_id, type, account_id, category, title,
+        amount, currency, amount_mad, status, date, month,
+        merchant, notes, source_type, source_id
+      )
+      VALUES (
+        ${newId}, ${ownerId}, 'income', ${targetAcc.id}, 'marrakechhost', ${title},
+        ${amount}, ${targetAcc.currency}, ${amountMad}, 'completed', ${paidDate}, ${month},
+        ${sourceLabel}, ${notes}, 'contract_payout', ${contractId}
+      )
+      ON CONFLICT (owner_id, source_type, source_id) WHERE source_id IS NOT NULL
+      DO UPDATE SET
+        amount = EXCLUDED.amount,
+        currency = EXCLUDED.currency,
+        amount_mad = EXCLUDED.amount_mad,
+        title = EXCLUDED.title,
+        merchant = EXCLUDED.merchant,
+        notes = EXCLUDED.notes,
+        status = 'completed'
+    `;
+  }
+
+  return {
+    synced: true,
+    accountId: targetAcc.id,
+    accountName: targetAcc.name,
+    amount,
+    currency: targetAcc.currency,
+    amountMad,
+  };
+}
+
+function extraIncomeLabel(source: string): { titlePrefix: string; merchant: string } {
+  switch (source) {
+    case 'airbnb_cancellation':
+      return { titlePrefix: 'Annulation Airbnb', merchant: 'Airbnb' };
+    case 'airbnb_adjustment':
+      return { titlePrefix: 'Ajustement Airbnb', merchant: 'Airbnb' };
+    case 'deposit_kept':
+      return { titlePrefix: 'Caution retenue', merchant: 'MarrakechHost' };
+    default:
+      return { titlePrefix: 'Revenu MarrakechHost', merchant: 'MarrakechHost' };
+  }
+}
+
+export async function syncExtraIncomePayoutToWallet(
+  sql: SqlClient,
+  params: {
+    ownerId: string;
+    income: Record<string, unknown>;
+    propertyName?: string;
+  }
+): Promise<WalletSyncResult> {
+  const { ownerId, income, propertyName } = params;
+  const incomeId = String(income.id ?? '').trim();
+  if (!incomeId) return { synced: false, reason: 'zero_amount' };
+
+  const isPaid = String(income.payout_status ?? '') === 'paid';
+  if (!isPaid) {
+    const existing = await sql`
+      SELECT a.name
+      FROM money_transactions t
+      LEFT JOIN money_accounts a ON a.id = t.account_id
+      WHERE t.owner_id = ${ownerId}
+        AND t.source_type = 'extra_income_payout'
+        AND t.source_id = ${incomeId}
+      LIMIT 1
+    `;
+    const removed = await removePayoutFromWallet(sql, ownerId, 'extra_income_payout', incomeId);
+    return {
+      synced: false,
+      removed,
+      accountName: existing[0]?.name ? String(existing[0].name) : undefined,
+    };
+  }
+
+  const amountMad = Math.round(Number(income.amount_mad ?? 0) * 100) / 100;
+  if (!Number.isFinite(amountMad) || amountMad <= 0) {
+    return { synced: false, reason: 'zero_amount' };
+  }
+
+  const existingRows = await sql`
+    SELECT t.id, t.account_id, a.name AS account_name, a.currency AS account_currency
+    FROM money_transactions t
+    LEFT JOIN money_accounts a ON a.id = t.account_id
+    WHERE t.owner_id = ${ownerId}
+      AND t.source_type = 'extra_income_payout'
+      AND t.source_id = ${incomeId}
+    LIMIT 1
+  `;
+
+  let targetAcc: PayoutAccountInfo | null = null;
+  if (existingRows[0]?.account_id && existingRows[0]?.account_currency) {
+    targetAcc = {
+      id: String(existingRows[0].account_id),
+      name: String(existingRows[0].account_name ?? ''),
+      currency: normCurrency(existingRows[0].account_currency),
+    };
+  } else {
+    targetAcc = await resolvePayoutAccount(sql, ownerId);
+  }
+  if (!targetAcc) {
+    return { synced: false, reason: 'no_account' };
+  }
+
+  const rates = await getOwnerRates(sql, ownerId);
+  const amount = convertMadToCurrency(amountMad, targetAcc.currency, rates);
+
+  const src = String(income.source ?? 'airbnb_cancellation');
+  const { titlePrefix, merchant } = extraIncomeLabel(src);
+  const guestName = String(income.guest_name ?? '').trim();
+  const title = (guestName ? `${titlePrefix} · ${guestName}` : titlePrefix).slice(0, 160);
+  const ref = String(income.reference ?? '').trim();
+  const notes = [propertyName, ref, String(income.notes ?? '').trim(), `Auto-sync · ${merchant}`]
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 800);
+
+  const paidDate = income.payout_paid_at
+    ? isoDateOrToday(income.payout_paid_at)
+    : isoDateOrToday(income.date);
+  const month = paidDate.slice(0, 7);
+
+  if (existingRows[0]) {
+    await sql`
+      UPDATE money_transactions
+      SET type = 'income',
+          category = 'marrakechhost',
+          title = ${title},
+          amount = ${amount},
+          currency = ${targetAcc.currency},
+          amount_mad = ${amountMad},
+          status = 'completed',
+          merchant = ${merchant},
+          notes = ${notes}
+      WHERE owner_id = ${ownerId}
+        AND source_type = 'extra_income_payout'
+        AND source_id = ${incomeId}
+    `;
+  } else {
+    const newId = makeTxId(ownerId);
+    await sql`
+      INSERT INTO money_transactions (
+        id, owner_id, type, account_id, category, title,
+        amount, currency, amount_mad, status, date, month,
+        merchant, notes, source_type, source_id
+      )
+      VALUES (
+        ${newId}, ${ownerId}, 'income', ${targetAcc.id}, 'marrakechhost', ${title},
+        ${amount}, ${targetAcc.currency}, ${amountMad}, 'completed', ${paidDate}, ${month},
+        ${merchant}, ${notes}, 'extra_income_payout', ${incomeId}
+      )
+      ON CONFLICT (owner_id, source_type, source_id) WHERE source_id IS NOT NULL
+      DO UPDATE SET
+        amount = EXCLUDED.amount,
+        currency = EXCLUDED.currency,
+        amount_mad = EXCLUDED.amount_mad,
+        title = EXCLUDED.title,
+        merchant = EXCLUDED.merchant,
+        notes = EXCLUDED.notes,
+        status = 'completed'
+    `;
+  }
+
+  return {
+    synced: true,
+    accountId: targetAcc.id,
+    accountName: targetAcc.name,
+    amount,
+    currency: targetAcc.currency,
+    amountMad,
+  };
+}

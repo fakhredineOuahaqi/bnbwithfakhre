@@ -47,6 +47,7 @@ interface AppContextValue {
   dbError: string | null;
   isBusy: (key: string) => boolean;
   refreshPortfolio: () => Promise<void>;
+  refreshPortfolioSilent: () => Promise<void>;
   setLanguage: (lang: Language) => void;
   setCurrency: (currency: Currency) => void;
   setTheme: (theme: Theme) => void;
@@ -505,6 +506,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [applyServerState]);
 
+  const refreshPortfolioSilent = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/portfolio', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.state) {
+        applyServerState(data.state as AppState);
+      }
+    } catch {
+      // silent background sync
+    }
+  }, [applyServerState]);
+
   useEffect(() => {
     void refreshPortfolio();
   }, [refreshPortfolio]);
@@ -566,7 +580,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const data = await res.json();
         if (data?.state) applyServerState(data.state as AppState);
-        toast.update(tid, 'ok', labels.ok, { variant: labels.variant });
+        const ws = data?.walletSync as
+          | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
+          | null
+          | undefined;
+        let subtext: string | undefined;
+        if (ws?.synced && ws.accountName) {
+          subtext =
+            state.language === 'fr'
+              ? `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} ajouté à ${ws.accountName}`
+              : `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} added to ${ws.accountName}`;
+        } else if (ws?.removed && ws.accountName) {
+          subtext =
+            state.language === 'fr'
+              ? `Retiré de ${ws.accountName}`
+              : `Removed from ${ws.accountName}`;
+        }
+        toast.update(tid, 'ok', labels.ok, { variant: labels.variant, subtext });
         return true;
       } catch (err) {
         console.error(`Portfolio mutation failed (${action}):`, err);
@@ -929,6 +959,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         dbError,
         isBusy,
         refreshPortfolio,
+        refreshPortfolioSilent,
         setLanguage,
         setCurrency,
         setTheme,

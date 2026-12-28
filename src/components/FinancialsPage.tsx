@@ -6,6 +6,7 @@ import {
   Clock,
   CreditCard,
   FileText,
+  Landmark,
   Loader2,
   MessageCircle,
   Pencil,
@@ -101,6 +102,7 @@ function getExtraIncomePayoutStatus(inc: ExtraIncome): PayoutStatus {
 interface FinancialsPageProps {
   contracts?: ClientContract[];
   onOpenReservations?: () => void;
+  onRefreshWallet?: () => void;
   onPatchContract?: (updated: ClientContract) => void;
   onNotify?: (kind: 'ok' | 'err', text: string) => void;
 }
@@ -118,6 +120,7 @@ function getRefCode(id: string): string {
 export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   contracts = [],
   onOpenReservations,
+  onRefreshWallet,
   onPatchContract,
   onNotify,
 }) => {
@@ -138,6 +141,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const lang = state.language;
   const fr = lang === 'fr';
   const cur = state.currency;
+  const payoutAccount = useMemo(() => {
+    const accs = (state.moneyAccounts ?? []).filter((a) => !a.isArchived);
+    return (
+      accs.find((a) => a.isPayoutDefault) ||
+      accs.find((a) => a.name.toLowerCase().includes('cih') && a.name.toLowerCase().includes('principal')) ||
+      accs.find((a) => a.type === 'bank') ||
+      accs[0] ||
+      null
+    );
+  }, [state.moneyAccounts]);
 
   const [subTab, setSubTab] = useState<'by_property' | 'income' | 'expenses' | 'rents'>(() => {
     const valid = new Set(['by_property', 'income', 'expenses', 'rents']);
@@ -626,15 +639,21 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         return;
       }
       onPatchContract?.(data.contract as ClientContract);
+      const ws = data?.walletSync as
+        | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
+        | null
+        | undefined;
+      if (ws?.synced || ws?.removed) onRefreshWallet?.();
+      const targetName = ws?.accountName || payoutAccount?.name;
       onNotify?.(
         'ok',
         nextStatus === 'paid'
           ? fr
-            ? `Versement marqué reçu (${c.userName || c.propertyName}).`
-            : `Marked as received (${c.userName || c.propertyName}).`
+            ? `Versement marqué reçu (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
+            : `Marked as received (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
           : fr
-            ? `Versement remis en attente (${c.userName || c.propertyName}).`
-            : `Marked as pending (${c.userName || c.propertyName}).`
+            ? `Versement remis en attente (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · retiré de ${targetName}` : ''}.`
+            : `Marked as pending (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · removed from ${targetName}` : ''}.`
       );
     } catch {
       onNotify?.('err', fr ? 'Erreur réseau lors de la mise à jour.' : 'Network error while updating payout.');
@@ -860,6 +879,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               </option>
             ))}
           </select>
+
+          {subTab === 'income' && payoutAccount && (
+            <span className="mh-fin-account-chip" title={fr ? 'Les versements marqués « Reçu » sont ajoutés automatiquement à ce compte.' : 'Payouts marked as Paid are automatically deposited into this account.'}>
+              <Landmark size={12} />
+              <span>→ {payoutAccount.name}</span>
+            </span>
+          )}
 
           {subTab === 'income' && (
             <div className="segmented">

@@ -92,10 +92,10 @@ async function buildPortfolioContext(
       LIMIT 50
     `.catch(() => []),
     sql`
-      SELECT id, name, type, currency, initial_balance, is_archived
+      SELECT id, name, type, currency, initial_balance, is_archived, is_payout_default
       FROM money_accounts
       WHERE owner_id = ${ownerId}
-      ORDER BY is_archived ASC, created_at ASC
+      ORDER BY is_archived ASC, is_payout_default DESC, created_at ASC
       LIMIT 30
     `.catch(() => []),
     sql`
@@ -195,7 +195,8 @@ async function buildPortfolioContext(
     }
   }
   const walletAccountsSummary = wAccs.map(
-    (a) => `- ${String(a.name)} (${String(a.type)}, ${String(a.currency)}): ${Math.round((accBalMap.get(String(a.id)) || 0) * 100) / 100} ${String(a.currency)}`
+    (a) =>
+      `- ${String(a.name)} (${String(a.type)}, ${String(a.currency)}${a.is_payout_default ? ', DEFAULT PAYOUT ACCOUNT for Airbnb & reservation payouts' : ''}): ${Math.round((accBalMap.get(String(a.id)) || 0) * 100) / 100} ${String(a.currency)}`
   );
   const walletTopCats = [...walletCatSpend.entries()]
     .sort((a, b) => b[1] - a[1])

@@ -24,6 +24,10 @@ import {
   getGeminiModel,
   isGeminiConfigured,
 } from '../_gemini.js';
+import {
+  removePayoutFromWallet,
+  syncExtraIncomePayoutToWallet,
+} from '../_walletSync.js';
 import { seedOwnerPortfolio } from '../_seedPortfolio.js';
 import {
   generateOpaqueToken,
@@ -338,6 +342,7 @@ function mapMoneyAccount(r: Record<string, unknown>) {
     lastFour: r.last_four ? String(r.last_four) : undefined,
     notes: r.notes ? String(r.notes) : undefined,
     isArchived: Boolean(r.is_archived),
+    isPayoutDefault: Boolean(r.is_payout_default),
   };
 }
 
@@ -357,6 +362,8 @@ function mapMoneyTransaction(r: Record<string, unknown>) {
     month: String(r.month),
     merchant: r.merchant ? String(r.merchant) : undefined,
     notes: r.notes ? String(r.notes) : undefined,
+    sourceType: r.source_type ? String(r.source_type) : undefined,
+    sourceId: r.source_id ? String(r.source_id) : undefined,
   };
 }
 
@@ -1408,7 +1415,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       // ---- EXTRA INCOMES (Airbnb cancellation payouts, adjustments, retained deposits) ----
       if (action === 'income.create') {
         const propertyId = sanitizeText(data.propertyId, 120);
-        const propCheck = await sql`SELECT id FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
+        const propCheck = await sql`SELECT id, name FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
         if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
         const guestName = sanitizeText(data.guestName, 160);
         if (!guestName) return sendJson(res, 400, { error: 'invalid_guest_name', message: 'Guest name is required.' });
@@ -1429,7 +1436,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const reference = sanitizeText(data.reference, 120);
         const notes = sanitizeText(data.notes, 1000);
 
-        await sql`
+        const inserted = await sql`
           INSERT INTO extra_incomes (
             id, owner_id, property_id, guest_name, source, amount_mad,
             payout_status, payout_paid_at, date, month, reference, notes
@@ -1438,16 +1445,25 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${newId}, ${ownerId}, ${propertyId}, ${guestName}, ${source}, ${amountMad},
             ${payoutStatus}, ${payoutPaidAt}, ${date}, ${month}, ${reference}, ${notes}
           )
+          RETURNING *
         `;
+        const walletSync =
+          payoutStatus === 'paid'
+            ? await syncExtraIncomePayoutToWallet(sql, {
+                ownerId,
+                income: inserted[0],
+                propertyName: propCheck[0]?.name ? String(propCheck[0].name) : undefined,
+              })
+            : null;
         await logAudit(
           { id: admin.id, email: admin.email },
           'income.create',
           'extra_income',
           newId,
-          `Logged ${source} income +${amountMad} MAD (${payoutStatus}) for ${guestName}`
+          `Logged ${source} income +${amountMad} MAD (${payoutStatus}) for ${guestName}${walletSync?.synced ? ` -> ${walletSync.accountName}` : ''}`
         );
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
-        return sendJson(res, 201, { state, id: newId });
+        return sendJson(res, 201, { state, id: newId, walletSync });
       }
 
       if (action === 'income.status' && SAFE_ID_REGEX.test(id)) {
@@ -1457,18 +1473,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           SET payout_status = ${nextStatus},
               payout_paid_at = ${nextStatus === 'paid' ? new Date().toISOString() : null}
           WHERE id = ${id} AND owner_id = ${ownerId}
-          RETURNING id
+          RETURNING *
         `;
         if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+        const propRows = await sql`
+          SELECT name FROM properties WHERE id = ${String(updated[0].property_id)} AND owner_id = ${ownerId} LIMIT 1
+        `;
+        const walletSync = await syncExtraIncomePayoutToWallet(sql, {
+          ownerId,
+          income: updated[0],
+          propertyName: propRows[0]?.name ? String(propRows[0].name) : undefined,
+        });
         await logAudit(
           { id: admin.id, email: admin.email },
           'income.status',
           'extra_income',
           id,
-          `Updated extra income ${id} payout status to ${nextStatus}`
+          `Updated extra income ${id} payout status to ${nextStatus}${walletSync.synced ? ` -> ${walletSync.accountName}` : walletSync.removed ? ' (removed from wallet)' : ''}`
         );
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
-        return sendJson(res, 200, { state });
+        return sendJson(res, 200, { state, walletSync });
       }
 
       if (action === 'income.update' && SAFE_ID_REGEX.test(id)) {
@@ -1479,7 +1503,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
 
         const propertyId = data.propertyId !== undefined ? sanitizeText(data.propertyId, 120) : String(cur.property_id);
-        const propCheck = await sql`SELECT id FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
+        const propCheck = await sql`SELECT id, name FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
         if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
 
         const guestName = data.guestName !== undefined ? sanitizeText(data.guestName, 160) : String(cur.guest_name ?? '');
@@ -1505,7 +1529,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const reference = data.reference !== undefined ? sanitizeText(data.reference, 120) : String(cur.reference ?? '');
         const notes = data.notes !== undefined ? sanitizeText(data.notes, 1000) : String(cur.notes ?? '');
 
-        await sql`
+        const updated = await sql`
           UPDATE extra_incomes
           SET property_id = ${propertyId},
               guest_name = ${guestName},
@@ -1518,19 +1542,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               reference = ${reference},
               notes = ${notes}
           WHERE id = ${id} AND owner_id = ${ownerId}
+          RETURNING *
         `;
+        const walletSync = await syncExtraIncomePayoutToWallet(sql, {
+          ownerId,
+          income: updated[0],
+          propertyName: propCheck[0]?.name ? String(propCheck[0].name) : undefined,
+        });
         await logAudit(
           { id: admin.id, email: admin.email },
           'income.update',
           'extra_income',
           id,
-          `Edited ${source} income ${amountMad} MAD (${payoutStatus}) for ${guestName}`
+          `Edited ${source} income ${amountMad} MAD (${payoutStatus}) for ${guestName}${walletSync.synced ? ` -> ${walletSync.accountName}` : ''}`
         );
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
-        return sendJson(res, 200, { state });
+        return sendJson(res, 200, { state, walletSync });
       }
 
       if (action === 'income.delete' && SAFE_ID_REGEX.test(id)) {
+        await removePayoutFromWallet(sql, ownerId, 'extra_income_payout', id);
         await sql`DELETE FROM extra_incomes WHERE id = ${id} AND owner_id = ${ownerId}`;
         await logAudit({ id: admin.id, email: admin.email }, 'income.delete', 'extra_income', id, `Deleted extra income ${id}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
@@ -1565,13 +1596,22 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const color = safeHexColor(data.color, '#FF385C');
         const lastFour = sanitizeText(data.lastFour, 8).replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
         const notes = sanitizeText(data.notes, 500);
+        const existingDef = await sql`
+          SELECT id FROM money_accounts WHERE owner_id = ${ownerId} AND is_payout_default = TRUE AND is_archived = FALSE LIMIT 1
+        `;
+        const isPayoutDefault =
+          data.isPayoutDefault === true ||
+          (!existingDef[0] && name.toLowerCase().includes('cih') && name.toLowerCase().includes('principal'));
         const newId = makeId('wacc', ownerId);
 
+        if (isPayoutDefault) {
+          await sql`UPDATE money_accounts SET is_payout_default = FALSE WHERE owner_id = ${ownerId}`;
+        }
         await sql`
-          INSERT INTO money_accounts (id, owner_id, name, type, currency, initial_balance, color, last_four, notes)
-          VALUES (${newId}, ${ownerId}, ${name}, ${type}, ${currency}, ${initialBalance}, ${color}, ${lastFour}, ${notes})
+          INSERT INTO money_accounts (id, owner_id, name, type, currency, initial_balance, color, last_four, notes, is_payout_default)
+          VALUES (${newId}, ${ownerId}, ${name}, ${type}, ${currency}, ${initialBalance}, ${color}, ${lastFour}, ${notes}, ${isPayoutDefault})
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.create', 'money_account', newId, `Created account "${name}" (${type}, ${currency})`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.create', 'money_account', newId, `Created account "${name}" (${type}, ${currency}${isPayoutDefault ? ', payout default' : ''})`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 201, { state, id: newId });
       }
@@ -1593,7 +1633,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const lastFour = data.lastFour !== undefined ? sanitizeText(data.lastFour, 8).replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) : String(cur.last_four ?? '');
         const notes = data.notes !== undefined ? sanitizeText(data.notes, 500) : String(cur.notes ?? '');
         const isArchived = data.isArchived !== undefined ? Boolean(data.isArchived) : Boolean(cur.is_archived);
+        const requestedDefault = data.isPayoutDefault !== undefined ? Boolean(data.isPayoutDefault) : Boolean(cur.is_payout_default);
+        const isPayoutDefault = isArchived ? false : requestedDefault;
 
+        if (isPayoutDefault) {
+          await sql`UPDATE money_accounts SET is_payout_default = FALSE WHERE owner_id = ${ownerId} AND id <> ${id}`;
+        }
         await sql`
           UPDATE money_accounts
           SET name = ${name},
@@ -1604,10 +1649,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               last_four = ${lastFour},
               notes = ${notes},
               is_archived = ${isArchived},
+              is_payout_default = ${isPayoutDefault},
               updated_at = NOW()
           WHERE id = ${id} AND owner_id = ${ownerId}
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.update', 'money_account', id, `Updated account "${name}"`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.update', 'money_account', id, `Updated account "${name}"${isPayoutDefault ? ' (payout default)' : ''}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }

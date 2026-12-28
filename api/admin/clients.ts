@@ -39,6 +39,10 @@ import {
   parseKycIssuesJson,
   parseKycWarningsJson,
 } from '../_idAnalyzer.js';
+import {
+  removePayoutFromWallet,
+  syncReservationPayoutToWallet,
+} from '../_walletSync.js';
 
 const TICKET_STATUSES = ['submitted', 'assigned', 'scheduled', 'in_progress', 'resolved'];
 const RESERVATION_STATUSES = ['pending', 'confirmed', 'cancelled'];
@@ -671,7 +675,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           id,
           `Updated contract financials source=${earnings.bookingSource} gross=${rentMad} fee=${earnings.platformFeeMad} net=${earnings.netPayoutMad}`
         );
-        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
+        const contractOwnerId = String(updated[0].owner_id || admin.id);
+        const walletSync =
+          String(updated[0].payout_status ?? '') === 'paid'
+            ? await syncReservationPayoutToWallet(sql, {
+                ownerId: contractOwnerId,
+                contract: updated[0],
+              })
+            : null;
+        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true), walletSync });
       }
 
       if (kind === 'contract.payout') {
@@ -685,14 +697,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           RETURNING *
         `;
         if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+        const contractOwnerId = String(updated[0].owner_id || admin.id);
+        const walletSync = await syncReservationPayoutToWallet(sql, {
+          ownerId: contractOwnerId,
+          contract: updated[0],
+        });
         await logAudit(
           { id: admin.id, email: admin.email },
           'admin.contract_payout',
           'client_contract',
           id,
-          `Set contract payout status to ${nextStatus}`
+          `Set contract payout status to ${nextStatus}${walletSync.synced ? ` -> ${walletSync.accountName}` : walletSync.removed ? ' (removed from wallet)' : ''}`
         );
-        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true) });
+        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true), walletSync });
       }
 
       if (kind === 'contract.update') {
@@ -1018,7 +1035,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (kind === 'contract.delete') {
         const id = String(body.id ?? '').trim();
         if (!UUID_REGEX.test(id)) return sendJson(res, 400, { error: 'invalid_id' });
-        await sql`DELETE FROM client_contracts WHERE id = ${id}`;
+        const deletedRows = await sql`DELETE FROM client_contracts WHERE id = ${id} RETURNING owner_id`;
+        const contractOwnerId = deletedRows[0]?.owner_id ? String(deletedRows[0].owner_id) : admin.id;
+        await removePayoutFromWallet(sql, contractOwnerId, 'contract_payout', id);
         await logAudit({ id: admin.id, email: admin.email }, 'admin.contract_delete', 'client_contract', id, `Deleted contract ${id}`);
         return sendJson(res, 200, { ok: true, id });
       }

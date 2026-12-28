@@ -333,6 +333,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     color: '#FF385C',
     lastFour: '',
     notes: '',
+    isPayoutDefault: false,
   });
 
   // Transaction Modal
@@ -706,6 +707,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       color: ACCOUNT_COLORS[accounts.length % ACCOUNT_COLORS.length],
       lastFour: '',
       notes: '',
+      isPayoutDefault: activeAccounts.length === 0,
     });
     setAccModalOpen(true);
   };
@@ -720,6 +722,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       color: acc.color || '#FF385C',
       lastFour: acc.lastFour || '',
       notes: acc.notes || '',
+      isPayoutDefault: Boolean(acc.isPayoutDefault),
     });
     setAccModalOpen(true);
   };
@@ -796,6 +799,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         color: accForm.color,
         lastFour: accForm.lastFour.trim().slice(0, 8),
         notes: accForm.notes.trim(),
+        isPayoutDefault: accForm.isPayoutDefault,
       };
       const ok = editingAccId
         ? await updateMoneyAccount(editingAccId, payload)
@@ -1143,7 +1147,14 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 <span className="mw-acc-icon" style={{ background: `${acc.color}1c`, color: acc.color }}>
                   {renderAccountIcon(acc.type, 16)}
                 </span>
-                <span className="mw-acc-cur">{acc.currency}</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  {acc.isPayoutDefault && (
+                    <span className="mw-payout-badge" title={fr ? 'Reçoit les versements Airbnb & réservations' : 'Receives Airbnb & reservation payouts'}>
+                      Airbnb
+                    </span>
+                  )}
+                  <span className="mw-acc-cur">{acc.currency}</span>
+                </div>
               </div>
               <div className="mw-acc-name">
                 {acc.name}
@@ -1261,6 +1272,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     color: p.color,
                     lastFour: '',
                     notes: '',
+                    isPayoutDefault: p.type === 'bank' && activeAccounts.length === 0,
                   });
                   setAccModalOpen(true);
                 }}
@@ -1439,7 +1451,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             )}
           </div>
 
-          {/* MarrakechHost Business Bridge (read-only + 1-click log payout) */}
+          {/* MarrakechHost Business Bridge (auto-synced to default payout account) */}
           <div className="card mw-panel mw-bridge-card">
             <div className="mh-fin-head" style={{ padding: '14px 18px' }}>
               <div className="mh-fin-head-title">
@@ -1454,39 +1466,67 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               )}
             </div>
             <div className="mw-bridge-body">
-              <div className="mw-bridge-stat">
-                <span>{fr ? 'Versements reçus (logements)' : 'Received stay payouts'}</span>
-                <strong className="num" style={{ color: '#059669' }}>
-                  {fmtMoney(businessBridge.receivedMad)}
-                </strong>
-              </div>
-              <div className="mw-bridge-stat">
-                <span>{fr ? 'Airbnb en attente de virement' : 'Pending Airbnb payouts'}</span>
-                <strong className="num" style={{ color: '#b45309' }}>
-                  {fmtMoney(businessBridge.pendingMad)}
-                </strong>
-              </div>
-              <p className="mw-bridge-note">
-                {fr
-                  ? 'Séparé de vos comptes personnels pour éviter les doublons. Quand un virement arrive sur votre banque, enregistrez-le en un clic :'
-                  : 'Kept separate from your personal wallet to avoid double-counting. Log incoming payouts into any account in one click:'}
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                style={{ alignSelf: 'flex-start' }}
-                onClick={() =>
-                  openCreateTx('income', {
-                    category: 'marrakechhost',
-                    title: fr ? 'Virement MarrakechHost / Airbnb' : 'MarrakechHost / Airbnb payout',
-                    merchant: 'Airbnb / MarrakechHost',
-                    amount: businessBridge.receivedMad > 0 ? String(businessBridge.receivedMad) : '',
-                  })
-                }
-              >
-                <ArrowDownLeft size={14} />
-                <span>{fr ? 'Encaisser un virement sur mon compte' : 'Log payout into account'}</span>
-              </button>
+              {(() => {
+                const payoutTarget =
+                  activeAccounts.find((a) => a.isPayoutDefault) ||
+                  activeAccounts.find(
+                    (a) => a.name.toLowerCase().includes('cih') && a.name.toLowerCase().includes('principal')
+                  ) ||
+                  activeAccounts.find((a) => a.type === 'bank') ||
+                  activeAccounts[0] ||
+                  null;
+                const syncedCount = transactions.filter(
+                  (t) => t.sourceType === 'contract_payout' || t.sourceType === 'extra_income_payout'
+                ).length;
+                return (
+                  <>
+                    <div className="mw-bridge-stat">
+                      <span>{fr ? 'Compte de versement Airbnb' : 'Airbnb payout account'}</span>
+                      <strong style={{ color: payoutTarget ? '#059669' : '#b45309', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <Landmark size={13} />
+                        <span>{payoutTarget ? payoutTarget.name : fr ? 'Aucun compte' : 'No account'}</span>
+                      </strong>
+                    </div>
+                    <div className="mw-bridge-stat">
+                      <span>{fr ? 'Versements reçus (logements)' : 'Received stay payouts'}</span>
+                      <strong className="num" style={{ color: '#059669' }}>
+                        {fmtMoney(businessBridge.receivedMad)}
+                      </strong>
+                    </div>
+                    <div className="mw-bridge-stat">
+                      <span>{fr ? 'Airbnb en attente de virement' : 'Pending Airbnb payouts'}</span>
+                      <strong className="num" style={{ color: '#b45309' }}>
+                        {fmtMoney(businessBridge.pendingMad)}
+                      </strong>
+                    </div>
+                    <p className="mw-bridge-note">
+                      {payoutTarget
+                        ? fr
+                          ? `Sync auto active : dès que vous passez une réservation ou un remboursement en « Reçu », le net arrive automatiquement dans ${payoutTarget.name} (${syncedCount} opération${syncedCount > 1 ? 's' : ''} sync).`
+                          : `Auto-sync active: marking any reservation or refund as Paid automatically credits ${payoutTarget.name} (${syncedCount} synced).`
+                        : fr
+                          ? 'Créez un compte bancaire pour recevoir automatiquement vos versements Airbnb.'
+                          : 'Create a bank account to automatically receive Airbnb payouts.'}
+                    </p>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {onOpenFinancials && (
+                        <button type="button" className="btn btn-primary btn-sm" onClick={onOpenFinancials}>
+                          <CheckCircle2 size={14} />
+                          <span>{fr ? 'Gérer mes versements' : 'Manage payouts'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => setSubTab('accounts')}
+                      >
+                        <Landmark size={13} />
+                        <span>{fr ? 'Changer de compte' : 'Switch account'}</span>
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
 
@@ -1662,7 +1702,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               {renderCategoryIcon(tx.category, 14)}
                             </span>
                             <div style={{ minWidth: 0 }}>
-                              <div className="mh-fin-prop-cell" title={tx.title}>{tx.title}</div>
+                              <div className="mh-fin-prop-cell" title={tx.title} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{tx.title}</span>
+                                {(tx.sourceType === 'contract_payout' || tx.sourceType === 'extra_income_payout') && (
+                                  <span className="mw-auto-pill">
+                                    {tx.sourceType === 'contract_payout'
+                                      ? fr ? 'Auto · Séjour' : 'Auto · Stay'
+                                      : fr ? 'Auto · Remb.' : 'Auto · Refund'}
+                                  </span>
+                                )}
+                              </div>
                               {(tx.merchant || tx.notes) && (
                                 <div className="mh-fin-note-cell" title={[tx.merchant, tx.notes].filter(Boolean).join(' · ')}>
                                   {[tx.merchant, tx.notes].filter(Boolean).join(' · ')}
@@ -1777,7 +1826,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           {renderCategoryIcon(tx.category, 17)}
                         </span>
                         <div className="mw-mtx-mid">
-                          <div className="mw-mtx-title">{tx.title}</div>
+                          <div className="mw-mtx-title" style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                            <span>{tx.title}</span>
+                            {(tx.sourceType === 'contract_payout' || tx.sourceType === 'extra_income_payout') && (
+                              <span className="mw-auto-pill">
+                                {tx.sourceType === 'contract_payout'
+                                  ? fr ? 'Auto · Séjour' : 'Auto · Stay'
+                                  : fr ? 'Auto · Remb.' : 'Auto · Refund'}
+                              </span>
+                            )}
+                          </div>
                           <div className="mw-mtx-sub">
                             {src?.name || '—'}
                             {tx.type === 'transfer' && dst ? ` → ${dst.name}` : ''}
@@ -1892,10 +1950,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         {renderAccountIcon(acc.type, 20)}
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="mw-acc-big-title">
-                          {acc.name}
+                        <div className="mw-acc-big-title" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span>{acc.name}</span>
+                          {acc.isPayoutDefault && !acc.isArchived && (
+                            <span className="mw-payout-badge">
+                              <CheckCircle2 size={10} />
+                              <span>{fr ? 'Versements Airbnb' : 'Airbnb Payouts'}</span>
+                            </span>
+                          )}
                           {acc.isArchived && (
-                            <span className="badge badge-neutral" style={{ marginLeft: 6 }}>
+                            <span className="badge badge-neutral">
                               {fr ? 'Archivé' : 'Archived'}
                             </span>
                           )}
@@ -1948,14 +2012,27 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     {acc.notes && <div className="mh-fin-mcard-note">{acc.notes}</div>}
 
                     <div className="mw-acc-big-foot">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => openCreateTx('expense', { accountId: acc.id })}
-                      >
-                        <Plus size={12} />
-                        <span>{fr ? 'Opération' : 'Log tx'}</span>
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => openCreateTx('expense', { accountId: acc.id })}
+                        >
+                          <Plus size={12} />
+                          <span>{fr ? 'Opération' : 'Log tx'}</span>
+                        </button>
+                        {!acc.isArchived && !acc.isPayoutDefault && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ color: '#047857', borderColor: 'rgba(5,150,105,0.3)' }}
+                            onClick={() => void updateMoneyAccount(acc.id, { isPayoutDefault: true })}
+                          >
+                            <Landmark size={12} />
+                            <span>{fr ? 'Compte Airbnb' : 'Set payout'}</span>
+                          </button>
+                        )}
+                      </div>
                       <div style={{ display: 'inline-flex', gap: 6 }}>
                         <button
                           type="button"
@@ -2202,6 +2279,27 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       value={accForm.notes}
                       onChange={(e) => setAccForm({ ...accForm, notes: e.target.value })}
                     />
+                  </div>
+                  <div className="form-field full">
+                    <label className={`mw-checkbox-card ${accForm.isPayoutDefault ? 'checked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={accForm.isPayoutDefault}
+                        onChange={(e) => setAccForm({ ...accForm, isPayoutDefault: e.target.checked })}
+                      />
+                      <div>
+                        <strong>
+                          {fr
+                            ? 'Recevoir les versements Airbnb & réservations ici'
+                            : 'Receive Airbnb & reservation payouts here'}
+                        </strong>
+                        <span>
+                          {fr
+                            ? 'Dès qu’un séjour ou remboursement passe en « Reçu », le montant net est crédité automatiquement sur ce compte.'
+                            : 'Whenever a stay or refund is marked Paid, the net payout is automatically credited to this account.'}
+                        </span>
+                      </div>
+                    </label>
                   </div>
                 </div>
               </div>

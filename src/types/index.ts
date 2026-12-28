@@ -545,6 +545,7 @@ export interface MoneyAccount {
   lastFour?: string;
   notes?: string;
   isArchived?: boolean;
+  isPayoutDefault?: boolean;
 }
 
 export interface MoneyTransaction {
@@ -562,6 +563,8 @@ export interface MoneyTransaction {
   month: string; // YYYY-MM
   merchant?: string;
   notes?: string;
+  sourceType?: string;
+  sourceId?: string;
 }
 
 export interface MoneyBudget {

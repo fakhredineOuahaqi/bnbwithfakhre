@@ -146,7 +146,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   onRouteChange,
   onLogout,
 }) => {
-  const { state, dbLoading, dbError, refreshPortfolio } = useApp();
+  const { state, dbLoading, dbError, refreshPortfolio, refreshPortfolioSilent } = useApp();
   const toast = useToast();
   const fr = state.language === 'fr';
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialAdminTab(initialTab));
@@ -575,6 +575,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <FinancialsPage
                 contracts={hub.contracts}
                 onOpenReservations={() => handleSelectTab('reservations')}
+                onRefreshWallet={() => void refreshPortfolioSilent()}
                 onPatchContract={(updated) =>
                   setHub((prev) => ({
                     ...prev,
