@@ -272,9 +272,25 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  const navigateToContracts = (
+    filter: 'all' | 'kyc_review',
+    draft: { propertyId: string; startDate: string; endDate: string } | null = null
+  ) => {
+    setContractsPreset((prev) => ({ filter, seq: prev.seq + 1, draft }));
+    try {
+      sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'contracts');
+      sessionStorage.removeItem('mh_fin_subtab');
+      sessionStorage.removeItem('mh_wallet_subtab');
+    } catch {
+      // ignore storage errors
+    }
+    setActiveTab('contracts');
+    onRouteChange(buildAdminRoute('contracts'));
+  };
+
   const handleSelectTab = (tab: NavTab) => {
     if (tab === 'contracts' && activeTab !== 'contracts') {
-      setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1 }));
+      setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1, draft: null }));
     }
     try {
       sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, tab);
@@ -292,16 +308,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   };
 
   const openKycReview = () => {
-    setContractsPreset((prev) => ({ filter: 'kyc_review', seq: prev.seq + 1 }));
-    try {
-      sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'contracts');
-      sessionStorage.removeItem('mh_fin_subtab');
-      sessionStorage.removeItem('mh_wallet_subtab');
-    } catch {
-      // ignore storage errors
-    }
-    setActiveTab('contracts');
-    onRouteChange(buildAdminRoute('contracts'));
+    navigateToContracts('kyc_review', null);
   };
 
   const updateReservationStatus = async (id: string, status: ClientReservation['status']) => {
@@ -508,14 +515,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <CalendarHeatmapPage
                 contracts={hub.contracts}
                 reservations={hub.reservations}
-                onOpenContracts={() => {
-                  setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1, draft: null }));
-                  handleSelectTab('contracts');
-                }}
-                onCreateContractForRange={(draft) => {
-                  setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1, draft }));
-                  handleSelectTab('contracts');
-                }}
+                onOpenContracts={() => navigateToContracts('all', null)}
+                onCreateContractForRange={(draft) => navigateToContracts('all', draft)}
                 onOpenProperties={() => handleSelectTab('properties')}
               />
             )}
