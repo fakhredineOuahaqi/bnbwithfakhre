@@ -15,6 +15,7 @@ import {
   Sun,
   UserCircle,
   Users,
+  Wallet,
   Wrench,
   X,
 } from 'lucide-react';
@@ -135,6 +136,11 @@ export const Layout: React.FC<LayoutProps> = ({
           label: fr ? 'Revenus & Dépenses' : 'Income & Expenses',
           icon: <CreditCard size={17} />,
           badge: overdueOrPendingCount > 0 ? overdueOrPendingCount : undefined,
+        },
+        {
+          id: 'wallet',
+          label: fr ? 'Mon Argent' : 'My Wallet',
+          icon: <Wallet size={17} />,
         },
         {
           id: 'maintenance',
@@ -489,6 +495,7 @@ export const Layout: React.FC<LayoutProps> = ({
           className={`mobile-nav-btn ${
             mobileMenuOpen ||
             activeTab === 'admin' ||
+            activeTab === 'wallet' ||
             activeTab === 'tenants' ||
             activeTab === 'clients' ||
             activeTab === 'maintenance' ||

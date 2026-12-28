@@ -44,6 +44,32 @@ const PAYMENT_METHODS = ['bank_transfer', 'cash', 'check', 'card'];
 const EXPENSE_CATEGORIES = ['cleaning', 'utilities', 'internet', 'supplies', 'maintenance', 'syndic', 'insurance', 'tax', 'management', 'other'];
 const EXTRA_INCOME_SOURCES = ['airbnb_cancellation', 'airbnb_adjustment', 'direct_cancellation', 'other'];
 const PAYOUT_STATUSES = ['pending', 'paid'] as const;
+const MONEY_ACCOUNT_TYPES = ['bank', 'cash', 'savings', 'card', 'wallet', 'investment'] as const;
+const MONEY_TX_TYPES = ['income', 'expense', 'transfer'] as const;
+const MONEY_TX_STATUSES = ['completed', 'pending'] as const;
+const MONEY_CURRENCIES = ['MAD', 'EUR', 'USD', 'GBP'] as const;
+const MONEY_CATEGORIES = [
+  'housing',
+  'groceries',
+  'dining',
+  'transport',
+  'bills',
+  'shopping',
+  'health',
+  'subscriptions',
+  'taxes',
+  'family',
+  'travel',
+  'business',
+  'marrakechhost',
+  'salary',
+  'freelance',
+  'refund',
+  'investment',
+  'gift',
+  'transfer',
+  'other',
+] as const;
 const MAINT_PRIORITIES = ['urgent', 'high', 'medium', 'low'];
 const MAINT_STATUSES = ['open', 'in_progress', 'resolved'];
 const MAINT_CATEGORIES = ['plumbing', 'electrical', 'hvac', 'carpentry', 'painting', 'elevator', 'security', 'general'];
@@ -301,29 +327,86 @@ function mapInvite(r: Record<string, unknown>) {
   };
 }
 
+function mapMoneyAccount(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    name: String(r.name ?? ''),
+    type: enumOr(r.type, MONEY_ACCOUNT_TYPES, 'bank'),
+    currency: enumOr(r.currency, MONEY_CURRENCIES, 'MAD'),
+    initialBalance: Number(r.initial_balance ?? 0),
+    color: /^#[0-9a-fA-F]{6}$/.test(String(r.color ?? '')) ? String(r.color) : '#FF385C',
+    lastFour: r.last_four ? String(r.last_four) : undefined,
+    notes: r.notes ? String(r.notes) : undefined,
+    isArchived: Boolean(r.is_archived),
+  };
+}
+
+function mapMoneyTransaction(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    type: enumOr(r.type, MONEY_TX_TYPES, 'expense'),
+    accountId: String(r.account_id),
+    toAccountId: r.to_account_id ? String(r.to_account_id) : null,
+    category: enumOr(r.category, MONEY_CATEGORIES, 'other'),
+    title: String(r.title ?? ''),
+    amount: Number(r.amount ?? 0),
+    currency: enumOr(r.currency, MONEY_CURRENCIES, 'MAD'),
+    amountMad: Number(r.amount_mad ?? r.amount ?? 0),
+    status: enumOr(r.status, MONEY_TX_STATUSES, 'completed'),
+    date: String(r.date),
+    month: String(r.month),
+    merchant: r.merchant ? String(r.merchant) : undefined,
+    notes: r.notes ? String(r.notes) : undefined,
+  };
+}
+
+function mapMoneyBudget(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    category: enumOr(r.category, MONEY_CATEGORIES, 'other'),
+    monthlyLimitMad: Number(r.monthly_limit_mad ?? 0),
+  };
+}
+
 async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail: string) {
   await seedOwnerPortfolio(ownerId, ownerName, ownerEmail, false);
   const sql = getSql();
 
-  const [settingsRows, props, tens, leas, pays, exps, extraIncs, maints, invs, logs] =
-    await Promise.all([
-      sql`SELECT * FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
-      sql`SELECT * FROM properties WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
-      sql`SELECT * FROM tenants WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
-      sql`SELECT * FROM leases WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
-      sql`SELECT * FROM rent_payments WHERE owner_id = ${ownerId} ORDER BY month DESC, created_at DESC`,
-      sql`SELECT * FROM expenses WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
-      sql`SELECT * FROM extra_incomes WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
-      sql`SELECT * FROM maintenance_tickets WHERE owner_id = ${ownerId} ORDER BY reported_date DESC, created_at DESC`,
-      sql`SELECT * FROM onboarding_invites WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
-      sql`
-        SELECT id, action, target_type, details, created_at
-        FROM audit_logs
-        WHERE actor_user_id = ${ownerId}
-        ORDER BY created_at DESC
-        LIMIT 200
-      `,
-    ]);
+  const [
+    settingsRows,
+    props,
+    tens,
+    leas,
+    pays,
+    exps,
+    extraIncs,
+    moneyAccs,
+    moneyTxs,
+    moneyBuds,
+    maints,
+    invs,
+    logs,
+  ] = await Promise.all([
+    sql`SELECT * FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
+    sql`SELECT * FROM properties WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
+    sql`SELECT * FROM tenants WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
+    sql`SELECT * FROM leases WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
+    sql`SELECT * FROM rent_payments WHERE owner_id = ${ownerId} ORDER BY month DESC, created_at DESC`,
+    sql`SELECT * FROM expenses WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
+    sql`SELECT * FROM extra_incomes WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
+    sql`SELECT * FROM money_accounts WHERE owner_id = ${ownerId} ORDER BY is_archived ASC, created_at ASC`,
+    sql`SELECT * FROM money_transactions WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC LIMIT 1000`,
+    sql`SELECT * FROM money_budgets WHERE owner_id = ${ownerId} ORDER BY category ASC`,
+    sql`SELECT * FROM maintenance_tickets WHERE owner_id = ${ownerId} ORDER BY reported_date DESC, created_at DESC`,
+    sql`SELECT * FROM onboarding_invites WHERE owner_id = ${ownerId} ORDER BY created_at DESC`,
+    sql`
+      SELECT id, action, target_type, details, created_at
+      FROM audit_logs
+      WHERE actor_user_id = ${ownerId}
+      ORDER BY created_at DESC
+      LIMIT 200
+    `,
+  ]);
 
   const s = settingsRows[0] ?? {};
   const ratesRaw = (s.exchange_rates && typeof s.exchange_rates === 'object')
@@ -362,6 +445,9 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     payments: pays.map(mapPayment),
     expenses: exps.map(mapExpense),
     extraIncomes: extraIncs.map(mapExtraIncome),
+    moneyAccounts: moneyAccs.map(mapMoneyAccount),
+    moneyTransactions: moneyTxs.map(mapMoneyTransaction),
+    moneyBudgets: moneyBuds.map(mapMoneyBudget),
     maintenance: maints.map(mapTicket),
     onboardingInvites: invs.map(mapInvite),
     auditLog: logs.map((r) => ({
@@ -1447,6 +1533,261 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (action === 'income.delete' && SAFE_ID_REGEX.test(id)) {
         await sql`DELETE FROM extra_incomes WHERE id = ${id} AND owner_id = ${ownerId}`;
         await logAudit({ id: admin.id, email: admin.email }, 'income.delete', 'extra_income', id, `Deleted extra income ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      // ---- PERSONAL MONEY WALLET (accounts, transactions, transfers, budgets) ----
+      const safeHexColor = (val: unknown, fallback = '#FF385C') =>
+        typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim()) ? val.trim() : fallback;
+      const toMadAmount = (amount: number, currency: string, ratesObj: Record<string, unknown>, explicitMad?: unknown): number => {
+        const parsedExplicit = Number(explicitMad);
+        if (Number.isFinite(parsedExplicit) && parsedExplicit > 0 && parsedExplicit <= 500_000_000) {
+          return Math.round(parsedExplicit * 100) / 100;
+        }
+        if (currency === 'MAD') return Math.round(amount * 100) / 100;
+        const rate = Number(ratesObj[currency]);
+        const fallbackRate = currency === 'EUR' ? 1 / 10.85 : currency === 'USD' ? 1 / 10.0 : currency === 'GBP' ? 1 / 12.75 : 1;
+        const effectiveRate = Number.isFinite(rate) && rate > 0.0001 ? rate : fallbackRate;
+        return Math.round((amount / effectiveRate) * 100) / 100;
+      };
+
+      if (action === 'wallet.account.create') {
+        const name = sanitizeText(data.name, 80);
+        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Account name is required.' });
+        const type = enumOr(data.type, MONEY_ACCOUNT_TYPES, 'bank');
+        const currency = enumOr(data.currency, MONEY_CURRENCIES, 'MAD');
+        const rawBal = Number(data.initialBalance ?? 0);
+        if (!Number.isFinite(rawBal) || rawBal < -50_000_000 || rawBal > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_balance', message: 'Invalid starting balance.' });
+        }
+        const initialBalance = Math.round(rawBal * 100) / 100;
+        const color = safeHexColor(data.color, '#FF385C');
+        const lastFour = sanitizeText(data.lastFour, 8).replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
+        const notes = sanitizeText(data.notes, 500);
+        const newId = makeId('wacc', ownerId);
+
+        await sql`
+          INSERT INTO money_accounts (id, owner_id, name, type, currency, initial_balance, color, last_four, notes)
+          VALUES (${newId}, ${ownerId}, ${name}, ${type}, ${currency}, ${initialBalance}, ${color}, ${lastFour}, ${notes})
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.create', 'money_account', newId, `Created account "${name}" (${type}, ${currency})`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'wallet.account.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM money_accounts WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const name = data.name !== undefined ? sanitizeText(data.name, 80) : String(cur.name);
+        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Account name is required.' });
+        const type = enumOr(data.type ?? cur.type, MONEY_ACCOUNT_TYPES, 'bank');
+        const currency = enumOr(data.currency ?? cur.currency, MONEY_CURRENCIES, 'MAD');
+        const rawBal = data.initialBalance !== undefined ? Number(data.initialBalance) : Number(cur.initial_balance ?? 0);
+        if (!Number.isFinite(rawBal) || rawBal < -50_000_000 || rawBal > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_balance', message: 'Invalid starting balance.' });
+        }
+        const initialBalance = Math.round(rawBal * 100) / 100;
+        const color = data.color !== undefined ? safeHexColor(data.color, String(cur.color ?? '#FF385C')) : String(cur.color ?? '#FF385C');
+        const lastFour = data.lastFour !== undefined ? sanitizeText(data.lastFour, 8).replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) : String(cur.last_four ?? '');
+        const notes = data.notes !== undefined ? sanitizeText(data.notes, 500) : String(cur.notes ?? '');
+        const isArchived = data.isArchived !== undefined ? Boolean(data.isArchived) : Boolean(cur.is_archived);
+
+        await sql`
+          UPDATE money_accounts
+          SET name = ${name},
+              type = ${type},
+              currency = ${currency},
+              initial_balance = ${initialBalance},
+              color = ${color},
+              last_four = ${lastFour},
+              notes = ${notes},
+              is_archived = ${isArchived},
+              updated_at = NOW()
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.update', 'money_account', id, `Updated account "${name}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'wallet.account.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM money_accounts WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.delete', 'money_account', id, `Deleted account ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'wallet.tx.create') {
+        const txType = enumOr(data.type, MONEY_TX_TYPES, 'expense');
+        const accountId = sanitizeText(data.accountId, 120);
+        const accRows = await sql`SELECT id, currency FROM money_accounts WHERE id = ${accountId} AND owner_id = ${ownerId} LIMIT 1`;
+        const srcAcc = accRows[0];
+        if (!srcAcc) return sendJson(res, 400, { error: 'invalid_account', message: 'Please choose a valid account.' });
+
+        let toAccountId: string | null = null;
+        if (txType === 'transfer') {
+          const rawTo = sanitizeText(data.toAccountId, 120);
+          if (!rawTo || rawTo === accountId) {
+            return sendJson(res, 400, { error: 'invalid_destination', message: 'Choose a different destination account.' });
+          }
+          const toRows = await sql`SELECT id FROM money_accounts WHERE id = ${rawTo} AND owner_id = ${ownerId} LIMIT 1`;
+          if (!toRows[0]) return sendJson(res, 400, { error: 'invalid_destination', message: 'Destination account not found.' });
+          toAccountId = rawTo;
+        }
+
+        const rawAmount = Number(data.amount);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const amount = Math.round(rawAmount * 100) / 100;
+        const currency = enumOr(srcAcc.currency, MONEY_CURRENCIES, 'MAD');
+        const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+        const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
+          ? (settingsRow.exchange_rates as Record<string, unknown>)
+          : {};
+        const amountMad = toMadAmount(amount, currency, ratesObj, data.amountMad);
+
+        const category = txType === 'transfer' ? 'transfer' : enumOr(data.category, MONEY_CATEGORIES, 'other');
+        const title = sanitizeText(data.title, 160) || (txType === 'transfer' ? 'Virement interne' : category);
+        const status = enumOr(data.status, MONEY_TX_STATUSES, 'completed');
+        const date = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
+        const month = isValidMonth(data.month) ? data.month : date.slice(0, 7);
+        const merchant = sanitizeText(data.merchant, 140);
+        const notes = sanitizeText(data.notes, 800);
+        const newId = makeId('wtx', ownerId);
+
+        await sql`
+          INSERT INTO money_transactions (
+            id, owner_id, type, account_id, to_account_id, category, title,
+            amount, currency, amount_mad, status, date, month, merchant, notes
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${txType}, ${accountId}, ${toAccountId}, ${category}, ${title},
+            ${amount}, ${currency}, ${amountMad}, ${status}, ${date}, ${month}, ${merchant}, ${notes}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.create', 'money_tx', newId, `Logged ${txType} ${amount} ${currency} (${category}) "${title}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'wallet.tx.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM money_transactions WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+
+        const txType = enumOr(data.type ?? cur.type, MONEY_TX_TYPES, 'expense');
+        const accountId = data.accountId !== undefined ? sanitizeText(data.accountId, 120) : String(cur.account_id);
+        const accRows = await sql`SELECT id, currency FROM money_accounts WHERE id = ${accountId} AND owner_id = ${ownerId} LIMIT 1`;
+        const srcAcc = accRows[0];
+        if (!srcAcc) return sendJson(res, 400, { error: 'invalid_account', message: 'Invalid account.' });
+
+        let toAccountId: string | null = null;
+        if (txType === 'transfer') {
+          const rawTo = data.toAccountId !== undefined ? sanitizeText(data.toAccountId, 120) : String(cur.to_account_id ?? '');
+          if (!rawTo || rawTo === accountId) {
+            return sendJson(res, 400, { error: 'invalid_destination', message: 'Choose a different destination account.' });
+          }
+          const toRows = await sql`SELECT id FROM money_accounts WHERE id = ${rawTo} AND owner_id = ${ownerId} LIMIT 1`;
+          if (!toRows[0]) return sendJson(res, 400, { error: 'invalid_destination', message: 'Destination account not found.' });
+          toAccountId = rawTo;
+        }
+
+        const rawAmount = data.amount !== undefined ? Number(data.amount) : Number(cur.amount ?? 0);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const amount = Math.round(rawAmount * 100) / 100;
+        const currency = enumOr(srcAcc.currency, MONEY_CURRENCIES, 'MAD');
+        const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+        const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
+          ? (settingsRow.exchange_rates as Record<string, unknown>)
+          : {};
+        const amountMad = toMadAmount(
+          amount,
+          currency,
+          ratesObj,
+          data.amountMad !== undefined
+            ? data.amountMad
+            : currency === cur.currency && amount === Number(cur.amount)
+              ? cur.amount_mad
+              : undefined
+        );
+
+        const category = txType === 'transfer' ? 'transfer' : enumOr(data.category ?? cur.category, MONEY_CATEGORIES, 'other');
+        const title = data.title !== undefined ? sanitizeText(data.title, 160) : String(cur.title ?? '');
+        if (!title) return sendJson(res, 400, { error: 'invalid_title', message: 'Title is required.' });
+        const status = enumOr(data.status ?? cur.status, MONEY_TX_STATUSES, 'completed');
+        const date = data.date !== undefined && isValidIsoDate(data.date) ? data.date : String(cur.date);
+        const month = data.month !== undefined && isValidMonth(data.month) ? data.month : date.slice(0, 7);
+        const merchant = data.merchant !== undefined ? sanitizeText(data.merchant, 140) : String(cur.merchant ?? '');
+        const notes = data.notes !== undefined ? sanitizeText(data.notes, 800) : String(cur.notes ?? '');
+
+        await sql`
+          UPDATE money_transactions
+          SET type = ${txType},
+              account_id = ${accountId},
+              to_account_id = ${toAccountId},
+              category = ${category},
+              title = ${title},
+              amount = ${amount},
+              currency = ${currency},
+              amount_mad = ${amountMad},
+              status = ${status},
+              date = ${date},
+              month = ${month},
+              merchant = ${merchant},
+              notes = ${notes}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.update', 'money_tx', id, `Updated ${txType} ${amount} ${currency} "${title}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'wallet.tx.status' && SAFE_ID_REGEX.test(id)) {
+        const nextStatus = enumOr(data.status ?? body.status, MONEY_TX_STATUSES, 'completed');
+        const updated = await sql`
+          UPDATE money_transactions
+          SET status = ${nextStatus}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+          RETURNING id
+        `;
+        if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.status', 'money_tx', id, `Set tx ${id} status to ${nextStatus}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'wallet.tx.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM money_transactions WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.delete', 'money_tx', id, `Deleted tx ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'wallet.budget.set') {
+        const category = enumOr(data.category, MONEY_CATEGORIES, 'other');
+        const rawLimit = Number(data.monthlyLimitMad ?? 0);
+        if (!Number.isFinite(rawLimit) || rawLimit < 0 || rawLimit > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Invalid budget limit.' });
+        }
+        const limit = Math.round(rawLimit * 100) / 100;
+        if (limit <= 0) {
+          await sql`DELETE FROM money_budgets WHERE owner_id = ${ownerId} AND category = ${category}`;
+        } else {
+          const newId = makeId('wbud', ownerId);
+          await sql`
+            INSERT INTO money_budgets (id, owner_id, category, monthly_limit_mad, updated_at)
+            VALUES (${newId}, ${ownerId}, ${category}, ${limit}, NOW())
+            ON CONFLICT (owner_id, category) DO UPDATE SET
+              monthly_limit_mad = EXCLUDED.monthly_limit_mad,
+              updated_at = NOW()
+          `;
+        }
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.budget.set', 'money_budget', category, `Set budget ${category} = ${limit} MAD/month`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }

@@ -280,6 +280,7 @@ export function App() {
     try {
       sessionStorage.removeItem('mh_admin_tab');
       sessionStorage.removeItem('mh_fin_subtab');
+      sessionStorage.removeItem('mh_wallet_subtab');
       sessionStorage.removeItem('mh_client_tab');
     } catch {
       // ignore storage errors

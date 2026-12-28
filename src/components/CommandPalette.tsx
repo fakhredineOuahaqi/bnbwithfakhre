@@ -12,6 +12,7 @@ import {
   Sparkles,
   Sun,
   Users,
+  Wallet,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -82,6 +83,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     })();
 
     return [
+      {
+        id: 'go-wallet',
+        label: fr ? 'Mon Argent & Comptes' : 'My Wallet & Accounts',
+        group: fr ? 'Navigation' : 'Navigate',
+        icon: <Wallet size={16} />,
+        run: () => go('wallet'),
+      },
       {
         id: 'go-admin',
         label: fr ? 'Mon profil' : 'My Profile',

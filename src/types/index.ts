@@ -269,6 +269,7 @@ export type NavTab =
   | 'clients'
   | 'tenants'
   | 'financials'
+  | 'wallet'
   | 'maintenance'
   | 'assistant'
   | 'admin';
@@ -499,9 +500,72 @@ export interface AppState {
   payments: RentPayment[];
   expenses: Expense[];
   extraIncomes?: ExtraIncome[];
+  moneyAccounts?: MoneyAccount[];
+  moneyTransactions?: MoneyTransaction[];
+  moneyBudgets?: MoneyBudget[];
   maintenance: MaintenanceTicket[];
   onboardingInvites: OnboardingInvite[];
   customMonths?: string[];
   exchangeRates?: Record<Currency, number>;
   auditLog?: LocalAuditEntry[];
+}
+
+export type MoneyAccountType = 'bank' | 'cash' | 'savings' | 'card' | 'wallet' | 'investment';
+export type MoneyTxType = 'income' | 'expense' | 'transfer';
+export type MoneyTxStatus = 'completed' | 'pending';
+export type MoneyCategory =
+  | 'housing'
+  | 'groceries'
+  | 'dining'
+  | 'transport'
+  | 'bills'
+  | 'shopping'
+  | 'health'
+  | 'subscriptions'
+  | 'taxes'
+  | 'family'
+  | 'travel'
+  | 'business'
+  | 'marrakechhost'
+  | 'salary'
+  | 'freelance'
+  | 'refund'
+  | 'investment'
+  | 'gift'
+  | 'transfer'
+  | 'other';
+
+export interface MoneyAccount {
+  id: string;
+  name: string;
+  type: MoneyAccountType;
+  currency: Currency;
+  initialBalance: number;
+  color: string;
+  lastFour?: string;
+  notes?: string;
+  isArchived?: boolean;
+}
+
+export interface MoneyTransaction {
+  id: string;
+  type: MoneyTxType;
+  accountId: string;
+  toAccountId?: string | null;
+  category: MoneyCategory;
+  title: string;
+  amount: number;
+  currency: Currency;
+  amountMad: number;
+  status: MoneyTxStatus;
+  date: string; // YYYY-MM-DD
+  month: string; // YYYY-MM
+  merchant?: string;
+  notes?: string;
+}
+
+export interface MoneyBudget {
+  id: string;
+  category: MoneyCategory;
+  monthlyLimitMad: number;
 }

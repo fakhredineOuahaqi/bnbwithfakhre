@@ -17,6 +17,7 @@ import { Layout } from './Layout';
 import { AdminOverviewHub } from './AdminOverviewHub';
 import { PropertiesPage } from './PropertiesPage';
 import { FinancialsPage } from './FinancialsPage';
+import { PersonalWalletPage } from './PersonalWalletPage';
 import { MaintenancePage } from './MaintenancePage';
 import { AssistantPage } from './AssistantPage';
 import { AdminPage } from './AdminPage';
@@ -85,6 +86,7 @@ const ADMIN_VALID_TABS: ReadonlySet<NavTab> = new Set<NavTab>([
   'clients',
   'tenants',
   'financials',
+  'wallet',
   'maintenance',
   'assistant',
   'admin',
@@ -121,6 +123,14 @@ function buildAdminRoute(tab: NavTab, preserveSub = false): string {
     try {
       const sub = new URLSearchParams(window.location.search).get('sub');
       if (sub) params.set('sub', sub);
+    } catch {
+      // ignore
+    }
+  }
+  if (preserveSub && tab === 'wallet') {
+    try {
+      const wtab = new URLSearchParams(window.location.search).get('wtab');
+      if (wtab) params.set('wtab', wtab);
     } catch {
       // ignore
     }
@@ -249,11 +259,14 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
       if (tab !== 'financials') {
         sessionStorage.removeItem('mh_fin_subtab');
       }
+      if (tab !== 'wallet') {
+        sessionStorage.removeItem('mh_wallet_subtab');
+      }
     } catch {
       // ignore storage errors
     }
     setActiveTab(tab);
-    onRouteChange(buildAdminRoute(tab, tab === 'financials'));
+    onRouteChange(buildAdminRoute(tab, tab === 'financials' || tab === 'wallet'));
   };
 
   const openKycReview = () => {
@@ -261,6 +274,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     try {
       sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'contracts');
       sessionStorage.removeItem('mh_fin_subtab');
+      sessionStorage.removeItem('mh_wallet_subtab');
     } catch {
       // ignore storage errors
     }
@@ -568,6 +582,13 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                   }))
                 }
                 onNotify={notify}
+              />
+            )}
+
+            {activeTab === 'wallet' && (
+              <PersonalWalletPage
+                contracts={hub.contracts}
+                onOpenFinancials={() => handleSelectTab('financials')}
               />
             )}
 

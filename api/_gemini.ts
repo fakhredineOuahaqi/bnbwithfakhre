@@ -36,7 +36,18 @@ async function buildPortfolioContext(
   ownerId: string,
   language: 'fr' | 'en'
 ): Promise<string> {
-  const [landlordRows, propRows, contractRows, expenseRows, maintRows, resRows, extraIncomeRows] = await Promise.all([
+  const [
+    landlordRows,
+    propRows,
+    contractRows,
+    expenseRows,
+    maintRows,
+    resRows,
+    extraIncomeRows,
+    walletAccRows,
+    walletTxRows,
+    walletBudgetRows,
+  ] = await Promise.all([
     sql`SELECT name, company, city, currency FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
     sql`
       SELECT id, name, type, status, city, neighborhood, nightly_rate_mad, max_guests, rooms, beds, bathrooms,
@@ -79,6 +90,25 @@ async function buildPortfolioContext(
       WHERE owner_id = ${ownerId}
       ORDER BY date DESC
       LIMIT 50
+    `.catch(() => []),
+    sql`
+      SELECT id, name, type, currency, initial_balance, is_archived
+      FROM money_accounts
+      WHERE owner_id = ${ownerId}
+      ORDER BY is_archived ASC, created_at ASC
+      LIMIT 30
+    `.catch(() => []),
+    sql`
+      SELECT type, account_id, to_account_id, category, title, amount, currency, amount_mad, status, date, month, merchant
+      FROM money_transactions
+      WHERE owner_id = ${ownerId}
+      ORDER BY date DESC, created_at DESC
+      LIMIT 120
+    `.catch(() => []),
+    sql`
+      SELECT category, monthly_limit_mad
+      FROM money_budgets
+      WHERE owner_id = ${ownerId}
     `.catch(() => []),
   ]);
 
@@ -131,7 +161,51 @@ async function buildPortfolioContext(
     0
   );
 
-  // Privacy-by-design: NO emails, NO phone numbers, NO CIN/passport numbers, NO ID docs or signatures are ever sent to Gemini.
+  // Personal Wallet snapshot (no account digits / card numbers ever sent)
+  const wAccs = (walletAccRows as Array<Record<string, unknown>>).filter((a) => !a.is_archived);
+  const wTxs = walletTxRows as Array<Record<string, unknown>>;
+  const accBalMap = new Map<string, number>();
+  for (const a of wAccs) {
+    accBalMap.set(String(a.id), Number(a.initial_balance || 0));
+  }
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  let walletMonthIncomeMad = 0;
+  let walletMonthExpenseMad = 0;
+  const walletCatSpend = new Map<string, number>();
+  for (const tx of wTxs) {
+    const amt = Number(tx.amount || 0);
+    const amtMad = Number(tx.amount_mad || amt);
+    if (String(tx.status) === 'completed') {
+      const srcId = String(tx.account_id);
+      if (tx.type === 'income' && accBalMap.has(srcId)) accBalMap.set(srcId, (accBalMap.get(srcId) || 0) + amt);
+      if (tx.type === 'expense' && accBalMap.has(srcId)) accBalMap.set(srcId, (accBalMap.get(srcId) || 0) - amt);
+      if (tx.type === 'transfer') {
+        if (accBalMap.has(srcId)) accBalMap.set(srcId, (accBalMap.get(srcId) || 0) - amt);
+        const dstId = String(tx.to_account_id || '');
+        if (dstId && accBalMap.has(dstId)) accBalMap.set(dstId, (accBalMap.get(dstId) || 0) + amt);
+      }
+    }
+    if (String(tx.month) === currentMonth) {
+      if (tx.type === 'income') walletMonthIncomeMad += amtMad;
+      if (tx.type === 'expense') {
+        walletMonthExpenseMad += amtMad;
+        const cat = String(tx.category || 'other');
+        walletCatSpend.set(cat, (walletCatSpend.get(cat) || 0) + amtMad);
+      }
+    }
+  }
+  const walletAccountsSummary = wAccs.map(
+    (a) => `- ${String(a.name)} (${String(a.type)}, ${String(a.currency)}): ${Math.round((accBalMap.get(String(a.id)) || 0) * 100) / 100} ${String(a.currency)}`
+  );
+  const walletTopCats = [...walletCatSpend.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([cat, amt]) => `- ${cat}: ${Math.round(amt * 100) / 100} MAD`);
+  const walletBudgetsSummary = (walletBudgetRows as Array<Record<string, unknown>>).map(
+    (b) => `- ${String(b.category)}: limit ${Number(b.monthly_limit_mad || 0)} MAD/mo (spent ${Math.round((walletCatSpend.get(String(b.category)) || 0) * 100) / 100} MAD)`
+  );
+
+  // Privacy-by-design: NO emails, NO phone numbers, NO CIN/passport numbers, NO ID docs, NO card digits or signatures are ever sent to Gemini.
   const propertiesSummary = (propRows as Array<Record<string, unknown>>).map((p) => {
     const syncInfo = p.airbnb_price_source ? ` | Airbnb sync: ${String(p.airbnb_price_source)}` : '';
     return `- ${String(p.name)} | type=${String(p.type)} | status=${String(p.status)} | ${String(p.neighborhood || '')}, ${String(p.city)} | ${Number(p.nightly_rate_mad || 0)} MAD/nuit | max ${Number(p.max_guests || 0)} pers. | ${Number(p.rooms || 0)} ch, ${Number(p.beds || 0)} lits, ${Number(p.bathrooms || 0)} sdb${p.airbnb_url ? ' | lié Airbnb' : ''}${syncInfo}`;
@@ -172,7 +246,7 @@ async function buildPortfolioContext(
     `Host brand: ${String(landlord.company || 'MarrakechHost')} (${String(landlord.name || 'Host')}), City: ${String(landlord.city || 'Marrakech')}, Default display currency: ${String(landlord.currency || 'MAD')}.`,
     `Always reply in the user's language (default: ${language === 'fr' ? 'French' : 'English'}). Be sharp, concise, practical, and well-formatted with Markdown (headings, bullet lists, bold numbers, compact tables when helpful).`,
     `Airbnb Morocco host-only fee formula used by MarrakechHost: 15.5% + 20% VAT on the fee = 18.6% effective fee deducted from guest total.`,
-    `Privacy rule: you do NOT have access to guest CIN/passport photos, raw ID numbers, emails, or phone numbers (protected under Moroccan Law 09-08). Never invent missing data.`,
+    `Privacy rule: you do NOT have access to guest CIN/passport photos, raw ID numbers, card/account numbers, emails, or phone numbers (protected under Moroccan Law 09-08). Never invent missing data.`,
     `Contract rule: dates in our calendar use Airbnb-style inclusive nights in the UI, stored in the database as start_date (check-in) and end_date (check-out morning, exclusive).`,
     ``,
     `=== LIVE KPI SNAPSHOT ===`,
@@ -185,8 +259,19 @@ async function buildPortfolioContext(
     `- Total net income (stays + extra income): ${totalNetMad} MAD`,
     `- Payouts received / paid into bank: ${totalReceivedMad} MAD`,
     `- Payouts pending transfer (awaiting Airbnb/guest): ${totalPendingMad} MAD`,
-    `- Recorded expenses (last 50): ${totalExpensesMad} MAD`,
-    `- Estimated net profit (total net income - expenses): ${totalNetMad - totalExpensesMad} MAD`,
+    `- Recorded apartment expenses (last 50): ${totalExpensesMad} MAD`,
+    `- Estimated apartment net profit: ${totalNetMad - totalExpensesMad} MAD`,
+    ``,
+    `=== PERSONAL WALLET & ACCOUNTS (${currentMonth}) ===`,
+    `- Personal income this month: ${Math.round(walletMonthIncomeMad * 100) / 100} MAD`,
+    `- Personal expenses this month: ${Math.round(walletMonthExpenseMad * 100) / 100} MAD`,
+    `- Personal net cashflow this month: ${Math.round((walletMonthIncomeMad - walletMonthExpenseMad) * 100) / 100} MAD`,
+    `Accounts (${wAccs.length}):`,
+    walletAccountsSummary.length ? walletAccountsSummary.join('\n') : '(none yet)',
+    `Top personal spending categories (${currentMonth}):`,
+    walletTopCats.length ? walletTopCats.join('\n') : '(none yet)',
+    `Monthly category budgets:`,
+    walletBudgetsSummary.length ? walletBudgetsSummary.join('\n') : '(none yet)',
     ``,
     `=== PROPERTIES (${propRows.length}) ===`,
     propertiesSummary.length ? propertiesSummary.join('\n') : '(none yet)',

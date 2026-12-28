@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 const REQUIRED_TABLES = [
   'users',
   'sessions',
@@ -75,6 +75,9 @@ const REQUIRED_TABLES = [
   'rent_payments',
   'expenses',
   'extra_incomes',
+  'money_accounts',
+  'money_transactions',
+  'money_budgets',
   'maintenance_tickets',
   'onboarding_invites',
   'experiences',
@@ -402,6 +405,56 @@ async function runSchemaMigrations(
       await sql`ALTER TABLE extra_incomes ADD COLUMN IF NOT EXISTS payout_status TEXT NOT NULL DEFAULT 'pending'`;
       await sql`ALTER TABLE extra_incomes ADD COLUMN IF NOT EXISTS payout_paid_at TIMESTAMPTZ`;
 
+      // Personal Money / General Wallet & Accounts Tracker (strictly owner-isolated)
+      await sql`
+        CREATE TABLE IF NOT EXISTS money_accounts (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL DEFAULT 'bank',
+          currency TEXT NOT NULL DEFAULT 'MAD',
+          initial_balance NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          color TEXT NOT NULL DEFAULT '#FF385C',
+          last_four TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS money_transactions (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          type TEXT NOT NULL DEFAULT 'expense',
+          account_id TEXT NOT NULL REFERENCES money_accounts(id) ON DELETE CASCADE,
+          to_account_id TEXT REFERENCES money_accounts(id) ON DELETE SET NULL,
+          category TEXT NOT NULL DEFAULT 'other',
+          title TEXT NOT NULL,
+          amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          currency TEXT NOT NULL DEFAULT 'MAD',
+          amount_mad NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'completed',
+          date TEXT NOT NULL,
+          month TEXT NOT NULL,
+          merchant TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS money_budgets (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          category TEXT NOT NULL,
+          monthly_limit_mad NUMERIC(12, 2) NOT NULL DEFAULT 0,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          UNIQUE (owner_id, category)
+        )
+      `;
+
       await sql`
         CREATE TABLE IF NOT EXISTS maintenance_tickets (
           id TEXT PRIMARY KEY,
@@ -649,6 +702,9 @@ async function runSchemaMigrations(
       await sql`CREATE INDEX IF NOT EXISTS idx_payments_owner_month ON rent_payments(owner_id, month)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_expenses_owner_month ON expenses(owner_id, month)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_extra_incomes_owner_month ON extra_incomes(owner_id, month)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_money_accounts_owner ON money_accounts(owner_id, is_archived)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_owner_month ON money_transactions(owner_id, month, date DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_account ON money_transactions(account_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_maint_owner ON maintenance_tickets(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_invites_owner ON onboarding_invites(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`;

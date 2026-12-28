@@ -9,6 +9,11 @@ import type {
   Language,
   Lease,
   MaintenanceTicket,
+  MoneyAccount,
+  MoneyBudget,
+  MoneyCategory,
+  MoneyTransaction,
+  MoneyTxStatus,
   OnboardingInvite,
   PaymentMethod,
   Property,
@@ -101,6 +106,16 @@ interface AppContextValue {
   setExtraIncomeStatus: (id: string, payoutStatus: 'pending' | 'paid') => Promise<boolean>;
   deleteExtraIncome: (id: string) => Promise<boolean>;
 
+  // Personal Money Wallet (general accounts, transactions, transfers, budgets)
+  addMoneyAccount: (account: Omit<MoneyAccount, 'id'>) => Promise<boolean>;
+  updateMoneyAccount: (id: string, patch: Partial<Omit<MoneyAccount, 'id'>>) => Promise<boolean>;
+  deleteMoneyAccount: (id: string) => Promise<boolean>;
+  addMoneyTransaction: (tx: Omit<MoneyTransaction, 'id' | 'amountMad' | 'currency'> & { amountMad?: number; currency?: Currency }) => Promise<boolean>;
+  updateMoneyTransaction: (id: string, patch: Partial<Omit<MoneyTransaction, 'id'>>) => Promise<boolean>;
+  setMoneyTransactionStatus: (id: string, status: MoneyTxStatus) => Promise<boolean>;
+  deleteMoneyTransaction: (id: string) => Promise<boolean>;
+  setMoneyBudget: (category: MoneyCategory, monthlyLimitMad: number) => Promise<boolean>;
+
   // Maintenance (auto-synced with expenses in PostgreSQL!)
   addMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id'>) => void;
   updateMaintenanceTicket: (id: string, patch: Partial<MaintenanceTicket>) => void;
@@ -146,6 +161,9 @@ function emptyState(): AppState {
     payments: [],
     expenses: [],
     extraIncomes: [],
+    moneyAccounts: [],
+    moneyTransactions: [],
+    moneyBudgets: [],
     maintenance: [],
     onboardingInvites: [],
   };
@@ -158,6 +176,9 @@ function hydrateSnapshot(raw: AppState): AppState {
     customMonths: Array.isArray(raw.customMonths) ? raw.customMonths : [],
     auditLog: Array.isArray(raw.auditLog) ? raw.auditLog : [],
     extraIncomes: Array.isArray(raw.extraIncomes) ? raw.extraIncomes : [],
+    moneyAccounts: Array.isArray(raw.moneyAccounts) ? raw.moneyAccounts : [],
+    moneyTransactions: Array.isArray(raw.moneyTransactions) ? raw.moneyTransactions : [],
+    moneyBudgets: Array.isArray(raw.moneyBudgets) ? (raw.moneyBudgets as MoneyBudget[]) : [],
     properties: (raw.properties ?? []).map((p) => ({
       ...p,
       imageUrl: resolvePropertyImage(p.imageUrl),
@@ -316,6 +337,54 @@ function getActionToastLabels(
       ok: [`Revenu supprimé${suffix}.`, `Income deleted${suffix}.`],
       err: ['Impossible de supprimer le revenu.', 'Failed to delete income.'],
       variant: 'delete',
+    },
+    'wallet.account.create': {
+      loading: [`Création du compte${suffix}...`, `Creating account${suffix}...`],
+      ok: [`Compte créé${suffix} !`, `Account created${suffix}!`],
+      err: ['Impossible de créer le compte.', 'Failed to create account.'],
+      variant: 'create',
+    },
+    'wallet.account.update': {
+      loading: [`Mise à jour du compte${suffix}...`, `Updating account${suffix}...`],
+      ok: [`Compte mis à jour${suffix} !`, `Account updated${suffix}!`],
+      err: ['Impossible de mettre à jour le compte.', 'Failed to update account.'],
+      variant: 'update',
+    },
+    'wallet.account.delete': {
+      loading: [`Suppression du compte${suffix}...`, `Deleting account${suffix}...`],
+      ok: [`Compte supprimé${suffix}.`, `Account deleted${suffix}.`],
+      err: ['Impossible de supprimer le compte.', 'Failed to delete account.'],
+      variant: 'delete',
+    },
+    'wallet.tx.create': {
+      loading: [`Enregistrement${suffix}...`, `Saving transaction${suffix}...`],
+      ok: [`Transaction enregistrée${suffix} !`, `Transaction saved${suffix}!`],
+      err: ['Impossible d’enregistrer la transaction.', 'Failed to save transaction.'],
+      variant: 'create',
+    },
+    'wallet.tx.update': {
+      loading: [`Modification${suffix}...`, `Updating transaction${suffix}...`],
+      ok: [`Transaction modifiée${suffix} !`, `Transaction updated${suffix}!`],
+      err: ['Impossible de modifier la transaction.', 'Failed to update transaction.'],
+      variant: 'update',
+    },
+    'wallet.tx.status': {
+      loading: [`Mise à jour du statut${suffix}...`, `Updating status${suffix}...`],
+      ok: [`Statut mis à jour${suffix} !`, `Status updated${suffix}!`],
+      err: ['Impossible de changer le statut.', 'Failed to update status.'],
+      variant: 'update',
+    },
+    'wallet.tx.delete': {
+      loading: [`Suppression${suffix}...`, `Deleting transaction${suffix}...`],
+      ok: [`Transaction supprimée${suffix}.`, `Transaction deleted${suffix}.`],
+      err: ['Impossible de supprimer la transaction.', 'Failed to delete transaction.'],
+      variant: 'delete',
+    },
+    'wallet.budget.set': {
+      loading: [`Enregistrement du budget${suffix}...`, `Saving budget${suffix}...`],
+      ok: [`Budget enregistré${suffix} !`, `Budget saved${suffix}!`],
+      err: ['Impossible d’enregistrer le budget.', 'Failed to save budget.'],
+      variant: 'save',
     },
     'maintenance.create': {
       loading: [`Création du ticket${suffix}...`, `Creating ticket${suffix}...`],
@@ -752,6 +821,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return mutateEntity('income.delete', { id, itemLabel: label });
   };
 
+  // Personal Money Wallet (general accounts, transactions, transfers, budgets)
+  const addMoneyAccount: AppContextValue['addMoneyAccount'] = (account) =>
+    mutateEntity('wallet.account.create', {
+      data: account as unknown as Record<string, unknown>,
+      itemLabel: account.name,
+    });
+
+  const updateMoneyAccount: AppContextValue['updateMoneyAccount'] = (id, patch) => {
+    const label = patch.name || (state.moneyAccounts ?? []).find((a) => a.id === id)?.name;
+    return mutateEntity('wallet.account.update', {
+      id,
+      data: patch as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const deleteMoneyAccount: AppContextValue['deleteMoneyAccount'] = (id) => {
+    const label = (state.moneyAccounts ?? []).find((a) => a.id === id)?.name;
+    return mutateEntity('wallet.account.delete', { id, itemLabel: label });
+  };
+
+  const addMoneyTransaction: AppContextValue['addMoneyTransaction'] = (tx) =>
+    mutateEntity('wallet.tx.create', {
+      data: tx as unknown as Record<string, unknown>,
+      itemLabel: tx.title,
+    });
+
+  const updateMoneyTransaction: AppContextValue['updateMoneyTransaction'] = (id, patch) => {
+    const label = patch.title || (state.moneyTransactions ?? []).find((t) => t.id === id)?.title;
+    return mutateEntity('wallet.tx.update', {
+      id,
+      data: patch as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const setMoneyTransactionStatus: AppContextValue['setMoneyTransactionStatus'] = (id, status) => {
+    const label = (state.moneyTransactions ?? []).find((t) => t.id === id)?.title;
+    return mutateEntity('wallet.tx.status', { id, data: { status }, itemLabel: label });
+  };
+
+  const deleteMoneyTransaction: AppContextValue['deleteMoneyTransaction'] = (id) => {
+    const label = (state.moneyTransactions ?? []).find((t) => t.id === id)?.title;
+    return mutateEntity('wallet.tx.delete', { id, itemLabel: label });
+  };
+
+  const setMoneyBudget: AppContextValue['setMoneyBudget'] = (category, monthlyLimitMad) =>
+    mutateEntity('wallet.budget.set', {
+      data: { category, monthlyLimitMad },
+      itemLabel: category,
+    });
+
   // Maintenance (auto-synced with expenses server-side in PostgreSQL)
   const addMaintenanceTicket = (ticket: Omit<MaintenanceTicket, 'id'>) => {
     void mutateEntity('maintenance.create', { data: ticket as unknown as Record<string, unknown>, itemLabel: ticket.title });
@@ -844,6 +965,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateExtraIncome,
         setExtraIncomeStatus,
         deleteExtraIncome,
+        addMoneyAccount,
+        updateMoneyAccount,
+        deleteMoneyAccount,
+        addMoneyTransaction,
+        updateMoneyTransaction,
+        setMoneyTransactionStatus,
+        deleteMoneyTransaction,
+        setMoneyBudget,
         addMaintenanceTicket,
         updateMaintenanceTicket,
         deleteMaintenanceTicket,
