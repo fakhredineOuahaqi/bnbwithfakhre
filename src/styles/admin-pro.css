@@ -7410,11 +7410,324 @@
   }
 }
 
+/* =====================================================================
+   Floating MarrakechHost AI Copilot Drawer & Multi-Action Cards
+   ===================================================================== */
+@keyframes mhAiDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
 
+.mh-ai-drawer {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 920;
+  width: min(430px, calc(100vw - 24px));
+  height: min(670px, calc(100vh - 90px));
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28), 0 4px 16px rgba(255, 56, 92, 0.12);
+  animation: mhAiDrawerIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
 
+.mh-ai-drawer-grab {
+  display: none;
+}
 
+.mh-ai-main.drawer {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-radius: 0;
+}
 
+.mh-ai-topbar.drawer {
+  padding: 12px 12px 11px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
 
+.mh-ai-brand-icon.sm {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
 
+.mh-ai-ctx-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 7px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #FF385C;
+  background: rgba(255, 56, 92, 0.1);
+  vertical-align: middle;
+}
 
+.mh-ai-drawer-history {
+  position: absolute;
+  top: 56px;
+  left: 10px;
+  right: 10px;
+  z-index: 30;
+  max-height: 290px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.2);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 
+.mh-ai-drawer-history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding-left: 4px;
+}
+
+.mh-ai-drawer-history-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mh-ai-stream.drawer {
+  padding: 12px 13px;
+}
+
+.mh-ai-welcome.drawer {
+  padding: 14px 4px 8px;
+  gap: 10px;
+}
+
+.mh-ai-welcome-icon.sm {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+
+.mh-ai-welcome.drawer h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+.mh-ai-welcome.drawer p {
+  font-size: 12.6px;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.mh-ai-starters.drawer {
+  grid-template-columns: 1fr;
+  gap: 7px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.mh-ai-starters.drawer .mh-ai-starter-card {
+  padding: 10px 12px;
+  align-items: center;
+}
+
+.mh-ai-starters.drawer .mh-ai-starter-card strong {
+  font-size: 12.8px;
+}
+
+.mh-ai-bubble.drawer {
+  max-width: 94%;
+  font-size: 13.4px;
+}
+
+.mh-ai-composer-wrap.drawer {
+  padding: 9px 11px 11px;
+}
+
+.mh-ai-mic-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.mh-ai-mic-btn:hover:not(:disabled) {
+  color: #FF385C;
+  border-color: rgba(255, 56, 92, 0.45);
+}
+
+.mh-ai-mic-btn.listening {
+  background: rgba(255, 56, 92, 0.14);
+  color: #FF385C;
+  border-color: #FF385C;
+  animation: mhKycPulse 1.4s ease-in-out infinite;
+}
+
+.mh-ai-actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.mh-ai-action-card.contract {
+  border-color: rgba(255, 56, 92, 0.32);
+  background: var(--bg-surface);
+}
+
+.mh-ai-action-card.done-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12.6px;
+  font-weight: 600;
+  color: #065f46;
+}
+
+[data-theme='dark'] .mh-ai-action-card.done-col {
+  color: #6ee7b7;
+}
+
+.mh-ai-done-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.mh-ai-share-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mh-ai-nav-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 56, 92, 0.35);
+  background: rgba(255, 56, 92, 0.08);
+  color: #e00b41;
+  font-size: 12.4px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mh-ai-nav-chip:hover {
+  background: #FF385C;
+  color: #fff;
+  border-color: #FF385C;
+}
+
+[data-theme='dark'] .mh-ai-nav-chip {
+  color: #fda4af;
+}
+
+.mh-ai-inline-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  color: #92400e;
+  font-size: 11.8px;
+  font-weight: 700;
+}
+
+[data-theme='dark'] .mh-ai-inline-warn {
+  color: #fcd34d;
+}
+
+.mh-ai-inline-err {
+  font-size: 11.8px;
+  font-weight: 700;
+  color: #dc2626;
+}
+
+.mh-ai-mini-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.4px;
+  color: var(--text-muted);
+}
+
+.mh-ai-mini-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mh-ai-action-grid .input,
+.mh-ai-action-grid .select {
+  min-width: 0;
+  padding: 7px 9px;
+  font-size: 12.6px;
+}
+
+@media (max-width: 640px) {
+  .mh-ai-drawer {
+    right: 0;
+    left: 0;
+    bottom: 0;
+    width: 100vw;
+    height: min(88dvh, 720px);
+    border-radius: 22px 22px 0 0;
+    border-bottom: none;
+  }
+  .mh-ai-drawer-grab {
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border);
+    margin: 8px auto 2px;
+    flex-shrink: 0;
+  }
+  .mh-ai-action-grid {
+    grid-template-columns: 1fr;
+  }
+}

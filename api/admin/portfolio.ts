@@ -930,12 +930,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!(await enforceRateLimit(req, res, 'assistant:chat', admin.id, 30, 300))) return;
         const lang = data.language === 'en' ? 'en' : 'fr';
         const message = sanitizeText(data.message, 3000);
+        const currentTab = sanitizeText(data.currentTab, 40);
         const result = await askGeminiWithPortfolioContext({
           sql,
           ownerId,
           language: lang,
           message,
           history: data.history,
+          currentTab,
         });
         if (!result.ok) {
           const httpCode =
@@ -959,6 +961,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           reply: result.reply,
           model: result.model,
           proposedAction: result.proposedAction ?? null,
+          proposedActions: result.proposedActions ?? (result.proposedAction ? [result.proposedAction] : []),
           timestamp: new Date().toISOString(),
         });
       }

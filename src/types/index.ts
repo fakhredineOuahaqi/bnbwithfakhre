@@ -636,3 +636,117 @@ export interface AiProposedWalletTx {
   status: MoneyTxStatus;
   notes?: string;
 }
+
+export interface ContractDraftInput {
+  propertyId: string;
+  startDate: string;
+  endDate: string;
+  guestName?: string;
+  guestPhone?: string;
+  guestEmail?: string;
+  adultsCount?: number;
+  childrenCount?: number;
+  rentMad?: number;
+  bookingSource?: ContractBookingSource;
+  requireDeposit?: boolean;
+  depositMad?: number;
+  title?: string;
+  contractType?: ClientContract['contractType'];
+}
+
+export interface AiProposedContractDraft {
+  kind: 'contract.draft';
+  propertyId: string;
+  propertyName: string;
+  guestName: string;
+  guestPhone?: string;
+  guestEmail?: string;
+  startDate: string;
+  endDate: string;
+  adultsCount: number;
+  childrenCount: number;
+  rentMad: number;
+  bookingSource: ContractBookingSource;
+  requireDeposit?: boolean;
+  depositMad?: number;
+  contractType?: ClientContract['contractType'];
+  title?: string;
+  hasConflict?: boolean;
+  conflictSummary?: string;
+}
+
+export interface AiProposedExpense {
+  kind: 'expense.create';
+  propertyId: string;
+  propertyName: string;
+  category: ExpenseCategory;
+  title: string;
+  amountMad: number;
+  date: string;
+  vendor?: string;
+  notes?: string;
+}
+
+export interface AiProposedIncome {
+  kind: 'income.create';
+  propertyId: string;
+  propertyName: string;
+  guestName: string;
+  source: ExtraIncomeSource;
+  amountMad: number;
+  payoutStatus: PayoutStatus;
+  date: string;
+  reference?: string;
+  notes?: string;
+}
+
+export interface AiProposedMaintenance {
+  kind: 'maintenance.create';
+  propertyId: string;
+  propertyName: string;
+  title: string;
+  description: string;
+  category: MaintenanceCategory;
+  priority: MaintenancePriority;
+  costMad: number;
+  technicianName?: string;
+  scheduledDate?: string;
+}
+
+export interface AiProposedBillPay {
+  kind: 'bill.pay';
+  billId: string;
+  billName: string;
+  accountId: string;
+  accountName: string;
+  amount: number;
+  paidDate: string;
+}
+
+export interface AiProposedContractPayout {
+  kind: 'contract.payout';
+  contractId: string;
+  guestName: string;
+  propertyName: string;
+  amountMad: number;
+  status: PayoutStatus;
+}
+
+export interface AiProposedNavigate {
+  kind: 'navigate';
+  tab: NavTab;
+  subTab?: string;
+  label: string;
+  auto?: boolean;
+}
+
+export type AiProposedAction =
+  | AiProposedWalletTx
+  | AiProposedContractDraft
+  | AiProposedExpense
+  | AiProposedIncome
+  | AiProposedMaintenance
+  | AiProposedBillPay
+  | AiProposedContractPayout
+  | AiProposedNavigate;
+

@@ -5,22 +5,31 @@ import {
   Bot,
   Calendar,
   Check,
-  CheckCircle2,
   Copy,
+  FileSignature,
   History,
   KeyRound,
+  Maximize2,
   MessageSquarePlus,
+  Mic,
+  MicOff,
+  Minimize2,
   RefreshCw,
   Sparkles,
   Trash2,
   TrendingUp,
   Wallet,
-  Wrench,
   X,
 } from 'lucide-react';
-import type { AiProposedWalletTx, ClientContract, MoneyCategory, MoneyTxType, NavTab } from '../types';
+import type {
+  AiProposedAction,
+  ClientContract,
+  ContractDraftInput,
+  NavTab,
+} from '../types';
 import { useApp } from '../context/AppContext';
 import { CfoBriefCard } from './CfoBriefCard';
+import { AiActionCard, type AiActionResultMeta } from './AiActionCards';
 
 interface ChatMessage {
   id: string;
@@ -30,7 +39,11 @@ interface ChatMessage {
   model?: string;
   isError?: boolean;
   retryPrompt?: string;
-  proposedAction?: AiProposedWalletTx | null;
+  proposedAction?: AiProposedAction | null;
+  proposedActions?: AiProposedAction[];
+  actionStatuses?: Record<number, 'pending' | 'executed' | 'dismissed'>;
+  actionResults?: Record<number, AiActionResultMeta>;
+  // Backward-compat with v1 saved threads
   actionStatus?: 'pending' | 'executed' | 'dismissed';
 }
 
@@ -41,12 +54,52 @@ interface ChatThread {
   messages: ChatMessage[];
 }
 
-interface AssistantPageProps {
+export interface AssistantPageProps {
+  mode?: 'page' | 'drawer';
+  activeTab?: NavTab;
   contracts?: ClientContract[];
-  onNavigate?: (tab: NavTab) => void;
+  onNavigate?: (tab: NavTab, subTab?: string) => void;
+  onOpenContractDraft?: (draft: ContractDraftInput) => void;
+  onRefreshHub?: () => Promise<void>;
+  onPreviewContract?: (shareToken: string) => void;
+  onNotify?: (kind: 'ok' | 'err', text: string) => void;
+  onClose?: () => void;
+  onExpandToPage?: () => void;
 }
 
 const STORAGE_KEY = 'marrakechhost_ai_chats_v1';
+const ACTIVE_THREAD_KEY = 'marrakechhost_ai_active_v1';
+const SYNC_EVENT = 'mh-ai-threads-sync';
+
+const TAB_LABELS_FR: Record<string, string> = {
+  overview: 'Tableau de bord',
+  properties: 'Logements',
+  calendar: 'Calendrier',
+  reservations: 'Réservations',
+  contracts: 'Contrats',
+  tenants: 'Voyageurs',
+  clients: 'Messages',
+  financials: 'Finances',
+  wallet: 'Mon Argent',
+  maintenance: 'Maintenance',
+  assistant: 'Assistant IA',
+  admin: 'Profil',
+};
+
+const TAB_LABELS_EN: Record<string, string> = {
+  overview: 'Overview',
+  properties: 'Properties',
+  calendar: 'Calendar',
+  reservations: 'Reservations',
+  contracts: 'Contracts',
+  tenants: 'Guests',
+  clients: 'Messages',
+  financials: 'Financials',
+  wallet: 'My Wallet',
+  maintenance: 'Maintenance',
+  assistant: 'AI Assistant',
+  admin: 'Profile',
+};
 
 function loadThreads(): ChatThread[] {
   try {
@@ -62,9 +115,21 @@ function loadThreads(): ChatThread[] {
   }
 }
 
-function saveThreads(threads: ChatThread[]): void {
+function loadActiveThreadId(fallback: string): string {
+  try {
+    return window.localStorage.getItem(ACTIVE_THREAD_KEY) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveThreads(threads: ChatThread[], activeId?: string): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(threads.slice(0, 25)));
+    if (activeId !== undefined) {
+      window.localStorage.setItem(ACTIVE_THREAD_KEY, activeId);
+    }
+    window.dispatchEvent(new CustomEvent(SYNC_EVENT));
   } catch {
     // Ignore storage quota errors
   }
@@ -110,7 +175,6 @@ function renderMarkdown(raw: string): React.ReactNode {
   while (i < lines.length) {
     const line = lines[i];
 
-    // Fenced code block
     if (line.trim().startsWith('```')) {
       const codeLines: string[] = [];
       i += 1;
@@ -127,7 +191,6 @@ function renderMarkdown(raw: string): React.ReactNode {
       continue;
     }
 
-    // Markdown table
     if (
       line.includes('|') &&
       i + 1 < lines.length &&
@@ -172,7 +235,6 @@ function renderMarkdown(raw: string): React.ReactNode {
       continue;
     }
 
-    // Heading
     const headingMatch = /^(#{1,3})\s+(.+)$/.exec(line);
     if (headingMatch) {
       const level = headingMatch[1].length;
@@ -187,7 +249,6 @@ function renderMarkdown(raw: string): React.ReactNode {
       continue;
     }
 
-    // Blockquote
     if (line.trim().startsWith('> ')) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('> ')) {
@@ -204,7 +265,6 @@ function renderMarkdown(raw: string): React.ReactNode {
       continue;
     }
 
-    // Unordered list
     if (/^\s*[-*•]\s+/.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
@@ -221,7 +281,6 @@ function renderMarkdown(raw: string): React.ReactNode {
       continue;
     }
 
-    // Ordered list
     if (/^\s*\d+[.)]\s+/.test(line)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
@@ -238,13 +297,11 @@ function renderMarkdown(raw: string): React.ReactNode {
       continue;
     }
 
-    // Blank line
     if (!line.trim()) {
       i += 1;
       continue;
     }
 
-    // Paragraph
     const paraLines: string[] = [];
     while (
       i < lines.length &&
@@ -273,163 +330,61 @@ function renderMarkdown(raw: string): React.ReactNode {
   return blocks;
 }
 
-const NL_CATEGORIES: Array<{ id: MoneyCategory; fr: string; en: string }> = [
-  { id: 'dining', fr: 'Restaurants & Cafés', en: 'Dining & Cafés' },
-  { id: 'groceries', fr: 'Courses', en: 'Groceries' },
-  { id: 'transport', fr: 'Transport & Essence', en: 'Transport & Fuel' },
-  { id: 'bills', fr: 'Factures & Télécom', en: 'Bills & Telecom' },
-  { id: 'housing', fr: 'Logement & Loyer', en: 'Housing' },
-  { id: 'shopping', fr: 'Shopping', en: 'Shopping' },
-  { id: 'health', fr: 'Santé & Sport', en: 'Health' },
-  { id: 'subscriptions', fr: 'Abonnements', en: 'Subscriptions' },
-  { id: 'taxes', fr: 'Impôts & Taxes', en: 'Taxes' },
-  { id: 'family', fr: 'Famille', en: 'Family' },
-  { id: 'travel', fr: 'Voyages', en: 'Travel' },
-  { id: 'business', fr: 'Business / Pro', en: 'Business' },
-  { id: 'marrakechhost', fr: 'MarrakechHost', en: 'MarrakechHost' },
-  { id: 'salary', fr: 'Salaire', en: 'Salary' },
-  { id: 'freelance', fr: 'Freelance', en: 'Freelance' },
-  { id: 'refund', fr: 'Remboursement', en: 'Refund' },
-  { id: 'transfer', fr: 'Virement interne', en: 'Transfer' },
-  { id: 'other', fr: 'Autre', en: 'Other' },
-];
+function getActionsForMessage(msg: ChatMessage): AiProposedAction[] {
+  if (Array.isArray(msg.proposedActions) && msg.proposedActions.length > 0) {
+    return msg.proposedActions;
+  }
+  if (msg.proposedAction) return [msg.proposedAction];
+  return [];
+}
 
-const AiTxConfirmCard: React.FC<{
-  action: AiProposedWalletTx;
-  status: 'pending' | 'executed' | 'dismissed';
-  fr: boolean;
-  onConfirm: (edited: AiProposedWalletTx) => Promise<void>;
-  onDismiss: () => void;
-}> = ({ action, status, fr, onConfirm, onDismiss }) => {
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+}
+
+function getSpeechCtor(): (new () => SpeechRecognitionLike) | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionLike;
+    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
+export const AssistantPage: React.FC<AssistantPageProps> = ({
+  mode = 'page',
+  activeTab = 'overview',
+  contracts = [],
+  onNavigate,
+  onOpenContractDraft,
+  onRefreshHub,
+  onPreviewContract,
+  onNotify,
+  onClose,
+  onExpandToPage,
+}) => {
   const { state } = useApp();
-  const activeAccounts = (state.moneyAccounts ?? []).filter((a) => !a.isArchived);
-  const [draft, setDraft] = useState<AiProposedWalletTx>(action);
-  const [saving, setSaving] = useState(false);
-
-  if (status === 'executed') {
-    return (
-      <div className="mh-ai-action-card done">
-        <CheckCircle2 size={15} color="#059669" />
-        <span>
-          {fr
-            ? `Enregistré dans Mon Argent : ${draft.type === 'expense' ? '-' : draft.type === 'income' ? '+' : '⇄ '}${draft.amount} MAD (${draft.title}).`
-            : `Saved to My Wallet: ${draft.type === 'expense' ? '-' : draft.type === 'income' ? '+' : '⇄ '}${draft.amount} MAD (${draft.title}).`}
-        </span>
-      </div>
-    );
-  }
-  if (status === 'dismissed') {
-    return (
-      <div className="mh-ai-action-card dismissed">
-        <span>{fr ? 'Proposition annulée.' : 'Proposal cancelled.'}</span>
-      </div>
-    );
-  }
-
-  const toneColor = draft.type === 'income' ? '#059669' : draft.type === 'expense' ? '#e11d48' : '#4f46e5';
-  return (
-    <div className="mh-ai-action-card">
-      <div className="mh-ai-action-head">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800, color: toneColor }}>
-          <Wallet size={14} />
-          {draft.type === 'income'
-            ? fr ? 'Revenu proposé' : 'Proposed Income'
-            : draft.type === 'expense'
-              ? fr ? 'Dépense proposée' : 'Proposed Expense'
-              : fr ? 'Virement proposé' : 'Proposed Transfer'}
-        </span>
-        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-          {fr ? 'Vérifiez puis confirmez en 1 clic' : 'Review & confirm in 1 click'}
-        </span>
-      </div>
-      <div className="mh-ai-action-grid">
-        <input
-          className="input"
-          value={draft.title}
-          onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-          aria-label={fr ? 'Libellé' : 'Title'}
-        />
-        <input
-          type="number"
-          step="0.01"
-          min="0.01"
-          className="input num"
-          value={String(draft.amount)}
-          onChange={(e) => setDraft({ ...draft, amount: Number(e.target.value) || 0 })}
-          aria-label={fr ? 'Montant' : 'Amount'}
-        />
-        <select
-          className="select"
-          value={draft.accountId}
-          onChange={(e) => setDraft({ ...draft, accountId: e.target.value })}
-        >
-          {activeAccounts.map((a) => (
-            <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
-          ))}
-        </select>
-        {draft.type === 'transfer' ? (
-          <select
-            className="select"
-            value={draft.toAccountId || ''}
-            onChange={(e) => setDraft({ ...draft, toAccountId: e.target.value })}
-          >
-            {activeAccounts
-              .filter((a) => a.id !== draft.accountId)
-              .map((a) => (
-                <option key={a.id} value={a.id}>→ {a.name} ({a.currency})</option>
-              ))}
-          </select>
-        ) : (
-          <select
-            className="select"
-            value={draft.category}
-            onChange={(e) => setDraft({ ...draft, category: e.target.value as MoneyCategory })}
-          >
-            {NL_CATEGORIES.filter((c) => c.id !== 'transfer').map((c) => (
-              <option key={c.id} value={c.id}>{fr ? c.fr : c.en}</option>
-            ))}
-          </select>
-        )}
-      </div>
-      <div className="mh-ai-action-foot">
-        <button type="button" className="btn btn-secondary btn-sm" onClick={onDismiss} disabled={saving}>
-          <X size={13} />
-          <span>{fr ? 'Annuler' : 'Cancel'}</span>
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          disabled={saving || draft.amount <= 0 || !draft.accountId || (draft.type === 'transfer' && (!draft.toAccountId || draft.toAccountId === draft.accountId))}
-          onClick={async () => {
-            setSaving(true);
-            try {
-              await onConfirm(draft);
-            } finally {
-              setSaving(false);
-            }
-          }}
-        >
-          {saving ? <RefreshCw size={13} className="spin" /> : <CheckCircle2 size={13} />}
-          <span>{fr ? 'Confirmer & enregistrer' : 'Confirm & Save'}</span>
-        </button>
-      </div>
-    </div>
-  );
-};
-
-export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], onNavigate }) => {
-  const { state, addMoneyTransaction } = useApp();
   const fr = state.language === 'fr';
+  const isDrawer = mode === 'drawer';
 
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
   const [activeThreadId, setActiveThreadId] = useState<string>(() => {
     const initial = loadThreads();
-    return initial[0]?.id ?? '';
+    const saved = loadActiveThreadId(initial[0]?.id ?? '');
+    return initial.some((t) => t.id === saved) ? saved : initial[0]?.id ?? '';
   });
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [listening, setListening] = useState(false);
   const [status, setStatus] = useState<{
     checked: boolean;
     configured: boolean;
@@ -438,6 +393,27 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const speechSupported = useMemo(() => Boolean(getSpeechCtor()), []);
+
+  useEffect(() => {
+    const onSync = () => {
+      const latest = loadThreads();
+      setThreads(latest);
+      const savedId = loadActiveThreadId(latest[0]?.id ?? '');
+      if (savedId && latest.some((t) => t.id === savedId)) {
+        setActiveThreadId(savedId);
+      }
+    };
+    window.addEventListener(SYNC_EVENT, onSync);
+    return () => window.removeEventListener(SYNC_EVENT, onSync);
+  }, []);
+
+  useEffect(() => {
+    if (isDrawer) {
+      window.setTimeout(() => textareaRef.current?.focus(), 140);
+    }
+  }, [isDrawer]);
 
   useEffect(() => {
     let cancelled = false;
@@ -478,52 +454,57 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
   const starterPrompts = useMemo(
     () => [
       {
-        icon: <Wallet size={15} />,
-        title: fr ? 'Logger une dépense par texte' : 'Log expense by text',
+        icon: <FileSignature size={14} />,
+        title: fr ? 'Créer un contrat / réservation' : 'Create contract / booking',
+        prompt: fr
+          ? 'Prépare un contrat pour un séjour de 3 nuits à partir de demain sur mon logement principal'
+          : 'Prepare a 3-night stay contract starting tomorrow for my main property',
+      },
+      {
+        icon: <Calendar size={14} />,
+        title: fr ? 'Dispos & prochains séjours' : 'Availability & upcoming stays',
+        prompt: fr
+          ? 'Quels sont mes prochains séjours, les KYC à vérifier et les dates libres ce mois-ci ?'
+          : 'What are my upcoming stays, pending KYC reviews, and open dates this month?',
+      },
+      {
+        icon: <Wallet size={14} />,
+        title: fr ? 'Logger dépense / virement' : 'Log expense / transfer',
         prompt: fr
           ? "J'ai payé 180 DH café et essence avec CIH Bank Principal"
           : 'I spent 180 MAD on coffee and gas with CIH Bank Principal',
       },
       {
-        icon: <TrendingUp size={15} />,
-        title: fr ? 'Brief CFO de la semaine' : 'Weekly CFO brief',
+        icon: <TrendingUp size={14} />,
+        title: fr ? 'Brief CFO complet' : 'Full CFO brief',
         prompt: fr
-          ? 'Fais-moi mon Brief CFO de la semaine : profit par bien, versements Airbnb en attente, factures à venir, fuites de dépenses et 3 actions concrètes.'
-          : 'Give me my Weekly CFO Brief: profit per property, pending Airbnb payouts, upcoming bills, spending leaks, and 3 concrete moves.',
-      },
-      {
-        icon: <Calendar size={15} />,
-        title: fr ? 'Mes séjours & dispos' : 'Stays & availability',
-        prompt: fr
-          ? 'Quels sont mes prochains séjours confirmés et quels logements sont actuellement libres ?'
-          : 'What are my upcoming confirmed stays and which properties are currently free?',
-      },
-      {
-        icon: <Wrench size={15} />,
-        title: fr ? 'Message WhatsApp client' : 'Guest WhatsApp draft',
-        prompt: fr
-          ? 'Rédige un message WhatsApp professionnel et chaleureux pour envoyer les instructions d’arrivée (check-in 15h, adresse Google Maps, Wi-Fi) à un voyageur MarrakechHost.'
-          : 'Draft a warm, professional WhatsApp message with check-in instructions (3 PM, Google Maps link, Wi-Fi) for a MarrakechHost guest.',
+          ? 'Fais-moi un bilan complet : profit par logement, versements en attente, factures à payer et 3 actions prioritaires.'
+          : 'Give me a full summary: profit per property, pending payouts, due bills, and 3 priority moves.',
       },
     ],
     [fr]
   );
 
-  const persistThreads = (next: ChatThread[]) => {
+  const persistThreads = (next: ChatThread[], nextActiveId?: string) => {
     setThreads(next);
-    saveThreads(next);
+    saveThreads(next, nextActiveId);
   };
 
   const scrollToBottom = () => {
     window.setTimeout(() => {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }, 40);
+    }, 50);
   };
 
   const createNewThread = () => {
     setActiveThreadId('');
     setInput('');
     setHistoryOpen(false);
+    try {
+      window.localStorage.setItem(ACTIVE_THREAD_KEY, '');
+    } catch {
+      // ignore
+    }
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.focus();
@@ -532,9 +513,37 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
 
   const deleteThread = (id: string) => {
     const next = threads.filter((t) => t.id !== id);
-    persistThreads(next);
-    if (activeThreadId === id) {
-      setActiveThreadId(next[0]?.id ?? '');
+    const nextActive = activeThreadId === id ? next[0]?.id ?? '' : activeThreadId;
+    setActiveThreadId(nextActive);
+    persistThreads(next, nextActive);
+  };
+
+  const toggleVoice = () => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const Ctor = getSpeechCtor();
+    if (!Ctor) return;
+    try {
+      const rec = new Ctor();
+      rec.lang = fr ? 'fr-FR' : 'en-US';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (e) => {
+        const transcript = e.results?.[0]?.[0]?.transcript || '';
+        if (transcript) {
+          setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        }
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
     }
   };
 
@@ -569,7 +578,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
       targetId = `chat-${Date.now()}`;
       const newThread: ChatThread = {
         id: targetId,
-        title: text.slice(0, 48) + (text.length > 48 ? '…' : ''),
+        title: text.slice(0, 44) + (text.length > 44 ? '…' : ''),
         updatedAt: nowIso,
         messages: [userMsg],
       };
@@ -577,7 +586,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
       setActiveThreadId(targetId);
     }
 
-    persistThreads(updatedThreads);
+    persistThreads(updatedThreads, targetId);
     setInput('');
     setSending(true);
     setHistoryOpen(false);
@@ -601,6 +610,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
           data: {
             message: text,
             language: state.language,
+            currentTab: activeTab,
             history: historyPayload,
           },
         }),
@@ -611,8 +621,8 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
         model?: string;
         message?: string;
         error?: string;
-        configured?: boolean;
-        proposedAction?: AiProposedWalletTx | null;
+        proposedAction?: AiProposedAction | null;
+        proposedActions?: AiProposedAction[];
       };
 
       if (!res.ok || !json.reply) {
@@ -637,7 +647,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
               ? { ...t, updatedAt: new Date().toISOString(), messages: [...t.messages, errMsg] }
               : t
           );
-          saveThreads(next);
+          saveThreads(next, targetId);
           return next;
         });
         scrollToBottom();
@@ -647,14 +657,23 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
       if (json.model) {
         setStatus({ checked: true, configured: true, model: json.model });
       }
+      const actionsList =
+        Array.isArray(json.proposedActions) && json.proposedActions.length > 0
+          ? json.proposedActions
+          : json.proposedAction
+            ? [json.proposedAction]
+            : [];
+
       const aiMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
         text: json.reply,
         model: json.model,
         timestamp: new Date().toISOString(),
-        proposedAction: json.proposedAction ?? null,
-        actionStatus: json.proposedAction ? 'pending' : undefined,
+        proposedActions: actionsList,
+        proposedAction: actionsList[0] ?? null,
+        actionStatuses: {},
+        actionResults: {},
       };
       setThreads((prev) => {
         const next = prev.map((t) =>
@@ -662,10 +681,16 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
             ? { ...t, updatedAt: new Date().toISOString(), messages: [...t.messages, aiMsg] }
             : t
         );
-        saveThreads(next);
+        saveThreads(next, targetId);
         return next;
       });
       scrollToBottom();
+
+      // Safe auto-navigation when user explicitly asked to open/go to a page
+      const autoNav = actionsList.find((a) => a.kind === 'navigate' && a.auto);
+      if (autoNav && autoNav.kind === 'navigate' && onNavigate) {
+        onNavigate(autoNav.tab, autoNav.subTab);
+      }
     } catch {
       const errMsg: ChatMessage = {
         id: `e-${Date.now()}`,
@@ -681,7 +706,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
             ? { ...t, updatedAt: new Date().toISOString(), messages: [...t.messages, errMsg] }
             : t
         );
-        saveThreads(next);
+        saveThreads(next, targetId);
         return next;
       });
       scrollToBottom();
@@ -690,38 +715,36 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
     }
   };
 
-  const updateMsgActionStatus = (threadId: string, msgId: string, nextStatus: 'executed' | 'dismissed') => {
+  const updateActionState = (
+    threadId: string,
+    msgId: string,
+    actionIdx: number,
+    nextStatus: 'executed' | 'dismissed',
+    meta?: AiActionResultMeta
+  ) => {
     setThreads((prev) => {
       const next = prev.map((t) =>
         t.id === threadId
           ? {
               ...t,
-              messages: t.messages.map((m) => (m.id === msgId ? { ...m, actionStatus: nextStatus } : m)),
+              messages: t.messages.map((m) =>
+                m.id === msgId
+                  ? {
+                      ...m,
+                      actionStatus: actionIdx === 0 ? nextStatus : m.actionStatus,
+                      actionStatuses: { ...(m.actionStatuses ?? {}), [actionIdx]: nextStatus },
+                      actionResults: meta
+                        ? { ...(m.actionResults ?? {}), [actionIdx]: meta }
+                        : m.actionResults,
+                    }
+                  : m
+              ),
             }
           : t
       );
-      saveThreads(next);
+      saveThreads(next, threadId);
       return next;
     });
-  };
-
-  const handleConfirmProposedAction = async (msgId: string, edited: AiProposedWalletTx) => {
-    const ok = await addMoneyTransaction({
-      type: edited.type as MoneyTxType,
-      accountId: edited.accountId,
-      toAccountId: edited.type === 'transfer' ? edited.toAccountId || null : null,
-      category: edited.type === 'transfer' ? 'transfer' : (edited.category as MoneyCategory),
-      title: edited.title.trim() || edited.category,
-      amount: edited.amount,
-      status: edited.status || 'completed',
-      date: edited.date,
-      month: edited.date.slice(0, 7),
-      merchant: edited.merchant || '',
-      notes: edited.notes || (fr ? 'Ajouté via Gemini IA' : 'Logged via Gemini AI'),
-    });
-    if (ok && activeThreadId) {
-      updateMsgActionStatus(activeThreadId, msgId, 'executed');
-    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -734,7 +757,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
   const handleTextareaChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value);
     e.target.style.height = 'auto';
-    e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`;
+    e.target.style.height = `${Math.min(132, e.target.scrollHeight)}px`;
   };
 
   const copyReply = async (id: string, text: string) => {
@@ -747,45 +770,120 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
     }
   };
 
-  return (
-    <div className="mh-ai-shell">
-      {/* Left Conversations Sidebar */}
-      <aside className={`mh-ai-sidebar ${historyOpen ? 'open' : ''}`}>
-        <div className="mh-ai-sidebar-top">
-          <button type="button" className="mh-ai-new-btn" onClick={createNewThread}>
-            <MessageSquarePlus size={15} />
-            <span>{fr ? 'Nouvelle discussion' : 'New chat'}</span>
-          </button>
-          <button
-            type="button"
-            className="icon-btn mh-ai-mobile-close"
-            onClick={() => setHistoryOpen(false)}
-            aria-label={fr ? 'Fermer' : 'Close'}
-          >
-            <X size={16} />
-          </button>
+  const currentTabLabel = (fr ? TAB_LABELS_FR : TAB_LABELS_EN)[activeTab] || activeTab;
+
+  const mainChatPanel = (
+    <section className={`mh-ai-main ${isDrawer ? 'drawer' : ''}`}>
+      {/* Header */}
+      <header className={`mh-ai-topbar ${isDrawer ? 'drawer' : ''}`}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+          {!isDrawer && (
+            <button
+              type="button"
+              className="icon-btn mh-ai-history-toggle"
+              onClick={() => setHistoryOpen(true)}
+              aria-label={fr ? 'Historique' : 'History'}
+            >
+              <History size={16} />
+            </button>
+          )}
+          <div className={`mh-ai-brand-icon ${isDrawer ? 'sm' : ''}`}>
+            <Bot size={isDrawer ? 16 : 18} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div className="mh-ai-title">
+              MarrakechHost AI
+              {isDrawer && <span className="mh-ai-ctx-pill">{currentTabLabel}</span>}
+            </div>
+            <div className="mh-ai-subtitle">
+              {status.configured ? (
+                <>
+                  <span className="mh-ai-status-dot ok" />
+                  <span>{fr ? 'En ligne · actions actives' : 'Online · actions ready'}</span>
+                </>
+              ) : (
+                <>
+                  <span className="mh-ai-status-dot warn" />
+                  <span>{fr ? 'GEMINI_API_KEY requise' : 'GEMINI_API_KEY required'}</span>
+                </>
+              )}
+            </div>
+          </div>
         </div>
 
-        <div className="mh-ai-thread-section">
-          <div className="mh-ai-section-label">
-            {fr ? 'HISTORIQUE' : 'HISTORY'}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          {!isDrawer && <span className="mh-ai-model-chip mono">{status.model}</span>}
+          {isDrawer && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setHistoryOpen((v) => !v)}
+              title={fr ? 'Historique' : 'History'}
+              aria-label={fr ? 'Historique' : 'History'}
+            >
+              <History size={15} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={isDrawer ? 'icon-btn' : 'btn btn-secondary btn-sm'}
+            onClick={createNewThread}
+            title={fr ? 'Nouvelle discussion' : 'New chat'}
+            aria-label={fr ? 'Nouvelle discussion' : 'New chat'}
+          >
+            <MessageSquarePlus size={isDrawer ? 15 : 13} />
+            {!isDrawer && <span>{fr ? 'Nouveau' : 'New'}</span>}
+          </button>
+          {isDrawer && onExpandToPage && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onExpandToPage}
+              title={fr ? 'Plein écran' : 'Full view'}
+              aria-label={fr ? 'Plein écran' : 'Full view'}
+            >
+              <Maximize2 size={14} />
+            </button>
+          )}
+          {isDrawer && onClose && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onClose}
+              title={fr ? 'Réduire' : 'Minimize'}
+              aria-label={fr ? 'Réduire' : 'Minimize'}
+            >
+              <Minimize2 size={15} />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Drawer Thread History Popover */}
+      {isDrawer && historyOpen && (
+        <div className="mh-ai-drawer-history">
+          <div className="mh-ai-drawer-history-head">
+            <span>{fr ? 'Conversations récentes' : 'Recent chats'}</span>
+            <button type="button" className="icon-btn" onClick={() => setHistoryOpen(false)}>
+              <X size={14} />
+            </button>
           </div>
           {threads.length === 0 ? (
-            <div className="mh-ai-empty-history">
-              {fr ? 'Vos conversations apparaîtront ici.' : 'Your chats will appear here.'}
-            </div>
+            <div className="mh-ai-empty-history">{fr ? 'Aucune conversation.' : 'No chats yet.'}</div>
           ) : (
-            <div className="mh-ai-thread-list">
+            <div className="mh-ai-drawer-history-list">
               {threads.map((t) => (
-                <div
-                  key={t.id}
-                  className={`mh-ai-thread-item ${t.id === activeThreadId ? 'active' : ''}`}
-                >
+                <div key={t.id} className={`mh-ai-thread-item ${t.id === activeThreadId ? 'active' : ''}`}>
                   <button
                     type="button"
                     className="mh-ai-thread-btn"
                     onClick={() => {
                       setActiveThreadId(t.id);
+                      try {
+                        window.localStorage.setItem(ACTIVE_THREAD_KEY, t.id);
+                      } catch {
+                        // ignore
+                      }
                       setHistoryOpen(false);
                     }}
                   >
@@ -797,169 +895,117 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
                     onClick={() => deleteThread(t.id)}
                     aria-label={fr ? 'Supprimer' : 'Delete'}
                   >
-                    <Trash2 size={13} />
+                    <Trash2 size={12} />
                   </button>
                 </div>
               ))}
             </div>
           )}
         </div>
-
-        <div className="mh-ai-sidebar-foot">
-          <div className="mh-ai-privacy-note">
-            <Sparkles size={12} color="#FF385C" />
-            <span>
-              {fr
-                ? 'Connecté à vos données (logements, prix, contrats) — zéro CIN/passeport envoyé.'
-                : 'Live portfolio context — zero guest ID docs sent.'}
-            </span>
-          </div>
-        </div>
-      </aside>
-
-      {historyOpen && (
-        <div
-          className="mh-ai-backdrop"
-          onClick={() => setHistoryOpen(false)}
-        />
       )}
 
-      {/* Main Chat Panel */}
-      <section className="mh-ai-main">
-        {/* Top Bar */}
-        <header className="mh-ai-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            <button
-              type="button"
-              className="icon-btn mh-ai-history-toggle"
-              onClick={() => setHistoryOpen(true)}
-              aria-label={fr ? 'Historique' : 'History'}
-            >
-              <History size={16} />
-            </button>
-            <div className="mh-ai-brand-icon">
-              <Bot size={18} />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div className="mh-ai-title">MarrakechHost AI</div>
-              <div className="mh-ai-subtitle">
-                {status.configured ? (
-                  <>
-                    <span className="mh-ai-status-dot ok" />
-                    <span>{fr ? 'Gemini connecté · données en direct' : 'Gemini connected · live data'}</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="mh-ai-status-dot warn" />
-                    <span>{fr ? 'Clé GEMINI_API_KEY requise' : 'GEMINI_API_KEY required'}</span>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <span className="mh-ai-model-chip mono">{status.model}</span>
-            {messages.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={createNewThread}
-              >
-                <MessageSquarePlus size={13} />
-                <span>{fr ? 'Nouveau' : 'New'}</span>
-              </button>
-            )}
-          </div>
-        </header>
-
-        {/* Missing Key Banner */}
-        {status.checked && !status.configured && (
-          <div className="mh-ai-setup-banner">
-            <KeyRound size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+      {/* Missing Key Banner */}
+      {status.checked && !status.configured && (
+        <div className="mh-ai-setup-banner">
+          <KeyRound size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+          <div>
+            <strong>{fr ? 'Clé Gemini manquante' : 'Gemini key missing'}</strong>
             <div>
-              <strong>
-                {fr
-                  ? 'Activez Gemini gratuitement (2 minutes, sans carte bancaire)'
-                  : 'Activate Gemini for free (2 minutes, no card required)'}
-              </strong>
-              <div>
-                {fr
-                  ? '1. Créez une clé sur aistudio.google.com/apikey  ·  2. Ajoutez GEMINI_API_KEY dans Vercel → Settings → Environment Variables (Production) puis redéployez.'
-                  : '1. Create a key at aistudio.google.com/apikey  ·  2. Add GEMINI_API_KEY in Vercel → Settings → Environment Variables (Production) and redeploy.'}
-              </div>
+              {fr
+                ? 'Ajoutez GEMINI_API_KEY sur Vercel (gratuit sur aistudio.google.com/apikey) puis redéployez.'
+                : 'Add GEMINI_API_KEY on Vercel (free at aistudio.google.com/apikey) and redeploy.'}
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Messages Stream */}
-        <div className="mh-ai-stream">
-          {messages.length === 0 ? (
-            <div className="mh-ai-welcome">
-              <div className="mh-ai-welcome-icon">
-                <Sparkles size={26} />
-              </div>
-              <h2>
-                {fr
-                  ? 'Que voulez-vous optimiser aujourd’hui ?'
-                  : 'How can I help manage MarrakechHost today?'}
-              </h2>
-              <p>
-                {fr
-                  ? 'Posez n’importe quelle question sur vos revenus, vos frais Airbnb, vos dates disponibles, vos dépenses ou rédigez vos messages clients en 1 seconde.'
-                  : 'Ask anything about your revenue, Airbnb fees, calendar availability, expenses, or draft guest messages instantly.'}
-              </p>
+      {/* Messages Stream */}
+      <div className={`mh-ai-stream ${isDrawer ? 'drawer' : ''}`}>
+        {messages.length === 0 ? (
+          <div className={`mh-ai-welcome ${isDrawer ? 'drawer' : ''}`}>
+            <div className={`mh-ai-welcome-icon ${isDrawer ? 'sm' : ''}`}>
+              <Sparkles size={isDrawer ? 20 : 26} />
+            </div>
+            <h2>
+              {fr ? 'Votre copilote MarrakechHost' : 'Your MarrakechHost Copilot'}
+            </h2>
+            <p>
+              {fr
+                ? 'Parlez-moi normalement : créer un contrat ou une réservation, vérifier les dispos, logger une dépense, payer une facture ou ouvrir n’importe quelle page.'
+                : 'Just ask naturally: create a contract or booking, check availability, log an expense, pay a bill, or jump anywhere in your dashboard.'}
+            </p>
 
+            {!isDrawer && (
               <CfoBriefCard
                 contracts={contracts}
                 onAskGemini={(prompt) => void sendMessage(prompt)}
                 onOpenWallet={onNavigate ? () => onNavigate('wallet') : undefined}
               />
+            )}
 
-              <div className="mh-ai-starters">
-                {starterPrompts.map((s) => (
-                  <button
-                    key={s.title}
-                    type="button"
-                    className="mh-ai-starter-card"
-                    onClick={() => void sendMessage(s.prompt)}
-                  >
-                    <div className="mh-ai-starter-icon">{s.icon}</div>
-                    <div>
-                      <strong>{s.title}</strong>
-                      <span>{s.prompt}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
+            <div className={`mh-ai-starters ${isDrawer ? 'drawer' : ''}`}>
+              {starterPrompts.map((s) => (
+                <button
+                  key={s.title}
+                  type="button"
+                  className="mh-ai-starter-card"
+                  onClick={() => void sendMessage(s.prompt)}
+                >
+                  <div className="mh-ai-starter-icon">{s.icon}</div>
+                  <div>
+                    <strong>{s.title}</strong>
+                    {!isDrawer && <span>{s.prompt}</span>}
+                  </div>
+                </button>
+              ))}
             </div>
-          ) : (
-            <div className="mh-ai-messages">
-              {messages.map((msg) => (
+          </div>
+        ) : (
+          <div className="mh-ai-messages">
+            {messages.map((msg) => {
+              const actions = getActionsForMessage(msg);
+              return (
                 <div key={msg.id} className={`mh-ai-row ${msg.role}`}>
-                  {msg.role === 'assistant' && (
+                  {msg.role === 'assistant' && !isDrawer && (
                     <div className={`mh-ai-msg-avatar ${msg.isError ? 'err' : ''}`}>
                       {msg.isError ? <AlertTriangle size={15} /> : <Sparkles size={15} />}
                     </div>
                   )}
 
-                  <div className={`mh-ai-bubble ${msg.role} ${msg.isError ? 'error' : ''}`}>
+                  <div className={`mh-ai-bubble ${msg.role} ${msg.isError ? 'error' : ''} ${isDrawer ? 'drawer' : ''}`}>
                     {msg.role === 'user' ? (
                       <div style={{ whiteSpace: 'pre-wrap' }}>{msg.text}</div>
                     ) : (
                       <div className="mh-ai-md">{renderMarkdown(msg.text)}</div>
                     )}
 
-                    {msg.role === 'assistant' && msg.proposedAction && (
-                      <AiTxConfirmCard
-                        action={msg.proposedAction}
-                        status={msg.actionStatus || 'pending'}
-                        fr={fr}
-                        onConfirm={(edited) => handleConfirmProposedAction(msg.id, edited)}
-                        onDismiss={() => {
-                          if (activeThreadId) updateMsgActionStatus(activeThreadId, msg.id, 'dismissed');
-                        }}
-                      />
+                    {msg.role === 'assistant' && actions.length > 0 && (
+                      <div className="mh-ai-actions-stack">
+                        {actions.map((act, idx) => {
+                          const st = msg.actionStatuses?.[idx] ?? (idx === 0 ? msg.actionStatus : undefined) ?? 'pending';
+                          return (
+                            <AiActionCard
+                              key={`${msg.id}-act-${idx}`}
+                              action={act}
+                              status={st}
+                              resultMeta={msg.actionResults?.[idx]}
+                              fr={fr}
+                              contracts={contracts}
+                              onExecuteDone={(meta) => {
+                                if (activeThreadId) updateActionState(activeThreadId, msg.id, idx, 'executed', meta);
+                              }}
+                              onDismiss={() => {
+                                if (activeThreadId) updateActionState(activeThreadId, msg.id, idx, 'dismissed');
+                              }}
+                              onNavigate={onNavigate}
+                              onOpenContractDraft={onOpenContractDraft}
+                              onRefreshHub={onRefreshHub}
+                              onPreviewContract={onPreviewContract}
+                              onNotify={onNotify}
+                            />
+                          );
+                        })}
+                      </div>
                     )}
 
                     <div className="mh-ai-bubble-foot">
@@ -986,65 +1032,167 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ contracts = [], on
                     </div>
                   </div>
                 </div>
-              ))}
+              );
+            })}
 
-              {sending && (
-                <div className="mh-ai-row assistant">
+            {sending && (
+              <div className="mh-ai-row assistant">
+                {!isDrawer && (
                   <div className="mh-ai-msg-avatar">
                     <Sparkles size={15} />
                   </div>
-                  <div className="mh-ai-bubble assistant typing">
-                    <span className="mh-ai-typing-dot" />
-                    <span className="mh-ai-typing-dot" />
-                    <span className="mh-ai-typing-dot" />
-                  </div>
+                )}
+                <div className="mh-ai-bubble assistant typing">
+                  <span className="mh-ai-typing-dot" />
+                  <span className="mh-ai-typing-dot" />
+                  <span className="mh-ai-typing-dot" />
                 </div>
-              )}
-              <div ref={bottomRef} />
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
+        )}
+      </div>
+
+      {/* Composer */}
+      <form
+        className={`mh-ai-composer-wrap ${isDrawer ? 'drawer' : ''}`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void sendMessage(input);
+        }}
+      >
+        <div className="mh-ai-composer">
+          <textarea
+            ref={textareaRef}
+            id={isDrawer ? 'assistant-drawer-input' : 'assistant-input'}
+            rows={1}
+            className="mh-ai-textarea"
+            placeholder={
+              fr
+                ? 'Demandez ou ordonnez une action...'
+                : 'Ask or tell me what to do...'
+            }
+            value={input}
+            onChange={handleTextareaChange}
+            onKeyDown={handleKeyDown}
+            disabled={sending}
+          />
+          {speechSupported && (
+            <button
+              type="button"
+              className={`mh-ai-mic-btn ${listening ? 'listening' : ''}`}
+              onClick={toggleVoice}
+              title={fr ? 'Dictée vocale' : 'Voice input'}
+              aria-label={fr ? 'Dictée vocale' : 'Voice input'}
+              disabled={sending}
+            >
+              {listening ? <MicOff size={15} /> : <Mic size={15} />}
+            </button>
+          )}
+          <button
+            type="submit"
+            className="mh-ai-send-btn"
+            disabled={!input.trim() || sending}
+            aria-label={fr ? 'Envoyer' : 'Send'}
+          >
+            {sending ? <RefreshCw size={15} className="spin" /> : <ArrowUp size={16} />}
+          </button>
+        </div>
+        {!isDrawer && (
+          <div className="mh-ai-composer-hint">
+            {fr
+              ? 'Entrée pour envoyer · Maj+Entrée nouvelle ligne · Ctrl+J pour ouvrir le chatbot partout · Zéro CIN/passeport partagé.'
+              : 'Enter to send · Shift+Enter newline · Ctrl+J toggles chatbot anywhere · Zero guest ID docs shared.'}
+          </div>
+        )}
+      </form>
+    </section>
+  );
+
+  if (isDrawer) {
+    return (
+      <div className="mh-ai-drawer" role="dialog" aria-label="MarrakechHost AI Chatbot">
+        <div className="mh-ai-drawer-grab" aria-hidden="true" />
+        {mainChatPanel}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mh-ai-shell">
+      <aside className={`mh-ai-sidebar ${historyOpen ? 'open' : ''}`}>
+        <div className="mh-ai-sidebar-top">
+          <button type="button" className="mh-ai-new-btn" onClick={createNewThread}>
+            <MessageSquarePlus size={15} />
+            <span>{fr ? 'Nouvelle discussion' : 'New chat'}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn mh-ai-mobile-close"
+            onClick={() => setHistoryOpen(false)}
+            aria-label={fr ? 'Fermer' : 'Close'}
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="mh-ai-thread-section">
+          <div className="mh-ai-section-label">{fr ? 'HISTORIQUE' : 'HISTORY'}</div>
+          {threads.length === 0 ? (
+            <div className="mh-ai-empty-history">
+              {fr ? 'Vos conversations apparaîtront ici.' : 'Your chats will appear here.'}
+            </div>
+          ) : (
+            <div className="mh-ai-thread-list">
+              {threads.map((t) => (
+                <div
+                  key={t.id}
+                  className={`mh-ai-thread-item ${t.id === activeThreadId ? 'active' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="mh-ai-thread-btn"
+                    onClick={() => {
+                      setActiveThreadId(t.id);
+                      try {
+                        window.localStorage.setItem(ACTIVE_THREAD_KEY, t.id);
+                      } catch {
+                        // ignore
+                      }
+                      setHistoryOpen(false);
+                    }}
+                  >
+                    <span>{t.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mh-ai-thread-del"
+                    onClick={() => deleteThread(t.id)}
+                    aria-label={fr ? 'Supprimer' : 'Delete'}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
         </div>
 
-        {/* Composer */}
-        <form
-          className="mh-ai-composer-wrap"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void sendMessage(input);
-          }}
-        >
-          <div className="mh-ai-composer">
-            <textarea
-              ref={textareaRef}
-              id="assistant-input"
-              rows={1}
-              className="mh-ai-textarea"
-              placeholder={
-                fr
-                  ? 'Écrivez votre message à MarrakechHost AI...'
-                  : 'Ask MarrakechHost AI anything...'
-              }
-              value={input}
-              onChange={handleTextareaChange}
-              onKeyDown={handleKeyDown}
-              disabled={sending}
-            />
-            <button
-              type="submit"
-              className="mh-ai-send-btn"
-              disabled={!input.trim() || sending}
-              aria-label={fr ? 'Envoyer' : 'Send'}
-            >
-              {sending ? <RefreshCw size={16} className="spin" /> : <ArrowUp size={17} />}
-            </button>
+        <div className="mh-ai-sidebar-foot">
+          <div className="mh-ai-privacy-note">
+            <Sparkles size={12} color="#FF385C" />
+            <span>
+              {fr
+                ? 'Actions en direct (contrats, dépenses, factures, navigation) — zéro CIN/passeport envoyé.'
+                : 'Live actions (contracts, expenses, bills, nav) — zero guest ID docs sent.'}
+            </span>
           </div>
-          <div className="mh-ai-composer-hint">
-            {fr
-              ? 'Entrée pour envoyer · Maj+Entrée pour nouvelle ligne · Vos photos CIN/passeport ne sont jamais partagées.'
-              : 'Enter to send · Shift+Enter for new line · Guest ID docs are never shared with AI.'}
-          </div>
-        </form>
-      </section>
+        </div>
+      </aside>
+
+      {historyOpen && <div className="mh-ai-backdrop" onClick={() => setHistoryOpen(false)} />}
+      {mainChatPanel}
     </div>
   );
 };

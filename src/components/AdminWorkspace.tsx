@@ -7,6 +7,7 @@ import type {
   ClientMessage,
   ClientReservation,
   ClientTicket,
+  ContractDraftInput,
   ExperienceBooking,
   MarrakechExperience,
   MarrakechRestaurant,
@@ -154,13 +155,15 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   const fr = state.language === 'fr';
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialAdminTab(initialTab));
   const [commandOpen, setCommandOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [subNavSeq, setSubNavSeq] = useState(0);
   const [previewContractToken, setPreviewContractToken] = useState<string | null>(null);
   const [maintenancePropertyId, setMaintenancePropertyId] = useState<string | null>(null);
   const [expSubTab, setExpSubTab] = useState<'exp_bookings' | 'experiences'>('experiences');
   const [contractsPreset, setContractsPreset] = useState<{
     filter: 'all' | 'kyc_review';
     seq: number;
-    draft?: { propertyId: string; startDate: string; endDate: string } | null;
+    draft?: ContractDraftInput | null;
   }>({
     filter: 'all',
     seq: 0,
@@ -238,11 +241,18 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        if (activeTab !== 'assistant') {
+          setChatOpen((prev) => !prev);
+        }
+      } else if (e.key === 'Escape' && chatOpen && !commandOpen && !showDueModal) {
+        setChatOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [activeTab, chatOpen, commandOpen, showDueModal]);
 
   // Ensure URL reflects the restored tab on reload and follow browser Back/Forward
   useEffect(() => {
@@ -274,7 +284,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
   const navigateToContracts = (
     filter: 'all' | 'kyc_review',
-    draft: { propertyId: string; startDate: string; endDate: string } | null = null
+    draft: ContractDraftInput | null = null
   ) => {
     setContractsPreset((prev) => ({ filter, seq: prev.seq + 1, draft }));
     try {
@@ -289,6 +299,10 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
   };
 
   const handleSelectTab = (tab: NavTab) => {
+    if (tab === 'assistant' && activeTab !== 'assistant') {
+      setChatOpen(true);
+      return;
+    }
     if (tab === 'contracts' && activeTab !== 'contracts') {
       setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1, draft: null }));
     }
@@ -305,6 +319,57 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     }
     setActiveTab(tab);
     onRouteChange(buildAdminRoute(tab, tab === 'financials' || tab === 'wallet'));
+  };
+
+  const navigateWithSub = (tab: NavTab, subTab?: string) => {
+    if (tab === 'contracts') {
+      navigateToContracts(subTab === 'kyc_review' ? 'kyc_review' : 'all', null);
+      return;
+    }
+    if (tab === 'financials' && subTab) {
+      try {
+        sessionStorage.setItem('mh_fin_subtab', subTab);
+        sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'financials');
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', 'financials');
+        url.searchParams.set('sub', subTab);
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        // ignore
+      }
+      setSubNavSeq((n) => n + 1);
+      setActiveTab('financials');
+      onRouteChange(`/?tab=financials&sub=${encodeURIComponent(subTab)}`);
+      return;
+    }
+    if (tab === 'wallet' && subTab) {
+      try {
+        sessionStorage.setItem('mh_wallet_subtab', subTab);
+        sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'wallet');
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', 'wallet');
+        url.searchParams.set('wtab', subTab);
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        // ignore
+      }
+      setSubNavSeq((n) => n + 1);
+      setActiveTab('wallet');
+      onRouteChange(`/?tab=wallet&wtab=${encodeURIComponent(subTab)}`);
+      return;
+    }
+    handleSelectTab(tab);
+  };
+
+  const openFullAssistantPage = () => {
+    setChatOpen(false);
+    try {
+      sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'assistant');
+    } catch {
+      // ignore
+    }
+    setActiveTab('assistant');
+    onRouteChange('/?tab=assistant');
   };
 
   const openKycReview = () => {
@@ -615,6 +680,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'financials' && (
               <FinancialsPage
+                key={subNavSeq}
                 contracts={hub.contracts}
                 onOpenReservations={() => handleSelectTab('reservations')}
                 onRefreshWallet={() => void refreshPortfolioSilent()}
@@ -630,9 +696,10 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'wallet' && (
               <PersonalWalletPage
+                key={subNavSeq}
                 contracts={hub.contracts}
                 onOpenFinancials={() => handleSelectTab('financials')}
-                onOpenAssistant={() => handleSelectTab('assistant')}
+                onOpenAssistant={() => setChatOpen(true)}
               />
             )}
 
@@ -645,8 +712,14 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'assistant' && (
               <AssistantPage
+                mode="page"
+                activeTab={activeTab}
                 contracts={hub.contracts}
-                onNavigate={handleSelectTab}
+                onNavigate={navigateWithSub}
+                onOpenContractDraft={(draft) => navigateToContracts('all', draft)}
+                onRefreshHub={refreshHub}
+                onPreviewContract={(tok) => setPreviewContractToken(tok)}
+                onNotify={notify}
               />
             )}
 
@@ -662,12 +735,31 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         )}
       </Layout>
 
-      {activeTab !== 'assistant' && (
+      {activeTab !== 'assistant' && chatOpen && (
+        <AssistantPage
+          mode="drawer"
+          activeTab={activeTab}
+          contracts={hub.contracts}
+          onNavigate={navigateWithSub}
+          onOpenContractDraft={(draft) => navigateToContracts('all', draft)}
+          onRefreshHub={refreshHub}
+          onPreviewContract={(tok) => {
+            setChatOpen(false);
+            setPreviewContractToken(tok);
+          }}
+          onNotify={notify}
+          onClose={() => setChatOpen(false)}
+          onExpandToPage={openFullAssistantPage}
+        />
+      )}
+
+      {activeTab !== 'assistant' && !chatOpen && (
         <button
           type="button"
           className="mh-ai-fab"
-          onClick={() => handleSelectTab('assistant')}
-          aria-label={fr ? 'Ouvrir MarrakechHost AI' : 'Open MarrakechHost AI'}
+          onClick={() => setChatOpen(true)}
+          aria-label={fr ? 'Ouvrir MarrakechHost AI (Ctrl+J)' : 'Open MarrakechHost AI (Ctrl+J)'}
+          title={fr ? 'Assistant IA (Ctrl+J)' : 'AI Assistant (Ctrl+J)'}
         >
           <Sparkles size={16} />
           <span>{fr ? 'Assistant IA' : 'Ask AI'}</span>

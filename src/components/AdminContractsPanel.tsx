@@ -25,7 +25,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react';
-import type { ClientContract, ContractBookingSource, HouseRuleCategory, KycIssue, Language } from '../types';
+import type { ClientContract, ContractBookingSource, ContractDraftInput, HouseRuleCategory, KycIssue, Language } from '../types';
 import {
   DEFAULT_HOUSE_RULE_IDS,
   HOUSE_RULE_CATEGORY_META,
@@ -83,11 +83,7 @@ interface AdminContractsPanelProps {
   onNotify?: (kind: 'ok' | 'err', text: string) => void;
   onPreviewContract?: (shareToken: string) => void;
   initialFilter?: 'all' | 'kyc_review';
-  initialDraft?: {
-    propertyId: string;
-    startDate: string;
-    endDate: string;
-  } | null;
+  initialDraft?: ContractDraftInput | null;
 }
 
 const ID_ANALYZER_PORTAL_URL = 'https://portal2.idanalyzer.com/';
@@ -490,30 +486,39 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   // Compose Contract Form
   const [recipientMode, setRecipientMode] = useState<'direct' | 'registered'>('direct');
   const [userId, setUserId] = useState<string>(clients[0]?.id ?? '');
-  const [guestName, setGuestName] = useState('');
-  const [guestPhone, setGuestPhone] = useState('+212 6 ');
-  const [guestEmail, setGuestEmail] = useState('');
+  const [guestName, setGuestName] = useState(initialDraft?.guestName || '');
+  const [guestPhone, setGuestPhone] = useState(initialDraft?.guestPhone || '+212 6 ');
+  const [guestEmail, setGuestEmail] = useState(initialDraft?.guestEmail || '');
   const [propertyId, setPropertyId] = useState<string>(initialDraft?.propertyId || properties[0]?.id || '');
-  const [contractType, setContractType] = useState<ClientContract['contractType']>('villa_rental');
+  const [contractType, setContractType] = useState<ClientContract['contractType']>(
+    initialDraft?.contractType || 'villa_rental'
+  );
   const [title, setTitle] = useState(
-    initialDraft && draftProp
-      ? fr
-        ? `Contrat de séjour — ${draftProp.name}`
-        : `Stay Agreement — ${draftProp.name}`
-      : ''
+    initialDraft?.title ||
+      (initialDraft && draftProp
+        ? fr
+          ? `Contrat de séjour — ${draftProp.name}`
+          : `Stay Agreement — ${draftProp.name}`
+        : '')
   );
   const [startDate, setStartDate] = useState(initialDraft?.startDate || '2027-01-10');
   const [endDate, setEndDate] = useState(initialDraft?.endDate || '2027-01-17');
   const [rentMad, setRentMad] = useState<number>(
-    draftProp?.nightlyRateMad
-      ? draftProp.nightlyRateMad * draftNights
-      : draftProp?.baseRentMad ?? 14000
+    initialDraft?.rentMad && initialDraft.rentMad > 0
+      ? initialDraft.rentMad
+      : draftProp?.nightlyRateMad
+        ? draftProp.nightlyRateMad * draftNights
+        : draftProp?.baseRentMad ?? 14000
   );
-  const [requireDeposit, setRequireDeposit] = useState<boolean>(false);
-  const [depositMad, setDepositMad] = useState<number>(draftProp?.depositMad ?? 0);
-  const [adultsCount, setAdultsCount] = useState<number>(2);
-  const [childrenCount, setChildrenCount] = useState<number>(0);
-  const [bookingSource, setBookingSource] = useState<ContractBookingSource>('direct');
+  const [requireDeposit, setRequireDeposit] = useState<boolean>(Boolean(initialDraft?.requireDeposit));
+  const [depositMad, setDepositMad] = useState<number>(
+    initialDraft?.depositMad !== undefined ? initialDraft.depositMad : draftProp?.depositMad ?? 0
+  );
+  const [adultsCount, setAdultsCount] = useState<number>(initialDraft?.adultsCount || 2);
+  const [childrenCount, setChildrenCount] = useState<number>(initialDraft?.childrenCount || 0);
+  const [bookingSource, setBookingSource] = useState<ContractBookingSource>(
+    initialDraft?.bookingSource || 'direct'
+  );
   const [feeRatePct, setFeeRatePct] = useState<number>(DEFAULT_AIRBNB_HOST_FEE_PCT);
   const [vatRatePct, setVatRatePct] = useState<number>(DEFAULT_AIRBNB_VAT_PCT);
   const [feeOverrideMad, setFeeOverrideMad] = useState<string>('');
