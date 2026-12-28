@@ -155,8 +155,8 @@ export const HOUSE_RULES_CATALOG: HouseRuleItem[] = [
   {
     id: 'checkin_checkout_times',
     category: 'checkout',
-    titleFr: 'Arrivée 15h · Départ 11h',
-    titleEn: 'Check-in 3 PM · Out 11 AM',
+    titleFr: 'Arrivée 15h · Départ 12h',
+    titleEn: 'Check-in 3 PM · Out 12 PM',
     textFr: 'Tout départ tardif non validé pourra être facturé.',
     textEn: 'Unauthorized late check-outs may incur a fee.',
     critical: false,
