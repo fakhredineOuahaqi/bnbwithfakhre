@@ -1894,8 +1894,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </label>
                     <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>
                       {lang === 'fr'
-                        ? 'Les paiements Airbnb restent comptés dans votre banque, mais sont exclus de votre bénéfice personnel et suivis comme somme à reverser.'
-                        : 'Airbnb payouts still credit your real bank balance, but are excluded from personal profit and tracked as owed to the owner.'}
+                        ? 'Seuls les contrats signés sont exclus de votre bénéfice personnel et suivis comme somme à reverser. Les remboursements / revenus additionnels restent 100 % pour vous.'
+                        : 'Only signed contracts are excluded from personal profit and tracked as owed to the owner. Refunds and extra income stay 100% yours.'}
                     </p>
                     {form.isManagedForOther && (
                       <div className="form-grid" style={{ marginTop: 10 }}>

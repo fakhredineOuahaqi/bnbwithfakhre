@@ -1622,8 +1622,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               ? cur.payout_paid_at
               : new Date().toISOString()
             : null;
-        const keepOwnerSettled = payoutStatus === 'paid' && Boolean(cur.owner_settled);
-        const ownerSettledAt = keepOwnerSettled ? cur.owner_settled_at : null;
         const reference = data.reference !== undefined ? sanitizeText(data.reference, 120) : String(cur.reference ?? '');
         const notes = data.notes !== undefined ? sanitizeText(data.notes, 1000) : String(cur.notes ?? '');
 
@@ -1635,8 +1633,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               amount_mad = ${amountMad},
               payout_status = ${payoutStatus},
               payout_paid_at = ${payoutPaidAt},
-              owner_settled = ${keepOwnerSettled},
-              owner_settled_at = ${ownerSettledAt},
+              owner_settled = FALSE,
+              owner_settled_at = NULL,
               date = ${date},
               month = ${month},
               reference = ${reference},
@@ -1649,28 +1647,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           income: updated[0],
           propertyName: propCheck[0]?.name ? String(propCheck[0].name) : undefined,
         });
-        if (!keepOwnerSettled) {
-          await removeOwnerSettlementFromWallet(sql, ownerId, 'owner_settlement_income', id);
-        } else {
-          const prop = propCheck[0];
-          const { ownerShareMad } = computeOwnerShareMad(amountMad, prop?.owner_commission_pct);
-          if (prop?.is_managed_for_other && ownerShareMad > 0) {
-            await syncOwnerSettlementToWallet(sql, {
-              ownerId,
-              sourceType: 'owner_settlement_income',
-              sourceId: id,
-              settled: true,
-              amountMad: ownerShareMad,
-              ownerLabel: String(prop.owner_label || 'Propriétaire'),
-              guestName,
-              propertyName: prop.name ? String(prop.name) : undefined,
-              settledAt: ownerSettledAt,
-            });
-          } else {
-            await sql`UPDATE extra_incomes SET owner_settled = FALSE, owner_settled_at = NULL WHERE id = ${id} AND owner_id = ${ownerId}`;
-            await removeOwnerSettlementFromWallet(sql, ownerId, 'owner_settlement_income', id);
-          }
-        }
+        await removeOwnerSettlementFromWallet(sql, ownerId, 'owner_settlement_income', id);
         await logAudit(
           { id: admin.id, email: admin.email },
           'income.update',
@@ -1683,60 +1660,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       if (action === 'income.owner_settle' && SAFE_ID_REGEX.test(id)) {
-        const settled = Boolean(data.settled);
-        const accountId = typeof data.accountId === 'string' && data.accountId.trim() ? data.accountId.trim() : undefined;
-        const curRows = await sql`
-          SELECT * FROM extra_incomes WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1
-        `;
-        const cur = curRows[0];
-        if (!cur) return sendJson(res, 404, { error: 'not_found' });
-        if (settled && cur.payout_status !== 'paid') {
-          return sendJson(res, 409, {
-            error: 'payout_not_received',
-            message: 'Marquez d’abord le remboursement comme reçu avant de confirmer le reversement.',
-          });
-        }
-        const propRows = await sql`
-          SELECT name, is_managed_for_other, owner_label, owner_commission_pct
-          FROM properties WHERE id = ${String(cur.property_id)} AND owner_id = ${ownerId} LIMIT 1
-        `;
-        const prop = propRows[0];
-        const { ownerShareMad } = computeOwnerShareMad(Number(cur.amount_mad ?? 0), prop?.owner_commission_pct);
-        const ownerLabel = String(prop?.owner_label || 'Propriétaire');
-        if (settled && (!prop?.is_managed_for_other || ownerShareMad <= 0)) {
-          return sendJson(res, 400, {
-            error: 'not_managed_property',
-            message: 'Ce logement n’est pas configuré avec une part à reverser.',
-          });
-        }
-        const settledAt = settled ? new Date().toISOString() : null;
+        await removeOwnerSettlementFromWallet(sql, ownerId, 'owner_settlement_income', id);
         await sql`
           UPDATE extra_incomes
-          SET owner_settled = ${settled},
-              owner_settled_at = ${settledAt}
+          SET owner_settled = FALSE, owner_settled_at = NULL
           WHERE id = ${id} AND owner_id = ${ownerId}
         `;
-        const walletSync = await syncOwnerSettlementToWallet(sql, {
-          ownerId,
-          sourceType: 'owner_settlement_income',
-          sourceId: id,
-          settled,
-          amountMad: ownerShareMad,
-          ownerLabel,
-          guestName: String(cur.guest_name || ''),
-          propertyName: prop?.name ? String(prop.name) : undefined,
-          accountId,
-          settledAt,
+        return sendJson(res, 400, {
+          error: 'refund_not_pass_through',
+          message: 'Les remboursements et revenus additionnels restent à 100 % pour vous — seuls les contrats signés sont reversés.',
         });
-        await logAudit(
-          { id: admin.id, email: admin.email },
-          'income.owner_settle',
-          'extra_income',
-          id,
-          `${settled ? 'Settled' : 'Unsettled'} refund share ${ownerShareMad} MAD for "${ownerLabel}"${walletSync.synced ? ` <- ${walletSync.accountName}` : walletSync.removed ? ' (removed from wallet)' : ''}`
-        );
-        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
-        return sendJson(res, 200, { state, walletSync });
       }
 
       if (action === 'owner.settle_batch') {
@@ -1761,14 +1694,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             AND status = 'signed'
             AND owner_settled = FALSE
             AND (payout_status = 'paid' OR (payout_status IS NULL AND booking_source <> 'airbnb'))
-        `;
-        const unpaidIncomes = await sql`
-          SELECT id, guest_name, amount_mad
-          FROM extra_incomes
-          WHERE owner_id = ${ownerId}
-            AND property_id = ${propertyId}
-            AND payout_status = 'paid'
-            AND owner_settled = FALSE
         `;
 
         let count = 0;
@@ -1801,33 +1726,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ownerLabel,
             guestName: String(c.user_name || ''),
             propertyName: String(prop.name || c.property_name || ''),
-            accountId,
-            settledAt,
-          });
-          if (ws.accountName) accountName = ws.accountName;
-          if (ws.currency) currency = ws.currency;
-          count += 1;
-          totalMad += ownerShareMad;
-        }
-
-        for (const inc of unpaidIncomes) {
-          const { ownerShareMad } = computeOwnerShareMad(Number(inc.amount_mad ?? 0), prop.owner_commission_pct);
-          if (ownerShareMad <= 0) continue;
-          const iid = String(inc.id);
-          await sql`
-            UPDATE extra_incomes
-            SET owner_settled = TRUE, owner_settled_at = ${settledAt}
-            WHERE id = ${iid} AND owner_id = ${ownerId}
-          `;
-          const ws = await syncOwnerSettlementToWallet(sql, {
-            ownerId,
-            sourceType: 'owner_settlement_income',
-            sourceId: iid,
-            settled: true,
-            amountMad: ownerShareMad,
-            ownerLabel,
-            guestName: String(inc.guest_name || ''),
-            propertyName: String(prop.name || ''),
             accountId,
             settledAt,
           });

@@ -557,7 +557,7 @@ async function buildPortfolioContext(
       .join(', ');
     const syncInfo = p.airbnb_price_source ? ` | Airbnb sync: ${String(p.airbnb_price_source)}` : '';
     const managedInfo = p.is_managed_for_other
-      ? ` | MANAGED FOR "${String(p.owner_label || 'Propriétaire')}" (commission=${Number(p.owner_commission_pct || 0)}%, pass-through funds NOT host profit)`
+      ? ` | MANAGED FOR "${String(p.owner_label || 'Propriétaire')}" (commission=${Number(p.owner_commission_pct || 0)}%, signed contracts ONLY are pass-through; refunds/extra incomes belong 100% to host)`
       : '';
     return `- id="${pid}" name="${String(p.name)}" | type=${String(p.type)} | status=${String(p.status)} | ${String(p.neighborhood || '')}, ${String(p.city)} | ${rate} MAD/nuit (base ${Number(p.base_rent_mad || 0)}, caution ${Number(p.deposit_mad || 0)}) | max ${Number(p.max_guests || 0)} pers. | ${Number(p.rooms || 0)} ch, ${Number(p.beds || 0)} lits, ${Number(p.bathrooms || 0)} sdb | rev=${inc} MAD, exp=${exp} MAD, profit=${inc - exp} MAD${managedInfo}${p.airbnb_url ? ' | lié Airbnb' : ''}${syncInfo} | blocked(30d)=${bookedRanges || 'NONE (all free)'}`;
   });
@@ -568,9 +568,10 @@ async function buildPortfolioContext(
     const net = getContractNet(c);
     const payout = getContractPayoutStatus(c);
     const p = propById.get(String(c.property_id || ''));
-    const ownerTag = p?.is_managed_for_other
-      ? ` | owner_share="${String(p.owner_label || 'Propriétaire')}"(${c.owner_settled ? 'settled' : payout === 'paid' ? 'OWED_NOW' : 'pending_airbnb'})`
-      : '';
+    const ownerTag =
+      p?.is_managed_for_other && String(c.status) === 'signed'
+        ? ` | owner_share="${String(p.owner_label || 'Propriétaire')}"(${c.owner_settled ? 'settled' : payout === 'paid' ? 'OWED_NOW' : 'pending_airbnb'})`
+        : '';
     return `- id="${String(c.id)}" | ${String(c.user_name || 'Guest')} @ ${String(c.property_name || '')} | ${String(c.start_date)} → ${String(c.end_date)} | status=${String(c.status)} | payout=${payout}${ownerTag} | KYC=${String(c.kyc_status || 'none')} | ${String(c.booking_source || 'direct')} | brut=${gross}, frais=${fee}, net=${net} MAD | ${Number(c.guests_count || 1)} pers. (${Number(c.children_count || 0)} enf.<18)`;
   });
 
@@ -582,13 +583,9 @@ async function buildPortfolioContext(
   );
 
   const extraIncomeSummary = (extraIncomeRows as Array<Record<string, unknown>>).slice(0, 20).map((x) => {
-    const p = propById.get(String(x.property_id || ''));
     const pName = propNameById.get(String(x.property_id)) || 'Général';
     const payout = String(x.payout_status) === 'paid' ? 'paid' : 'pending';
-    const ownerTag = p?.is_managed_for_other
-      ? ` | owner_share="${String(p.owner_label || 'Propriétaire')}"(${x.owner_settled ? 'settled' : payout === 'paid' ? 'OWED_NOW' : 'pending_airbnb'})`
-      : '';
-    return `- ${String(x.date)} | ${pName} | ${String(x.source)} | ${String(x.guest_name || 'Client')} | +${Number(x.amount_mad || 0)} MAD | payout=${payout}${ownerTag}${x.reference ? ` (ref ${String(x.reference)})` : ''}`;
+    return `- ${String(x.date)} | ${pName} | ${String(x.source)} | ${String(x.guest_name || 'Client')} | +${Number(x.amount_mad || 0)} MAD | payout=${payout}${x.reference ? ` (ref ${String(x.reference)})` : ''}`;
   });
 
   const expensesSummary = (expenseRows as Array<Record<string, unknown>>).slice(0, 25).map((e) => {

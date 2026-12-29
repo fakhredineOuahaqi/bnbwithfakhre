@@ -648,16 +648,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       }
     }
     for (const inc of extraIncs) {
-      const { hostShare, ownerShare, label } = splitOwnerShare(inc.amountMad || 0, inc.propertyId);
-      if (inc.payoutStatus === 'paid') {
-        receivedMad += hostShare;
-        if (ownerShare > 0 && !inc.ownerSettled) {
-          ownerReservedMad += ownerShare;
-          ownerLabels.add(label);
-        }
-      } else {
-        pendingMad += hostShare;
-      }
+      if (inc.payoutStatus === 'paid') receivedMad += inc.amountMad || 0;
+      else pendingMad += inc.amountMad || 0;
     }
     return {
       receivedMad: Math.round(receivedMad * 100) / 100,
