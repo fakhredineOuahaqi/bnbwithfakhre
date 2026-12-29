@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Moon,
   PlusSquare,
+  RefreshCw,
   Search,
   Share,
   Sparkles,
@@ -27,6 +28,7 @@ import {
 import type { AuthUser, Currency, NavTab } from '../types';
 import { useApp } from '../context/AppContext';
 import { usePwa } from '../hooks/usePwa';
+import { refreshPwaApp } from '../utils/pwa';
 import { getTranslations } from '../utils/i18n';
 import { CURRENCY_META, formatMonthLabel } from '../utils/currency';
 import { MenzilLogo } from './MenzilLogo';
@@ -73,6 +75,7 @@ export const Layout: React.FC<LayoutProps> = ({
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [iosGuideOpen, setIosGuideOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const { canInstall, promptInstall } = usePwa();
 
   const t = getTranslations(state.language);
@@ -445,6 +448,23 @@ export const Layout: React.FC<LayoutProps> = ({
                   )}
                 </button>
               )}
+
+              {/* 1-Tap Refresh (essential for standalone iOS/Android PWA) */}
+              <button
+                id="btn-app-refresh"
+                type="button"
+                className="icon-btn"
+                disabled={refreshing}
+                onClick={async () => {
+                  setRefreshing(true);
+                  const ok = await refreshPwaApp();
+                  if (!ok) setRefreshing(false);
+                }}
+                title={fr ? 'Actualiser la page' : 'Refresh page'}
+                aria-label={fr ? 'Actualiser la page' : 'Refresh page'}
+              >
+                <RefreshCw size={15} className={refreshing ? 'spin' : undefined} />
+              </button>
 
               {/* Light / Dark Toggle */}
               <button

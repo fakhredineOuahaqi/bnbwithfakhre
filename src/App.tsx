@@ -3,6 +3,7 @@ import type { AuthConfig, AuthUser, Currency, Language, Theme } from './types';
 import { LandingPage } from './components/LandingPage';
 import { BrandLoader } from './components/BrandLoader';
 import { PwaManager } from './components/PwaManager';
+import { PullToRefresh } from './components/PullToRefresh';
 import { applyRouteSeo, type SeoRoute } from './utils/seo';
 
 // Lazy-loaded routes so anonymous visitors & contract guests download minimal JS
@@ -576,6 +577,10 @@ export function App() {
 
   return (
     <>
+      <PullToRefresh
+        language={language}
+        disabled={Boolean(contractToken || onboardingToken)}
+      />
       {renderRoute()}
       <PwaManager
         language={language}
