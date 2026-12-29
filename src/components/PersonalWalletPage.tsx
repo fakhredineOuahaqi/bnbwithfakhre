@@ -1066,73 +1066,110 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
   return (
     <div className="mw-page">
-      {/* Luxury Obsidian-Coral Net Worth Hero */}
+      {/* Luxury Obsidian-Coral Net Worth Hero (Revolut / Mercury Style) */}
       <section className="mw-hero">
         <div className="mw-hero-glow" aria-hidden="true" />
+        <div className="mw-hero-grid-tex" aria-hidden="true" />
+
+        {/* Single balanced top bar: Brand eyebrow + compact period & privacy controls */}
         <div className="mw-hero-top">
-          <div>
-            <div className="mw-hero-eyebrow">
-              <Wallet size={12} />
-              <span>{fr ? 'MON ARGENT · TOUS MES COMPTES' : 'MY WALLET · ALL ACCOUNTS'}</span>
-            </div>
-            <div className="mw-hero-balance-row">
-              <h1 className="mw-hero-balance num">{fmtMoney(netWorthMad)}</h1>
-              <button
-                type="button"
-                className="mw-eye-btn"
-                onClick={() => setHideBalances((v) => !v)}
-                aria-label={hideBalances ? (fr ? 'Afficher les montants' : 'Show balances') : fr ? 'Masquer les montants' : 'Hide balances'}
-                title={hideBalances ? (fr ? 'Afficher' : 'Show') : fr ? 'Masquer' : 'Hide'}
-              >
-                {hideBalances ? <Eye size={16} /> : <EyeOff size={16} />}
-              </button>
-            </div>
-            <div className="mw-hero-sub">
-              <span>
-                {activeAccounts.length}{' '}
-                {fr
-                  ? activeAccounts.length > 1
-                    ? 'comptes actifs'
-                    : 'compte actif'
-                  : activeAccounts.length > 1
-                    ? 'active accounts'
-                    : 'active account'}
-              </span>
-              {totalPendingDeltaMad !== 0 && (
-                <span className="mw-hero-pending">
-                  <Clock size={11} />
-                  {totalPendingDeltaMad > 0 ? '+' : ''}
-                  {fmtMoney(totalPendingDeltaMad)} {fr ? 'en attente' : 'pending'}
-                </span>
-              )}
-            </div>
+          <div className="mw-hero-eyebrow">
+            <span className="mw-hero-live-dot" aria-hidden="true" />
+            <span>{fr ? 'MON ARGENT' : 'MY WALLET'}</span>
           </div>
 
-          <div className="mw-hero-period">
+          <div className="mw-hero-controls">
             <select
               className="mw-hero-select"
               value={periodFilter}
               onChange={(e) => setPeriodFilter(e.target.value)}
               aria-label={fr ? 'Période' : 'Period'}
             >
-              <option value="all">{fr ? 'Tout l’historique' : 'All time'}</option>
+              <option value="all">{fr ? 'Tout' : 'All'}</option>
               {periodOptions.map((m) => (
                 <option key={m} value={m}>
                   {formatMonthLabel(m, lang)}
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              className="mw-eye-btn"
+              onClick={() => setHideBalances((v) => !v)}
+              aria-label={hideBalances ? (fr ? 'Afficher les montants' : 'Show balances') : fr ? 'Masquer les montants' : 'Hide balances'}
+              title={hideBalances ? (fr ? 'Afficher' : 'Show') : fr ? 'Masquer' : 'Hide'}
+            >
+              {hideBalances ? <Eye size={15} /> : <EyeOff size={15} />}
+            </button>
           </div>
         </div>
 
+        {/* Centerpiece Net Worth Stage */}
+        <div className="mw-hero-stage">
+          {hideBalances ? (
+            <h1 className="mw-hero-balance num">••••••</h1>
+          ) : (() => {
+            const full = formatMoney(netWorthMad, cur, lang);
+            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
+            if (!m) return <h1 className="mw-hero-balance num">{full}</h1>;
+            return (
+              <h1 className="mw-hero-balance num">
+                <span>{m[1]}</span>
+                <small className="mw-hero-cur">{m[2]}</small>
+              </h1>
+            );
+          })()}
+
+          <div className="mw-hero-sub">
+            <span className="mw-hero-meta-chip">
+              <Wallet size={11} />
+              {activeAccounts.length}{' '}
+              {fr
+                ? activeAccounts.length > 1
+                  ? 'comptes actifs'
+                  : 'compte actif'
+                : activeAccounts.length > 1
+                  ? 'active accounts'
+                  : 'active account'}
+            </span>
+            {totalPendingDeltaMad !== 0 && (
+              <span className="mw-hero-pending">
+                <Clock size={11} />
+                {totalPendingDeltaMad > 0 ? '+' : ''}
+                {fmtMoney(totalPendingDeltaMad)} {fr ? 'en attente' : 'pending'}
+              </span>
+            )}
+          </div>
+
+          {/* Slim Cashflow Ratio Bar */}
+          {(() => {
+            const totalFlow = periodSummary.incomeMad + periodSummary.expenseMad;
+            const incPct = totalFlow > 0 ? Math.round((periodSummary.incomeMad / totalFlow) * 100) : 0;
+            const expPct = totalFlow > 0 ? 100 - incPct : 0;
+            return (
+              <div className="mw-hero-flowbar" aria-hidden="true">
+                {totalFlow > 0 ? (
+                  <>
+                    <span className="mw-flow-inc" style={{ width: `${incPct}%` }} />
+                    <span className="mw-flow-exp" style={{ width: `${expPct}%` }} />
+                  </>
+                ) : (
+                  <span className="mw-flow-idle" />
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* Unified 3-Column Glass Telemetry Strip (never wraps 2+1!) */}
         <div className="mw-hero-kpis">
           <div className="mw-hero-kpi">
             <span className="mw-hero-kpi-lbl">
               <ArrowDownLeft size={12} style={{ color: '#34d399' }} />
               {fr ? 'Revenus' : 'Income'}
             </span>
-            <strong className="num" style={{ color: '#6ee7b7' }}>
-              +{fmtMoney(periodSummary.incomeMad)}
+            <strong className="num" style={{ color: periodSummary.incomeMad > 0 ? '#6ee7b7' : 'rgba(248,250,252,0.72)' }}>
+              {periodSummary.incomeMad > 0 ? `+${fmtMoney(periodSummary.incomeMad)}` : fmtMoney(0)}
             </strong>
           </div>
           <div className="mw-hero-kpi">
@@ -1140,17 +1177,17 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               <ArrowUpRight size={12} style={{ color: '#fb7185' }} />
               {fr ? 'Dépenses' : 'Expenses'}
             </span>
-            <strong className="num" style={{ color: '#fda4af' }}>
-              -{fmtMoney(periodSummary.expenseMad)}
+            <strong className="num" style={{ color: periodSummary.expenseMad > 0 ? '#fda4af' : 'rgba(248,250,252,0.72)' }}>
+              {periodSummary.expenseMad > 0 ? `-${fmtMoney(periodSummary.expenseMad)}` : fmtMoney(0)}
             </strong>
           </div>
           <div className="mw-hero-kpi">
             <span className="mw-hero-kpi-lbl">
               <TrendingUp size={12} style={{ color: periodSummary.netMad >= 0 ? '#60a5fa' : '#fbbf24' }} />
-              {fr ? 'Cashflow net' : 'Net cashflow'}
+              {fr ? 'Net' : 'Net'}
             </span>
             <strong className="num">
-              {periodSummary.netMad >= 0 ? '+' : ''}
+              {periodSummary.netMad > 0 ? '+' : ''}
               {fmtMoney(periodSummary.netMad)}
               {periodSummary.incomeMad > 0 && (
                 <em className={`mw-rate-pill ${periodSummary.savingsRate >= 0 ? 'pos' : 'neg'}`}>
@@ -1161,6 +1198,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           </div>
         </div>
 
+        {/* Symmetrical 4-Action Dock (Revolut Icon Tiles on Mobile, Sleek Pills on Desktop) */}
         <div className="mw-hero-actions">
           <button
             id="btn-wallet-expense"
@@ -1168,7 +1206,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             className="mw-act-btn expense"
             onClick={() => openCreateTx('expense')}
           >
-            <ArrowUpRight size={15} />
+            <span className="mw-act-ico"><ArrowUpRight size={16} /></span>
             <span>{fr ? 'Dépense' : 'Expense'}</span>
           </button>
           <button
@@ -1177,7 +1215,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             className="mw-act-btn income"
             onClick={() => openCreateTx('income')}
           >
-            <ArrowDownLeft size={15} />
+            <span className="mw-act-ico"><ArrowDownLeft size={16} /></span>
             <span>{fr ? 'Revenu' : 'Income'}</span>
           </button>
           <button
@@ -1194,7 +1232,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 : undefined
             }
           >
-            <ArrowLeftRight size={14} />
+            <span className="mw-act-ico"><ArrowLeftRight size={15} /></span>
             <span>{fr ? 'Transfert' : 'Transfer'}</span>
           </button>
           <button
@@ -1203,7 +1241,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             className="mw-act-btn ghost"
             onClick={openCreateAccount}
           >
-            <Plus size={15} />
+            <span className="mw-act-ico"><Plus size={16} /></span>
             <span>{fr ? 'Compte' : 'Account'}</span>
           </button>
         </div>
