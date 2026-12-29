@@ -138,6 +138,14 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
     };
   }, [rangeSel?.isDragging]);
 
+  const hasRangeSel = Boolean(rangeSel);
+  useEffect(() => {
+    document.body.classList.toggle('mh-has-drag-bar', hasRangeSel);
+    return () => {
+      document.body.classList.remove('mh-has-drag-bar');
+    };
+  }, [hasRangeSel]);
+
   const days = useMemo(() => getMonthDays(activeMonth), [activeMonth]);
   const properties = useMemo(() => state.properties ?? [], [state.properties]);
 
@@ -787,7 +795,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           </div>
 
           {/* Mobile Stacked Heatmap Cards (native finger drag-select + tap-range!) */}
-          <div ref={mobileCardsRef} className="mh-hm-mobile-cards">
+          <div ref={mobileCardsRef} className={`mh-hm-mobile-cards ${selBounds ? 'has-selection' : ''}`}>
             {rows.map((row) => (
               <div key={row.prop.id} className="card mh-hm-mcard">
                 <div className="mh-hm-mcard-head">
@@ -882,13 +890,17 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           <div className="mh-hm-drag-bar-info">
             <div className="mh-hm-drag-bar-title">{selBounds.propertyName}</div>
             <div className="mh-hm-drag-bar-meta">
-              <span>
+              <span className="mh-hm-drag-cta-full">
                 {formatDate(selBounds.startDate, lang)} → {formatDate(selBounds.endDate, lang)}
               </span>
+              <span className="mh-hm-drag-cta-short">
+                {formatDate(selBounds.startDate, lang).replace(/,?\s+\d{4}$/, '')} → {formatDate(selBounds.endDate, lang).replace(/,?\s+\d{4}$/, '')}
+              </span>
               <span>·</span>
-              <span>
+              <span className="mh-hm-drag-cta-full">
                 {selBounds.nights} {fr ? (selBounds.nights > 1 ? 'nuits' : 'nuit') : selBounds.nights > 1 ? 'nights' : 'night'}
               </span>
+              <span className="mh-hm-drag-cta-short">{selBounds.nights}n</span>
               {selBounds.estimatedMad > 0 && (
                 <>
                   <span>·</span>
@@ -903,7 +915,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                   : 'Selection stopped before an existing contract (no overlap).'}
               </div>
             ) : selBounds.nights === 1 ? (
-              <div style={{ fontSize: 11, color: 'rgba(248,250,252,0.68)' }}>
+              <div className="mh-hm-drag-tip" style={{ fontSize: 11, color: 'rgba(248,250,252,0.68)' }}>
                 {fr
                   ? 'Astuce : glissez (ou touchez une 2e nuit) pour étendre le séjour.'
                   : 'Tip: drag (or tap an end night on mobile) to extend this stay.'}
@@ -913,20 +925,22 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           <div className="mh-hm-drag-bar-actions">
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-secondary btn-sm mh-hm-drag-clear-btn"
               style={{ background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.2)', color: '#fff' }}
               onClick={() => setRangeSel(null)}
+              aria-label={fr ? 'Annuler' : 'Clear'}
             >
-              <X size={13} />
-              <span>{fr ? 'Annuler' : 'Clear'}</span>
+              <X size={14} />
+              <span className="mh-hm-drag-clear-lbl">{fr ? 'Annuler' : 'Clear'}</span>
             </button>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary btn-sm mh-hm-drag-cta-btn"
               onClick={handleLaunchContractFromRange}
             >
               <Plus size={14} />
-              <span>{fr ? 'Créer ce contrat' : 'Create contract'}</span>
+              <span className="mh-hm-drag-cta-full">{fr ? 'Créer ce contrat' : 'Create contract'}</span>
+              <span className="mh-hm-drag-cta-short">{fr ? 'Contrat' : 'Contract'}</span>
             </button>
           </div>
         </div>

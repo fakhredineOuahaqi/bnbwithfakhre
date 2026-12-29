@@ -7607,15 +7607,70 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+.mh-hm-drag-cta-short {
+  display: none;
+}
+.mh-hm-mcard-head .mh-hm-prop-meta {
+  justify-content: flex-start;
+  gap: 6px;
+}
+body.mh-has-drag-bar .mh-ai-fab {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.75);
 }
 @media (max-width: 900px) {
+  .mh-hm-mobile-cards.has-selection {
+    padding-bottom: 84px;
+  }
   .mh-hm-drag-bar {
-    bottom: 132px;
-    padding: 12px 14px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    width: calc(100vw - 18px);
+    padding: 9px 10px 9px 12px;
+    border-radius: 15px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .mh-hm-drag-bar-info {
+    flex: 1 1 auto;
+  }
+  .mh-hm-drag-bar-title {
+    font-size: 12.2px;
+  }
+  .mh-hm-drag-bar-meta {
+    gap: 5px;
+    font-size: 11.2px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mh-hm-drag-tip {
+    display: none;
   }
   .mh-hm-drag-bar-actions {
-    width: 100%;
-    justify-content: flex-end;
+    width: auto;
+    gap: 6px;
+  }
+  .mh-hm-drag-clear-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0 !important;
+    justify-content: center;
+  }
+  .mh-hm-drag-clear-lbl,
+  .mh-hm-drag-cta-full {
+    display: none;
+  }
+  .mh-hm-drag-cta-short {
+    display: inline;
+  }
+  .mh-hm-drag-cta-btn {
+    height: 32px;
+    padding: 0 11px;
+    white-space: nowrap;
   }
   .mh-hm-drag-hint {
     margin-left: 0;
@@ -8210,7 +8265,7 @@ a {
     bottom: calc(74px + env(safe-area-inset-bottom));
   }
   .mh-hm-drag-bar {
-    bottom: calc(134px + env(safe-area-inset-bottom));
+    bottom: calc(68px + env(safe-area-inset-bottom));
   }
   /* Prevent accidental iOS Safari zoom on input focus */
   .input,
