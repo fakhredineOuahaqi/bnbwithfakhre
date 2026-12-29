@@ -295,7 +295,8 @@ async function buildPortfolioContext(
     sql`SELECT name, company, city, currency, address, ice FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`,
     sql`
       SELECT id, name, type, status, city, neighborhood, nightly_rate_mad, max_guests, rooms, beds, bathrooms,
-             surface_sqm, base_rent_mad, deposit_mad, airbnb_url, airbnb_price_source, airbnb_last_synced_at
+             surface_sqm, base_rent_mad, deposit_mad, airbnb_url, airbnb_price_source, airbnb_last_synced_at,
+             is_managed_for_other, owner_label, owner_commission_pct
       FROM properties
       WHERE owner_id = ${ownerId}
       ORDER BY created_at DESC
@@ -303,7 +304,7 @@ async function buildPortfolioContext(
     `,
     sql`
       SELECT id, property_id, property_name, user_name, start_date, end_date, rent_mad, booking_source,
-             platform_fee_mad, net_payout_mad, payout_status, status, guests_count, children_count, kyc_status
+             platform_fee_mad, net_payout_mad, payout_status, owner_settled, status, guests_count, children_count, kyc_status
       FROM client_contracts
       ORDER BY sent_at DESC
       LIMIT 60
@@ -329,7 +330,7 @@ async function buildPortfolioContext(
       LIMIT 30
     `,
     sql`
-      SELECT property_id, guest_name, source, amount_mad, payout_status, date, reference, notes
+      SELECT property_id, guest_name, source, amount_mad, payout_status, owner_settled, date, reference, notes
       FROM extra_incomes
       WHERE owner_id = ${ownerId}
       ORDER BY date DESC
@@ -540,6 +541,9 @@ async function buildPortfolioContext(
     return `- ${String(g.name)} | saved=${saved} MAD / target=${Number(g.target_amount_mad || 0)} MAD${g.target_date ? ` | deadline=${String(g.target_date)}` : ''}${g.is_completed ? ' | COMPLETED' : ''}`;
   });
 
+  const propById = new Map<string, Record<string, unknown>>(
+    (propRows as Array<Record<string, unknown>>).map((p) => [String(p.id), p])
+  );
   // Properties + per-property profit + next 30-day booked ranges (zero PII)
   const propertiesSummary = (propRows as Array<Record<string, unknown>>).map((p) => {
     const pid = String(p.id);
@@ -552,7 +556,10 @@ async function buildPortfolioContext(
       .map((c) => `${c.startDate}→${c.endDate} (${c.status})`)
       .join(', ');
     const syncInfo = p.airbnb_price_source ? ` | Airbnb sync: ${String(p.airbnb_price_source)}` : '';
-    return `- id="${pid}" name="${String(p.name)}" | type=${String(p.type)} | status=${String(p.status)} | ${String(p.neighborhood || '')}, ${String(p.city)} | ${rate} MAD/nuit (base ${Number(p.base_rent_mad || 0)}, caution ${Number(p.deposit_mad || 0)}) | max ${Number(p.max_guests || 0)} pers. | ${Number(p.rooms || 0)} ch, ${Number(p.beds || 0)} lits, ${Number(p.bathrooms || 0)} sdb | rev=${inc} MAD, exp=${exp} MAD, profit=${inc - exp} MAD${p.airbnb_url ? ' | lié Airbnb' : ''}${syncInfo} | blocked(30d)=${bookedRanges || 'NONE (all free)'}`;
+    const managedInfo = p.is_managed_for_other
+      ? ` | MANAGED FOR "${String(p.owner_label || 'Propriétaire')}" (commission=${Number(p.owner_commission_pct || 0)}%, pass-through funds NOT host profit)`
+      : '';
+    return `- id="${pid}" name="${String(p.name)}" | type=${String(p.type)} | status=${String(p.status)} | ${String(p.neighborhood || '')}, ${String(p.city)} | ${rate} MAD/nuit (base ${Number(p.base_rent_mad || 0)}, caution ${Number(p.deposit_mad || 0)}) | max ${Number(p.max_guests || 0)} pers. | ${Number(p.rooms || 0)} ch, ${Number(p.beds || 0)} lits, ${Number(p.bathrooms || 0)} sdb | rev=${inc} MAD, exp=${exp} MAD, profit=${inc - exp} MAD${managedInfo}${p.airbnb_url ? ' | lié Airbnb' : ''}${syncInfo} | blocked(30d)=${bookedRanges || 'NONE (all free)'}`;
   });
 
   const contractsSummary = (contractRows as Array<Record<string, unknown>>).slice(0, 35).map((c) => {
@@ -560,7 +567,11 @@ async function buildPortfolioContext(
     const fee = Number(c.platform_fee_mad || 0);
     const net = getContractNet(c);
     const payout = getContractPayoutStatus(c);
-    return `- id="${String(c.id)}" | ${String(c.user_name || 'Guest')} @ ${String(c.property_name || '')} | ${String(c.start_date)} → ${String(c.end_date)} | status=${String(c.status)} | payout=${payout} | KYC=${String(c.kyc_status || 'none')} | ${String(c.booking_source || 'direct')} | brut=${gross}, frais=${fee}, net=${net} MAD | ${Number(c.guests_count || 1)} pers. (${Number(c.children_count || 0)} enf.<18)`;
+    const p = propById.get(String(c.property_id || ''));
+    const ownerTag = p?.is_managed_for_other
+      ? ` | owner_share="${String(p.owner_label || 'Propriétaire')}"(${c.owner_settled ? 'settled' : payout === 'paid' ? 'OWED_NOW' : 'pending_airbnb'})`
+      : '';
+    return `- id="${String(c.id)}" | ${String(c.user_name || 'Guest')} @ ${String(c.property_name || '')} | ${String(c.start_date)} → ${String(c.end_date)} | status=${String(c.status)} | payout=${payout}${ownerTag} | KYC=${String(c.kyc_status || 'none')} | ${String(c.booking_source || 'direct')} | brut=${gross}, frais=${fee}, net=${net} MAD | ${Number(c.guests_count || 1)} pers. (${Number(c.children_count || 0)} enf.<18)`;
   });
 
   const kycAlertSummary = kycReviewContracts.map(
@@ -571,9 +582,13 @@ async function buildPortfolioContext(
   );
 
   const extraIncomeSummary = (extraIncomeRows as Array<Record<string, unknown>>).slice(0, 20).map((x) => {
+    const p = propById.get(String(x.property_id || ''));
     const pName = propNameById.get(String(x.property_id)) || 'Général';
     const payout = String(x.payout_status) === 'paid' ? 'paid' : 'pending';
-    return `- ${String(x.date)} | ${pName} | ${String(x.source)} | ${String(x.guest_name || 'Client')} | +${Number(x.amount_mad || 0)} MAD | payout=${payout}${x.reference ? ` (ref ${String(x.reference)})` : ''}`;
+    const ownerTag = p?.is_managed_for_other
+      ? ` | owner_share="${String(p.owner_label || 'Propriétaire')}"(${x.owner_settled ? 'settled' : payout === 'paid' ? 'OWED_NOW' : 'pending_airbnb'})`
+      : '';
+    return `- ${String(x.date)} | ${pName} | ${String(x.source)} | ${String(x.guest_name || 'Client')} | +${Number(x.amount_mad || 0)} MAD | payout=${payout}${ownerTag}${x.reference ? ` (ref ${String(x.reference)})` : ''}`;
   });
 
   const expensesSummary = (expenseRows as Array<Record<string, unknown>>).slice(0, 25).map((e) => {

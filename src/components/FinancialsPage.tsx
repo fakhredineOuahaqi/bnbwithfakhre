@@ -15,6 +15,7 @@ import {
   Receipt,
   RotateCcw,
   Search,
+  Send,
   Trash2,
   TrendingUp,
   Wallet,
@@ -102,6 +103,27 @@ function getExtraIncomePayoutStatus(inc: ExtraIncome): PayoutStatus {
   return inc.payoutStatus === 'paid' ? 'paid' : 'pending';
 }
 
+function splitOwnerShare(
+  amountMad: number,
+  prop: Property | undefined,
+  fr: boolean
+): { isManaged: boolean; ownerShareMad: number; hostShareMad: number; ownerLabel: string; commissionPct: number } {
+  const amt = Math.max(0, Number(amountMad) || 0);
+  if (!prop?.isManagedForOther) {
+    return { isManaged: false, ownerShareMad: 0, hostShareMad: amt, ownerLabel: '', commissionPct: 100 };
+  }
+  const pct = Math.max(0, Math.min(100, Number(prop.ownerCommissionPct ?? 0)));
+  const hostShareMad = Math.round(amt * (pct / 100) * 100) / 100;
+  const ownerShareMad = Math.round((amt - hostShareMad) * 100) / 100;
+  return {
+    isManaged: true,
+    ownerShareMad,
+    hostShareMad,
+    ownerLabel: prop.ownerLabel?.trim() || (fr ? 'Propriétaire' : 'Owner'),
+    commissionPct: pct,
+  };
+}
+
 interface FinancialsPageProps {
   contracts?: ClientContract[];
   onOpenReservations?: () => void;
@@ -137,6 +159,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     addExtraIncome,
     updateExtraIncome,
     setExtraIncomeStatus,
+    setExtraIncomeOwnerSettled,
+    settleOwnerBatch,
     deleteExtraIncome,
   } = useApp();
   const confirm = useConfirm();
@@ -144,16 +168,22 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const lang = state.language;
   const fr = lang === 'fr';
   const cur = state.currency;
+  const activeWalletAccounts = useMemo(
+    () => (state.moneyAccounts ?? []).filter((a) => !a.isArchived),
+    [state.moneyAccounts]
+  );
   const payoutAccount = useMemo(() => {
-    const accs = (state.moneyAccounts ?? []).filter((a) => !a.isArchived);
     return (
-      accs.find((a) => a.isPayoutDefault) ||
-      accs.find((a) => a.name.toLowerCase().includes('cih') && a.name.toLowerCase().includes('principal')) ||
-      accs.find((a) => a.type === 'bank') ||
-      accs[0] ||
+      activeWalletAccounts.find((a) => a.isPayoutDefault) ||
+      activeWalletAccounts.find((a) => a.name.toLowerCase().includes('cih') && a.name.toLowerCase().includes('principal')) ||
+      activeWalletAccounts.find((a) => a.type === 'bank') ||
+      activeWalletAccounts[0] ||
       null
     );
-  }, [state.moneyAccounts]);
+  }, [activeWalletAccounts]);
+  const propById = useMemo(() => new Map(state.properties.map((p) => [p.id, p])), [state.properties]);
+  const [ownerAccountId, setOwnerAccountId] = useState<string>('');
+  const [settlingContractId, setSettlingContractId] = useState<string | null>(null);
 
   const [subTab, setSubTab] = useState<'by_property' | 'income' | 'expenses' | 'rents'>(() => {
     const valid = new Set(['by_property', 'income', 'expenses', 'rents']);
@@ -324,16 +354,44 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       (acc, c) => acc + (c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0),
       0
     );
-    const signedNetMad = signedContracts.reduce((acc, c) => acc + getContractNetPayout(c), 0);
-    const signedPendingMad = signedContracts.reduce(
-      (acc, c) => acc + (getContractPayoutStatus(c) === 'pending' ? getContractNetPayout(c) : 0),
-      0
-    );
-    const extraIncomeMad = filteredExtraIncomes.reduce((acc, x) => acc + (x.amountMad || 0), 0);
-    const extraPendingMad = filteredExtraIncomes.reduce(
-      (acc, x) => acc + (getExtraIncomePayoutStatus(x) === 'pending' ? x.amountMad || 0 : 0),
-      0
-    );
+    let signedNetMad = 0;
+    let signedPendingMad = 0;
+    let ownerOwedNowMad = 0;
+    let ownerPendingMad = 0;
+    let ownerSettledMad = 0;
+    const ownerLabels = new Set<string>();
+    for (const c of signedContracts) {
+      const split = splitOwnerShare(getContractNetPayout(c), propById.get(c.propertyId), fr);
+      const isPaid = getContractPayoutStatus(c) === 'paid';
+      signedNetMad += split.hostShareMad;
+      if (!isPaid) signedPendingMad += split.hostShareMad;
+      if (split.isManaged && split.ownerShareMad > 0) {
+        ownerLabels.add(split.ownerLabel);
+        if (isPaid) {
+          if (c.ownerSettled) ownerSettledMad += split.ownerShareMad;
+          else ownerOwedNowMad += split.ownerShareMad;
+        } else {
+          ownerPendingMad += split.ownerShareMad;
+        }
+      }
+    }
+    let extraIncomeMad = 0;
+    let extraPendingMad = 0;
+    for (const x of filteredExtraIncomes) {
+      const split = splitOwnerShare(x.amountMad || 0, propById.get(x.propertyId), fr);
+      const isPaid = getExtraIncomePayoutStatus(x) === 'paid';
+      extraIncomeMad += split.hostShareMad;
+      if (!isPaid) extraPendingMad += split.hostShareMad;
+      if (split.isManaged && split.ownerShareMad > 0) {
+        ownerLabels.add(split.ownerLabel);
+        if (isPaid) {
+          if (x.ownerSettled) ownerSettledMad += split.ownerShareMad;
+          else ownerOwedNowMad += split.ownerShareMad;
+        } else {
+          ownerPendingMad += split.ownerShareMad;
+        }
+      }
+    }
     const netIncomeMad = signedNetMad + extraIncomeMad;
     const pendingMad = signedPendingMad + extraPendingMad;
     const receivedMad = Math.max(0, netIncomeMad - pendingMad);
@@ -366,8 +424,86 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       expensesMad,
       realProfitMad,
       marginPct,
+      ownerOwedNowMad: Math.round(ownerOwedNowMad * 100) / 100,
+      ownerPendingMad: Math.round(ownerPendingMad * 100) / 100,
+      ownerSettledMad: Math.round(ownerSettledMad * 100) / 100,
+      ownerLabelsText: [...ownerLabels].join(' / ') || (fr ? 'Propriétaire' : 'Owner'),
     };
-  }, [signedContracts, filteredExtraIncomes, filteredExpenses]);
+  }, [signedContracts, filteredExtraIncomes, filteredExpenses, propById, fr]);
+
+  const ownerSummaries = useMemo(() => {
+    const managedProps = state.properties.filter(
+      (p) => p.isManagedForOther && (propertyFilter === 'all' || p.id === propertyFilter)
+    );
+    return managedProps.map((p) => {
+      const label = p.ownerLabel?.trim() || (fr ? 'Propriétaire' : 'Owner');
+      const pct = Math.max(0, Math.min(100, Number(p.ownerCommissionPct ?? 0)));
+      const propContracts = signedContracts.filter((c) => c.propertyId === p.id);
+      const propIncomes = filteredExtraIncomes.filter((x) => x.propertyId === p.id);
+      const propExpensesMad = filteredExpenses
+        .filter((e) => e.propertyId === p.id)
+        .reduce((acc, e) => acc + (e.amountMad || 0), 0);
+
+      let owedNowMad = 0;
+      let owedNowCount = 0;
+      let pendingAirbnbMad = 0;
+      let pendingAirbnbCount = 0;
+      let settledMad = 0;
+      let settledCount = 0;
+      let hostCommissionMad = 0;
+
+      for (const c of propContracts) {
+        const split = splitOwnerShare(getContractNetPayout(c), p, fr);
+        const isPaid = getContractPayoutStatus(c) === 'paid';
+        hostCommissionMad += split.hostShareMad;
+        if (split.ownerShareMad <= 0) continue;
+        if (isPaid) {
+          if (c.ownerSettled) {
+            settledMad += split.ownerShareMad;
+            settledCount += 1;
+          } else {
+            owedNowMad += split.ownerShareMad;
+            owedNowCount += 1;
+          }
+        } else {
+          pendingAirbnbMad += split.ownerShareMad;
+          pendingAirbnbCount += 1;
+        }
+      }
+      for (const inc of propIncomes) {
+        const split = splitOwnerShare(inc.amountMad || 0, p, fr);
+        const isPaid = getExtraIncomePayoutStatus(inc) === 'paid';
+        hostCommissionMad += split.hostShareMad;
+        if (split.ownerShareMad <= 0) continue;
+        if (isPaid) {
+          if (inc.ownerSettled) {
+            settledMad += split.ownerShareMad;
+            settledCount += 1;
+          } else {
+            owedNowMad += split.ownerShareMad;
+            owedNowCount += 1;
+          }
+        } else {
+          pendingAirbnbMad += split.ownerShareMad;
+          pendingAirbnbCount += 1;
+        }
+      }
+
+      return {
+        property: p,
+        ownerLabel: label,
+        commissionPct: pct,
+        owedNowMad: Math.round(owedNowMad * 100) / 100,
+        owedNowCount,
+        pendingAirbnbMad: Math.round(pendingAirbnbMad * 100) / 100,
+        pendingAirbnbCount,
+        settledMad: Math.round(settledMad * 100) / 100,
+        settledCount,
+        hostCommissionMad: Math.round(hostCommissionMad * 100) / 100,
+        propExpensesMad: Math.round(propExpensesMad * 100) / 100,
+      };
+    });
+  }, [state.properties, propertyFilter, signedContracts, filteredExtraIncomes, filteredExpenses, fr]);
 
   const searchQuery = search.trim().toLowerCase();
 
@@ -452,6 +588,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         propertyId: string;
         name: string;
         subtitle: string;
+        isManagedForOther: boolean;
+        ownerLabel: string;
+        ownerOwedMad: number;
+        ownerTotalMad: number;
         stays: number;
         nights: number;
         grossMad: number;
@@ -472,6 +612,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         propertyId: p.id,
         name: p.name,
         subtitle: [p.neighborhood, p.city].filter(Boolean).join(' · '),
+        isManagedForOther: Boolean(p.isManagedForOther),
+        ownerLabel: p.ownerLabel?.trim() || (fr ? 'Propriétaire' : 'Owner'),
+        ownerOwedMad: 0,
+        ownerTotalMad: 0,
         stays: 0,
         nights: 0,
         grossMad: 0,
@@ -493,6 +637,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           propertyId: c.propertyId || '',
           name: c.propertyName || (fr ? 'Logement' : 'Property'),
           subtitle: '',
+          isManagedForOther: false,
+          ownerLabel: '',
+          ownerOwedMad: 0,
+          ownerTotalMad: 0,
           stays: 0,
           nights: 0,
           grossMad: 0,
@@ -508,12 +656,18 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       }
       const row = rowsMap.get(key)!;
       const net = getContractNetPayout(c);
+      const split = splitOwnerShare(net, propById.get(c.propertyId), fr);
+      const isPaid = getContractPayoutStatus(c) === 'paid';
       row.stays += 1;
       row.nights += computeNightsCount(c.startDate, c.endDate);
       row.grossMad += c.rentMad || 0;
       row.feeMad += c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0;
       row.netMad += net;
-      if (getContractPayoutStatus(c) === 'pending') row.pendingMad += net;
+      if (!isPaid) row.pendingMad += net;
+      if (split.isManaged) {
+        row.ownerTotalMad += split.ownerShareMad;
+        if (isPaid && !c.ownerSettled) row.ownerOwedMad += split.ownerShareMad;
+      }
     }
 
     for (const inc of filteredExtraIncomes) {
@@ -521,10 +675,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       if (!rowsMap.has(key)) continue;
       const row = rowsMap.get(key)!;
       const amt = inc.amountMad || 0;
+      const split = splitOwnerShare(amt, propById.get(inc.propertyId), fr);
+      const isPaid = getExtraIncomePayoutStatus(inc) === 'paid';
       row.extraIncomeMad += amt;
       row.extraCount += 1;
       row.netMad += amt;
-      if (getExtraIncomePayoutStatus(inc) === 'pending') row.pendingMad += amt;
+      if (!isPaid) row.pendingMad += amt;
+      if (split.isManaged) {
+        row.ownerTotalMad += split.ownerShareMad;
+        if (isPaid && !inc.ownerSettled) row.ownerOwedMad += split.ownerShareMad;
+      }
     }
 
     for (const exp of filteredExpenses) {
@@ -540,8 +700,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       profitMad: r.netMad - r.expensesMad,
     }));
 
-    return rows.sort((a, b) => b.profitMad - a.profitMad || b.netMad - a.netMad);
-  }, [state.properties, signedContracts, filteredExtraIncomes, filteredExpenses, propertyFilter, fr]);
+    return rows.sort((a, b) => Number(a.isManagedForOther) - Number(b.isManagedForOther) || b.profitMad - a.profitMad || b.netMad - a.netMad);
+  }, [state.properties, signedContracts, filteredExtraIncomes, filteredExpenses, propertyFilter, propById, fr]);
 
   const maxAbsBar = useMemo(() => {
     return Math.max(
@@ -745,7 +905,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
         | null
         | undefined;
-      if (ws?.synced || ws?.removed) onRefreshWallet?.();
+      if (ws?.synced || ws?.removed || (nextStatus === 'pending' && c.ownerSettled)) onRefreshWallet?.();
       const targetName = ws?.accountName || payoutAccount?.name;
       onNotify?.(
         'ok',
@@ -761,6 +921,98 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       onNotify?.('err', fr ? 'Erreur réseau lors de la mise à jour.' : 'Network error while updating payout.');
     } finally {
       setUpdatingContractId(null);
+    }
+  };
+
+  const selectedOwnerAccountId = ownerAccountId || payoutAccount?.id || '';
+
+  const handleToggleIncomeOwnerSettled = async (inc: ExtraIncome) => {
+    const nextSettled = !inc.ownerSettled;
+    await setExtraIncomeOwnerSettled(inc.id, nextSettled, nextSettled ? selectedOwnerAccountId || undefined : undefined);
+  };
+
+  const handleToggleContractOwnerSettled = async (c: ClientContract) => {
+    if (settlingContractId === c.id) return;
+    const nextSettled = !c.ownerSettled;
+    const prop = propById.get(c.propertyId);
+    const ownerLabel = prop?.ownerLabel?.trim() || (fr ? 'Propriétaire' : 'Owner');
+    setSettlingContractId(c.id);
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'contract.owner_settle',
+          id: c.id,
+          settled: nextSettled,
+          accountId: nextSettled && selectedOwnerAccountId ? selectedOwnerAccountId : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.contract) {
+        onNotify?.(
+          'err',
+          data?.message || (fr ? 'Impossible de mettre à jour le reversement.' : 'Failed to update owner transfer.')
+        );
+        return;
+      }
+      onPatchContract?.(data.contract as ClientContract);
+      const ws = data?.walletSync as
+        | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
+        | null
+        | undefined;
+      if (ws?.synced || ws?.removed) onRefreshWallet?.();
+      onNotify?.(
+        'ok',
+        nextSettled
+          ? fr
+            ? `Reversement enregistré pour ${ownerLabel}${ws?.synced && ws.accountName ? ` · -${ws.amount ?? ''} ${ws.currency ?? 'MAD'} de ${ws.accountName}` : ''}.`
+            : `Transfer recorded for ${ownerLabel}${ws?.synced && ws.accountName ? ` · -${ws.amount ?? ''} ${ws.currency ?? 'MAD'} from ${ws.accountName}` : ''}.`
+          : fr
+            ? `Reversement annulé (${c.userName || c.propertyName})${ws?.removed && ws.accountName ? ` · restauré sur ${ws.accountName}` : ''}.`
+            : `Transfer undone (${c.userName || c.propertyName})${ws?.removed && ws.accountName ? ` · restored to ${ws.accountName}` : ''}.`
+      );
+    } catch {
+      onNotify?.('err', fr ? 'Erreur réseau lors du reversement.' : 'Network error while recording transfer.');
+    } finally {
+      setSettlingContractId(null);
+    }
+  };
+
+  const handleSettleOwnerBatch = async (summary: (typeof ownerSummaries)[number]) => {
+    if (summary.owedNowMad <= 0) return;
+    const targetAcc = activeWalletAccounts.find((a) => a.id === selectedOwnerAccountId) || payoutAccount;
+    const ok = await confirm({
+      tone: 'success',
+      badge: fr ? `Reversement · ${summary.ownerLabel}` : `Owner transfer · ${summary.ownerLabel}`,
+      title: fr
+        ? `Confirmer le virement de ${formatMoney(summary.owedNowMad, cur, lang)} ?`
+        : `Confirm transfer of ${formatMoney(summary.owedNowMad, cur, lang)}?`,
+      description: fr
+        ? `${summary.owedNowCount} élément(s) payé(s) sur « ${summary.property.name} » seront marqués comme reversés à ${summary.ownerLabel}${targetAcc ? ` et débités automatiquement de ${targetAcc.name}` : ''}.`
+        : `${summary.owedNowCount} paid item(s) for "${summary.property.name}" will be marked as transferred to ${summary.ownerLabel}${targetAcc ? ` and automatically debited from ${targetAcc.name}` : ''}.`,
+      confirmLabel: fr ? 'Oui, transféré' : 'Yes, transferred',
+      cancelLabel: fr ? 'Annuler' : 'Cancel',
+    });
+    if (!ok) return;
+    const done = await settleOwnerBatch(summary.property.id, selectedOwnerAccountId || undefined);
+    if (done) {
+      // Refresh signed contracts list as well so contract rows flip immediately to "Reversé"
+      for (const c of signedContracts) {
+        if (
+          c.propertyId === summary.property.id &&
+          getContractPayoutStatus(c) === 'paid' &&
+          !c.ownerSettled
+        ) {
+          onPatchContract?.({
+            ...c,
+            ownerSettled: true,
+            ownerSettledAt: new Date().toISOString(),
+          });
+        }
+      }
+      onRefreshWallet?.();
     }
   };
 
@@ -862,6 +1114,18 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   : `incl. +${formatMoney(totals.extraIncomeMad, cur, lang)} ref.`}
               </span>
             )}
+            {(totals.ownerOwedNowMad > 0 || totals.ownerPendingMad > 0) && (
+              <span className="mh-fin-pill owner">
+                <Send size={11} />
+                {totals.ownerOwedNowMad > 0
+                  ? fr
+                    ? `À reverser ${totals.ownerLabelsText} : ${formatMoney(totals.ownerOwedNowMad, cur, lang)}`
+                    : `Owed to ${totals.ownerLabelsText}: ${formatMoney(totals.ownerOwedNowMad, cur, lang)}`
+                  : fr
+                    ? `En attente ${totals.ownerLabelsText} : ${formatMoney(totals.ownerPendingMad, cur, lang)}`
+                    : `Pending ${totals.ownerLabelsText}: ${formatMoney(totals.ownerPendingMad, cur, lang)}`}
+              </span>
+            )}
           </div>
 
           {/* Slim Received / Pending / Expenses Ratio Bar */}
@@ -956,6 +1220,124 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           )}
         </div>
       </section>
+
+      {/* Dedicated Pass-Through Settlement Card (e.g. Mon frère — Appartement cosy et calme) */}
+      {ownerSummaries.length > 0 &&
+        ownerSummaries.map((s) => {
+          const settlingBatch = isBusy('owner.settle_batch');
+          return (
+            <section key={s.property.id} className="mh-owner-card">
+              <div className="mh-owner-card-head">
+                <div className="mh-owner-card-title-wrap">
+                  <span className="mh-owner-card-ico" aria-hidden="true">
+                    <Send size={16} />
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="mh-owner-card-eyebrow">
+                      {fr ? 'GESTION POUR UN TIERS · HORS BÉNÉFICE PERSONNEL' : 'MANAGED FOR OWNER · EXCLUDED FROM PERSONAL PROFIT'}
+                    </div>
+                    <h2 className="mh-owner-card-title">
+                      {fr ? `Pour ${s.ownerLabel}` : `For ${s.ownerLabel}`} — <span>{s.property.name}</span>
+                    </h2>
+                  </div>
+                </div>
+                {activeWalletAccounts.length > 0 && s.owedNowMad > 0 && (
+                  <label className="mh-owner-acc-pick">
+                    <span>{fr ? 'Depuis :' : 'From:'}</span>
+                    <select
+                      value={selectedOwnerAccountId}
+                      onChange={(e) => setOwnerAccountId(e.target.value)}
+                      aria-label={fr ? 'Compte de virement' : 'Source account'}
+                    >
+                      {activeWalletAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.name} ({acc.currency})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+
+              <div className="mh-owner-stats">
+                <div className={`mh-owner-stat ${s.owedNowMad > 0 ? 'due' : ''}`}>
+                  <span>{fr ? 'Reçu · À reverser' : 'Received · Owed now'}</span>
+                  <strong className="num">{formatMoney(s.owedNowMad, cur, lang)}</strong>
+                  <small>
+                    {s.owedNowCount > 0
+                      ? fr
+                        ? `${s.owedNowCount} élément(s) déjà sur votre compte`
+                        : `${s.owedNowCount} item(s) already in your bank`
+                      : fr
+                        ? 'Rien à virer pour le moment'
+                        : 'Nothing owed right now'}
+                  </small>
+                </div>
+                <div className="mh-owner-stat pending">
+                  <span>{fr ? 'En attente Airbnb' : 'Pending Airbnb'}</span>
+                  <strong className="num">{formatMoney(s.pendingAirbnbMad, cur, lang)}</strong>
+                  <small>
+                    {s.pendingAirbnbCount}{' '}
+                    {fr ? 'élément(s) pas encore reçus' : 'item(s) not yet received'}
+                  </small>
+                </div>
+                <div className="mh-owner-stat settled">
+                  <span>{fr ? 'Déjà reversé' : 'Already transferred'}</span>
+                  <strong className="num">{formatMoney(s.settledMad, cur, lang)}</strong>
+                  <small>
+                    {s.settledCount} {fr ? 'virement(s) confirmé(s)' : 'confirmed transfer(s)'}
+                  </small>
+                </div>
+              </div>
+
+              <div className="mh-owner-card-foot">
+                <div className="mh-owner-card-note">
+                  {s.commissionPct > 0
+                    ? fr
+                      ? `Votre commission : ${s.commissionPct}% (${formatMoney(s.hostCommissionMad, cur, lang)} inclus dans votre bénéfice).`
+                      : `Your commission: ${s.commissionPct}% (${formatMoney(s.hostCommissionMad, cur, lang)} included in your profit).`
+                    : fr
+                      ? `100 % des versements reviennent à ${s.ownerLabel} (0 % commission). Le solde bancaire réel reste exact à l'entrée et à la sortie.`
+                      : `100% of payouts go to ${s.ownerLabel} (0% commission). Your real bank balance stays exact on both payout and transfer.`}
+                  {s.propExpensesMad > 0 && (
+                    <span className="mh-owner-exp-warn">
+                      {' '}
+                      {fr
+                        ? `· Note : ${formatMoney(s.propExpensesMad, cur, lang)} de dépenses sont enregistrées sur ce logement.`
+                        : `· Note: ${formatMoney(s.propExpensesMad, cur, lang)} in expenses are logged for this apartment.`}
+                    </span>
+                  )}
+                </div>
+                <div className="mh-owner-card-actions">
+                  {s.owedNowMad > 0 && (
+                    <button
+                      type="button"
+                      className="mh-owner-settle-btn"
+                      disabled={settlingBatch}
+                      onClick={() => void handleSettleOwnerBatch(s)}
+                    >
+                      {settlingBatch ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
+                      <span>
+                        {fr
+                          ? `Tout reverser (${formatMoney(s.owedNowMad, cur, lang)})`
+                          : `Mark all transferred (${formatMoney(s.owedNowMad, cur, lang)})`}
+                      </span>
+                    </button>
+                  )}
+                  {subTab !== 'income' && (s.owedNowCount > 0 || s.pendingAirbnbCount > 0) && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setSubTab('income')}
+                    >
+                      <span>{fr ? 'Voir le détail' : 'See items'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          );
+        })}
 
       {/* Single-Row Scrollable Tabs + Compact Filter Bar */}
       <div className="mh-fin-toolbar">
@@ -1153,7 +1535,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     return (
                       <tr key={row.propertyId || row.name}>
                         <td>
-                          <div className="mh-fin-prop-cell" title={row.name}>{row.name}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <div className="mh-fin-prop-cell" title={row.name}>{row.name}</div>
+                            {row.isManagedForOther && (
+                              <span className="mh-owner-tag">
+                                {fr ? `Pour ${row.ownerLabel}` : `For ${row.ownerLabel}`}
+                              </span>
+                            )}
+                          </div>
                           {row.subtitle && (
                             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                               {row.subtitle}
@@ -1209,26 +1598,39 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           )}
                         </td>
                         <td className="text-right num" style={{ whiteSpace: 'nowrap', minWidth: 130 }}>
-                          <div
-                            style={{
-                              fontWeight: 800,
-                              color: row.profitMad >= 0 ? '#059669' : '#dc2626',
-                            }}
-                          >
-                            {formatMoney(row.profitMad, cur, lang)}
-                          </div>
-                          {(row.netMad > 0 || row.expensesMad > 0) && (
-                            <div className="mh-profit-track">
+                          {row.isManagedForOther ? (
+                            <div>
+                              <div style={{ fontWeight: 800, color: '#7c3aed' }}>
+                                {fr ? `À reverser : ${formatMoney(row.ownerOwedMad, cur, lang)}` : `Owed: ${formatMoney(row.ownerOwedMad, cur, lang)}`}
+                              </div>
+                              <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                                {fr ? `Hors bénéfice perso (${row.ownerLabel})` : `Excluded from profit (${row.ownerLabel})`}
+                              </div>
+                            </div>
+                          ) : (
+                            <>
                               <div
-                                className={`mh-profit-fill ${row.profitMad >= 0 ? 'pos' : 'neg'}`}
-                                style={{ width: `${Math.max(4, barWidth)}%` }}
-                              />
-                            </div>
-                          )}
-                          {row.netMad > 0 && (
-                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                              {fr ? 'Marge' : 'Margin'} {margin}%
-                            </div>
+                                style={{
+                                  fontWeight: 800,
+                                  color: row.profitMad >= 0 ? '#059669' : '#dc2626',
+                                }}
+                              >
+                                {formatMoney(row.profitMad, cur, lang)}
+                              </div>
+                              {(row.netMad > 0 || row.expensesMad > 0) && (
+                                <div className="mh-profit-track">
+                                  <div
+                                    className={`mh-profit-fill ${row.profitMad >= 0 ? 'pos' : 'neg'}`}
+                                    style={{ width: `${Math.max(4, barWidth)}%` }}
+                                  />
+                                </div>
+                              )}
+                              {row.netMad > 0 && (
+                                <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                                  {fr ? 'Marge' : 'Margin'} {margin}%
+                                </div>
+                              )}
+                            </>
                           )}
                         </td>
                         <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
@@ -1261,11 +1663,18 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 const margin = row.netMad > 0 ? Math.round((row.profitMad / row.netMad) * 100) : 0;
                 const barWidth = Math.min(100, Math.round((Math.abs(row.profitMad) / maxAbsBar) * 100));
                 return (
-                  <div key={row.propertyId || row.name} className="mh-fin-mcard">
+                  <div key={row.propertyId || row.name} className={`mh-fin-mcard${row.isManagedForOther ? ' owner' : ''}`}>
                     <div className="mh-fin-mcard-top">
                       <div style={{ minWidth: 0 }}>
-                        <div className="mh-fin-mcard-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {row.name}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <div className="mh-fin-mcard-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {row.name}
+                          </div>
+                          {row.isManagedForOther && (
+                            <span className="mh-owner-tag">
+                              {fr ? `Pour ${row.ownerLabel}` : `For ${row.ownerLabel}`}
+                            </span>
+                          )}
                         </div>
                         <div className="mh-fin-mcard-meta" style={{ marginTop: 2 }}>
                           <span>{row.stays} {fr ? 'séj.' : 'stays'} · {row.nights} {fr ? 'nuits' : 'nights'}</span>
@@ -1277,12 +1686,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           )}
                         </div>
                       </div>
-                      <div className="mh-fin-mcard-amount num" style={{ color: row.profitMad >= 0 ? '#059669' : '#dc2626' }}>
-                        {formatMoney(row.profitMad, cur, lang)}
+                      <div
+                        className="mh-fin-mcard-amount num"
+                        style={{ color: row.isManagedForOther ? '#7c3aed' : row.profitMad >= 0 ? '#059669' : '#dc2626' }}
+                      >
+                        {row.isManagedForOther ? formatMoney(row.ownerOwedMad, cur, lang) : formatMoney(row.profitMad, cur, lang)}
                       </div>
                     </div>
 
-                    {(row.netMad > 0 || row.expensesMad > 0) && (
+                    {!row.isManagedForOther && (row.netMad > 0 || row.expensesMad > 0) && (
                       <div className="mh-profit-track">
                         <div
                           className={`mh-profit-fill ${row.profitMad >= 0 ? 'pos' : 'neg'}`}
@@ -1325,11 +1737,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             +{formatMoney(row.extraIncomeMad, cur, lang)} {fr ? 'remb.' : 'refund'}
                           </span>
                         )}
-                        {row.netMad > 0 && (
+                        {row.isManagedForOther ? (
+                          <span style={{ color: '#6d28d9', fontWeight: 600 }}>
+                            {fr ? `Hors bénéfice perso · À reverser (${row.ownerLabel})` : `Excluded from profit · Owed (${row.ownerLabel})`}
+                          </span>
+                        ) : row.netMad > 0 ? (
                           <span style={{ color: 'var(--text-muted)' }}>
                             {fr ? 'Marge' : 'Margin'} {margin}%
                           </span>
-                        )}
+                        ) : null}
                       </div>
                       {row.propertyId && (
                         <button
@@ -1419,9 +1835,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     </tr>
                   ) : (
                     shownExtraIncomes.map((inc) => {
-                      const prop = state.properties.find((p) => p.id === inc.propertyId);
+                      const prop = propById.get(inc.propertyId);
+                      const ownerSplit = splitOwnerShare(inc.amountMad || 0, prop, fr);
                       const deleting = isBusy(`income.delete:${inc.id}`);
                       const toggling = isBusy(`income.status:${inc.id}`);
+                      const settling = isBusy(`income.owner_settle:${inc.id}`);
                       const payout = getExtraIncomePayoutStatus(inc);
                       const isAirbnb = inc.source === 'airbnb_cancellation' || inc.source === 'airbnb_adjustment';
                       return (
@@ -1433,6 +1851,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             <div className="mh-fin-prop-cell" title={prop?.name || ''}>
                               {prop?.name || '—'}
                             </div>
+                            {ownerSplit.isManaged && (
+                              <span className="mh-owner-tag" style={{ marginTop: 3 }}>
+                                {fr ? `Pour ${ownerSplit.ownerLabel}` : `For ${ownerSplit.ownerLabel}`}
+                              </span>
+                            )}
                           </td>
                           <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{inc.guestName || '—'}</td>
                           <td>
@@ -1454,41 +1877,82 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             </div>
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>
-                            <button
-                              type="button"
-                              className={`mh-payout-pill ${payout}`}
-                              disabled={toggling || deleting}
-                              onClick={() => void handleToggleIncomeStatus(inc)}
-                              title={
-                                payout === 'pending'
-                                  ? fr
-                                    ? 'Cliquer pour marquer comme reçu sur votre compte'
-                                    : 'Click to mark as received'
-                                  : fr
-                                    ? 'Cliquer pour remettre en attente'
-                                    : 'Click to mark as pending'
-                              }
-                            >
-                              {toggling ? (
-                                <Loader2 size={11} className="spin" />
-                              ) : payout === 'paid' ? (
-                                <CheckCircle2 size={11} />
-                              ) : (
-                                <Clock size={11} />
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                              <button
+                                type="button"
+                                className={`mh-payout-pill ${payout}`}
+                                disabled={toggling || deleting || settling}
+                                onClick={() => void handleToggleIncomeStatus(inc)}
+                                title={
+                                  payout === 'pending'
+                                    ? fr
+                                      ? 'Cliquer pour marquer comme reçu sur votre compte'
+                                      : 'Click to mark as received'
+                                    : fr
+                                      ? 'Cliquer pour remettre en attente'
+                                      : 'Click to mark as pending'
+                                }
+                              >
+                                {toggling ? (
+                                  <Loader2 size={11} className="spin" />
+                                ) : payout === 'paid' ? (
+                                  <CheckCircle2 size={11} />
+                                ) : (
+                                  <Clock size={11} />
+                                )}
+                                <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
+                              </button>
+                              {payout === 'paid' && inc.payoutPaidAt && (
+                                <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                  {formatDate(inc.payoutPaidAt.slice(0, 10), lang)}
+                                </div>
                               )}
-                              <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
-                            </button>
-                            {payout === 'paid' && inc.payoutPaidAt && (
-                              <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                                {formatDate(inc.payoutPaidAt.slice(0, 10), lang)}
-                              </div>
-                            )}
+                              {ownerSplit.isManaged && payout === 'paid' && ownerSplit.ownerShareMad > 0 && (
+                                inc.ownerSettled ? (
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <span className="mh-owner-settled-chip">
+                                      <CheckCircle2 size={10} />
+                                      <span>
+                                        {fr ? 'Reversé' : 'Sent'}
+                                        {inc.ownerSettledAt ? ` · ${formatDate(inc.ownerSettledAt.slice(0, 10), lang)}` : ''}
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="mh-owner-undo-btn"
+                                      disabled={settling || deleting}
+                                      onClick={() => void handleToggleIncomeOwnerSettled(inc)}
+                                      title={fr ? 'Annuler le reversement' : 'Undo transfer'}
+                                    >
+                                      {settling ? <Loader2 size={10} className="spin" /> : fr ? 'Annuler' : 'Undo'}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mh-owner-settle-mini"
+                                    disabled={settling || deleting}
+                                    onClick={() => void handleToggleIncomeOwnerSettled(inc)}
+                                  >
+                                    {settling ? <Loader2 size={10} className="spin" /> : <Send size={10} />}
+                                    <span>
+                                      {fr ? `Transféré à ${ownerSplit.ownerLabel}` : `Sent to ${ownerSplit.ownerLabel}`}
+                                    </span>
+                                  </button>
+                                )
+                              )}
+                            </div>
                           </td>
                           <td
                             className="text-right num"
-                            style={{ whiteSpace: 'nowrap', fontWeight: 800, color: payout === 'paid' ? '#059669' : '#b45309' }}
+                            style={{ whiteSpace: 'nowrap', fontWeight: 800, color: ownerSplit.isManaged ? '#7c3aed' : payout === 'paid' ? '#059669' : '#b45309' }}
                           >
                             +{formatMoney(inc.amountMad, cur, lang)}
+                            {ownerSplit.isManaged && ownerSplit.ownerShareMad > 0 && (
+                              <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)' }}>
+                                {fr ? `Part ${ownerSplit.ownerLabel}` : `${ownerSplit.ownerLabel} share`}
+                              </div>
+                            )}
                           </td>
                           <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -1536,9 +2000,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </div>
               ) : (
                 shownExtraIncomes.map((inc) => {
-                  const prop = state.properties.find((p) => p.id === inc.propertyId);
+                  const prop = propById.get(inc.propertyId);
+                  const ownerSplit = splitOwnerShare(inc.amountMad || 0, prop, fr);
                   const deleting = isBusy(`income.delete:${inc.id}`);
                   const toggling = isBusy(`income.status:${inc.id}`);
+                  const settling = isBusy(`income.owner_settle:${inc.id}`);
                   const payout = getExtraIncomePayoutStatus(inc);
                   const isAirbnb = inc.source === 'airbnb_cancellation' || inc.source === 'airbnb_adjustment';
                   const accKey = `inc:${inc.id}`;
@@ -1555,19 +2021,28 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         onClick={() => toggleAcc(accKey)}
                       >
                         <div className="mh-acc-left">
-                          <span className={`mh-acc-dot ${payout}`} aria-hidden="true" />
+                          <span className={`mh-acc-dot ${ownerSplit.isManaged && payout === 'paid' && !inc.ownerSettled ? 'owner' : payout}`} aria-hidden="true" />
                           <span className="mh-acc-title">{inc.guestName || '—'}</span>
+                          {ownerSplit.isManaged && (
+                            <span className="mh-owner-tag compact">
+                              {ownerSplit.ownerLabel}
+                            </span>
+                          )}
                         </div>
                         <div className="mh-acc-right">
                           <div className="mh-acc-amount-col">
                             <span
                               className="mh-acc-amount num"
-                              style={{ color: payout === 'paid' ? '#059669' : '#b45309' }}
+                              style={{ color: ownerSplit.isManaged ? '#7c3aed' : payout === 'paid' ? '#059669' : '#b45309' }}
                             >
                               +{formatMoney(inc.amountMad, cur, lang)}
                             </span>
-                            <span className={`mh-acc-status ${payout}`}>
-                              {payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}
+                            <span className={`mh-acc-status ${ownerSplit.isManaged && payout === 'paid' ? (inc.ownerSettled ? 'paid' : 'owner') : payout}`}>
+                              {ownerSplit.isManaged && payout === 'paid'
+                                ? inc.ownerSettled
+                                  ? fr ? 'Reversé' : 'Sent'
+                                  : fr ? 'À reverser' : 'Owed'
+                                : payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}
                             </span>
                           </div>
                           <ChevronDown size={16} className="mh-acc-chevron" aria-hidden="true" />
@@ -1595,13 +2070,50 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               {prop?.name || '—'}
                             </div>
                             {inc.notes && <div className="mh-fin-mcard-note">{inc.notes}</div>}
+                            {ownerSplit.isManaged && payout === 'paid' && ownerSplit.ownerShareMad > 0 && (
+                              <div className="mh-owner-row-bar">
+                                {inc.ownerSettled ? (
+                                  <>
+                                    <span className="mh-owner-settled-chip">
+                                      <CheckCircle2 size={12} />
+                                      <span>
+                                        {fr ? `Reversé à ${ownerSplit.ownerLabel}` : `Sent to ${ownerSplit.ownerLabel}`}
+                                        {inc.ownerSettledAt ? ` · ${formatDate(inc.ownerSettledAt.slice(0, 10), lang)}` : ''}
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="mh-owner-undo-btn"
+                                      disabled={settling || deleting}
+                                      onClick={() => void handleToggleIncomeOwnerSettled(inc)}
+                                    >
+                                      {settling ? <Loader2 size={11} className="spin" /> : fr ? 'Annuler' : 'Undo'}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mh-owner-settle-btn sm"
+                                    disabled={settling || deleting}
+                                    onClick={() => void handleToggleIncomeOwnerSettled(inc)}
+                                  >
+                                    {settling ? <Loader2 size={13} className="spin" /> : <Send size={13} />}
+                                    <span>
+                                      {fr
+                                        ? `Transféré à ${ownerSplit.ownerLabel} (${formatMoney(ownerSplit.ownerShareMad, cur, lang)})`
+                                        : `Sent to ${ownerSplit.ownerLabel} (${formatMoney(ownerSplit.ownerShareMad, cur, lang)})`}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
                             <div className="mh-fin-mcard-foot">
                               <div className="mh-payout-act-row">
                                 {payout === 'pending' ? (
                                   <button
                                     type="button"
                                     className="mh-payout-act-btn mark-paid"
-                                    disabled={toggling || deleting}
+                                    disabled={toggling || deleting || settling}
                                     onClick={() => void handleToggleIncomeStatus(inc)}
                                   >
                                     {toggling ? (
@@ -1623,7 +2135,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                     <button
                                       type="button"
                                       className="mh-payout-act-btn mark-pending"
-                                      disabled={toggling || deleting}
+                                      disabled={toggling || deleting || settling}
                                       onClick={() => void handleToggleIncomeStatus(inc)}
                                       title={fr ? 'Remettre en attente' : 'Mark as pending'}
                                     >
@@ -1738,12 +2250,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     </tr>
                   ) : (
                     shownSignedContracts.map((c) => {
+                      const prop = propById.get(c.propertyId);
                       const isAirbnb = c.bookingSource === 'airbnb';
                       const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                       const netMad = getContractNetPayout(c);
+                      const ownerSplit = splitOwnerShare(netMad, prop, fr);
                       const nights = computeNightsCount(c.startDate, c.endDate);
                       const payout = getContractPayoutStatus(c);
                       const toggling = updatingContractId === c.id;
+                      const settling = settlingContractId === c.id;
                       return (
                         <tr key={c.id}>
                           <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
@@ -1758,8 +2273,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             <div className="mh-fin-prop-cell" title={c.propertyName || ''}>
                               {c.propertyName || '—'}
                             </div>
-                            <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              {getRefCode(c.id)}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', marginTop: 2 }}>
+                              <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {getRefCode(c.id)}
+                              </span>
+                              {ownerSplit.isManaged && (
+                                <span className="mh-owner-tag">
+                                  {fr ? `Pour ${ownerSplit.ownerLabel}` : `For ${ownerSplit.ownerLabel}`}
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td>
@@ -1774,35 +2296,70 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             </span>
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>
-                            <button
-                              type="button"
-                              className={`mh-payout-pill ${payout}`}
-                              disabled={toggling}
-                              onClick={() => void handleToggleContractPayout(c)}
-                              title={
-                                payout === 'pending'
-                                  ? fr
-                                    ? 'Cliquer pour marquer comme reçu sur votre compte'
-                                    : 'Click to mark as received'
-                                  : fr
-                                    ? 'Cliquer pour remettre en attente'
-                                    : 'Click to mark as pending'
-                              }
-                            >
-                              {toggling ? (
-                                <Loader2 size={11} className="spin" />
-                              ) : payout === 'paid' ? (
-                                <CheckCircle2 size={11} />
-                              ) : (
-                                <Clock size={11} />
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                              <button
+                                type="button"
+                                className={`mh-payout-pill ${payout}`}
+                                disabled={toggling || settling}
+                                onClick={() => void handleToggleContractPayout(c)}
+                                title={
+                                  payout === 'pending'
+                                    ? fr
+                                      ? 'Cliquer pour marquer comme reçu sur votre compte'
+                                      : 'Click to mark as received'
+                                    : fr
+                                      ? 'Cliquer pour remettre en attente'
+                                      : 'Click to mark as pending'
+                                }
+                              >
+                                {toggling ? (
+                                  <Loader2 size={11} className="spin" />
+                                ) : payout === 'paid' ? (
+                                  <CheckCircle2 size={11} />
+                                ) : (
+                                  <Clock size={11} />
+                                )}
+                                <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
+                              </button>
+                              {payout === 'paid' && c.payoutPaidAt && (
+                                <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                  {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
+                                </div>
                               )}
-                              <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
-                            </button>
-                            {payout === 'paid' && c.payoutPaidAt && (
-                              <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                                {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
-                              </div>
-                            )}
+                              {ownerSplit.isManaged && payout === 'paid' && ownerSplit.ownerShareMad > 0 && (
+                                c.ownerSettled ? (
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <span className="mh-owner-settled-chip">
+                                      <CheckCircle2 size={10} />
+                                      <span>
+                                        {fr ? 'Reversé' : 'Sent'}
+                                        {c.ownerSettledAt ? ` · ${formatDate(c.ownerSettledAt.slice(0, 10), lang)}` : ''}
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="mh-owner-undo-btn"
+                                      disabled={settling || toggling}
+                                      onClick={() => void handleToggleContractOwnerSettled(c)}
+                                    >
+                                      {settling ? <Loader2 size={10} className="spin" /> : fr ? 'Annuler' : 'Undo'}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mh-owner-settle-mini"
+                                    disabled={settling || toggling}
+                                    onClick={() => void handleToggleContractOwnerSettled(c)}
+                                  >
+                                    {settling ? <Loader2 size={10} className="spin" /> : <Send size={10} />}
+                                    <span>
+                                      {fr ? `Transféré à ${ownerSplit.ownerLabel}` : `Sent to ${ownerSplit.ownerLabel}`}
+                                    </span>
+                                  </button>
+                                )
+                              )}
+                            </div>
                           </td>
                           <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
                             {formatMoney(c.rentMad || 0, cur, lang)}
@@ -1819,9 +2376,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           </td>
                           <td
                             className="text-right num"
-                            style={{ whiteSpace: 'nowrap', fontWeight: 800, color: payout === 'paid' ? '#059669' : '#b45309' }}
+                            style={{ whiteSpace: 'nowrap', fontWeight: 800, color: ownerSplit.isManaged ? '#7c3aed' : payout === 'paid' ? '#059669' : '#b45309' }}
                           >
                             {formatMoney(netMad, cur, lang)}
+                            {ownerSplit.isManaged && ownerSplit.ownerShareMad > 0 && (
+                              <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)' }}>
+                                {fr ? `Part ${ownerSplit.ownerLabel}` : `${ownerSplit.ownerLabel} share`}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1845,12 +2407,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </div>
               ) : (
                 shownSignedContracts.map((c) => {
+                  const prop = propById.get(c.propertyId);
                   const isAirbnb = c.bookingSource === 'airbnb';
                   const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                   const netMad = getContractNetPayout(c);
+                  const ownerSplit = splitOwnerShare(netMad, prop, fr);
                   const nights = computeNightsCount(c.startDate, c.endDate);
                   const payout = getContractPayoutStatus(c);
                   const toggling = updatingContractId === c.id;
+                  const settling = settlingContractId === c.id;
                   const accKey = `stay:${c.id}`;
                   const isOpen = expandedAccIds.has(accKey);
                   return (
@@ -1862,19 +2427,28 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         onClick={() => toggleAcc(accKey)}
                       >
                         <div className="mh-acc-left">
-                          <span className={`mh-acc-dot ${payout}`} aria-hidden="true" />
+                          <span className={`mh-acc-dot ${ownerSplit.isManaged && payout === 'paid' && !c.ownerSettled ? 'owner' : payout}`} aria-hidden="true" />
                           <span className="mh-acc-title">{c.userName || '—'}</span>
+                          {ownerSplit.isManaged && (
+                            <span className="mh-owner-tag compact">
+                              {ownerSplit.ownerLabel}
+                            </span>
+                          )}
                         </div>
                         <div className="mh-acc-right">
                           <div className="mh-acc-amount-col">
                             <span
                               className="mh-acc-amount num"
-                              style={{ color: payout === 'paid' ? '#059669' : '#b45309' }}
+                              style={{ color: ownerSplit.isManaged ? '#7c3aed' : payout === 'paid' ? '#059669' : '#b45309' }}
                             >
                               {formatMoney(netMad, cur, lang)}
                             </span>
-                            <span className={`mh-acc-status ${payout}`}>
-                              {payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}
+                            <span className={`mh-acc-status ${ownerSplit.isManaged && payout === 'paid' ? (c.ownerSettled ? 'paid' : 'owner') : payout}`}>
+                              {ownerSplit.isManaged && payout === 'paid'
+                                ? c.ownerSettled
+                                  ? fr ? 'Reversé' : 'Sent'
+                                  : fr ? 'À reverser' : 'Owed'
+                                : payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}
                             </span>
                           </div>
                           <ChevronDown size={16} className="mh-acc-chevron" aria-hidden="true" />
@@ -1906,6 +2480,43 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                 </strong>
                               </div>
                             </div>
+                            {ownerSplit.isManaged && payout === 'paid' && ownerSplit.ownerShareMad > 0 && (
+                              <div className="mh-owner-row-bar">
+                                {c.ownerSettled ? (
+                                  <>
+                                    <span className="mh-owner-settled-chip">
+                                      <CheckCircle2 size={12} />
+                                      <span>
+                                        {fr ? `Reversé à ${ownerSplit.ownerLabel}` : `Sent to ${ownerSplit.ownerLabel}`}
+                                        {c.ownerSettledAt ? ` · ${formatDate(c.ownerSettledAt.slice(0, 10), lang)}` : ''}
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="mh-owner-undo-btn"
+                                      disabled={settling || toggling}
+                                      onClick={() => void handleToggleContractOwnerSettled(c)}
+                                    >
+                                      {settling ? <Loader2 size={11} className="spin" /> : fr ? 'Annuler' : 'Undo'}
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="mh-owner-settle-btn sm"
+                                    disabled={settling || toggling}
+                                    onClick={() => void handleToggleContractOwnerSettled(c)}
+                                  >
+                                    {settling ? <Loader2 size={13} className="spin" /> : <Send size={13} />}
+                                    <span>
+                                      {fr
+                                        ? `Transféré à ${ownerSplit.ownerLabel} (${formatMoney(ownerSplit.ownerShareMad, cur, lang)})`
+                                        : `Sent to ${ownerSplit.ownerLabel} (${formatMoney(ownerSplit.ownerShareMad, cur, lang)})`}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
                             <div className="mh-fin-mcard-foot">
                               <div className="mh-payout-act-row" style={{ width: '100%', justifyContent: 'space-between' }}>
                                 {payout === 'pending' ? (
@@ -1913,7 +2524,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                     type="button"
                                     className="mh-payout-act-btn mark-paid"
                                     style={{ width: '100%' }}
-                                    disabled={toggling}
+                                    disabled={toggling || settling}
                                     onClick={() => void handleToggleContractPayout(c)}
                                   >
                                     {toggling ? (
@@ -1939,7 +2550,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                     <button
                                       type="button"
                                       className="mh-payout-act-btn mark-pending"
-                                      disabled={toggling}
+                                      disabled={toggling || settling}
                                       onClick={() => void handleToggleContractPayout(c)}
                                       title={fr ? 'Remettre en attente' : 'Mark as pending'}
                                     >

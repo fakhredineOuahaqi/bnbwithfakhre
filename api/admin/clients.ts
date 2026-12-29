@@ -40,7 +40,10 @@ import {
   parseKycWarningsJson,
 } from '../_idAnalyzer.js';
 import {
+  computeOwnerShareMad,
+  removeOwnerSettlementFromWallet,
   removePayoutFromWallet,
+  syncOwnerSettlementToWallet,
   syncReservationPayoutToWallet,
 } from '../_walletSync.js';
 
@@ -264,6 +267,8 @@ function mapContractSummary(c: Record<string, unknown>, includeBlobs = false) {
             ? 'pending'
             : 'paid',
     payoutPaidAt: isoOrNull(c.payout_paid_at),
+    ownerSettled: Boolean(c.owner_settled),
+    ownerSettledAt: isoOrNull(c.owner_settled_at),
     termsText: String(c.terms_text ?? ''),
     houseRules: normalizeStoredHouseRules(c.house_rules),
     customHouseRules: String(c.custom_house_rules ?? ''),
@@ -443,7 +448,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           SELECT id, user_id, user_email, user_name, user_phone, property_id, property_name,
                  contract_type, title, start_date, end_date, rent_mad, deposit_mad,
                  booking_source, platform_fee_rate, platform_fee_vat_rate, platform_fee_mad, net_payout_mad,
-                 payout_status, payout_paid_at,
+                 payout_status, payout_paid_at, owner_settled, owner_settled_at,
                  terms_text, house_rules, custom_house_rules,
                  house_rules_accepted, house_rules_accepted_at, house_rules_declined_at,
                  decline_reason, privacy_consent_accepted, privacy_consent_at,
@@ -754,25 +759,73 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 contract: updated[0],
               })
             : null;
+        if (Boolean(updated[0].owner_settled) && String(updated[0].payout_status ?? '') === 'paid') {
+          const propRows = await sql`
+            SELECT name, is_managed_for_other, owner_label, owner_commission_pct
+            FROM properties WHERE id = ${String(updated[0].property_id ?? '')} LIMIT 1
+          `;
+          const prop = propRows[0];
+          const netMad =
+            String(updated[0].booking_source) === 'airbnb'
+              ? Math.max(
+                  0,
+                  Number(updated[0].net_payout_mad ?? 0) > 0 || Number(updated[0].platform_fee_mad ?? 0) > 0
+                    ? Number(updated[0].net_payout_mad ?? 0)
+                    : Number(updated[0].rent_mad ?? 0) - Number(updated[0].platform_fee_mad ?? 0)
+                )
+              : Number(updated[0].rent_mad ?? 0);
+          const { ownerShareMad } = computeOwnerShareMad(netMad, prop?.owner_commission_pct);
+          if (prop?.is_managed_for_other && ownerShareMad > 0) {
+            await syncOwnerSettlementToWallet(sql, {
+              ownerId: contractOwnerId,
+              sourceType: 'owner_settlement_contract',
+              sourceId: id,
+              settled: true,
+              amountMad: ownerShareMad,
+              ownerLabel: String(prop.owner_label || 'Propriétaire'),
+              guestName: String(updated[0].user_name || ''),
+              propertyName: String(prop.name || updated[0].property_name || ''),
+              settledAt: updated[0].owner_settled_at,
+            });
+          } else {
+            await sql`UPDATE client_contracts SET owner_settled = FALSE, owner_settled_at = NULL WHERE id = ${id}`;
+            await removeOwnerSettlementFromWallet(sql, contractOwnerId, 'owner_settlement_contract', id);
+          }
+        }
         return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true), walletSync });
       }
 
       if (kind === 'contract.payout') {
         const nextStatus = body.status === 'paid' ? 'paid' : 'pending';
-        const updated = await sql`
-          UPDATE client_contracts
-          SET payout_status = ${nextStatus},
-              payout_paid_at = ${nextStatus === 'paid' ? new Date().toISOString() : null},
-              updated_at = NOW()
-          WHERE id = ${id}
-          RETURNING *
-        `;
+        const updated =
+          nextStatus === 'pending'
+            ? await sql`
+                UPDATE client_contracts
+                SET payout_status = 'pending',
+                    payout_paid_at = NULL,
+                    owner_settled = FALSE,
+                    owner_settled_at = NULL,
+                    updated_at = NOW()
+                WHERE id = ${id}
+                RETURNING *
+              `
+            : await sql`
+                UPDATE client_contracts
+                SET payout_status = 'paid',
+                    payout_paid_at = ${new Date().toISOString()},
+                    updated_at = NOW()
+                WHERE id = ${id}
+                RETURNING *
+              `;
         if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
         const contractOwnerId = String(updated[0].owner_id || admin.id);
         const walletSync = await syncReservationPayoutToWallet(sql, {
           ownerId: contractOwnerId,
           contract: updated[0],
         });
+        if (nextStatus === 'pending') {
+          await removeOwnerSettlementFromWallet(sql, contractOwnerId, 'owner_settlement_contract', id);
+        }
         await logAudit(
           { id: admin.id, email: admin.email },
           'admin.contract_payout',
@@ -781,6 +834,72 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           `Set contract payout status to ${nextStatus}${walletSync.synced ? ` -> ${walletSync.accountName}` : walletSync.removed ? ' (removed from wallet)' : ''}`
         );
         return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], true), walletSync });
+      }
+
+      if (kind === 'contract.owner_settle') {
+        const settled = Boolean(body.settled);
+        const accountId = typeof body.accountId === 'string' && body.accountId.trim() ? body.accountId.trim() : undefined;
+        const curRows = await sql`SELECT * FROM client_contracts WHERE id = ${id} LIMIT 1`;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const isPaid =
+          cur.payout_status === 'paid' || (cur.payout_status !== 'pending' && String(cur.booking_source) !== 'airbnb');
+        if (settled && !isPaid) {
+          return sendJson(res, 409, {
+            error: 'payout_not_received',
+            message: 'Marquez d’abord le versement Airbnb comme reçu avant de confirmer le reversement.',
+          });
+        }
+        const propRows = await sql`
+          SELECT name, is_managed_for_other, owner_label, owner_commission_pct
+          FROM properties WHERE id = ${String(cur.property_id ?? '')} LIMIT 1
+        `;
+        const prop = propRows[0];
+        const rentMad = Number(cur.rent_mad ?? 0);
+        const feeMad = Number(cur.platform_fee_mad ?? 0);
+        const rawNet = Number(cur.net_payout_mad ?? 0);
+        const netMad =
+          String(cur.booking_source) === 'airbnb'
+            ? Math.max(0, rawNet > 0 || feeMad > 0 ? rawNet : rentMad - feeMad)
+            : rentMad;
+        const { ownerShareMad } = computeOwnerShareMad(netMad, prop?.owner_commission_pct);
+        const ownerLabel = String(prop?.owner_label || 'Propriétaire');
+        if (settled && (!prop?.is_managed_for_other || ownerShareMad <= 0)) {
+          return sendJson(res, 400, {
+            error: 'not_managed_property',
+            message: 'Ce logement n’est pas configuré avec une part à reverser.',
+          });
+        }
+        const settledAt = settled ? new Date().toISOString() : null;
+        const updated = await sql`
+          UPDATE client_contracts
+          SET owner_settled = ${settled},
+              owner_settled_at = ${settledAt},
+              updated_at = NOW()
+          WHERE id = ${id}
+          RETURNING *
+        `;
+        const contractOwnerId = String(updated[0].owner_id || admin.id);
+        const walletSync = await syncOwnerSettlementToWallet(sql, {
+          ownerId: contractOwnerId,
+          sourceType: 'owner_settlement_contract',
+          sourceId: id,
+          settled,
+          amountMad: ownerShareMad,
+          ownerLabel,
+          guestName: String(updated[0].user_name || ''),
+          propertyName: String(prop?.name || updated[0].property_name || ''),
+          accountId,
+          settledAt,
+        });
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'admin.contract_owner_settle',
+          'client_contract',
+          id,
+          `${settled ? 'Settled' : 'Unsettled'} owner share ${ownerShareMad} MAD for "${ownerLabel}"${walletSync.synced ? ` <- ${walletSync.accountName}` : walletSync.removed ? ' (removed from wallet)' : ''}`
+        );
+        return sendJson(res, 200, { ok: true, contract: mapContractSummary(updated[0], false), walletSync });
       }
 
       if (kind === 'contract.update') {
@@ -1128,6 +1247,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const deletedRows = await sql`DELETE FROM client_contracts WHERE id = ${id} RETURNING owner_id`;
         const contractOwnerId = deletedRows[0]?.owner_id ? String(deletedRows[0].owner_id) : admin.id;
         await removePayoutFromWallet(sql, contractOwnerId, 'contract_payout', id);
+        await removeOwnerSettlementFromWallet(sql, contractOwnerId, 'owner_settlement_contract', id);
         await logAudit({ id: admin.id, email: admin.email }, 'admin.contract_delete', 'client_contract', id, `Deleted contract ${id}`);
         return sendJson(res, 200, { ok: true, id });
       }

@@ -194,6 +194,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     imageUrl: '',
     photos: [] as string[],
     airbnbUrl: '',
+    isManagedForOther: false,
+    ownerLabel: '',
+    ownerCommissionPct: 0,
   });
 
   const resetImportState = () => {
@@ -235,6 +238,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       imageUrl: '',
       photos: [],
       airbnbUrl: '',
+      isManagedForOther: false,
+      ownerLabel: '',
+      ownerCommissionPct: 0,
     });
     setModalOpen(true);
   };
@@ -270,6 +276,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       imageUrl: prop.imageUrl ?? gallery[0] ?? '',
       photos: gallery,
       airbnbUrl: prop.airbnbUrl ?? '',
+      isManagedForOther: Boolean(prop.isManagedForOther),
+      ownerLabel: prop.ownerLabel ?? '',
+      ownerCommissionPct: Number(prop.ownerCommissionPct ?? 0),
     });
     setModalOpen(true);
   };
@@ -504,6 +513,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       googleMapsUrl: form.googleMapsUrl.trim() || undefined,
       summaryFr: form.description.trim() || undefined,
       summaryEn: form.summaryEn.trim() || form.description.trim() || undefined,
+      isManagedForOther: form.isManagedForOther,
+      ownerLabel: form.isManagedForOther ? (form.ownerLabel.trim() || (lang === 'fr' ? 'Propriétaire' : 'Owner')) : '',
+      ownerCommissionPct: form.isManagedForOther ? Math.max(0, Math.min(100, Number(form.ownerCommissionPct) || 0)) : 0,
     };
     setSavingProp(true);
     try {
@@ -824,6 +836,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       {t.propertyTypes[prop.type]}
                       {pics.length > 1 ? ` · ${pics.length} photos` : ''}
                     </span>
+                    {prop.isManagedForOther && (
+                      <span className="mh-owner-badge-pill">
+                        {lang === 'fr' ? `Pour ${prop.ownerLabel || 'tiers'}` : `For ${prop.ownerLabel || 'owner'}`}
+                      </span>
+                    )}
                     <span className={`badge ${statusBadgeClass(prop.status)}`} style={{ background: 'var(--bg-surface)' }}>
                       <span className="status-dot" />
                       {t.propertyStatus[prop.status]}
@@ -1019,10 +1036,19 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 )}
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                  <span className={`badge ${statusBadgeClass(selectedProperty.status)}`}>
-                    <span className="status-dot" />
-                    {t.propertyStatus[selectedProperty.status]}
-                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span className={`badge ${statusBadgeClass(selectedProperty.status)}`}>
+                      <span className="status-dot" />
+                      {t.propertyStatus[selectedProperty.status]}
+                    </span>
+                    {selectedProperty.isManagedForOther && (
+                      <span className="mh-owner-badge-pill">
+                        {lang === 'fr'
+                          ? `Pour ${selectedProperty.ownerLabel || 'tiers'}${selectedProperty.ownerCommissionPct ? ` · ${selectedProperty.ownerCommissionPct}% com.` : ''}`
+                          : `For ${selectedProperty.ownerLabel || 'owner'}${selectedProperty.ownerCommissionPct ? ` · ${selectedProperty.ownerCommissionPct}% fee` : ''}`}
+                      </span>
+                    )}
+                  </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5, color: 'var(--text-secondary)' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <Users size={13} /> {selectedProperty.maxGuests ?? 2}
@@ -1837,6 +1863,71 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         : 'Publish on public website'}
                     </span>
                   </label>
+
+                  <div className="mh-owner-form-box">
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        cursor: 'pointer',
+                        fontSize: 13,
+                        fontWeight: 700,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.isManagedForOther}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            isManagedForOther: e.target.checked,
+                            ownerLabel: e.target.checked && !form.ownerLabel ? (lang === 'fr' ? 'Mon frère' : 'My brother') : form.ownerLabel,
+                          })
+                        }
+                      />
+                      <span>
+                        {lang === 'fr'
+                          ? 'Bien géré pour un tiers (argent à reverser)'
+                          : 'Managed for someone else (pass-through payout)'}
+                      </span>
+                    </label>
+                    <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                      {lang === 'fr'
+                        ? 'Les paiements Airbnb restent comptés dans votre banque, mais sont exclus de votre bénéfice personnel et suivis comme somme à reverser.'
+                        : 'Airbnb payouts still credit your real bank balance, but are excluded from personal profit and tracked as owed to the owner.'}
+                    </p>
+                    {form.isManagedForOther && (
+                      <div className="form-grid" style={{ marginTop: 10 }}>
+                        <div className="form-field">
+                          <label>{lang === 'fr' ? 'Bénéficiaire (nom)' : 'Owner label'}</label>
+                          <input
+                            className="input"
+                            placeholder={lang === 'fr' ? 'Ex. Mon frère' : 'e.g. My brother'}
+                            value={form.ownerLabel}
+                            onChange={(e) => setForm({ ...form, ownerLabel: e.target.value })}
+                          />
+                        </div>
+                        <div className="form-field">
+                          <label>{lang === 'fr' ? 'Ma commission (%)' : 'My commission (%)'}</label>
+                          <input
+                            type="number"
+                            className="input"
+                            min={0}
+                            max={100}
+                            step={0.5}
+                            value={form.ownerCommissionPct}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                ownerCommissionPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* 7. Collapsed Optional Advanced Fields */}

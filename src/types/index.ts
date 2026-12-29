@@ -205,6 +205,8 @@ export interface ClientContract {
   netPayoutMad?: number;
   payoutStatus?: PayoutStatus;
   payoutPaidAt?: string | null;
+  ownerSettled?: boolean;
+  ownerSettledAt?: string | null;
   termsText: string;
   houseRules?: HouseRuleItem[];
   customHouseRules?: string;
@@ -319,6 +321,9 @@ export interface Property {
   airbnbPriceSource?: string;
   googleMapsUrl?: string;
   estimatedValueMad?: number;
+  isManagedForOther?: boolean;
+  ownerLabel?: string;
+  ownerCommissionPct?: number;
 }
 
 export type TenantType = 'individual' | 'company';
@@ -420,6 +425,8 @@ export interface ExtraIncome {
   amountMad: number;
   payoutStatus?: PayoutStatus;
   payoutPaidAt?: string | null;
+  ownerSettled?: boolean;
+  ownerSettledAt?: string | null;
   date: string; // YYYY-MM-DD
   month: string; // YYYY-MM
   reference?: string;

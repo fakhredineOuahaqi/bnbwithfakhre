@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 18;
 const REQUIRED_TABLES = [
   'users',
   'sessions',
@@ -639,6 +639,9 @@ async function runSchemaMigrations(
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS airbnb_sync_error TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS airbnb_price_source TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS google_maps_url TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS is_managed_for_other BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS owner_label TEXT NOT NULL DEFAULT ''`;
+      await sql`ALTER TABLE properties ADD COLUMN IF NOT EXISTS owner_commission_pct NUMERIC(5,2) NOT NULL DEFAULT 0`;
 
       // Host-to-Client direct Contracts table (host sends via portal, WhatsApp, or Email link; guest reviews rules, uploads CIN & e-signs!)
       await sql`
@@ -726,8 +729,12 @@ async function runSchemaMigrations(
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS net_payout_mad INT NOT NULL DEFAULT 0`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS payout_status TEXT NOT NULL DEFAULT ''`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS payout_paid_at TIMESTAMPTZ`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS owner_settled BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS owner_settled_at TIMESTAMPTZ`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS guests_count INT NOT NULL DEFAULT 1`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS children_count INT NOT NULL DEFAULT 0`;
+      await sql`ALTER TABLE extra_incomes ADD COLUMN IF NOT EXISTS owner_settled BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE extra_incomes ADD COLUMN IF NOT EXISTS owner_settled_at TIMESTAMPTZ`;
       await sql`ALTER TABLE client_contracts ADD COLUMN IF NOT EXISTS co_guests_json JSONB NOT NULL DEFAULT '[]'::jsonb`;
       await sql`
         UPDATE client_contracts

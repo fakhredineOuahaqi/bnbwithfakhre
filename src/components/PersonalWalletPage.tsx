@@ -473,14 +473,22 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     });
   }, [transactions, periodFilter, selectedAccountId]);
 
+  const isOwnerSettlementTx = (tx: MoneyTransaction) =>
+    tx.sourceType === 'owner_settlement_contract' || tx.sourceType === 'owner_settlement_income';
+
   const periodSummary = useMemo(() => {
     let incomeMad = 0;
     let expenseMad = 0;
     let pendingMad = 0;
     let transferCount = 0;
+    let ownerPassThroughOutMad = 0;
     for (const tx of periodTransactions) {
       if (tx.type === 'transfer') {
         transferCount += 1;
+        continue;
+      }
+      if (isOwnerSettlementTx(tx)) {
+        ownerPassThroughOutMad += tx.amountMad || 0;
         continue;
       }
       if (tx.type === 'income') {
@@ -498,6 +506,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       expenseMad: Math.round(expenseMad * 100) / 100,
       netMad: Math.round(netMad * 100) / 100,
       pendingMad: Math.round(pendingMad * 100) / 100,
+      ownerPassThroughOutMad: Math.round(ownerPassThroughOutMad * 100) / 100,
       savingsRate,
       transferCount,
     };
@@ -513,6 +522,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       for (const tx of transactions) {
         if (tx.month !== m) continue;
         if (selectedAccountId !== 'all' && tx.accountId !== selectedAccountId) continue;
+        if (isOwnerSettlementTx(tx)) continue;
         if (tx.type === 'income') inc += tx.amountMad || 0;
         if (tx.type === 'expense') exp += tx.amountMad || 0;
       }
@@ -536,7 +546,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     const map = new Map<MoneyCategory, { amountMad: number; count: number }>();
     let total = 0;
     for (const tx of periodTransactions) {
-      if (tx.type !== 'expense') continue;
+      if (tx.type !== 'expense' || isOwnerSettlementTx(tx)) continue;
       const curEntry = map.get(tx.category) || { amountMad: 0, count: 0 };
       curEntry.amountMad += tx.amountMad || 0;
       curEntry.count += 1;
@@ -558,7 +568,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   const topMerchants = useMemo(() => {
     const map = new Map<string, { amountMad: number; count: number; category: MoneyCategory }>();
     for (const tx of periodTransactions) {
-      if (tx.type !== 'expense') continue;
+      if (tx.type !== 'expense' || isOwnerSettlementTx(tx)) continue;
       const key = (tx.merchant || tx.title || '').trim();
       if (!key) continue;
       const existing = map.get(key) || { amountMad: 0, count: 0, category: tx.category };
@@ -605,28 +615,57 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [filteredTransactions]);
 
-  // MarrakechHost Business Payout Bridge (read-only live check, zero double counting!)
+  // MarrakechHost Business Payout Bridge (read-only live check, excludes pass-through owner shares!)
   const businessBridge = useMemo(() => {
+    const propById = new Map(state.properties.map((p) => [p.id, p]));
+    const splitOwnerShare = (amount: number, propertyId: string) => {
+      const p = propById.get(propertyId);
+      if (!p?.isManagedForOther) return { hostShare: amount, ownerShare: 0, label: '' };
+      const pct = Math.max(0, Math.min(100, Number(p.ownerCommissionPct ?? 0)));
+      const hostShare = Math.round(amount * (pct / 100) * 100) / 100;
+      const ownerShare = Math.round((amount - hostShare) * 100) / 100;
+      return { hostShare, ownerShare, label: p.ownerLabel || (fr ? 'Propriétaire' : 'Owner') };
+    };
     const extraIncs = Array.isArray(state.extraIncomes) ? state.extraIncomes : [];
     const signed = contracts.filter((c) => c.status === 'signed');
     let receivedMad = 0;
     let pendingMad = 0;
+    let ownerReservedMad = 0;
+    const ownerLabels = new Set<string>();
     for (const c of signed) {
       const net = getContractNetPayout(c);
+      const { hostShare, ownerShare, label } = splitOwnerShare(net, c.propertyId);
       const isPaid =
         c.payoutStatus === 'paid' || (c.payoutStatus !== 'pending' && c.bookingSource !== 'airbnb');
-      if (isPaid) receivedMad += net;
-      else pendingMad += net;
+      if (isPaid) {
+        receivedMad += hostShare;
+        if (ownerShare > 0 && !c.ownerSettled) {
+          ownerReservedMad += ownerShare;
+          ownerLabels.add(label);
+        }
+      } else {
+        pendingMad += hostShare;
+      }
     }
     for (const inc of extraIncs) {
-      if (inc.payoutStatus === 'paid') receivedMad += inc.amountMad || 0;
-      else pendingMad += inc.amountMad || 0;
+      const { hostShare, ownerShare, label } = splitOwnerShare(inc.amountMad || 0, inc.propertyId);
+      if (inc.payoutStatus === 'paid') {
+        receivedMad += hostShare;
+        if (ownerShare > 0 && !inc.ownerSettled) {
+          ownerReservedMad += ownerShare;
+          ownerLabels.add(label);
+        }
+      } else {
+        pendingMad += hostShare;
+      }
     }
     return {
       receivedMad: Math.round(receivedMad * 100) / 100,
       pendingMad: Math.round(pendingMad * 100) / 100,
+      ownerReservedMad: Math.round(ownerReservedMad * 100) / 100,
+      ownerReservedLabel: [...ownerLabels].join(' / ') || (fr ? 'tiers' : 'owner'),
     };
-  }, [contracts, state.extraIncomes]);
+  }, [contracts, state.extraIncomes, state.properties, fr]);
 
   const bills = useMemo(() => (Array.isArray(state.moneyBills) ? state.moneyBills : []), [state.moneyBills]);
 
@@ -678,7 +717,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     const effectiveBurn = Math.max(monthlyBurnBills, avgMonthlyExp);
     const totalAllActiveMad = includedAccounts.reduce((s, a) => s + (accountBalanceMad.get(a.id) ?? 0), 0);
     const runwayMonths = effectiveBurn > 100 ? Math.round((totalAllActiveMad / effectiveBurn) * 10) / 10 : null;
-    const safeMad = Math.round((liquidCashMad + pendingInMad - billsNext30Mad) * 100) / 100;
+    const ownerReservedMad = businessBridge.ownerReservedMad;
+    const safeMad = Math.round((liquidCashMad + pendingInMad - billsNext30Mad - ownerReservedMad) * 100) / 100;
     const urgentBillsCount = activeBills.filter((b) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(b.nextDueDate)) return false;
       const days = Math.round(
@@ -691,11 +731,13 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       liquidCashMad: Math.round(liquidCashMad * 100) / 100,
       pendingInMad: Math.round(pendingInMad * 100) / 100,
       billsNext30Mad: Math.round(billsNext30Mad * 100) / 100,
+      ownerReservedMad: Math.round(ownerReservedMad * 100) / 100,
+      ownerReservedLabel: businessBridge.ownerReservedLabel,
       safeMad,
       runwayMonths,
       urgentBillsCount,
     };
-  }, [includedAccounts, accountBalanceMad, includePendingInSafe, businessBridge.pendingMad, bills, todayIso, cashflowSeries]);
+  }, [includedAccounts, accountBalanceMad, includePendingInSafe, businessBridge.pendingMad, businessBridge.ownerReservedMad, businessBridge.ownerReservedLabel, bills, todayIso, cashflowSeries]);
 
   // Budgets calculation (always monthly vs selected month or current month)
   const budgetMonth = periodFilter === 'all' ? thisMonth : periodFilter;
@@ -1321,6 +1363,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               </div>
             </div>
             <div className="mw-safe-right">
+              {safeToSpend.ownerReservedMad > 0 && (
+                <span className="mh-owner-badge-pill">
+                  {fr ? `Réservé ${safeToSpend.ownerReservedLabel} : ${fmtMoney(safeToSpend.ownerReservedMad)}` : `Reserved ${safeToSpend.ownerReservedLabel}: ${fmtMoney(safeToSpend.ownerReservedMad)}`}
+                </span>
+              )}
               {safeToSpend.runwayMonths !== null && (
                 <span className="mw-runway-pill">
                   {fr ? `Autonomie ~${safeToSpend.runwayMonths} mois` : `Runway ~${safeToSpend.runwayMonths} mo`}
@@ -1342,6 +1389,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 <span>{fr ? 'Cash disponible (Banque + Cash + Cartes)' : 'Liquid cash (Bank + Cash + Cards)'}</span>
                 <strong className="num" style={{ color: '#059669' }}>+{fmtMoney(safeToSpend.liquidCashMad)}</strong>
               </div>
+              {safeToSpend.ownerReservedMad > 0 && (
+                <div className="mw-safe-row">
+                  <span>{fr ? `Réservé · ${safeToSpend.ownerReservedLabel} (à reverser)` : `Reserved · ${safeToSpend.ownerReservedLabel} (owed)`}</span>
+                  <strong className="num" style={{ color: '#7c3aed' }}>-{fmtMoney(safeToSpend.ownerReservedMad)}</strong>
+                </div>
+              )}
               <div className="mw-safe-row">
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
                   <input
@@ -1350,7 +1403,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     onChange={(e) => setIncludePendingInSafe(e.target.checked)}
                     style={{ accentColor: '#059669' }}
                   />
-                  <span>{fr ? 'Inclure versements Airbnb en attente' : 'Include pending Airbnb payouts'}</span>
+                  <span>{fr ? 'Inclure mes versements Airbnb en attente' : 'Include my pending Airbnb payouts'}</span>
                 </label>
                 <strong className="num" style={{ color: includePendingInSafe ? '#059669' : 'var(--text-muted)' }}>
                   +{fmtMoney(businessBridge.pendingMad)}
@@ -1913,11 +1966,18 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                             <div style={{ minWidth: 0 }}>
                               <div className="mh-fin-prop-cell" title={tx.title} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{tx.title}</span>
-                                {(tx.sourceType === 'contract_payout' || tx.sourceType === 'extra_income_payout') && (
-                                  <span className="mw-auto-pill">
+                                {(tx.sourceType === 'contract_payout' ||
+                                  tx.sourceType === 'extra_income_payout' ||
+                                  tx.sourceType === 'owner_settlement_contract' ||
+                                  tx.sourceType === 'owner_settlement_income') && (
+                                  <span
+                                    className={`mw-auto-pill${tx.sourceType.startsWith('owner_settlement_') ? ' owner' : ''}`}
+                                  >
                                     {tx.sourceType === 'contract_payout'
                                       ? fr ? 'Auto · Séjour' : 'Auto · Stay'
-                                      : fr ? 'Auto · Remb.' : 'Auto · Refund'}
+                                      : tx.sourceType === 'extra_income_payout'
+                                        ? fr ? 'Auto · Remb.' : 'Auto · Refund'
+                                        : fr ? 'Auto · Reversement' : 'Auto · Transfer'}
                                   </span>
                                 )}
                               </div>
@@ -2043,11 +2103,18 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         <div className="mw-mtx-mid">
                           <div className="mw-mtx-title" style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                             <span>{tx.title}</span>
-                            {(tx.sourceType === 'contract_payout' || tx.sourceType === 'extra_income_payout') && (
-                              <span className="mw-auto-pill">
+                            {(tx.sourceType === 'contract_payout' ||
+                              tx.sourceType === 'extra_income_payout' ||
+                              tx.sourceType === 'owner_settlement_contract' ||
+                              tx.sourceType === 'owner_settlement_income') && (
+                              <span
+                                className={`mw-auto-pill${tx.sourceType.startsWith('owner_settlement_') ? ' owner' : ''}`}
+                              >
                                 {tx.sourceType === 'contract_payout'
                                   ? fr ? 'Auto · Séjour' : 'Auto · Stay'
-                                  : fr ? 'Auto · Remb.' : 'Auto · Refund'}
+                                  : tx.sourceType === 'extra_income_payout'
+                                    ? fr ? 'Auto · Remb.' : 'Auto · Refund'
+                                    : fr ? 'Auto · Reversement' : 'Auto · Transfer'}
                               </span>
                             )}
                           </div>

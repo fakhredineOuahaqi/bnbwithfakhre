@@ -25,8 +25,11 @@ import {
   isGeminiConfigured,
 } from '../_gemini.js';
 import {
+  computeOwnerShareMad,
+  removeOwnerSettlementFromWallet,
   removePayoutFromWallet,
   syncExtraIncomePayoutToWallet,
+  syncOwnerSettlementToWallet,
 } from '../_walletSync.js';
 import { seedOwnerPortfolio } from '../_seedPortfolio.js';
 import {
@@ -188,6 +191,9 @@ function mapProperty(r: Record<string, unknown>) {
     imageUrl: imageUrl || photos[0] || undefined,
     photos,
     airbnbUrl: r.airbnb_url ? String(r.airbnb_url) : undefined,
+    isManagedForOther: Boolean(r.is_managed_for_other),
+    ownerLabel: String(r.owner_label ?? ''),
+    ownerCommissionPct: Number(r.owner_commission_pct ?? 0),
     airbnbLastSyncedAt: r.airbnb_last_synced_at
       ? r.airbnb_last_synced_at instanceof Date
         ? r.airbnb_last_synced_at.toISOString()
@@ -286,6 +292,12 @@ function mapExtraIncome(r: Record<string, unknown>) {
       ? r.payout_paid_at instanceof Date
         ? r.payout_paid_at.toISOString()
         : String(r.payout_paid_at)
+      : null,
+    ownerSettled: Boolean(r.owner_settled),
+    ownerSettledAt: r.owner_settled_at
+      ? r.owner_settled_at instanceof Date
+        ? r.owner_settled_at.toISOString()
+        : String(r.owner_settled_at)
       : null,
     date: String(r.date),
     month: String(r.month),
@@ -981,13 +993,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const mapsRaw = sanitizeText(data.googleMapsUrl, 800);
         const safeMapsUrl = isValidSafeHttpsUrl(mapsRaw) ? mapsRaw : '';
         const amenities = Array.isArray(data.amenities) ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30) : [];
+        const isManagedForOther = Boolean(data.isManagedForOther);
+        const ownerLabel = sanitizeText(data.ownerLabel, 80);
+        const rawComm = Number(data.ownerCommissionPct ?? 0);
+        const ownerCommissionPct = Number.isFinite(rawComm) ? Math.max(0, Math.min(100, Math.round(rawComm * 100) / 100)) : 0;
 
         await sql`
           INSERT INTO properties (
             id, owner_id, name, type, status, city, neighborhood, address,
             surface_sqm, rooms, beds, bathrooms, floor, base_rent_mad, syndic_mad, deposit_mad,
             nightly_rate_mad, max_guests, is_public, summary_fr, summary_en,
-            amenities, notes, image_url, photos, airbnb_url, google_maps_url, estimated_value_mad
+            amenities, notes, image_url, photos, airbnb_url, google_maps_url, estimated_value_mad,
+            is_managed_for_other, owner_label, owner_commission_pct
           )
           VALUES (
             ${newId}, ${ownerId}, ${name},
@@ -1015,7 +1032,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${JSON.stringify(safePhotos)}::jsonb,
             ${safeAirbnbUrl},
             ${safeMapsUrl},
-            ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : null}
+            ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : null},
+            ${isManagedForOther},
+            ${ownerLabel},
+            ${ownerCommissionPct}
           )
         `;
         await logAudit({ id: admin.id, email: admin.email }, 'property.create', 'property', newId, `Created property "${name}" (${safePhotos.length} photos)`);
@@ -1041,6 +1061,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const amenities = Array.isArray(data.amenities)
           ? data.amenities.map((a) => sanitizeText(a, 80)).filter(Boolean).slice(0, 30)
           : cur.amenities;
+        const isManagedForOther =
+          data.isManagedForOther !== undefined ? Boolean(data.isManagedForOther) : Boolean(cur.is_managed_for_other);
+        const ownerLabel =
+          data.ownerLabel !== undefined ? sanitizeText(data.ownerLabel, 80) : String(cur.owner_label ?? '');
+        const rawComm = data.ownerCommissionPct !== undefined ? Number(data.ownerCommissionPct) : Number(cur.owner_commission_pct ?? 0);
+        const ownerCommissionPct = Number.isFinite(rawComm) ? Math.max(0, Math.min(100, Math.round(rawComm * 100) / 100)) : 0;
 
         await sql`
           UPDATE properties
@@ -1070,6 +1096,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               airbnb_url = ${safeAirbnbUrl},
               google_maps_url = ${safeMapsUrl},
               estimated_value_mad = ${data.estimatedValueMad !== undefined ? safeInt(data.estimatedValueMad, 0, 0, 1_000_000_000) : cur.estimated_value_mad},
+              is_managed_for_other = ${isManagedForOther},
+              owner_label = ${ownerLabel},
+              owner_commission_pct = ${ownerCommissionPct},
               updated_at = NOW()
           WHERE id = ${id} AND owner_id = ${ownerId}
         `;
@@ -1518,13 +1547,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
       if (action === 'income.status' && SAFE_ID_REGEX.test(id)) {
         const nextStatus = enumOr(data.payoutStatus ?? body.status, PAYOUT_STATUSES, 'pending');
-        const updated = await sql`
-          UPDATE extra_incomes
-          SET payout_status = ${nextStatus},
-              payout_paid_at = ${nextStatus === 'paid' ? new Date().toISOString() : null}
-          WHERE id = ${id} AND owner_id = ${ownerId}
-          RETURNING *
-        `;
+        const updated =
+          nextStatus === 'pending'
+            ? await sql`
+                UPDATE extra_incomes
+                SET payout_status = 'pending',
+                    payout_paid_at = NULL,
+                    owner_settled = FALSE,
+                    owner_settled_at = NULL
+                WHERE id = ${id} AND owner_id = ${ownerId}
+                RETURNING *
+              `
+            : await sql`
+                UPDATE extra_incomes
+                SET payout_status = 'paid',
+                    payout_paid_at = ${new Date().toISOString()}
+                WHERE id = ${id} AND owner_id = ${ownerId}
+                RETURNING *
+              `;
         if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
         const propRows = await sql`
           SELECT name FROM properties WHERE id = ${String(updated[0].property_id)} AND owner_id = ${ownerId} LIMIT 1
@@ -1534,6 +1574,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           income: updated[0],
           propertyName: propRows[0]?.name ? String(propRows[0].name) : undefined,
         });
+        if (nextStatus === 'pending') {
+          await removeOwnerSettlementFromWallet(sql, ownerId, 'owner_settlement_income', id);
+        }
         await logAudit(
           { id: admin.id, email: admin.email },
           'income.status',
@@ -1553,7 +1596,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
 
         const propertyId = data.propertyId !== undefined ? sanitizeText(data.propertyId, 120) : String(cur.property_id);
-        const propCheck = await sql`SELECT id, name FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1`;
+        const propCheck = await sql`
+          SELECT id, name, is_managed_for_other, owner_label, owner_commission_pct
+          FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1
+        `;
         if (!propCheck[0]) return sendJson(res, 400, { error: 'invalid_reference' });
 
         const guestName = data.guestName !== undefined ? sanitizeText(data.guestName, 160) : String(cur.guest_name ?? '');
@@ -1576,6 +1622,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               ? cur.payout_paid_at
               : new Date().toISOString()
             : null;
+        const keepOwnerSettled = payoutStatus === 'paid' && Boolean(cur.owner_settled);
+        const ownerSettledAt = keepOwnerSettled ? cur.owner_settled_at : null;
         const reference = data.reference !== undefined ? sanitizeText(data.reference, 120) : String(cur.reference ?? '');
         const notes = data.notes !== undefined ? sanitizeText(data.notes, 1000) : String(cur.notes ?? '');
 
@@ -1587,6 +1635,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               amount_mad = ${amountMad},
               payout_status = ${payoutStatus},
               payout_paid_at = ${payoutPaidAt},
+              owner_settled = ${keepOwnerSettled},
+              owner_settled_at = ${ownerSettledAt},
               date = ${date},
               month = ${month},
               reference = ${reference},
@@ -1599,6 +1649,28 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           income: updated[0],
           propertyName: propCheck[0]?.name ? String(propCheck[0].name) : undefined,
         });
+        if (!keepOwnerSettled) {
+          await removeOwnerSettlementFromWallet(sql, ownerId, 'owner_settlement_income', id);
+        } else {
+          const prop = propCheck[0];
+          const { ownerShareMad } = computeOwnerShareMad(amountMad, prop?.owner_commission_pct);
+          if (prop?.is_managed_for_other && ownerShareMad > 0) {
+            await syncOwnerSettlementToWallet(sql, {
+              ownerId,
+              sourceType: 'owner_settlement_income',
+              sourceId: id,
+              settled: true,
+              amountMad: ownerShareMad,
+              ownerLabel: String(prop.owner_label || 'Propriétaire'),
+              guestName,
+              propertyName: prop.name ? String(prop.name) : undefined,
+              settledAt: ownerSettledAt,
+            });
+          } else {
+            await sql`UPDATE extra_incomes SET owner_settled = FALSE, owner_settled_at = NULL WHERE id = ${id} AND owner_id = ${ownerId}`;
+            await removeOwnerSettlementFromWallet(sql, ownerId, 'owner_settlement_income', id);
+          }
+        }
         await logAudit(
           { id: admin.id, email: admin.email },
           'income.update',
@@ -1610,8 +1682,185 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { state, walletSync });
       }
 
+      if (action === 'income.owner_settle' && SAFE_ID_REGEX.test(id)) {
+        const settled = Boolean(data.settled);
+        const accountId = typeof data.accountId === 'string' && data.accountId.trim() ? data.accountId.trim() : undefined;
+        const curRows = await sql`
+          SELECT * FROM extra_incomes WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1
+        `;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (settled && cur.payout_status !== 'paid') {
+          return sendJson(res, 409, {
+            error: 'payout_not_received',
+            message: 'Marquez d’abord le remboursement comme reçu avant de confirmer le reversement.',
+          });
+        }
+        const propRows = await sql`
+          SELECT name, is_managed_for_other, owner_label, owner_commission_pct
+          FROM properties WHERE id = ${String(cur.property_id)} AND owner_id = ${ownerId} LIMIT 1
+        `;
+        const prop = propRows[0];
+        const { ownerShareMad } = computeOwnerShareMad(Number(cur.amount_mad ?? 0), prop?.owner_commission_pct);
+        const ownerLabel = String(prop?.owner_label || 'Propriétaire');
+        if (settled && (!prop?.is_managed_for_other || ownerShareMad <= 0)) {
+          return sendJson(res, 400, {
+            error: 'not_managed_property',
+            message: 'Ce logement n’est pas configuré avec une part à reverser.',
+          });
+        }
+        const settledAt = settled ? new Date().toISOString() : null;
+        await sql`
+          UPDATE extra_incomes
+          SET owner_settled = ${settled},
+              owner_settled_at = ${settledAt}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        const walletSync = await syncOwnerSettlementToWallet(sql, {
+          ownerId,
+          sourceType: 'owner_settlement_income',
+          sourceId: id,
+          settled,
+          amountMad: ownerShareMad,
+          ownerLabel,
+          guestName: String(cur.guest_name || ''),
+          propertyName: prop?.name ? String(prop.name) : undefined,
+          accountId,
+          settledAt,
+        });
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'income.owner_settle',
+          'extra_income',
+          id,
+          `${settled ? 'Settled' : 'Unsettled'} refund share ${ownerShareMad} MAD for "${ownerLabel}"${walletSync.synced ? ` <- ${walletSync.accountName}` : walletSync.removed ? ' (removed from wallet)' : ''}`
+        );
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state, walletSync });
+      }
+
+      if (action === 'owner.settle_batch') {
+        const propertyId = sanitizeText(data.propertyId, 120);
+        const accountId = typeof data.accountId === 'string' && data.accountId.trim() ? data.accountId.trim() : undefined;
+        if (!propertyId) return sendJson(res, 400, { error: 'invalid_property' });
+        const propRows = await sql`
+          SELECT id, name, is_managed_for_other, owner_label, owner_commission_pct
+          FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1
+        `;
+        const prop = propRows[0];
+        if (!prop || !prop.is_managed_for_other) {
+          return sendJson(res, 400, { error: 'not_managed_property', message: 'Ce logement n’est pas géré pour un tiers.' });
+        }
+        const ownerLabel = String(prop.owner_label || 'Propriétaire');
+        const settledAt = new Date().toISOString();
+
+        const unpaidContracts = await sql`
+          SELECT id, owner_id, user_name, property_name, rent_mad, booking_source, platform_fee_mad, net_payout_mad, payout_status
+          FROM client_contracts
+          WHERE property_id = ${propertyId}
+            AND status = 'signed'
+            AND owner_settled = FALSE
+            AND (payout_status = 'paid' OR (payout_status IS NULL AND booking_source <> 'airbnb'))
+        `;
+        const unpaidIncomes = await sql`
+          SELECT id, guest_name, amount_mad
+          FROM extra_incomes
+          WHERE owner_id = ${ownerId}
+            AND property_id = ${propertyId}
+            AND payout_status = 'paid'
+            AND owner_settled = FALSE
+        `;
+
+        let count = 0;
+        let totalMad = 0;
+        let accountName: string | undefined;
+        let currency: string | undefined;
+
+        for (const c of unpaidContracts) {
+          const rentMad = Number(c.rent_mad ?? 0);
+          const feeMad = Number(c.platform_fee_mad ?? 0);
+          const rawNet = Number(c.net_payout_mad ?? 0);
+          const netMad =
+            String(c.booking_source) === 'airbnb'
+              ? Math.max(0, rawNet > 0 || feeMad > 0 ? rawNet : rentMad - feeMad)
+              : rentMad;
+          const { ownerShareMad } = computeOwnerShareMad(netMad, prop.owner_commission_pct);
+          if (ownerShareMad <= 0) continue;
+          const cid = String(c.id);
+          await sql`
+            UPDATE client_contracts
+            SET owner_settled = TRUE, owner_settled_at = ${settledAt}, updated_at = NOW()
+            WHERE id = ${cid}
+          `;
+          const ws = await syncOwnerSettlementToWallet(sql, {
+            ownerId: String(c.owner_id || ownerId),
+            sourceType: 'owner_settlement_contract',
+            sourceId: cid,
+            settled: true,
+            amountMad: ownerShareMad,
+            ownerLabel,
+            guestName: String(c.user_name || ''),
+            propertyName: String(prop.name || c.property_name || ''),
+            accountId,
+            settledAt,
+          });
+          if (ws.accountName) accountName = ws.accountName;
+          if (ws.currency) currency = ws.currency;
+          count += 1;
+          totalMad += ownerShareMad;
+        }
+
+        for (const inc of unpaidIncomes) {
+          const { ownerShareMad } = computeOwnerShareMad(Number(inc.amount_mad ?? 0), prop.owner_commission_pct);
+          if (ownerShareMad <= 0) continue;
+          const iid = String(inc.id);
+          await sql`
+            UPDATE extra_incomes
+            SET owner_settled = TRUE, owner_settled_at = ${settledAt}
+            WHERE id = ${iid} AND owner_id = ${ownerId}
+          `;
+          const ws = await syncOwnerSettlementToWallet(sql, {
+            ownerId,
+            sourceType: 'owner_settlement_income',
+            sourceId: iid,
+            settled: true,
+            amountMad: ownerShareMad,
+            ownerLabel,
+            guestName: String(inc.guest_name || ''),
+            propertyName: String(prop.name || ''),
+            accountId,
+            settledAt,
+          });
+          if (ws.accountName) accountName = ws.accountName;
+          if (ws.currency) currency = ws.currency;
+          count += 1;
+          totalMad += ownerShareMad;
+        }
+
+        totalMad = Math.round(totalMad * 100) / 100;
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'owner.settle_batch',
+          'property',
+          propertyId,
+          `Batch settled ${count} item(s) totaling ${totalMad} MAD to "${ownerLabel}"${accountName ? ` <- ${accountName}` : ''}`
+        );
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, {
+          state,
+          count,
+          totalMad,
+          accountName,
+          walletSync:
+            count > 0 && accountName
+              ? { synced: true, direction: 'out', accountName, amount: totalMad, currency: currency || 'MAD' }
+              : null,
+        });
+      }
+
       if (action === 'income.delete' && SAFE_ID_REGEX.test(id)) {
         await removePayoutFromWallet(sql, ownerId, 'extra_income_payout', id);
+        await removeOwnerSettlementFromWallet(sql, ownerId, 'owner_settlement_income', id);
         await sql`DELETE FROM extra_incomes WHERE id = ${id} AND owner_id = ${ownerId}`;
         await logAudit({ id: admin.id, email: admin.email }, 'income.delete', 'extra_income', id, `Deleted extra income ${id}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);

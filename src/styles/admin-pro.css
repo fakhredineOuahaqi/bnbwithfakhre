@@ -10156,7 +10156,386 @@ a {
   color: #fff;
 }
 
+/* ===== Managed-for-Other (Owner Pass-Through) System ===== */
+.mh-owner-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.12);
+  border: 1px solid rgba(124, 58, 237, 0.28);
+  white-space: nowrap;
+}
+[data-theme="dark"] .mh-owner-badge-pill {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.22);
+  border-color: rgba(167, 139, 250, 0.35);
+}
 
+.mh-owner-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.1);
+  border: 1px solid rgba(124, 58, 237, 0.22);
+  white-space: nowrap;
+}
+.mh-owner-tag.compact {
+  padding: 1px 6px;
+  font-size: 9.5px;
+}
+[data-theme="dark"] .mh-owner-tag {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.2);
+  border-color: rgba(167, 139, 250, 0.32);
+}
 
+.mh-fin-pill.owner {
+  color: #ddd6fe;
+  background: rgba(139, 92, 246, 0.24);
+  border: 1px solid rgba(196, 181, 253, 0.35);
+}
 
+.mw-auto-pill.owner {
+  color: #6d28d9;
+  background: rgba(124, 58, 237, 0.12);
+  border-color: rgba(124, 58, 237, 0.25);
+}
+[data-theme="dark"] .mw-auto-pill.owner {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.2);
+  border-color: rgba(167, 139, 250, 0.3);
+}
 
+.mh-acc-dot.owner {
+  background: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.18);
+}
+.mh-acc-status.owner {
+  color: #6d28d9;
+}
+[data-theme="dark"] .mh-acc-status.owner {
+  color: #c4b5fd;
+}
+
+.mh-owner-form-box {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(124, 58, 237, 0.24);
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.06), rgba(99, 102, 241, 0.03));
+}
+[data-theme="dark"] .mh-owner-form-box {
+  border-color: rgba(167, 139, 250, 0.3);
+  background: rgba(139, 92, 246, 0.1);
+}
+
+.mh-fin-mcard.owner {
+  border-color: rgba(124, 58, 237, 0.28);
+  background: linear-gradient(180deg, rgba(124, 58, 237, 0.04) 0%, var(--bg-surface) 100%);
+}
+
+.mh-owner-card {
+  position: relative;
+  border-radius: 20px;
+  padding: 18px 20px;
+  border: 1px solid rgba(124, 58, 237, 0.26);
+  background:
+    radial-gradient(420px 180px at 100% 0%, rgba(124, 58, 237, 0.11), transparent 70%),
+    linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-surface) 100%);
+  box-shadow: 0 10px 30px -18px rgba(109, 40, 217, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+[data-theme="dark"] .mh-owner-card {
+  border-color: rgba(167, 139, 250, 0.3);
+  background:
+    radial-gradient(420px 180px at 100% 0%, rgba(139, 92, 246, 0.2), transparent 70%),
+    var(--bg-surface);
+}
+
+.mh-owner-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mh-owner-card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+.mh-owner-card-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: linear-gradient(135deg, #7c3aed, #6366f1);
+  box-shadow: 0 6px 16px -6px rgba(124, 58, 237, 0.6);
+  flex-shrink: 0;
+}
+.mh-owner-card-eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7c3aed;
+  margin-bottom: 2px;
+}
+[data-theme="dark"] .mh-owner-card-eyebrow {
+  color: #c4b5fd;
+}
+.mh-owner-card-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+.mh-owner-card-title span {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.mh-owner-acc-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px 10px;
+}
+.mh-owner-acc-pick select {
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+}
+
+.mh-owner-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.mh-owner-stat {
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mh-owner-stat span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.mh-owner-stat strong {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+.mh-owner-stat small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.mh-owner-stat.due {
+  background: rgba(124, 58, 237, 0.08);
+  border-color: rgba(124, 58, 237, 0.34);
+}
+.mh-owner-stat.due strong {
+  color: #6d28d9;
+}
+[data-theme="dark"] .mh-owner-stat.due strong {
+  color: #c4b5fd;
+}
+.mh-owner-stat.pending strong {
+  color: #b45309;
+}
+[data-theme="dark"] .mh-owner-stat.pending strong {
+  color: #fcd34d;
+}
+.mh-owner-stat.settled strong {
+  color: #059669;
+}
+[data-theme="dark"] .mh-owner-stat.settled strong {
+  color: #6ee7b7;
+}
+
+.mh-owner-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mh-owner-card-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  flex: 1;
+  min-width: 220px;
+}
+.mh-owner-exp-warn {
+  color: #b45309;
+  font-weight: 600;
+}
+.mh-owner-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mh-owner-settle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #7c3aed, #6366f1);
+  box-shadow: 0 8px 18px -8px rgba(109, 40, 217, 0.65);
+  transition: transform 0.14s ease, opacity 0.14s ease;
+  white-space: nowrap;
+}
+.mh-owner-settle-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  opacity: 0.96;
+}
+.mh-owner-settle-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.mh-owner-settle-btn.sm {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  border-radius: 10px;
+}
+
+.mh-owner-settle-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  background: rgba(124, 58, 237, 0.1);
+  color: #6d28d9;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease;
+}
+.mh-owner-settle-mini:hover:not(:disabled) {
+  background: rgba(124, 58, 237, 0.18);
+}
+[data-theme="dark"] .mh-owner-settle-mini {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.2);
+}
+
+.mh-owner-settled-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  color: #047857;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+[data-theme="dark"] .mh-owner-settled-chip {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.18);
+}
+
+.mh-owner-undo-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 2px 4px;
+}
+.mh-owner-undo-btn:hover:not(:disabled) {
+  color: #dc2626;
+}
+
+.mh-owner-row-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(124, 58, 237, 0.22);
+}
+
+@media (max-width: 720px) {
+  .mh-owner-card {
+    padding: 15px 14px;
+    border-radius: 16px;
+  }
+  .mh-owner-stats {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .mh-owner-stat {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+  }
+  .mh-owner-stat small {
+    display: none;
+  }
+  .mh-owner-stat strong {
+    font-size: 16px;
+  }
+  .mh-owner-card-actions,
+  .mh-owner-settle-btn {
+    width: 100%;
+  }
+  .mh-owner-acc-pick {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

@@ -107,6 +107,8 @@ interface AppContextValue {
   addExtraIncome: (income: Omit<ExtraIncome, 'id'>) => Promise<boolean>;
   updateExtraIncome: (id: string, patch: Partial<Omit<ExtraIncome, 'id'>>) => Promise<boolean>;
   setExtraIncomeStatus: (id: string, payoutStatus: 'pending' | 'paid') => Promise<boolean>;
+  setExtraIncomeOwnerSettled: (id: string, settled: boolean, accountId?: string) => Promise<boolean>;
+  settleOwnerBatch: (propertyId: string, accountId?: string) => Promise<boolean>;
   deleteExtraIncome: (id: string) => Promise<boolean>;
 
   // Personal Money Wallet (general accounts, transactions, transfers, budgets)
@@ -345,6 +347,18 @@ function getActionToastLabels(
       ok: [`Statut mis à jour${suffix} !`, `Payout status updated${suffix}!`],
       err: ['Impossible de mettre à jour le statut.', 'Failed to update payout status.'],
       variant: 'update',
+    },
+    'income.owner_settle': {
+      loading: [`Enregistrement du reversement${suffix}...`, `Updating owner transfer${suffix}...`],
+      ok: [`Reversement mis à jour${suffix} !`, `Owner transfer updated${suffix}!`],
+      err: ['Impossible de mettre à jour le reversement.', 'Failed to update owner transfer.'],
+      variant: 'save',
+    },
+    'owner.settle_batch': {
+      loading: [`Reversement groupé en cours...`, `Recording batch transfer...`],
+      ok: [`Reversement enregistré !`, `Owner transfer recorded!`],
+      err: ['Impossible d’enregistrer le reversement.', 'Failed to record owner transfer.'],
+      variant: 'save',
     },
     'income.delete': {
       loading: [`Suppression du revenu${suffix}...`, `Deleting income${suffix}...`],
@@ -648,12 +662,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = await res.json();
         if (data?.state) applyServerState(data.state as AppState);
         const ws = data?.walletSync as
-          | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
+          | { synced?: boolean; removed?: boolean; direction?: string; accountName?: string; amount?: number; currency?: string }
           | null
           | undefined;
         let subtext: string | undefined;
         if (ws?.synced && ws.accountName) {
-          if (action === 'wallet.bill.pay') {
+          if (action === 'wallet.bill.pay' || action === 'income.owner_settle' || action === 'owner.settle_batch' || ws.direction === 'out') {
             subtext =
               state.language === 'fr'
                 ? `-${ws.amount ?? ''} ${ws.currency ?? 'MAD'} débité de ${ws.accountName}`
@@ -920,6 +934,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const setExtraIncomeOwnerSettled = (id: string, settled: boolean, accountId?: string) => {
+    const label = (state.extraIncomes ?? []).find((x) => x.id === id)?.guestName;
+    return mutateEntity('income.owner_settle', {
+      id,
+      data: { settled, accountId },
+      itemLabel: label,
+    });
+  };
+
+  const settleOwnerBatch = (propertyId: string, accountId?: string) => {
+    const label = state.properties.find((p) => p.id === propertyId)?.ownerLabel || undefined;
+    return mutateEntity('owner.settle_batch', {
+      data: { propertyId, accountId },
+      itemLabel: label,
+    });
+  };
+
   const deleteExtraIncome = (id: string) => {
     const label = (state.extraIncomes ?? []).find((x) => x.id === id)?.guestName;
     return mutateEntity('income.delete', { id, itemLabel: label });
@@ -1140,6 +1171,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addExtraIncome,
         updateExtraIncome,
         setExtraIncomeStatus,
+        setExtraIncomeOwnerSettled,
+        settleOwnerBatch,
         deleteExtraIncome,
         addMoneyAccount,
         updateMoneyAccount,

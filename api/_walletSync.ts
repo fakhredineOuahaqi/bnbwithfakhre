@@ -381,3 +381,199 @@ export async function syncExtraIncomePayoutToWallet(
     amountMad,
   };
 }
+
+export function computeOwnerShareMad(
+  amountMad: number,
+  commissionPctRaw: unknown
+): { ownerShareMad: number; hostShareMad: number; commissionPct: number } {
+  const amt = Math.max(0, Number(amountMad) || 0);
+  const rawPct = Number(commissionPctRaw ?? 0);
+  const commissionPct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+  const hostShareMad = Math.round(amt * (commissionPct / 100) * 100) / 100;
+  const ownerShareMad = Math.round((amt - hostShareMad) * 100) / 100;
+  return { ownerShareMad, hostShareMad, commissionPct };
+}
+
+export async function removeOwnerSettlementFromWallet(
+  sql: SqlClient,
+  ownerId: string,
+  sourceType: 'owner_settlement_contract' | 'owner_settlement_income',
+  sourceId: string
+): Promise<boolean> {
+  const deleted = await sql`
+    DELETE FROM money_transactions
+    WHERE owner_id = ${ownerId}
+      AND source_type = ${sourceType}
+      AND source_id = ${sourceId}
+    RETURNING id
+  `;
+  return deleted.length > 0;
+}
+
+export async function syncOwnerSettlementToWallet(
+  sql: SqlClient,
+  params: {
+    ownerId: string;
+    sourceType: 'owner_settlement_contract' | 'owner_settlement_income';
+    sourceId: string;
+    settled: boolean;
+    amountMad: number;
+    ownerLabel: string;
+    guestName?: string;
+    propertyName?: string;
+    accountId?: string;
+    settledAt?: unknown;
+  }
+): Promise<WalletSyncResult> {
+  const {
+    ownerId,
+    sourceType,
+    sourceId,
+    settled,
+    ownerLabel,
+    guestName,
+    propertyName,
+    accountId,
+    settledAt,
+  } = params;
+  if (!sourceId) return { synced: false, reason: 'zero_amount' };
+
+  if (!settled) {
+    const existing = await sql`
+      SELECT a.name
+      FROM money_transactions t
+      LEFT JOIN money_accounts a ON a.id = t.account_id
+      WHERE t.owner_id = ${ownerId}
+        AND t.source_type = ${sourceType}
+        AND t.source_id = ${sourceId}
+      LIMIT 1
+    `;
+    const removed = await removeOwnerSettlementFromWallet(sql, ownerId, sourceType, sourceId);
+    return {
+      synced: false,
+      removed,
+      accountName: existing[0]?.name ? String(existing[0].name) : undefined,
+    };
+  }
+
+  const amountMad = Math.round(Math.max(0, Number(params.amountMad) || 0) * 100) / 100;
+  if (!Number.isFinite(amountMad) || amountMad <= 0) {
+    return { synced: false, reason: 'zero_amount' };
+  }
+
+  let targetAcc: PayoutAccountInfo | null = null;
+  if (accountId) {
+    const accRows = await sql`
+      SELECT id, name, currency FROM money_accounts
+      WHERE id = ${accountId} AND owner_id = ${ownerId} AND is_archived = FALSE
+      LIMIT 1
+    `;
+    if (accRows[0]) {
+      targetAcc = {
+        id: String(accRows[0].id),
+        name: String(accRows[0].name),
+        currency: normCurrency(accRows[0].currency),
+      };
+    }
+  }
+  if (!targetAcc) {
+    const existingRows = await sql`
+      SELECT t.account_id, a.name AS account_name, a.currency AS account_currency
+      FROM money_transactions t
+      LEFT JOIN money_accounts a ON a.id = t.account_id
+      WHERE t.owner_id = ${ownerId}
+        AND t.source_type = ${sourceType}
+        AND t.source_id = ${sourceId}
+      LIMIT 1
+    `;
+    if (existingRows[0]?.account_id && existingRows[0]?.account_currency) {
+      targetAcc = {
+        id: String(existingRows[0].account_id),
+        name: String(existingRows[0].account_name ?? ''),
+        currency: normCurrency(existingRows[0].account_currency),
+      };
+    }
+  }
+  if (!targetAcc) {
+    targetAcc = await resolvePayoutAccount(sql, ownerId);
+  }
+  if (!targetAcc) {
+    return { synced: false, reason: 'no_account' };
+  }
+
+  const rates = await getOwnerRates(sql, ownerId);
+  const amount = convertMadToCurrency(amountMad, targetAcc.currency, rates);
+
+  const label = (ownerLabel || 'Propriétaire').trim();
+  const titleParts = [`Reversement ${label}`, (guestName || '').trim()].filter(Boolean);
+  const title = titleParts.join(' · ').slice(0, 160);
+  const notes = [
+    (propertyName || '').trim(),
+    sourceType === 'owner_settlement_contract' ? 'Part séjour reversée' : 'Remboursement reversé',
+    `Auto-sync · ${label}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 800);
+  const settledDate = isoDateOrToday(settledAt);
+  const month = settledDate.slice(0, 7);
+
+  const existing = await sql`
+    SELECT id FROM money_transactions
+    WHERE owner_id = ${ownerId} AND source_type = ${sourceType} AND source_id = ${sourceId}
+    LIMIT 1
+  `;
+
+  if (existing[0]) {
+    await sql`
+      UPDATE money_transactions
+      SET type = 'expense',
+          account_id = ${targetAcc.id},
+          category = 'family',
+          title = ${title},
+          amount = ${amount},
+          currency = ${targetAcc.currency},
+          amount_mad = ${amountMad},
+          status = 'completed',
+          merchant = ${label},
+          notes = ${notes}
+      WHERE owner_id = ${ownerId}
+        AND source_type = ${sourceType}
+        AND source_id = ${sourceId}
+    `;
+  } else {
+    const newId = makeTxId(ownerId);
+    await sql`
+      INSERT INTO money_transactions (
+        id, owner_id, type, account_id, category, title,
+        amount, currency, amount_mad, status, date, month,
+        merchant, notes, source_type, source_id
+      )
+      VALUES (
+        ${newId}, ${ownerId}, 'expense', ${targetAcc.id}, 'family', ${title},
+        ${amount}, ${targetAcc.currency}, ${amountMad}, 'completed', ${settledDate}, ${month},
+        ${label}, ${notes}, ${sourceType}, ${sourceId}
+      )
+      ON CONFLICT (owner_id, source_type, source_id) WHERE source_id IS NOT NULL
+      DO UPDATE SET
+        account_id = EXCLUDED.account_id,
+        amount = EXCLUDED.amount,
+        currency = EXCLUDED.currency,
+        amount_mad = EXCLUDED.amount_mad,
+        title = EXCLUDED.title,
+        merchant = EXCLUDED.merchant,
+        notes = EXCLUDED.notes,
+        status = 'completed'
+    `;
+  }
+
+  return {
+    synced: true,
+    accountId: targetAcc.id,
+    accountName: targetAcc.name,
+    amount,
+    currency: targetAcc.currency,
+    amountMad,
+  };
+}
+
