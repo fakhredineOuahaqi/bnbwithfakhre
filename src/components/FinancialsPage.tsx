@@ -730,7 +730,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     setUpdatingContractId(c.id);
     try {
       const res = await fetch('/api/admin/clients', {
-        method: 'POST',
+        method: 'PATCH',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kind: 'contract.payout', id: c.id, status: nextStatus }),
