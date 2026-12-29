@@ -9758,3 +9758,124 @@ a {
   color: #6ee7b7;
 }
 
+/* Reusable Load More Pagination Footer (Finances, Contracts, Reservations) */
+.mh-load-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-subtle) 35%, transparent);
+}
+
+.mh-load-more.standalone {
+  margin-top: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-xs);
+}
+
+.mh-load-more-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 240px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.mh-load-more-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border-strong) 45%, transparent);
+  overflow: hidden;
+}
+
+.mh-load-more-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff385c, #fb7185);
+  transition: width 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mh-load-more-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.mh-load-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.8px;
+  font-weight: 750;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--shadow-xs);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.mh-load-more-btn:hover {
+  border-color: #ff385c;
+  color: #ff385c;
+}
+
+.mh-load-more-btn:active {
+  transform: scale(0.97);
+}
+
+.mh-load-more-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.8px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.mh-load-more-reset:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.mh-fin-search {
+  min-width: 190px;
+  flex: 1 1 200px;
+  max-width: 300px;
+}
+
+@media (max-width: 768px) {
+  .mh-fin-search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+}
+
+

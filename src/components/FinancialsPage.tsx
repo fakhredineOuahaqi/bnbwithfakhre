@@ -14,6 +14,7 @@ import {
   Plus,
   Receipt,
   RotateCcw,
+  Search,
   Trash2,
   TrendingUp,
   Wallet,
@@ -39,6 +40,7 @@ import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
 import { computeNightsCount, getContractNetPayout } from '../utils/contractMath';
 import { ReceiptModal } from './ReceiptModal';
 import { WhatsAppModal } from './WhatsAppModal';
+import { LoadMoreBar } from './LoadMoreBar';
 
 const PAYMENT_METHODS: PaymentMethod[] = ['bank_transfer', 'cash', 'check', 'card'];
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
@@ -181,9 +183,17 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | PaymentStatus>('all');
   const [payoutFilter, setPayoutFilter] = useState<'all' | PayoutStatus>('all');
   const [propertyFilter, setPropertyFilter] = useState('all');
+  const [search, setSearch] = useState('');
   const [updatingContractId, setUpdatingContractId] = useState<string | null>(null);
   const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
   const [expandedAccIds, setExpandedAccIds] = useState<Set<string>>(() => new Set());
+  const FIN_PAGE_SIZE = 10;
+  const [finLimits, setFinLimits] = useState<{ key: string; inc: number; stay: number; exp: number }>({
+    key: '',
+    inc: FIN_PAGE_SIZE,
+    stay: FIN_PAGE_SIZE,
+    exp: FIN_PAGE_SIZE,
+  });
 
   const toggleAcc = (key: string) => {
     setExpandedAccIds((prev) => {
@@ -359,15 +369,81 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     };
   }, [signedContracts, filteredExtraIncomes, filteredExpenses]);
 
+  const searchQuery = search.trim().toLowerCase();
+
   const visibleSignedContracts = useMemo(() => {
-    if (payoutFilter === 'all') return signedContracts;
-    return signedContracts.filter((c) => getContractPayoutStatus(c) === payoutFilter);
-  }, [signedContracts, payoutFilter]);
+    return signedContracts
+      .filter((c) => (payoutFilter === 'all' ? true : getContractPayoutStatus(c) === payoutFilter))
+      .filter((c) => {
+        if (!searchQuery) return true;
+        return [
+          c.userName || '',
+          c.userEmail || '',
+          c.userPhone || '',
+          c.propertyName || '',
+          getRefCode(c.id),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(searchQuery);
+      });
+  }, [signedContracts, payoutFilter, searchQuery]);
 
   const visibleExtraIncomes = useMemo(() => {
-    if (payoutFilter === 'all') return filteredExtraIncomes;
-    return filteredExtraIncomes.filter((x) => getExtraIncomePayoutStatus(x) === payoutFilter);
-  }, [filteredExtraIncomes, payoutFilter]);
+    return filteredExtraIncomes
+      .filter((x) => (payoutFilter === 'all' ? true : getExtraIncomePayoutStatus(x) === payoutFilter))
+      .filter((x) => {
+        if (!searchQuery) return true;
+        const propName = state.properties.find((p) => p.id === x.propertyId)?.name || '';
+        return [x.guestName || '', x.reference || '', x.notes || '', propName]
+          .join(' ')
+          .toLowerCase()
+          .includes(searchQuery);
+      });
+  }, [filteredExtraIncomes, payoutFilter, searchQuery, state.properties]);
+
+  const visibleExpenses = useMemo(() => {
+    if (!searchQuery) return filteredExpenses;
+    return filteredExpenses.filter((e) => {
+      const propName = state.properties.find((p) => p.id === e.propertyId)?.name || '';
+      const catLabel = t.expenseCategories[e.category] || '';
+      return [e.title || '', e.vendor || '', e.notes || '', propName, catLabel]
+        .join(' ')
+        .toLowerCase()
+        .includes(searchQuery);
+    });
+  }, [filteredExpenses, searchQuery, state.properties, t.expenseCategories]);
+
+  const finFilterKey = `${periodFilter}|${propertyFilter}|${payoutFilter}|${searchQuery}`;
+  const incLimit = finLimits.key === finFilterKey ? finLimits.inc : FIN_PAGE_SIZE;
+  const stayLimit = finLimits.key === finFilterKey ? finLimits.stay : FIN_PAGE_SIZE;
+  const expLimit = finLimits.key === finFilterKey ? finLimits.exp : FIN_PAGE_SIZE;
+
+  const shownExtraIncomes = useMemo(
+    () => visibleExtraIncomes.slice(0, incLimit),
+    [visibleExtraIncomes, incLimit]
+  );
+  const shownSignedContracts = useMemo(
+    () => visibleSignedContracts.slice(0, stayLimit),
+    [visibleSignedContracts, stayLimit]
+  );
+  const shownExpenses = useMemo(
+    () => visibleExpenses.slice(0, expLimit),
+    [visibleExpenses, expLimit]
+  );
+
+  const bumpFinLimit = (bucket: 'inc' | 'stay' | 'exp', delta: number | 'reset') => {
+    setFinLimits((prev) => {
+      const base =
+        prev.key === finFilterKey
+          ? prev
+          : { key: finFilterKey, inc: FIN_PAGE_SIZE, stay: FIN_PAGE_SIZE, exp: FIN_PAGE_SIZE };
+      return {
+        ...base,
+        [bucket]: delta === 'reset' ? FIN_PAGE_SIZE : base[bucket] + delta,
+      };
+    });
+  };
 
   const propertyBreakdown = useMemo(() => {
     const rowsMap = new Map<
@@ -955,6 +1031,37 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             </span>
           )}
 
+          {(subTab === 'income' || subTab === 'expenses') && (
+            <div className="mh-search-box mh-res-search mh-fin-search">
+              <Search size={14} />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  subTab === 'income'
+                    ? fr
+                      ? 'Rechercher client, réf., bien...'
+                      : 'Search guest, ref, property...'
+                    : fr
+                      ? 'Rechercher dépense, prestataire...'
+                      : 'Search expense, vendor...'
+                }
+                aria-label={fr ? 'Rechercher' : 'Search'}
+              />
+              {search && (
+                <button
+                  type="button"
+                  className="mh-res-search-clear"
+                  onClick={() => setSearch('')}
+                  aria-label={fr ? 'Effacer la recherche' : 'Clear search'}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
+
           {subTab === 'income' && (
             <div className="segmented">
               <button
@@ -1255,13 +1362,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </strong>
               </div>
               <div className="mh-fin-head-actions">
-                {visibleExtraIncomes.length > 1 && (
+                {shownExtraIncomes.length > 1 && (
                   <button
                     type="button"
                     className="mh-acc-toggle-all"
-                    onClick={() => toggleAllAcc(visibleExtraIncomes.map((i) => `inc:${i.id}`))}
+                    onClick={() => toggleAllAcc(shownExtraIncomes.map((i) => `inc:${i.id}`))}
                   >
-                    {areAllAccOpen(visibleExtraIncomes.map((i) => `inc:${i.id}`))
+                    {areAllAccOpen(shownExtraIncomes.map((i) => `inc:${i.id}`))
                       ? fr
                         ? 'Tout réduire'
                         : 'Collapse all'
@@ -1311,7 +1418,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    visibleExtraIncomes.map((inc) => {
+                    shownExtraIncomes.map((inc) => {
                       const prop = state.properties.find((p) => p.id === inc.propertyId);
                       const deleting = isBusy(`income.delete:${inc.id}`);
                       const toggling = isBusy(`income.status:${inc.id}`);
@@ -1428,7 +1535,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       : 'No Airbnb refunds logged for this period.'}
                 </div>
               ) : (
-                visibleExtraIncomes.map((inc) => {
+                shownExtraIncomes.map((inc) => {
                   const prop = state.properties.find((p) => p.id === inc.propertyId);
                   const deleting = isBusy(`income.delete:${inc.id}`);
                   const toggling = isBusy(`income.status:${inc.id}`);
@@ -1561,6 +1668,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 })
               )}
             </div>
+            <LoadMoreBar
+              shown={shownExtraIncomes.length}
+              total={visibleExtraIncomes.length}
+              step={FIN_PAGE_SIZE}
+              fr={fr}
+              onMore={() => bumpFinLimit('inc', FIN_PAGE_SIZE)}
+              onReset={() => bumpFinLimit('inc', 'reset')}
+            />
           </div>
 
           <div className="card">
@@ -1572,13 +1687,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </strong>
               </div>
               <div className="mh-fin-head-actions">
-                {visibleSignedContracts.length > 1 && (
+                {shownSignedContracts.length > 1 && (
                   <button
                     type="button"
                     className="mh-acc-toggle-all"
-                    onClick={() => toggleAllAcc(visibleSignedContracts.map((c) => `stay:${c.id}`))}
+                    onClick={() => toggleAllAcc(shownSignedContracts.map((c) => `stay:${c.id}`))}
                   >
-                    {areAllAccOpen(visibleSignedContracts.map((c) => `stay:${c.id}`))
+                    {areAllAccOpen(shownSignedContracts.map((c) => `stay:${c.id}`))
                       ? fr
                         ? 'Tout réduire'
                         : 'Collapse all'
@@ -1622,7 +1737,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       </td>
                     </tr>
                   ) : (
-                    visibleSignedContracts.map((c) => {
+                    shownSignedContracts.map((c) => {
                       const isAirbnb = c.bookingSource === 'airbnb';
                       const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                       const netMad = getContractNetPayout(c);
@@ -1729,7 +1844,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       : 'No signed contracts for this period.'}
                 </div>
               ) : (
-                visibleSignedContracts.map((c) => {
+                shownSignedContracts.map((c) => {
                   const isAirbnb = c.bookingSource === 'airbnb';
                   const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                   const netMad = getContractNetPayout(c);
@@ -1847,6 +1962,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 })
               )}
             </div>
+            <LoadMoreBar
+              shown={shownSignedContracts.length}
+              total={visibleSignedContracts.length}
+              step={FIN_PAGE_SIZE}
+              fr={fr}
+              onMore={() => bumpFinLimit('stay', FIN_PAGE_SIZE)}
+              onReset={() => bumpFinLimit('stay', 'reset')}
+            />
           </div>
         </div>
       )}
@@ -1880,16 +2003,20 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {filteredExpenses.length === 0 ? (
+                {visibleExpenses.length === 0 ? (
                   <tr>
                     <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
-                      {fr
-                        ? 'Aucune dépense enregistrée pour cette période.'
-                        : 'No expenses logged for this period.'}
+                      {searchQuery
+                        ? fr
+                          ? 'Aucune dépense ne correspond à cette recherche.'
+                          : 'No expenses match this search.'
+                        : fr
+                          ? 'Aucune dépense enregistrée pour cette période.'
+                          : 'No expenses logged for this period.'}
                     </td>
                   </tr>
                 ) : (
-                  filteredExpenses.map((exp) => {
+                  shownExpenses.map((exp) => {
                     const prop = state.properties.find((p) => p.id === exp.propertyId);
                     const deleting = isBusy(`expense.delete:${exp.id}`);
                     return (
@@ -1944,18 +2071,18 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             </table>
           </div>
 
-          {filteredExpenses.length > 0 && (
+          {visibleExpenses.length > 0 && (
             <div className="mh-fin-exp-mobile-head">
               <strong>
-                {fr ? 'Dépenses' : 'Expenses'} ({filteredExpenses.length})
+                {fr ? 'Dépenses' : 'Expenses'} ({visibleExpenses.length})
               </strong>
-              {filteredExpenses.length > 1 && (
+              {shownExpenses.length > 1 && (
                 <button
                   type="button"
                   className="mh-acc-toggle-all"
-                  onClick={() => toggleAllAcc(filteredExpenses.map((e) => `exp:${e.id}`))}
+                  onClick={() => toggleAllAcc(shownExpenses.map((e) => `exp:${e.id}`))}
                 >
-                  {areAllAccOpen(filteredExpenses.map((e) => `exp:${e.id}`))
+                  {areAllAccOpen(shownExpenses.map((e) => `exp:${e.id}`))
                     ? fr
                       ? 'Tout réduire'
                       : 'Collapse all'
@@ -1968,14 +2095,18 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           )}
 
           <div className="mh-fin-mobile-list">
-            {filteredExpenses.length === 0 ? (
+            {visibleExpenses.length === 0 ? (
               <div className="mh-fin-empty-mobile">
-                {fr
-                  ? 'Aucune dépense enregistrée pour cette période.'
-                  : 'No expenses logged for this period.'}
+                {searchQuery
+                  ? fr
+                    ? 'Aucune dépense ne correspond à cette recherche.'
+                    : 'No expenses match this search.'
+                  : fr
+                    ? 'Aucune dépense enregistrée pour cette période.'
+                    : 'No expenses logged for this period.'}
               </div>
             ) : (
-              filteredExpenses.map((exp) => {
+              shownExpenses.map((exp) => {
                 const prop = state.properties.find((p) => p.id === exp.propertyId);
                 const deleting = isBusy(`expense.delete:${exp.id}`);
                 const accKey = `exp:${exp.id}`;
@@ -2047,6 +2178,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               })
             )}
           </div>
+          <LoadMoreBar
+            shown={shownExpenses.length}
+            total={visibleExpenses.length}
+            step={FIN_PAGE_SIZE}
+            fr={fr}
+            onMore={() => bumpFinLimit('exp', FIN_PAGE_SIZE)}
+            onReset={() => bumpFinLimit('exp', 'reset')}
+          />
         </div>
       )}
 

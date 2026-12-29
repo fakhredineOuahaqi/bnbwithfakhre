@@ -54,6 +54,7 @@ import { ContractAvailabilityCalendar } from './ContractAvailabilityCalendar';
 import { useConfirm } from '../context/confirmContext';
 import { useToast } from './ToastSystem';
 import { PdfExportButton } from './PdfExportButton';
+import { LoadMoreBar } from './LoadMoreBar';
 
 interface ClientRef {
   id: string;
@@ -533,6 +534,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   };
   const [filter, setFilter] = useState<'all' | 'kyc_review' | ClientContract['status']>(initialFilter);
   const [search, setSearch] = useState('');
+  const CT_PAGE_SIZE = 10;
+  const [ctLimitState, setCtLimitState] = useState<{ key: string; count: number }>({
+    key: '',
+    count: CT_PAGE_SIZE,
+  });
   const [composeOpen, setComposeOpen] = useState(Boolean(initialDraft));
   const [editingContractId, setEditingContractId] = useState<string | null>(null);
   const [existingDocName, setExistingDocName] = useState<string>('');
@@ -704,6 +710,10 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       return true;
     });
   }, [contracts, filter, search]);
+
+  const ctFilterKey = `${filter}|${search.trim().toLowerCase()}`;
+  const ctLimit = ctLimitState.key === ctFilterKey ? ctLimitState.count : CT_PAGE_SIZE;
+  const shownContracts = useMemo(() => filtered.slice(0, ctLimit), [filtered, ctLimit]);
 
   const openCompose = () => {
     setEditingContractId(null);
@@ -1745,7 +1755,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         </div>
       ) : (
         <div className="pro-contract-grid">
-          {filtered.map((c) => {
+          {shownContracts.map((c) => {
             const rulesCount = (c.houseRules?.length ?? 0) + (c.customHouseRules?.trim() ? 1 : 0);
             const msgLang = getContractMsgLang(c.id);
             const propRef = properties.find((p) => p.id === c.propertyId);
@@ -2265,6 +2275,23 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             );
           })}
         </div>
+      )}
+
+      {filtered.length > 0 && (
+        <LoadMoreBar
+          shown={shownContracts.length}
+          total={filtered.length}
+          step={CT_PAGE_SIZE}
+          fr={fr}
+          standalone
+          onMore={() =>
+            setCtLimitState((prev) => ({
+              key: ctFilterKey,
+              count: (prev.key === ctFilterKey ? prev.count : CT_PAGE_SIZE) + CT_PAGE_SIZE,
+            }))
+          }
+          onReset={() => setCtLimitState({ key: ctFilterKey, count: CT_PAGE_SIZE })}
+        />
       )}
 
       {/* Compose & Send Contract Modal */}

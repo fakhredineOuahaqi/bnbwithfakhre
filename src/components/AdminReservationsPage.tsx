@@ -43,6 +43,7 @@ import { compareContractIdentity } from '../utils/identityMatch';
 import { LegalContractDocument } from './LegalContractDocument';
 import { useToast } from './ToastSystem';
 import { PdfExportButton } from './PdfExportButton';
+import { LoadMoreBar } from './LoadMoreBar';
 
 interface PropertyRef {
   id: string;
@@ -120,6 +121,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('all');
   const [propertyFilter, setPropertyFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const RES_PAGE_SIZE = 10;
+  const [resLimits, setResLimits] = useState<{ key: string; contracts: number; requests: number }>({
+    key: '',
+    contracts: RES_PAGE_SIZE,
+    requests: RES_PAGE_SIZE,
+  });
 
   // Eye Details Modal state (contract or site request)
   const [detailContract, setDetailContract] = useState<ClientContract | null>(null);
@@ -387,6 +394,31 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       return [r.userName, r.userEmail, r.propertyName, r.notes].join(' ').toLowerCase().includes(query);
     });
   }, [reservations, filter, propertyFilter, channelFilter, query]);
+
+  const resFilterKey = `${filter}|${propertyFilter}|${channelFilter}|${query}`;
+  const contractsLimit = resLimits.key === resFilterKey ? resLimits.contracts : RES_PAGE_SIZE;
+  const requestsLimit = resLimits.key === resFilterKey ? resLimits.requests : RES_PAGE_SIZE;
+  const shownContracts = useMemo(
+    () => visibleContracts.slice(0, contractsLimit),
+    [visibleContracts, contractsLimit]
+  );
+  const shownRequests = useMemo(
+    () => visibleRequests.slice(0, requestsLimit),
+    [visibleRequests, requestsLimit]
+  );
+
+  const bumpResLimit = (bucket: 'contracts' | 'requests', delta: number | 'reset') => {
+    setResLimits((prev) => {
+      const base =
+        prev.key === resFilterKey
+          ? prev
+          : { key: resFilterKey, contracts: RES_PAGE_SIZE, requests: RES_PAGE_SIZE };
+      return {
+        ...base,
+        [bucket]: delta === 'reset' ? RES_PAGE_SIZE : base[bucket] + delta,
+      };
+    });
+  };
 
   const renderStatusPill = (c: ClientContract) => {
     if (c.status === 'signed') {
@@ -819,7 +851,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  visibleContracts.map((c) => {
+                  shownContracts.map((c) => {
                     const nights = computeNightsCount(c.startDate, c.endDate);
                     const isSigned = c.status === 'signed';
                     const isAirbnb = c.bookingSource === 'airbnb';
@@ -958,7 +990,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                   : 'No reservations match these filters.'}
               </div>
             ) : (
-              visibleContracts.map((c) => {
+              shownContracts.map((c) => {
                 const nights = computeNightsCount(c.startDate, c.endDate);
                 const isSigned = c.status === 'signed';
                 const isAirbnb = c.bookingSource === 'airbnb';
@@ -1081,6 +1113,14 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               })
             )}
           </div>
+          <LoadMoreBar
+            shown={shownContracts.length}
+            total={visibleContracts.length}
+            step={RES_PAGE_SIZE}
+            fr={fr}
+            onMore={() => bumpResLimit('contracts', RES_PAGE_SIZE)}
+            onReset={() => bumpResLimit('contracts', 'reset')}
+          />
         </section>
       )}
 
@@ -1120,7 +1160,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                   </td>
                 </tr>
               ) : (
-                visibleRequests.map((r) => {
+                shownRequests.map((r) => {
                   const busy = updatingReqId === r.id;
                   return (
                     <tr key={r.id} className={busy ? 'mh-item-busy' : undefined}>
@@ -1205,7 +1245,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               {fr ? 'Aucune demande site.' : 'No website requests.'}
             </div>
           ) : (
-            visibleRequests.map((r) => {
+            shownRequests.map((r) => {
               const busy = updatingReqId === r.id;
               return (
                 <article
@@ -1288,6 +1328,14 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             })
           )}
         </div>
+        <LoadMoreBar
+          shown={shownRequests.length}
+          total={visibleRequests.length}
+          step={RES_PAGE_SIZE}
+          fr={fr}
+          onMore={() => bumpResLimit('requests', RES_PAGE_SIZE)}
+          onReset={() => bumpResLimit('requests', 'reset')}
+        />
       </section>
 
       {/* EYE MODAL — Full Reservation Details (Contract-backed) */}
