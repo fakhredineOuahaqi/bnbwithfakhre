@@ -9437,5 +9437,229 @@ a {
   border: 1px solid var(--border-subtle);
 }
 
+/* Collapsible Mobile Accordion Rows (Financials: Refunds, Stays, Expenses) */
+.mh-fin-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 
+.mh-acc-toggle-all {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
 
+.mh-acc-toggle-all:active {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.mh-fin-exp-mobile-head {
+  display: none;
+}
+
+.mh-acc-item {
+  border-bottom: 1px solid var(--border-subtle);
+  transition: background-color 0.18s ease;
+}
+
+.mh-acc-item:last-child {
+  border-bottom: 0;
+}
+
+.mh-acc-item.open {
+  background: color-mix(in srgb, var(--bg-subtle) 45%, transparent);
+}
+
+.mh-acc-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.14s ease;
+}
+
+.mh-acc-head:active {
+  background: var(--bg-hover);
+}
+
+.mh-acc-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mh-acc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--border-strong);
+}
+
+.mh-acc-dot.paid {
+  background: #059669;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
+}
+
+.mh-acc-dot.pending {
+  background: #d97706;
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.15);
+}
+
+.mh-acc-dot.expense {
+  background: var(--warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 18%, transparent);
+}
+
+.mh-acc-title {
+  font-size: 14.5px;
+  font-weight: 750;
+  color: var(--text-primary);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.mh-acc-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mh-acc-amount-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.mh-acc-amount {
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.mh-acc-status {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.mh-acc-status.paid {
+  color: #059669;
+}
+
+.mh-acc-status.pending {
+  color: #b45309;
+}
+
+.mh-acc-status.muted {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+[data-theme='dark'] .mh-acc-status.paid {
+  color: #34d399;
+}
+
+[data-theme='dark'] .mh-acc-status.pending {
+  color: #fbbf24;
+}
+
+.mh-acc-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s ease;
+}
+
+.mh-acc-item.open .mh-acc-chevron {
+  transform: rotate(180deg);
+  color: var(--text-primary);
+}
+
+.mh-acc-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mh-acc-item.open .mh-acc-body {
+  grid-template-rows: 1fr;
+}
+
+.mh-acc-body-clip {
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  transition: visibility 0.22s ease;
+}
+
+.mh-acc-item.open .mh-acc-body-clip {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.mh-acc-body-inner {
+  padding: 0 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .mh-acc-toggle-all {
+    display: inline-flex;
+  }
+  .mh-fin-head-actions {
+    width: auto;
+    margin-left: auto;
+  }
+  .mh-fin-head-sub-desktop {
+    display: none;
+  }
+  .mh-fin-exp-mobile-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .mh-fin-exp-mobile-head strong {
+    font-size: 13.5px;
+    color: var(--text-primary);
+  }
+}

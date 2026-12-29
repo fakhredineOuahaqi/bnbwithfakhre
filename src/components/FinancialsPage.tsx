@@ -3,6 +3,7 @@ import {
   Building2,
   CalendarCheck2,
   CheckCircle2,
+  ChevronDown,
   Clock,
   CreditCard,
   FileText,
@@ -182,6 +183,31 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const [propertyFilter, setPropertyFilter] = useState('all');
   const [updatingContractId, setUpdatingContractId] = useState<string | null>(null);
   const [editingIncomeId, setEditingIncomeId] = useState<string | null>(null);
+  const [expandedAccIds, setExpandedAccIds] = useState<Set<string>>(() => new Set());
+
+  const toggleAcc = (key: string) => {
+    setExpandedAccIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const areAllAccOpen = (keys: string[]) =>
+    keys.length > 0 && keys.every((k) => expandedAccIds.has(k));
+
+  const toggleAllAcc = (keys: string[]) => {
+    setExpandedAccIds((prev) => {
+      const next = new Set(prev);
+      const shouldCollapse = keys.length > 0 && keys.every((k) => prev.has(k));
+      for (const k of keys) {
+        if (shouldCollapse) next.delete(k);
+        else next.add(k);
+      }
+      return next;
+    });
+  };
 
   const [payModalTarget, setPayModalTarget] = useState<RentPayment | null>(null);
   const [payForm, setPayForm] = useState({
@@ -1228,15 +1254,32 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   {fr ? 'Remboursements & autres' : 'Refunds & Other Income'} ({visibleExtraIncomes.length})
                 </strong>
               </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                style={{ borderColor: 'rgba(5, 150, 105, 0.4)', color: '#047857', whiteSpace: 'nowrap', flexShrink: 0 }}
-                onClick={() => openAddIncome()}
-              >
-                <Plus size={13} />
-                <span>{fr ? 'Ajouter' : 'Add refund'}</span>
-              </button>
+              <div className="mh-fin-head-actions">
+                {visibleExtraIncomes.length > 1 && (
+                  <button
+                    type="button"
+                    className="mh-acc-toggle-all"
+                    onClick={() => toggleAllAcc(visibleExtraIncomes.map((i) => `inc:${i.id}`))}
+                  >
+                    {areAllAccOpen(visibleExtraIncomes.map((i) => `inc:${i.id}`))
+                      ? fr
+                        ? 'Tout réduire'
+                        : 'Collapse all'
+                      : fr
+                        ? 'Tout ouvrir'
+                        : 'Expand all'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ borderColor: 'rgba(5, 150, 105, 0.4)', color: '#047857', whiteSpace: 'nowrap', flexShrink: 0 }}
+                  onClick={() => openAddIncome()}
+                >
+                  <Plus size={13} />
+                  <span>{fr ? 'Ajouter' : 'Add refund'}</span>
+                </button>
+              </div>
             </div>
 
             {/* Desktop Table */}
@@ -1391,77 +1434,107 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   const toggling = isBusy(`income.status:${inc.id}`);
                   const payout = getExtraIncomePayoutStatus(inc);
                   const isAirbnb = inc.source === 'airbnb_cancellation' || inc.source === 'airbnb_adjustment';
+                  const accKey = `inc:${inc.id}`;
+                  const isOpen = expandedAccIds.has(accKey);
                   return (
-                    <div key={inc.id} className={`mh-fin-mcard ${deleting ? 'mh-item-deleting' : ''}`}>
-                      <div className="mh-fin-mcard-top">
-                        <div className="mh-fin-mcard-name">{inc.guestName || '—'}</div>
-                        <div className="mh-fin-mcard-amount num" style={{ color: payout === 'paid' ? '#059669' : '#b45309' }}>
-                          +{formatMoney(inc.amountMad, cur, lang)}
+                    <div
+                      key={inc.id}
+                      className={`mh-acc-item ${isOpen ? 'open' : ''} ${deleting ? 'mh-item-deleting' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        className="mh-acc-head"
+                        aria-expanded={isOpen}
+                        onClick={() => toggleAcc(accKey)}
+                      >
+                        <div className="mh-acc-left">
+                          <span className={`mh-acc-dot ${payout}`} aria-hidden="true" />
+                          <span className="mh-acc-title">{inc.guestName || '—'}</span>
                         </div>
-                      </div>
-                      <div className="mh-fin-mcard-meta">
-                        <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                          {getIncomeSourceShortLabel(inc.source, fr)}
-                        </span>
-                        <span>·</span>
-                        <span>{formatDate(inc.date, lang)}</span>
-                        {inc.reference && (
-                          <>
-                            <span>·</span>
-                            <span className="mono" style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>
-                              {inc.reference}
+                        <div className="mh-acc-right">
+                          <div className="mh-acc-amount-col">
+                            <span
+                              className="mh-acc-amount num"
+                              style={{ color: payout === 'paid' ? '#059669' : '#b45309' }}
+                            >
+                              +{formatMoney(inc.amountMad, cur, lang)}
                             </span>
-                          </>
-                        )}
-                      </div>
-                      <div className="mh-fin-mcard-prop" title={prop?.name || ''}>
-                        {prop?.name || '—'}
-                      </div>
-                      {inc.notes && <div className="mh-fin-mcard-note">{inc.notes}</div>}
-                      <div className="mh-fin-mcard-foot">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className={`mh-payout-pill ${payout}`}
-                            disabled={toggling || deleting}
-                            onClick={() => void handleToggleIncomeStatus(inc)}
-                          >
-                            {toggling ? (
-                              <Loader2 size={11} className="spin" />
-                            ) : payout === 'paid' ? (
-                              <CheckCircle2 size={11} />
-                            ) : (
-                              <Clock size={11} />
-                            )}
-                            <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
-                          </button>
-                          {payout === 'paid' && inc.payoutPaidAt && (
-                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              {formatDate(inc.payoutPaidAt.slice(0, 10), lang)}
+                            <span className={`mh-acc-status ${payout}`}>
+                              {payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}
                             </span>
-                          )}
+                          </div>
+                          <ChevronDown size={16} className="mh-acc-chevron" aria-hidden="true" />
                         </div>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            disabled={deleting}
-                            onClick={() => openEditIncome(inc)}
-                            title={fr ? 'Modifier' : 'Edit'}
-                            aria-label={fr ? 'Modifier ce remboursement' : 'Edit this refund'}
-                          >
-                            <Pencil size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            disabled={deleting}
-                            onClick={() => void handleDeleteIncome(inc)}
-                            title={t.common.delete}
-                            aria-label={t.common.delete}
-                          >
-                            {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
-                          </button>
+                      </button>
+                      <div className="mh-acc-body" aria-hidden={!isOpen}>
+                        <div className="mh-acc-body-clip">
+                          <div className="mh-acc-body-inner">
+                            <div className="mh-fin-mcard-meta">
+                              <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                                {getIncomeSourceShortLabel(inc.source, fr)}
+                              </span>
+                              <span>·</span>
+                              <span>{formatDate(inc.date, lang)}</span>
+                              {inc.reference && (
+                                <>
+                                  <span>·</span>
+                                  <span className="mono" style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>
+                                    {inc.reference}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                            <div className="mh-fin-mcard-prop" title={prop?.name || ''}>
+                              {prop?.name || '—'}
+                            </div>
+                            {inc.notes && <div className="mh-fin-mcard-note">{inc.notes}</div>}
+                            <div className="mh-fin-mcard-foot">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className={`mh-payout-pill ${payout}`}
+                                  disabled={toggling || deleting}
+                                  onClick={() => void handleToggleIncomeStatus(inc)}
+                                >
+                                  {toggling ? (
+                                    <Loader2 size={11} className="spin" />
+                                  ) : payout === 'paid' ? (
+                                    <CheckCircle2 size={11} />
+                                  ) : (
+                                    <Clock size={11} />
+                                  )}
+                                  <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
+                                </button>
+                                {payout === 'paid' && inc.payoutPaidAt && (
+                                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                    {formatDate(inc.payoutPaidAt.slice(0, 10), lang)}
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  disabled={deleting}
+                                  onClick={() => openEditIncome(inc)}
+                                  title={fr ? 'Modifier' : 'Edit'}
+                                  aria-label={fr ? 'Modifier ce remboursement' : 'Edit this refund'}
+                                >
+                                  <Pencil size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  disabled={deleting}
+                                  onClick={() => void handleDeleteIncome(inc)}
+                                  title={t.common.delete}
+                                  aria-label={t.common.delete}
+                                >
+                                  {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1479,9 +1552,26 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   {fr ? 'Contrats signés' : 'Signed Contracts'} ({visibleSignedContracts.length})
                 </strong>
               </div>
-              <span className="mh-fin-head-sub">
-                {fr ? 'Brut · frais Airbnb · net hôte' : 'Gross · Airbnb fee · net host'}
-              </span>
+              <div className="mh-fin-head-actions">
+                {visibleSignedContracts.length > 1 && (
+                  <button
+                    type="button"
+                    className="mh-acc-toggle-all"
+                    onClick={() => toggleAllAcc(visibleSignedContracts.map((c) => `stay:${c.id}`))}
+                  >
+                    {areAllAccOpen(visibleSignedContracts.map((c) => `stay:${c.id}`))
+                      ? fr
+                        ? 'Tout réduire'
+                        : 'Collapse all'
+                      : fr
+                        ? 'Tout ouvrir'
+                        : 'Expand all'}
+                  </button>
+                )}
+                <span className="mh-fin-head-sub mh-fin-head-sub-desktop">
+                  {fr ? 'Brut · frais Airbnb · net hôte' : 'Gross · Airbnb fee · net host'}
+                </span>
+              </div>
             </div>
 
             {/* Desktop Table */}
@@ -1627,58 +1717,85 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   const nights = computeNightsCount(c.startDate, c.endDate);
                   const payout = getContractPayoutStatus(c);
                   const toggling = updatingContractId === c.id;
+                  const accKey = `stay:${c.id}`;
+                  const isOpen = expandedAccIds.has(accKey);
                   return (
-                    <div key={c.id} className="mh-fin-mcard">
-                      <div className="mh-fin-mcard-top">
-                        <div className="mh-fin-mcard-name">{c.userName || '—'}</div>
-                        <div className="mh-fin-mcard-amount num" style={{ color: payout === 'paid' ? '#059669' : '#b45309' }}>
-                          {formatMoney(netMad, cur, lang)}
+                    <div key={c.id} className={`mh-acc-item ${isOpen ? 'open' : ''}`}>
+                      <button
+                        type="button"
+                        className="mh-acc-head"
+                        aria-expanded={isOpen}
+                        onClick={() => toggleAcc(accKey)}
+                      >
+                        <div className="mh-acc-left">
+                          <span className={`mh-acc-dot ${payout}`} aria-hidden="true" />
+                          <span className="mh-acc-title">{c.userName || '—'}</span>
                         </div>
-                      </div>
-                      <div className="mh-fin-mcard-meta">
-                        <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                          {isAirbnb ? 'Airbnb' : 'Direct'}
-                        </span>
-                        <span>·</span>
-                        <span>{c.startDate ? formatDate(c.startDate, lang) : '—'}</span>
-                        {nights > 0 && <span>({nights} {fr ? 'nuits' : 'nights'})</span>}
-                      </div>
-                      <div className="mh-fin-mcard-prop">
-                        {c.propertyName || '—'} · <span className="mono">{getRefCode(c.id)}</span>
-                      </div>
-                      <div className="mh-fin-mcard-metrics" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                        <div className="mh-fin-mcard-metric">
-                          <span>{fr ? 'Brut payé' : 'Gross'}</span>
-                          <strong className="num">{formatMoney(c.rentMad || 0, cur, lang)}</strong>
+                        <div className="mh-acc-right">
+                          <div className="mh-acc-amount-col">
+                            <span
+                              className="mh-acc-amount num"
+                              style={{ color: payout === 'paid' ? '#059669' : '#b45309' }}
+                            >
+                              {formatMoney(netMad, cur, lang)}
+                            </span>
+                            <span className={`mh-acc-status ${payout}`}>
+                              {payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}
+                            </span>
+                          </div>
+                          <ChevronDown size={16} className="mh-acc-chevron" aria-hidden="true" />
                         </div>
-                        <div className="mh-fin-mcard-metric">
-                          <span>{fr ? 'Frais Airbnb' : 'Airbnb fee'}</span>
-                          <strong className="num" style={{ color: feeMad > 0 ? '#dc2626' : 'var(--text-muted)' }}>
-                            {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
-                          </strong>
+                      </button>
+                      <div className="mh-acc-body" aria-hidden={!isOpen}>
+                        <div className="mh-acc-body-clip">
+                          <div className="mh-acc-body-inner">
+                            <div className="mh-fin-mcard-meta">
+                              <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                                {isAirbnb ? 'Airbnb' : 'Direct'}
+                              </span>
+                              <span>·</span>
+                              <span>{c.startDate ? formatDate(c.startDate, lang) : '—'}</span>
+                              {nights > 0 && <span>({nights} {fr ? 'nuits' : 'nights'})</span>}
+                            </div>
+                            <div className="mh-fin-mcard-prop">
+                              {c.propertyName || '—'} · <span className="mono">{getRefCode(c.id)}</span>
+                            </div>
+                            <div className="mh-fin-mcard-metrics" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                              <div className="mh-fin-mcard-metric">
+                                <span>{fr ? 'Brut payé' : 'Gross'}</span>
+                                <strong className="num">{formatMoney(c.rentMad || 0, cur, lang)}</strong>
+                              </div>
+                              <div className="mh-fin-mcard-metric">
+                                <span>{fr ? 'Frais Airbnb' : 'Airbnb fee'}</span>
+                                <strong className="num" style={{ color: feeMad > 0 ? '#dc2626' : 'var(--text-muted)' }}>
+                                  {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
+                                </strong>
+                              </div>
+                            </div>
+                            <div className="mh-fin-mcard-foot">
+                              <button
+                                type="button"
+                                className={`mh-payout-pill ${payout}`}
+                                disabled={toggling}
+                                onClick={() => void handleToggleContractPayout(c)}
+                              >
+                                {toggling ? (
+                                  <Loader2 size={11} className="spin" />
+                                ) : payout === 'paid' ? (
+                                  <CheckCircle2 size={11} />
+                                ) : (
+                                  <Clock size={11} />
+                                )}
+                                <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
+                              </button>
+                              {payout === 'paid' && c.payoutPaidAt && (
+                                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                  {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                      <div className="mh-fin-mcard-foot">
-                        <button
-                          type="button"
-                          className={`mh-payout-pill ${payout}`}
-                          disabled={toggling}
-                          onClick={() => void handleToggleContractPayout(c)}
-                        >
-                          {toggling ? (
-                            <Loader2 size={11} className="spin" />
-                          ) : payout === 'paid' ? (
-                            <CheckCircle2 size={11} />
-                          ) : (
-                            <Clock size={11} />
-                          )}
-                          <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
-                        </button>
-                        {payout === 'paid' && c.payoutPaidAt && (
-                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
-                          </span>
-                        )}
                       </div>
                     </div>
                   );
@@ -1782,6 +1899,29 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             </table>
           </div>
 
+          {filteredExpenses.length > 0 && (
+            <div className="mh-fin-exp-mobile-head">
+              <strong>
+                {fr ? 'Dépenses' : 'Expenses'} ({filteredExpenses.length})
+              </strong>
+              {filteredExpenses.length > 1 && (
+                <button
+                  type="button"
+                  className="mh-acc-toggle-all"
+                  onClick={() => toggleAllAcc(filteredExpenses.map((e) => `exp:${e.id}`))}
+                >
+                  {areAllAccOpen(filteredExpenses.map((e) => `exp:${e.id}`))
+                    ? fr
+                      ? 'Tout réduire'
+                      : 'Collapse all'
+                    : fr
+                      ? 'Tout ouvrir'
+                      : 'Expand all'}
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="mh-fin-mobile-list">
             {filteredExpenses.length === 0 ? (
               <div className="mh-fin-empty-mobile">
@@ -1793,46 +1933,69 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               filteredExpenses.map((exp) => {
                 const prop = state.properties.find((p) => p.id === exp.propertyId);
                 const deleting = isBusy(`expense.delete:${exp.id}`);
+                const accKey = `exp:${exp.id}`;
+                const isOpen = expandedAccIds.has(accKey);
                 return (
-                  <div key={exp.id} className={`mh-fin-mcard ${deleting ? 'mh-item-deleting' : ''}`}>
-                    <div className="mh-fin-mcard-top">
-                      <div className="mh-fin-mcard-name">{exp.title}</div>
-                      <div className="mh-fin-mcard-amount num" style={{ color: 'var(--warning)' }}>
-                        -{formatMoney(exp.amountMad, cur, lang)}
+                  <div
+                    key={exp.id}
+                    className={`mh-acc-item ${isOpen ? 'open' : ''} ${deleting ? 'mh-item-deleting' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="mh-acc-head"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleAcc(accKey)}
+                    >
+                      <div className="mh-acc-left">
+                        <span className="mh-acc-dot expense" aria-hidden="true" />
+                        <span className="mh-acc-title">{exp.title}</span>
                       </div>
-                    </div>
-                    <div className="mh-fin-mcard-meta">
-                      <span className="badge badge-neutral">{t.expenseCategories[exp.category]}</span>
-                      <span>·</span>
-                      <span>{formatDate(exp.date, lang)}</span>
-                      {exp.vendor && (
-                        <>
-                          <span>·</span>
-                          <span>{exp.vendor}</span>
-                        </>
-                      )}
-                    </div>
-                    <div className="mh-fin-mcard-prop">{prop?.name || '—'}</div>
-                    <div className="mh-fin-mcard-foot">
-                      <div>
-                        {exp.maintenanceTicketId && (
-                          <span className="badge badge-info">
-                            <Wrench size={11} />
-                            {t.financials.linkedMaintenance}
+                      <div className="mh-acc-right">
+                        <div className="mh-acc-amount-col">
+                          <span className="mh-acc-amount num" style={{ color: 'var(--warning)' }}>
+                            -{formatMoney(exp.amountMad, cur, lang)}
                           </span>
-                        )}
+                          <span className="mh-acc-status muted">{formatDate(exp.date, lang)}</span>
+                        </div>
+                        <ChevronDown size={16} className="mh-acc-chevron" aria-hidden="true" />
                       </div>
-                      {!exp.maintenanceTicketId && (
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          disabled={deleting}
-                          onClick={() => void deleteExpense(exp.id)}
-                          title={t.common.delete}
-                        >
-                          {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
-                        </button>
-                      )}
+                    </button>
+                    <div className="mh-acc-body" aria-hidden={!isOpen}>
+                      <div className="mh-acc-body-clip">
+                        <div className="mh-acc-body-inner">
+                          <div className="mh-fin-mcard-meta">
+                            <span className="badge badge-neutral">{t.expenseCategories[exp.category]}</span>
+                            {exp.vendor && (
+                              <>
+                                <span>·</span>
+                                <span>{exp.vendor}</span>
+                              </>
+                            )}
+                          </div>
+                          <div className="mh-fin-mcard-prop">{prop?.name || '—'}</div>
+                          <div className="mh-fin-mcard-foot">
+                            <div>
+                              {exp.maintenanceTicketId && (
+                                <span className="badge badge-info">
+                                  <Wrench size={11} />
+                                  {t.financials.linkedMaintenance}
+                                </span>
+                              )}
+                            </div>
+                            {!exp.maintenanceTicketId && (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                disabled={deleting}
+                                onClick={() => void deleteExpense(exp.id)}
+                                title={t.common.delete}
+                              >
+                                {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 );
