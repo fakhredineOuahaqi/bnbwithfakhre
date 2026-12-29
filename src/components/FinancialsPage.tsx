@@ -687,86 +687,73 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           : 'badge-info';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="page-header" style={{ marginBottom: 0 }}>
-        <div>
-          <h1>{fr ? 'Revenus & Dépenses' : 'Income & Expenses'}</h1>
-          <p>
-            {fr
-              ? 'Suivi net par logement : contrats signés (brut, frais Airbnb, net) moins vos dépenses (ménage, eau, internet, maintenance).'
-              : 'Net profit per apartment: signed contracts (gross, Airbnb fees, net payout) minus your expenses (cleaning, utilities, internet, repairs).'}
-          </p>
-        </div>
-        <div className="header-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {onOpenReservations && (
-            <button type="button" className="btn btn-secondary" onClick={onOpenReservations}>
-              <CalendarCheck2 size={15} />
-              <span>{fr ? 'Voir réservations' : 'Reservations'}</span>
-            </button>
-          )}
-          <button
-            id="btn-add-income"
-            type="button"
-            className="btn btn-secondary"
-            style={{ borderColor: 'rgba(5, 150, 105, 0.4)', color: '#047857' }}
-            onClick={() => openAddIncome()}
-          >
-            <RotateCcw size={14} />
-            <span>{fr ? 'Revenu / Remb. Airbnb' : 'Add Refund / Income'}</span>
-          </button>
-          <button
-            id="btn-add-expense"
-            type="button"
-            className="btn btn-primary"
-            onClick={() => openAddExpense()}
-          >
-            <Plus size={15} />
-            <span>{fr ? 'Ajouter une dépense' : 'Add Expense'}</span>
-          </button>
-        </div>
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Luxury Obsidian-Coral Financials Hero (matching Mon Argent) */}
+      <section className="mw-hero mh-fin-hero">
+        <div className="mw-hero-glow" aria-hidden="true" />
+        <div className="mw-hero-grid-tex" aria-hidden="true" />
 
-      {/* 5-Card Real Profit KPI Strip */}
-      <div className="mh-res-kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Brut payé par clients' : 'Gross Guest Paid'}</span>
-          <div className="kpi-value num">{formatMoney(totals.grossMad, cur, lang)}</div>
-          <div className="kpi-meta">
-            <span>
-              {totals.staysCount} {fr ? (totals.staysCount > 1 ? 'séjours signés' : 'séjour signé') : totals.staysCount > 1 ? 'signed stays' : 'signed stay'} · {totals.totalNights}{' '}
-              {fr ? 'nuits' : 'nights'}
-            </span>
+        {/* Single balanced top row */}
+        <div className="mw-hero-top">
+          <div className="mw-hero-eyebrow">
+            <span className="mw-hero-live-dot" aria-hidden="true" />
+            <span>{fr ? 'REVENUS & DÉPENSES' : 'INCOME & EXPENSES'}</span>
+          </div>
+          <div className="mw-hero-controls">
+            <select
+              className="mw-hero-select"
+              value={periodFilter}
+              onChange={(e) => setPeriodFilter(e.target.value)}
+              aria-label={fr ? 'Période' : 'Period'}
+            >
+              <option value="all">{fr ? 'Tous les mois' : 'All months'}</option>
+              {periodOptions.map((m) => (
+                <option key={m} value={m}>
+                  {formatMonthLabel(m, lang)}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Frais Airbnb' : 'Airbnb Fees'}</span>
-          <div className="kpi-value num" style={{ color: totals.feeMad > 0 ? '#dc2626' : 'var(--text-primary)' }}>
-            {totals.feeMad > 0 ? `-${formatMoney(totals.feeMad, cur, lang)}` : formatMoney(0, cur, lang)}
+
+        {/* Centerpiece Real Net Profit Stage */}
+        <div className="mw-hero-stage">
+          <div className="mh-fin-stage-lbl">
+            <span>{fr ? 'Bénéfice net réel' : 'Real net profit'}</span>
+            {totals.netIncomeMad > 0 && (
+              <span className={`mw-rate-pill ${totals.realProfitMad >= 0 ? 'pos' : 'neg'}`}>
+                <TrendingUp size={10} />
+                {fr ? 'Marge' : 'Margin'} {totals.marginPct}%
+              </span>
+            )}
           </div>
-          <div className="kpi-meta">
-            <span>
-              {totals.airbnbCount} {fr ? 'résa(s) Airbnb' : 'Airbnb booking(s)'}
-            </span>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Revenu Net (Hôte)' : 'Net Payout (Host)'}</span>
-          <div className="kpi-value num" style={{ color: 'var(--success)' }}>
-            {formatMoney(totals.netIncomeMad, cur, lang)}
-          </div>
-          <div className="kpi-meta" style={{ flexWrap: 'wrap', gap: '4px 8px' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#047857', fontWeight: 600 }}>
+
+          {(() => {
+            const full = formatMoney(totals.realProfitMad, cur, lang);
+            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
+            const toneStyle = totals.realProfitMad < 0 ? { color: '#fda4af' } : undefined;
+            if (!m) return <h1 className="mw-hero-balance num" style={toneStyle}>{full}</h1>;
+            return (
+              <h1 className="mw-hero-balance num" style={toneStyle}>
+                <span>{m[1]}</span>
+                <small className="mw-hero-cur">{m[2]}</small>
+              </h1>
+            );
+          })()}
+
+          <div className="mw-hero-sub">
+            <span className="mh-fin-pill ok">
               <CheckCircle2 size={11} />
               {formatMoney(totals.receivedMad, cur, lang)} {fr ? 'reçu' : 'paid'}
             </span>
             {totals.pendingMad > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#b45309', fontWeight: 700 }}>
+              <span className="mw-hero-pending">
                 <Clock size={11} />
                 {formatMoney(totals.pendingMad, cur, lang)} {fr ? 'en attente' : 'pending'}
               </span>
             )}
             {totals.extraIncomeMad > 0 && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <span className="mh-fin-pill neutral">
                 <Wallet size={11} />
                 {fr
                   ? `dont +${formatMoney(totals.extraIncomeMad, cur, lang)} remb.`
@@ -774,100 +761,155 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               </span>
             )}
           </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Total Dépenses' : 'Total Expenses'}</span>
-          <div className="kpi-value num" style={{ color: totals.expensesMad > 0 ? 'var(--warning)' : 'var(--text-primary)' }}>
-            {totals.expensesMad > 0 ? `-${formatMoney(totals.expensesMad, cur, lang)}` : formatMoney(0, cur, lang)}
-          </div>
-          <div className="kpi-meta">
-            <span>
-              {filteredExpenses.length} {fr ? 'dépense(s)' : 'expense(s)'}
-            </span>
-          </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Bénéfice Net Réel' : 'Real Net Profit'}</span>
-          <div
-            className="kpi-value num"
-            style={{ color: totals.realProfitMad >= 0 ? '#059669' : '#dc2626' }}
-          >
-            {formatMoney(totals.realProfitMad, cur, lang)}
-          </div>
-          <div className="kpi-meta">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <TrendingUp size={11} />
-              {totals.netIncomeMad > 0
-                ? `${fr ? 'Marge' : 'Margin'} ${totals.marginPct}%`
-                : fr
-                  ? 'Net − Dépenses'
-                  : 'Net − Expenses'}
-            </span>
-          </div>
-        </div>
-      </div>
 
-      {/* Tabs + Filters */}
-      <div className="mh-res-toolbar">
-        <div className="tabs-bar" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
+          {/* Slim Received / Pending / Expenses Ratio Bar */}
+          {(() => {
+            const totalFlow = totals.receivedMad + totals.pendingMad + totals.expensesMad;
+            const recPct = totalFlow > 0 ? Math.round((totals.receivedMad / totalFlow) * 100) : 0;
+            const pendPct = totalFlow > 0 ? Math.round((totals.pendingMad / totalFlow) * 100) : 0;
+            const expPct = totalFlow > 0 ? Math.max(0, 100 - recPct - pendPct) : 0;
+            return (
+              <div className="mw-hero-flowbar" aria-hidden="true">
+                {totalFlow > 0 ? (
+                  <>
+                    {recPct > 0 && <span className="mw-flow-inc" style={{ width: `${recPct}%` }} />}
+                    {pendPct > 0 && <span className="mh-flow-pend" style={{ width: `${pendPct}%` }} />}
+                    {expPct > 0 && <span className="mw-flow-exp" style={{ width: `${expPct}%` }} />}
+                  </>
+                ) : (
+                  <span className="mw-flow-idle" />
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* Unified 4-Col (Desktop) / Symmetrical 2×2 (Mobile) Glass Telemetry Strip */}
+        <div className="mh-fin-kpis">
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Brut clients' : 'Gross paid'}</span>
+            <strong className="num">{formatMoney(totals.grossMad, cur, lang)}</strong>
+            <small>
+              {totals.staysCount} {fr ? (totals.staysCount > 1 ? 'séjours' : 'séjour') : totals.staysCount > 1 ? 'stays' : 'stay'} · {totals.totalNights}n
+            </small>
+          </div>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Frais Airbnb' : 'Airbnb fees'}</span>
+            <strong className="num" style={{ color: totals.feeMad > 0 ? '#fda4af' : 'rgba(248,250,252,0.78)' }}>
+              {totals.feeMad > 0 ? `-${formatMoney(totals.feeMad, cur, lang)}` : formatMoney(0, cur, lang)}
+            </strong>
+            <small>
+              {totals.airbnbCount} {fr ? 'résa(s)' : 'booking(s)'}
+            </small>
+          </div>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Revenu net' : 'Net payout'}</span>
+            <strong className="num" style={{ color: totals.netIncomeMad > 0 ? '#6ee7b7' : 'rgba(248,250,252,0.78)' }}>
+              {formatMoney(totals.netIncomeMad, cur, lang)}
+            </strong>
+            <small>
+              {totals.netIncomeMad > 0 ? `${totals.paidCount} ${fr ? 'reçu(s)' : 'paid'} · ${totals.pendingCount} ${fr ? 'att.' : 'pend.'}` : fr ? 'Après frais' : 'After fees'}
+            </small>
+          </div>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Dépenses' : 'Expenses'}</span>
+            <strong className="num" style={{ color: totals.expensesMad > 0 ? '#fcd34d' : 'rgba(248,250,252,0.78)' }}>
+              {totals.expensesMad > 0 ? `-${formatMoney(totals.expensesMad, cur, lang)}` : formatMoney(0, cur, lang)}
+            </strong>
+            <small>
+              {filteredExpenses.length} {fr ? 'dépense(s)' : 'entry(s)'}
+            </small>
+          </div>
+        </div>
+
+        {/* Symmetrical 3-Tile Action Dock (matches Mon Argent!) */}
+        <div className="mh-fin-actions">
+          <button
+            id="btn-add-expense"
+            type="button"
+            className="mw-act-btn expense"
+            onClick={() => openAddExpense()}
+          >
+            <span className="mw-act-ico"><Plus size={16} /></span>
+            <span>{fr ? 'Dépense' : 'Expense'}</span>
+          </button>
+          <button
+            id="btn-add-income"
+            type="button"
+            className="mw-act-btn income"
+            onClick={() => openAddIncome()}
+          >
+            <span className="mw-act-ico"><RotateCcw size={15} /></span>
+            <span>{fr ? 'Revenu / Remb.' : 'Refund / Inc.'}</span>
+          </button>
+          {onOpenReservations && (
+            <button
+              type="button"
+              className="mw-act-btn ghost"
+              onClick={onOpenReservations}
+            >
+              <span className="mw-act-ico"><CalendarCheck2 size={15} /></span>
+              <span>{fr ? 'Réservations' : 'Bookings'}</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Single-Row Scrollable Tabs + Compact Filter Bar */}
+      <div className="mh-fin-toolbar">
+        <div className="mh-fin-tabs" role="tablist" aria-label={fr ? 'Sections finances' : 'Financial sections'}>
           <button
             id="tab-fin-by-property"
             type="button"
-            className={`tab-btn ${subTab === 'by_property' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subTab === 'by_property'}
+            className={`mh-fin-tab ${subTab === 'by_property' ? 'active' : ''}`}
             onClick={() => setSubTab('by_property')}
           >
-            <Building2 size={15} />
-            <span>{fr ? 'Par logement' : 'By property'}</span>
+            <Building2 size={14} />
+            <span>{fr ? 'Biens' : 'Stays'}</span>
             <span className="mh-tab-count">{propertyBreakdown.length}</span>
           </button>
           <button
             id="tab-fin-income"
             type="button"
-            className={`tab-btn ${subTab === 'income' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subTab === 'income'}
+            className={`mh-fin-tab ${subTab === 'income' ? 'active' : ''}`}
             onClick={() => setSubTab('income')}
           >
-            <Wallet size={15} />
+            <Wallet size={14} />
             <span>{fr ? 'Revenus' : 'Income'}</span>
             <span className="mh-tab-count">{signedContracts.length + filteredExtraIncomes.length}</span>
           </button>
           <button
             id="tab-fin-expenses"
             type="button"
-            className={`tab-btn ${subTab === 'expenses' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subTab === 'expenses'}
+            className={`mh-fin-tab ${subTab === 'expenses' ? 'active' : ''}`}
             onClick={() => setSubTab('expenses')}
           >
-            <Receipt size={15} />
+            <Receipt size={14} />
             <span>{fr ? 'Dépenses' : 'Expenses'}</span>
             <span className="mh-tab-count">{filteredExpenses.length}</span>
           </button>
           <button
             id="tab-fin-rents"
             type="button"
-            className={`tab-btn ${subTab === 'rents' ? 'active' : ''}`}
+            role="tab"
+            aria-selected={subTab === 'rents'}
+            className={`mh-fin-tab ${subTab === 'rents' ? 'active' : ''}`}
             onClick={() => setSubTab('rents')}
           >
-            <CreditCard size={15} />
-            <span>{fr ? 'Anciens loyers' : 'Legacy rents'}</span>
+            <CreditCard size={14} />
+            <span>{fr ? 'Loyers' : 'Rents'}</span>
           </button>
         </div>
 
-        <div className="toolbar-group" style={{ flexWrap: 'wrap' }}>
+        <div className="mh-fin-filters">
           <select
-            className="control-select"
-            value={periodFilter}
-            onChange={(e) => setPeriodFilter(e.target.value)}
-            aria-label={fr ? 'Période' : 'Period'}
-          >
-            <option value="all">{fr ? 'Tous les mois' : 'All months'}</option>
-            {periodOptions.map((m) => (
-              <option key={m} value={m}>
-                {formatMonthLabel(m, lang)}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="control-select"
+            className="control-select mh-fin-prop-select"
             value={propertyFilter}
             onChange={(e) => setPropertyFilter(e.target.value)}
             aria-label={fr ? 'Logement' : 'Property'}
