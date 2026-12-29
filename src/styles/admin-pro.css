@@ -7584,6 +7584,27 @@
   box-shadow: inset 0 0 0 2.5px #ff385c;
   border-radius: 6px;
 }
+.mh-hm-cell.sel-checkout {
+  background-image: linear-gradient(
+    135deg,
+    rgba(255, 56, 92, 0.34) 0%,
+    rgba(255, 56, 92, 0.34) 47%,
+    rgba(255, 56, 92, 0.08) 50%,
+    transparent 52%
+  ) !important;
+  box-shadow: inset 2px 0 0 #ff385c, inset 0 2px 0 rgba(255, 56, 92, 0.72), inset 0 -2px 0 rgba(255, 56, 92, 0.72);
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+  position: relative;
+}
+.mh-hm-cell.sel-checkout::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 0;
+  border-right: 1.5px dashed rgba(255, 56, 92, 0.75);
+  pointer-events: none;
+}
 .mh-hm-cell.sel-blocked {
   opacity: 0.45;
   cursor: not-allowed;
@@ -7606,6 +7627,28 @@
 .mh-hm-mini-cell.sel-start,
 .mh-hm-mini-cell.sel-end {
   box-shadow: 0 0 0 2px rgba(255, 56, 92, 0.35);
+}
+.mh-hm-mini-cell.sel-checkout {
+  background-image: linear-gradient(
+    135deg,
+    rgba(255, 56, 92, 0.42) 0%,
+    rgba(255, 56, 92, 0.42) 48%,
+    rgba(255, 56, 92, 0.06) 51%,
+    transparent 54%
+  ) !important;
+  border: 1.5px dashed #ff385c !important;
+  color: var(--text-primary) !important;
+  font-weight: 800;
+}
+[data-theme='dark'] .mh-hm-mini-cell.sel-checkout {
+  background-image: linear-gradient(
+    135deg,
+    rgba(255, 56, 92, 0.52) 0%,
+    rgba(255, 56, 92, 0.52) 48%,
+    rgba(255, 56, 92, 0.08) 51%,
+    transparent 54%
+  ) !important;
+  color: #fff !important;
 }
 
 .mh-hm-drag-bar {
@@ -9965,6 +10008,20 @@ a {
   padding-top: 8px;
   border-top: 1px dashed rgba(16, 185, 129, 0.28);
 }
+
+/* Allowable checkout morning on a date where the next guest checks in */
+.mh-cal-day.is-checkout-target {
+  cursor: pointer !important;
+  opacity: 0.95 !important;
+  border: 1.5px dashed #ff385c !important;
+  background-image: linear-gradient(
+    135deg,
+    rgba(255, 56, 92, 0.26) 0%,
+    rgba(255, 56, 92, 0.26) 46%,
+    transparent 50%
+  ) !important;
+}
+
 
 
 

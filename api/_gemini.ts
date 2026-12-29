@@ -621,7 +621,7 @@ async function buildPortfolioContext(
     `- **Core Business Rules:**`,
     `  * How reservations work: In MarrakechHost, creating a reservation for a guest = creating & sending a **Contract** (\`contract.draft\`). Once the guest's ID is approved and they sign, it automatically becomes a confirmed **Reservation** and blocks dates on the calendar!`,
     `  * House rules: Default check-in is **15h (3 PM)** and check-out is **12h (12 PM noon)** (\`Arrivée 15h · Départ 12h\`).`,
-    `  * Dates: UI shows inclusive nights (e.g., 4–7 = 4 nights, check-out morning of 8). Database stores \`startDate\` (first night / check-in) and \`endDate\` (check-out morning, EXCLUSIVE, so \`endDate = lastNight + 1 day\`). Always pass exclusive \`endDate\` in \`contract.draft\`!`,
+    `  * Dates: Both UI and database use Airbnb check-in → check-out (\`[startDate, endDate)\`, exclusive check-out — e.g., \`26 → 28\` = 2 nights, check-out 12h morning of 28 which can also be another guest's 15h check-in!).`,
     `  * Airbnb Morocco fee formula: **15.5% + 20% VAT on the fee = 18.6% effective fee** deducted from guest paid total. Net payout = gross * (1 - 0.186).`,
     `  * Payout auto-sync: When a reservation payout or Airbnb refund is marked **received / paid**, it automatically credits the host's default payout account (marked \`DEFAULT PAYOUT ACCOUNT\`, e.g., CIH BANK PRINCIPAL).`,
     `  * KYC & Privacy (Moroccan Law 09-08): Guests scan CNI (recto/verso) or Passport (front). No ID scan for children < 18. Holder must be 18+. Manual review profile in ID Analyzer (admin approves/rejects). MarrakechHost never stores ID photos/numbers in PostgreSQL — and you (AI) never see emails, phone numbers, raw ID numbers, card digits, or passwords.`,

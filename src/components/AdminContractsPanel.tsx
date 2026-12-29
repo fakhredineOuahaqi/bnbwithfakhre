@@ -2544,7 +2544,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 </select>
               </label>
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? '1re nuit (arrivée)' : 'First night (check-in)'}</span>
+                <span className="label">{fr ? 'Arrivée (check-in)' : 'Check-in'}</span>
                 <input
                   type="date"
                   className="input"
@@ -2555,34 +2555,34 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       setStartDate(nextStart);
                       return;
                     }
-                    const currentLast =
-                      isValidDateStr(startDate) && isValidDateStr(endDate) && endDate > startDate
-                        ? addDaysIso(endDate, -1)
-                        : nextStart;
                     const nextEnd =
-                      currentLast >= nextStart ? addDaysIso(currentLast, 1) : addDaysIso(nextStart, 1);
+                      isValidDateStr(endDate) && endDate > nextStart
+                        ? endDate
+                        : addDaysIso(nextStart, 1);
                     handleDatesChange(nextStart, nextEnd);
                   }}
                 />
               </label>
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Dernière nuit (incl.)' : 'Last night (incl.)'}</span>
+                <span className="label">{fr ? 'Départ (check-out)' : 'Check-out'}</span>
                 <input
                   type="date"
                   className="input"
-                  min={isValidDateStr(startDate) ? startDate : undefined}
+                  min={isValidDateStr(startDate) ? addDaysIso(startDate, 1) : undefined}
                   value={
                     isValidDateStr(startDate) && isValidDateStr(endDate) && endDate > startDate
-                      ? addDaysIso(endDate, -1)
-                      : startDate
+                      ? endDate
+                      : isValidDateStr(startDate)
+                        ? addDaysIso(startDate, 1)
+                        : endDate
                   }
                   onChange={(e) => {
-                    const nextLast = e.target.value;
-                    if (!isValidDateStr(nextLast)) return;
-                    if (isValidDateStr(startDate) && nextLast >= startDate) {
-                      handleDatesChange(startDate, addDaysIso(nextLast, 1));
+                    const nextEnd = e.target.value;
+                    if (!isValidDateStr(nextEnd)) return;
+                    if (isValidDateStr(startDate) && nextEnd > startDate) {
+                      handleDatesChange(startDate, nextEnd);
                     } else {
-                      handleDatesChange(nextLast, addDaysIso(nextLast, 1));
+                      handleDatesChange(addDaysIso(nextEnd, -1), nextEnd);
                     }
                   }}
                 />
@@ -2673,10 +2673,9 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
                 <span style={{ color: 'var(--text-muted)' }}>
                   <strong>{composeNights} {fr ? 'nuit(s)' : 'night(s)'}</strong>{' '}
-                  ({fr ? 'du' : 'nights'}{' '}
-                  {formatDate(startDate, language)}
-                  {composeNights > 1 ? ` ${fr ? 'au' : '–'} ${formatDate(addDaysIso(endDate, -1), language)}` : ''}
-                  {' '}{fr ? 'inclus · départ matin du' : 'incl. · check-out'} {formatDate(endDate, language)})
+                  ({fr ? 'arrivée' : 'check-in'}{' '}
+                  {formatDate(startDate, language)} · {fr ? 'départ' : 'check-out'}{' '}
+                  {formatDate(endDate, language)} {fr ? 'à 12h' : 'at 12:00'})
                   {selectedPropObj.nightlyRateMad > 0 && (
                     <>
                       {' · '}

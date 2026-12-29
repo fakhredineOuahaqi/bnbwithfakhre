@@ -316,18 +316,35 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
     const anchorIdx = days.indexOf(anchorDate);
     const targetIdx = days.indexOf(targetDate);
     if (anchorIdx === -1 || targetIdx === -1) return { endDate: anchorDate, hitConflict: false };
-    const step = targetIdx >= anchorIdx ? 1 : -1;
-    let lastValidIdx = anchorIdx;
+    if (targetIdx === anchorIdx) return { endDate: anchorDate, hitConflict: false };
+
+    if (targetIdx > anchorIdx) {
+      // Forward drag: [anchorDate, endDate) — checkout day (endDate) may be occupied by next guest's check-in
+      let lastValidCheckoutIdx = anchorIdx;
+      let hitConflict = false;
+      for (let i = anchorIdx; i < targetIdx; i += 1) {
+        const c = row.cells[i];
+        if (!c || c.status === 'signed' || c.status === 'pending') {
+          hitConflict = true;
+          break;
+        }
+        lastValidCheckoutIdx = i + 1;
+      }
+      return { endDate: days[lastValidCheckoutIdx], hitConflict };
+    }
+
+    // Backward drag: [endDate, anchorDate) — anchorDate acts as checkout; nights before it must be free
+    let lastValidStartIdx = anchorIdx;
     let hitConflict = false;
-    for (let i = anchorIdx + step; step > 0 ? i <= targetIdx : i >= targetIdx; i += step) {
+    for (let i = anchorIdx - 1; i >= targetIdx; i -= 1) {
       const c = row.cells[i];
       if (!c || c.status === 'signed' || c.status === 'pending') {
         hitConflict = true;
         break;
       }
-      lastValidIdx = i;
+      lastValidStartIdx = i;
     }
-    return { endDate: days[lastValidIdx], hitConflict };
+    return { endDate: days[lastValidStartIdx], hitConflict };
   };
 
   const mobileCardsRef = useRef<HTMLDivElement | null>(null);
@@ -514,6 +531,24 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
 
   const handleMobileNightClick = (row: (typeof rows)[number], iso: string, cell: NightCellInfo) => {
     if (Date.now() < suppressClickUntilRef.current) return;
+    const isExtendingForward =
+      Boolean(rangeSel) &&
+      rangeSel!.propertyId === row.prop.id &&
+      rangeSel!.anchorDate === rangeSel!.endDate &&
+      iso > rangeSel!.anchorDate;
+    if (isExtendingForward) {
+      const clamped = clampRangeForProperty(row.prop.id, rangeSel!.anchorDate, iso);
+      if (clamped.endDate > rangeSel!.anchorDate) {
+        setRangeSel({
+          propertyId: row.prop.id,
+          anchorDate: rangeSel!.anchorDate,
+          endDate: clamped.endDate,
+          isDragging: false,
+          hitConflict: clamped.hitConflict,
+        });
+        return;
+      }
+    }
     if (cell.status === 'signed' || cell.status === 'pending') {
       if (cell.contract) setSelectedStay(cell.contract);
       return;
@@ -542,7 +577,9 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
     if (!rangeSel) return null;
     const minDate = rangeSel.anchorDate <= rangeSel.endDate ? rangeSel.anchorDate : rangeSel.endDate;
     const maxDate = rangeSel.anchorDate <= rangeSel.endDate ? rangeSel.endDate : rangeSel.anchorDate;
-    const checkoutDate = addDaysIso(maxDate, 1);
+    // True Airbnb check-in -> check-out: [startDate, endDate). Single tap defaults to 1 night.
+    const checkoutDate = maxDate > minDate ? maxDate : addDaysIso(minDate, 1);
+    const lastNight = addDaysIso(checkoutDate, -1);
     const nights = Math.max(1, computeNightsCount(minDate, checkoutDate));
     const row = rowByPropId.get(rangeSel.propertyId);
     const rate = row?.prop.baseRentMad || 0;
@@ -550,7 +587,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
       propertyId: rangeSel.propertyId,
       propertyName: row?.prop.name || '',
       startDate: minDate,
-      lastNight: maxDate,
+      lastNight,
       endDate: checkoutDate,
       nights,
       estimatedMad: Math.round(rate * nights),
@@ -686,8 +723,8 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           <MousePointerClick size={13} color="#FF385C" />
           <span>
             {fr
-              ? 'Glissez sur les nuits libres pour créer un contrat'
-              : 'Drag across open nights to create a contract'}
+              ? 'Glissez de l’arrivée au départ (départ non inclus, comme Airbnb)'
+              : 'Drag check-in to check-out (check-out excluded, like Airbnb)'}
           </span>
         </span>
       </div>
@@ -763,9 +800,14 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                         iso <= selBounds!.lastNight;
                       const isSelStart = inSel && iso === selBounds!.startDate;
                       const isSelEnd = inSel && iso === selBounds!.lastNight;
+                      const isSelCheckout =
+                        Boolean(selBounds) &&
+                        selBounds!.propertyId === row.prop.id &&
+                        iso === selBounds!.endDate;
                       const isBlockedWhileDragging =
                         Boolean(rangeSel?.isDragging) &&
                         rangeSel!.propertyId === row.prop.id &&
+                        !isSelCheckout &&
                         (cell.status === 'signed' || cell.status === 'pending');
                       const cls = [
                         'mh-hm-cell',
@@ -776,6 +818,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                         inSel ? 'sel' : '',
                         isSelStart ? 'sel-start' : '',
                         isSelEnd ? 'sel-end' : '',
+                        isSelCheckout ? 'sel-checkout' : '',
                         isBlockedWhileDragging ? 'sel-blocked' : '',
                       ]
                         .filter(Boolean)
@@ -786,13 +829,17 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                           type="button"
                           className={cls}
                           title={
-                            cell.contract
-                              ? `${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
-                              : cell.status === 'turnover'
-                                ? fr ? 'Rotation / ménage — libre pour nouvelle arrivée' : 'Turnover — free for check-in'
-                                : fr
-                                  ? `${row.prop.name} · ${iso} — glissez pour créer un contrat`
-                                  : `${row.prop.name} · ${iso} — drag to create contract`
+                            isSelCheckout
+                              ? fr
+                                ? `${iso} — Départ 12h (nuit non incluse · libre pour nouvelle arrivée)`
+                                : `${iso} — Check-out 12:00 (night excluded · free for next check-in)`
+                              : cell.contract
+                                ? `${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
+                                : cell.status === 'turnover'
+                                  ? fr ? 'Rotation / ménage — libre pour nouvelle arrivée' : 'Turnover — free for check-in'
+                                  : fr
+                                    ? `${row.prop.name} · ${iso} — glissez jusqu’au jour de départ`
+                                    : `${row.prop.name} · ${iso} — drag to check-out day`
                           }
                           onPointerDown={(e) => {
                             if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -909,6 +956,10 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                       selBounds!.propertyId === row.prop.id &&
                       iso >= selBounds!.startDate &&
                       iso <= selBounds!.lastNight;
+                    const isSelCheckout =
+                      Boolean(selBounds) &&
+                      selBounds!.propertyId === row.prop.id &&
+                      iso === selBounds!.endDate;
                     const cls = [
                       'mh-hm-mini-cell',
                       cell.status,
@@ -917,6 +968,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                       inSel ? 'sel' : '',
                       inSel && iso === selBounds!.startDate ? 'sel-start' : '',
                       inSel && iso === selBounds!.lastNight ? 'sel-end' : '',
+                      isSelCheckout ? 'sel-checkout' : '',
                     ]
                       .filter(Boolean)
                       .join(' ');
@@ -968,14 +1020,14 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
             {selBounds.hitConflict ? (
               <div className="mh-hm-drag-bar-warn">
                 {fr
-                  ? 'Sélection arrêtée avant un contrat existant (aucun chevauchement).'
-                  : 'Selection stopped before an existing contract (no overlap).'}
+                  ? 'Sélection arrêtée à la date de départ avant le prochain client.'
+                  : 'Selection stopped at check-out before the next guest.'}
               </div>
             ) : selBounds.nights === 1 ? (
               <div className="mh-hm-drag-tip" style={{ fontSize: 11, color: 'rgba(248,250,252,0.68)' }}>
                 {fr
-                  ? 'Astuce : glissez (ou touchez une 2e nuit) pour étendre le séjour.'
-                  : 'Tip: drag (or tap an end night on mobile) to extend this stay.'}
+                  ? 'Astuce : glissez jusqu’au jour de départ (ex. 26 → 28 = 2 nuits).'
+                  : 'Tip: drag to check-out day (e.g. 26 → 28 = 2 nights).'}
               </div>
             ) : null}
           </div>

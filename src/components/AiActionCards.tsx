@@ -385,11 +385,6 @@ const ContractDraftCard: React.FC<{
     }
   };
 
-  const lastNightValue =
-    isValidDateStr(draft.startDate) && isValidDateStr(draft.endDate) && draft.endDate > draft.startDate
-      ? addDaysIso(draft.endDate, -1)
-      : draft.startDate;
-
   return (
     <div className="mh-ai-action-card contract">
       <div className="mh-ai-action-head">
@@ -455,12 +450,11 @@ const ContractDraftCard: React.FC<{
         <input
           type="date"
           className="input"
-          min={isValidDateStr(draft.startDate) ? draft.startDate : undefined}
-          value={lastNightValue}
+          min={isValidDateStr(draft.startDate) ? addDaysIso(draft.startDate, 1) : undefined}
+          value={draft.endDate}
           onChange={(e) => {
-            const last = e.target.value;
-            if (!isValidDateStr(last)) return;
-            const nextEnd = addDaysIso(last, 1);
+            const nextEnd = e.target.value;
+            if (!isValidDateStr(nextEnd)) return;
             if (isValidDateStr(draft.startDate) && nextEnd > draft.startDate) {
               const nextNights = computeNightsCount(draft.startDate, nextEnd);
               const rate = selectedProp?.nightlyRateMad ?? 0;
@@ -468,7 +462,7 @@ const ContractDraftCard: React.FC<{
               setDraft({ ...draft, endDate: nextEnd, rentMad: nextRent });
             }
           }}
-          aria-label={fr ? 'Dernière nuit' : 'Last night'}
+          aria-label={fr ? 'Départ (check-out)' : 'Check-out'}
         />
         <input
           type="number"

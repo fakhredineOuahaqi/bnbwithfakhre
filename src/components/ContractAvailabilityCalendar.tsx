@@ -95,25 +95,37 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
     });
   };
 
-  // Airbnb-style inclusive night picker: clicking 4 then 7 selects nights 4, 5, 6, 7 (4 nights, check-out morning of 8)
+  // True Airbnb check-in -> check-out picker: clicking 26 then 28 selects [26, 28) = 2 nights (28 is check-out morning, free for next guest check-in)
+  const canUseAsCheckout = (iso: string): boolean => {
+    if (!pickingEnd || !startDate || iso <= startDate) return false;
+    let cursor = startDate;
+    let guard = 0;
+    while (cursor < iso && guard < 366) {
+      if (blockedNights.get(cursor)) return false;
+      cursor = addDaysIso(cursor, 1);
+      guard += 1;
+    }
+    return cursor === iso;
+  };
+
   const handleDayClick = (iso: string) => {
-    const blocker = blockedNights.get(iso);
-    if (blocker) return;
-
-    if (!pickingEnd) {
-      onSelectRange(iso, addDaysIso(iso, 1));
-      setPickingEnd(true);
+    if (pickingEnd && startDate && iso > startDate) {
+      if (canUseAsCheckout(iso)) {
+        onSelectRange(startDate, iso);
+        setPickingEnd(false);
+        return;
+      }
+      if (!blockedNights.get(iso)) {
+        onSelectRange(iso, addDaysIso(iso, 1));
+        setPickingEnd(true);
+      }
       return;
     }
 
-    if (iso < startDate) {
-      onSelectRange(iso, addDaysIso(iso, 1));
-      setPickingEnd(true);
-      return;
-    }
+    if (blockedNights.get(iso)) return;
 
-    onSelectRange(startDate, addDaysIso(iso, 1));
-    setPickingEnd(false);
+    onSelectRange(iso, addDaysIso(iso, 1));
+    setPickingEnd(true);
   };
 
   if (!propertyId) return null;
@@ -170,19 +182,24 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
           const isLastNight = Boolean(lastNight && iso === lastNight && lastNight > startDate);
           const isInRange = Boolean(startDate && lastNight && iso > startDate && iso < lastNight);
           const isCheckoutMorning = Boolean(endDate && startDate && endDate > startDate && iso === endDate);
-          const disabled = Boolean(blocker);
+          const allowableCheckout = Boolean(blocker && canUseAsCheckout(iso));
+          const disabled = Boolean(blocker && !allowableCheckout);
 
-          const tooltip = blocker
-            ? `${fr ? 'Bloqué' : 'Blocked'}: ${blocker.userName || 'Guest'} (${formatDate(blocker.startDate, language)} → ${formatDate(blocker.endDate, language)}) · ${
-                blocker.status === 'signed'
-                  ? fr ? 'Signé' : 'Signed'
-                  : fr ? 'En attente' : 'Pending'
-              }`
-            : isCheckoutMorning
-              ? fr ? 'Départ le matin (libre pour le prochain voyageur)' : 'Check-out morning (free for next guest)'
-              : isStart || isLastNight || isInRange
-                ? fr ? 'Nuit sélectionnée (facturée)' : 'Selected night (billed)'
-                : undefined;
+          const tooltip = allowableCheckout
+            ? fr
+              ? `Départ 12h possible (le prochain client arrive à 15h)`
+              : `Check-out 12:00 available (next guest checks in at 15:00)`
+            : blocker
+              ? `${fr ? 'Bloqué' : 'Blocked'}: ${blocker.userName || 'Guest'} (${formatDate(blocker.startDate, language)} → ${formatDate(blocker.endDate, language)}) · ${
+                  blocker.status === 'signed'
+                    ? fr ? 'Signé' : 'Signed'
+                    : fr ? 'En attente' : 'Pending'
+                }`
+              : isCheckoutMorning
+                ? fr ? 'Départ le matin 12h (libre pour le prochain voyageur)' : 'Check-out morning 12:00 (free for next guest)'
+                : isStart || isLastNight || isInRange
+                  ? fr ? 'Nuit sélectionnée (facturée)' : 'Selected night (billed)'
+                  : undefined;
 
           return (
             <button
@@ -197,7 +214,8 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
                 isPendingBlock ? 'is-blocked-pending' : '',
                 isStart || isLastNight ? 'is-start' : '',
                 isInRange ? 'is-in-range' : '',
-                isCheckoutMorning && !blocker ? 'is-end' : '',
+                isCheckoutMorning ? 'is-end' : '',
+                allowableCheckout && !isCheckoutMorning ? 'is-checkout-target' : '',
                 (isInRange || isStart || isLastNight) && blocker ? 'is-conflict' : '',
               ]
                 .filter(Boolean)
