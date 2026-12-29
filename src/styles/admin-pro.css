@@ -7154,6 +7154,15 @@
     font-weight: 700;
     color: var(--text-muted);
   }
+  .mh-hm-mini-grid {
+    touch-action: pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .mh-hm-mini-grid.dragging,
+  .mh-hm-mini-grid.dragging * {
+    touch-action: none !important;
+  }
   .mh-hm-mini-cell {
     aspect-ratio: 1;
     border-radius: 8px;
@@ -7167,12 +7176,26 @@
     justify-content: center;
     cursor: pointer;
     padding: 0;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.08s ease, background-color 0.1s ease, border-color 0.1s ease;
   }
   .mh-hm-mini-cell.peak { border-color: rgba(255, 56, 92, 0.45); background: rgba(255, 56, 92, 0.08); }
   .mh-hm-mini-cell.signed { background: #10b981; border-color: #10b981; color: #fff; }
   .mh-hm-mini-cell.pending { background: #f59e0b; border-color: #f59e0b; color: #fff; }
   .mh-hm-mini-cell.turnover { background: rgba(99, 102, 241, 0.18); border-color: #6366f1; }
   .mh-hm-mini-cell.today { box-shadow: 0 0 0 2px #ff385c; }
+  .mh-hm-mini-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin: -2px 0 2px;
+  }
 }
 
 /* Due-Bill Reminder Pop-Up Modal */
@@ -7535,7 +7558,7 @@
   left: 50%;
   bottom: 22px;
   transform: translateX(-50%);
-  z-index: 55;
+  z-index: 90;
   width: min(640px, calc(100vw - 24px));
   background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #3f0e25 100%);
   color: #f8fafc;

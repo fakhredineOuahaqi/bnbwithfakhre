@@ -10,7 +10,7 @@ function isInsideBlockedArea(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (
     target.closest(
-      'input, textarea, select, [contenteditable="true"], [role="dialog"], .modal-backdrop, .auth-modal-backdrop, .mh-ai-drawer, .mh-mobile-drawer, .mh-hm-scroll, .mw-acc-strip'
+      'input, textarea, select, [contenteditable="true"], [role="dialog"], .modal-backdrop, .auth-modal-backdrop, .mh-ai-drawer, .mh-mobile-drawer, .mh-hm-scroll, .mh-hm-mini-grid, .mw-acc-strip'
     )
   ) {
     return true;

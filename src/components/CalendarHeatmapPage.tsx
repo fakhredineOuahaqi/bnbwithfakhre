@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -296,6 +296,161 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
     return { endDate: days[lastValidIdx], hitConflict };
   };
 
+  const mobileCardsRef = useRef<HTMLDivElement | null>(null);
+  const clampRef = useRef(clampRangeForProperty);
+  const suppressClickUntilRef = useRef(0);
+  const touchDragRef = useRef<{
+    propertyId: string;
+    anchorDate: string;
+    startX: number;
+    startY: number;
+    active: boolean;
+    canceled: boolean;
+    holdTimer: number | null;
+  } | null>(null);
+
+  useEffect(() => {
+    clampRef.current = clampRangeForProperty;
+  });
+
+  useEffect(() => {
+    const container = mobileCardsRef.current;
+    if (!container) return;
+
+    const clearHold = () => {
+      if (touchDragRef.current?.holdTimer != null) {
+        window.clearTimeout(touchDragRef.current.holdTimer);
+        touchDragRef.current.holdTimer = null;
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const cell = target?.closest<HTMLElement>('.mh-hm-mini-cell[data-hm-prop][data-hm-date]');
+      if (!cell) return;
+      const status = cell.dataset.hmStatus;
+      if (status === 'signed' || status === 'pending') return;
+      const propertyId = cell.dataset.hmProp || '';
+      const anchorDate = cell.dataset.hmDate || '';
+      if (!propertyId || !anchorDate) return;
+
+      clearHold();
+      const touch = e.touches[0];
+      const stateRef = {
+        propertyId,
+        anchorDate,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        active: false,
+        canceled: false,
+        holdTimer: null as number | null,
+      };
+      // Hold briefly to allow dragging vertically/diagonally across week rows
+      stateRef.holdTimer = window.setTimeout(() => {
+        if (!touchDragRef.current || touchDragRef.current !== stateRef || stateRef.canceled) return;
+        stateRef.active = true;
+        stateRef.holdTimer = null;
+        if (typeof navigator.vibrate === 'function') {
+          try {
+            navigator.vibrate(12);
+          } catch {
+            // ignore unsupported haptic errors
+          }
+        }
+        setRangeSel({
+          propertyId,
+          anchorDate,
+          endDate: anchorDate,
+          isDragging: true,
+          hitConflict: false,
+        });
+      }, 190);
+      touchDragRef.current = stateRef;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const st = touchDragRef.current;
+      if (!st || st.canceled || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = Math.abs(touch.clientX - st.startX);
+      const dy = Math.abs(touch.clientY - st.startY);
+
+      if (!st.active) {
+        // Horizontal slide immediately locks drag; clear vertical swipe keeps normal scroll
+        if (dx >= 6 && dx >= dy * 0.65) {
+          clearHold();
+          st.active = true;
+          setRangeSel({
+            propertyId: st.propertyId,
+            anchorDate: st.anchorDate,
+            endDate: st.anchorDate,
+            isDragging: true,
+            hitConflict: false,
+          });
+        } else if (dy >= 10 && dy > dx * 1.35) {
+          clearHold();
+          st.canceled = true;
+          return;
+        } else {
+          return;
+        }
+      }
+
+      if (e.cancelable) e.preventDefault();
+      const el = document.elementFromPoint(touch.clientX, touch.clientY);
+      const hit = el?.closest<HTMLElement>('.mh-hm-mini-cell[data-hm-prop][data-hm-date]');
+      if (!hit || hit.dataset.hmProp !== st.propertyId) return;
+      const targetIso = hit.dataset.hmDate || '';
+      if (!targetIso) return;
+      const clamped = clampRef.current(st.propertyId, st.anchorDate, targetIso);
+      setRangeSel((prev) => {
+        if (
+          prev &&
+          prev.propertyId === st.propertyId &&
+          prev.anchorDate === st.anchorDate &&
+          prev.endDate === clamped.endDate &&
+          prev.hitConflict === clamped.hitConflict &&
+          prev.isDragging
+        ) {
+          return prev;
+        }
+        return {
+          propertyId: st.propertyId,
+          anchorDate: st.anchorDate,
+          endDate: clamped.endDate,
+          isDragging: true,
+          hitConflict: clamped.hitConflict,
+        };
+      });
+    };
+
+    const onTouchEnd = () => {
+      const st = touchDragRef.current;
+      if (!st) return;
+      clearHold();
+      const wasActive = st.active;
+      touchDragRef.current = null;
+      if (wasActive) {
+        // Suppress synthetic click emitted right after touchend so range isn't collapsed to 1 night
+        suppressClickUntilRef.current = Date.now() + 450;
+        setRangeSel((prev) => (prev ? { ...prev, isDragging: false } : null));
+      }
+    };
+
+    container.addEventListener('touchstart', onTouchStart, { passive: true });
+    container.addEventListener('touchmove', onTouchMove, { passive: false });
+    container.addEventListener('touchend', onTouchEnd, { passive: true });
+    container.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    return () => {
+      clearHold();
+      container.removeEventListener('touchstart', onTouchStart);
+      container.removeEventListener('touchmove', onTouchMove);
+      container.removeEventListener('touchend', onTouchEnd);
+      container.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [properties.length]);
+
   const handleCellPointerDown = (propertyId: string, iso: string, cell: NightCellInfo) => {
     if (cell.status === 'signed' || cell.status === 'pending') {
       if (cell.contract) setSelectedStay(cell.contract);
@@ -324,6 +479,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
   };
 
   const handleMobileNightClick = (row: (typeof rows)[number], iso: string, cell: NightCellInfo) => {
+    if (Date.now() < suppressClickUntilRef.current) return;
     if (cell.status === 'signed' || cell.status === 'pending') {
       if (cell.contract) setSelectedStay(cell.contract);
       return;
@@ -630,8 +786,8 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
             </div>
           </div>
 
-          {/* Mobile Stacked Heatmap Cards (zero horizontal scroll!) */}
-          <div className="mh-hm-mobile-cards">
+          {/* Mobile Stacked Heatmap Cards (native finger drag-select + tap-range!) */}
+          <div ref={mobileCardsRef} className="mh-hm-mobile-cards">
             {rows.map((row) => (
               <div key={row.prop.id} className="card mh-hm-mcard">
                 <div className="mh-hm-mcard-head">
@@ -659,12 +815,25 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                   </div>
                 )}
 
+                <div className="mh-hm-mini-hint">
+                  <MousePointerClick size={11} color="#FF385C" />
+                  <span>
+                    {fr
+                      ? 'Glissez (ou maintenez) pour sélectionner des dates'
+                      : 'Swipe (or hold & drag) across free nights'}
+                  </span>
+                </div>
+
                 <div className="mh-hm-mini-dow">
                   {(fr ? ['L', 'M', 'M', 'J', 'V', 'S', 'D'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S']).map((l, i) => (
                     <span key={i}>{l}</span>
                   ))}
                 </div>
-                <div className="mh-hm-mini-grid">
+                <div
+                  className={`mh-hm-mini-grid ${
+                    rangeSel?.isDragging && rangeSel.propertyId === row.prop.id ? 'dragging' : ''
+                  }`}
+                >
                   {Array.from({ length: firstDayDow }).map((_, i) => (
                     <span key={`pad-${i}`} className="mh-hm-mini-pad" />
                   ))}
@@ -691,6 +860,9 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                         key={iso}
                         type="button"
                         className={cls}
+                        data-hm-prop={row.prop.id}
+                        data-hm-date={iso}
+                        data-hm-status={cell.status}
                         onClick={() => handleMobileNightClick(row, iso, cell)}
                       >
                         {Number(iso.slice(8, 10))}
