@@ -542,141 +542,243 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
     );
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="page-header" style={{ marginBottom: 0 }}>
-        <div>
-          <h1>{fr ? 'Réservations' : 'Reservations'}</h1>
-          <p>
-            {fr
-              ? 'Chaque contrat signé devient une réservation confirmée. Utilisez l’icône œil pour tous les détails.'
-              : 'Every signed contract becomes a confirmed reservation. Use the eye button for full details.'}
-          </p>
-        </div>
-        <button type="button" className="btn btn-primary" onClick={onOpenContracts}>
-          <FileSignature size={15} />
-          <span>{fr ? 'Nouveau contrat' : 'Send a Contract'}</span>
-        </button>
-      </div>
+  const totalTrackCount = kpis.confirmedCount + kpis.pendingCount + kpis.cancelledCount;
+  const confPct = totalTrackCount > 0 ? Math.round((kpis.confirmedCount / totalTrackCount) * 100) : 0;
+  const pendPct = totalTrackCount > 0 ? Math.round((kpis.pendingCount / totalTrackCount) * 100) : 0;
+  const cancPct = totalTrackCount > 0 ? Math.max(0, 100 - confPct - pendPct) : 0;
 
-      {/* KPI Strip */}
-      <div className="mh-res-kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Confirmées' : 'Confirmed'}</span>
-          <div className="kpi-value num" style={{ color: 'var(--success)' }}>
-            {kpis.confirmedCount}
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Luxury Obsidian-Coral Reservations Hero (matching Mon Argent & Revenus & Dépenses) */}
+      <section className="mw-hero mh-res-hero">
+        <div className="mw-hero-glow" aria-hidden="true" />
+        <div className="mw-hero-grid-tex" aria-hidden="true" />
+
+        {/* Balanced top row */}
+        <div className="mw-hero-top">
+          <div className="mw-hero-eyebrow">
+            <span className="mw-hero-live-dot" aria-hidden="true" />
+            <span>{fr ? 'RÉSERVATIONS' : 'RESERVATIONS'}</span>
           </div>
-          <div className="kpi-meta">
-            <span>
-              {kpis.pendingCount} {fr ? 'en attente' : 'pending'}
+          <div className="mw-hero-controls">
+            <select
+              className="mw-hero-select"
+              value={propertyFilter}
+              onChange={(e) => setPropertyFilter(e.target.value)}
+              aria-label={fr ? 'Filtrer par logement' : 'Filter by property'}
+            >
+              <option value="all">{fr ? 'Tous les logements' : 'All properties'}</option>
+              {properties.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Centerpiece Private Net Payout Stage */}
+        <div className="mw-hero-stage">
+          <div className="mh-fin-stage-lbl">
+            <span>{fr ? 'Net hôte (privé)' : 'Net host payout'}</span>
+            <span className="mh-fin-pill neutral" style={{ textTransform: 'none', letterSpacing: 0 }}>
+              <Wallet size={10} />
+              {fr ? 'Admin' : 'Private'}
             </span>
           </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'En séjour' : 'In Stay'}</span>
-          <div className="kpi-value num">{kpis.inStay}</div>
-          <div className="kpi-meta">
-            <span>{fr ? 'Voyageurs présents' : 'Active stays'}</span>
+
+          {(() => {
+            const full = formatMoney(kpis.netMad, cur, language);
+            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
+            if (!m) return <h1 className="mw-hero-balance num">{full}</h1>;
+            return (
+              <h1 className="mw-hero-balance num">
+                <span>{m[1]}</span>
+                <small className="mw-hero-cur">{m[2]}</small>
+              </h1>
+            );
+          })()}
+
+          <div className="mw-hero-sub">
+            <span className="mh-fin-pill ok">
+              <CheckCircle2 size={11} />
+              {kpis.confirmedCount}{' '}
+              {fr
+                ? kpis.confirmedCount > 1
+                  ? 'confirmées'
+                  : 'confirmée'
+                : 'confirmed'}
+            </span>
+            {kpis.pendingCount > 0 && (
+              <button
+                type="button"
+                className="mw-hero-pending mh-res-chip-btn"
+                onClick={() => setFilter('pending')}
+              >
+                <Clock size={11} />
+                {kpis.pendingCount} {fr ? 'en attente' : 'pending'}
+              </button>
+            )}
+            {kpis.requestsCount > 0 && (
+              <button
+                type="button"
+                className="mh-fin-pill neutral mh-res-chip-btn"
+                onClick={() => setFilter('requests')}
+              >
+                <Sparkles size={11} />
+                {kpis.requestsCount} {fr ? 'demande(s) site' : 'site req.'}
+              </button>
+            )}
+          </div>
+
+          {/* Slim Confirmed / Pending / Cancelled Ratio Bar */}
+          <div className="mw-hero-flowbar" aria-hidden="true">
+            {totalTrackCount > 0 ? (
+              <>
+                {confPct > 0 && <span className="mw-flow-inc" style={{ width: `${confPct}%` }} />}
+                {pendPct > 0 && <span className="mh-flow-pend" style={{ width: `${pendPct}%` }} />}
+                {cancPct > 0 && <span className="mw-flow-exp" style={{ width: `${cancPct}%` }} />}
+              </>
+            ) : (
+              <span className="mw-flow-idle" />
+            )}
           </div>
         </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'À venir' : 'Upcoming'}</span>
-          <div className="kpi-value num">{kpis.upcoming}</div>
-          <div className="kpi-meta">
-            <span>{fr ? 'Dates bloquées' : 'Dates blocked'}</span>
+
+        {/* Unified 4-Col (Desktop) / Symmetrical 2×2 (Mobile) Glass Telemetry Strip */}
+        <div className="mh-fin-kpis">
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Confirmées' : 'Confirmed'}</span>
+            <strong className="num" style={{ color: kpis.confirmedCount > 0 ? '#6ee7b7' : 'rgba(248,250,252,0.82)' }}>
+              {kpis.confirmedCount}
+            </strong>
+            <small>
+              {kpis.pendingCount} {fr ? 'en attente' : 'pending'}
+            </small>
           </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Brut clients' : 'Gross Paid'}</span>
-          <div className="kpi-value num">{formatMoney(kpis.grossMad, cur, language)}</div>
-          <div className="kpi-meta">
-            <span style={{ color: kpis.feeMad > 0 ? '#dc2626' : 'var(--text-muted)' }}>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'En séjour' : 'In stay'}</span>
+            <strong className="num">{kpis.inStay}</strong>
+            <small>{fr ? 'Voyageurs présents' : 'Active stays'}</small>
+          </div>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'À venir' : 'Upcoming'}</span>
+            <strong className="num">{kpis.upcoming}</strong>
+            <small>{fr ? 'Dates bloquées' : 'Dates blocked'}</small>
+          </div>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Brut clients' : 'Gross paid'}</span>
+            <strong className="num">{formatMoney(kpis.grossMad, cur, language)}</strong>
+            <small style={{ color: kpis.feeMad > 0 ? '#fda4af' : undefined }}>
               {kpis.feeMad > 0
                 ? `${fr ? 'Frais' : 'Fees'} -${formatMoney(kpis.feeMad, cur, language)}`
                 : fr
                   ? 'Direct uniquement'
                   : 'Direct only'}
-            </span>
+            </small>
           </div>
         </div>
-        <div className="kpi-card">
-          <span className="kpi-label">{fr ? 'Net (privé)' : 'Net Earned'}</span>
-          <div className="kpi-value num" style={{ color: '#059669' }}>
-            {formatMoney(kpis.netMad, cur, language)}
-          </div>
-          <div className="kpi-meta">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Wallet size={11} />
-              {fr ? 'Admin uniquement' : 'Admin only'}
-            </span>
-          </div>
-        </div>
-      </div>
 
-      {/* Filters Toolbar */}
-      <div className="mh-res-toolbar">
-        <div className="tabs-bar" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
-          {(
-            [
-              { id: 'all', label: fr ? 'Toutes' : 'All', count: kpis.totalAll },
-              { id: 'confirmed', label: fr ? 'Confirmées' : 'Confirmed', count: kpis.confirmedCount },
-              { id: 'pending', label: fr ? 'En attente' : 'Pending', count: kpis.pendingCount },
-              { id: 'requests', label: fr ? 'Demandes site' : 'Site requests', count: kpis.requestsCount },
-              { id: 'cancelled', label: fr ? 'Annulées' : 'Cancelled', count: kpis.cancelledCount },
-            ] as const
-          ).map((tab) => (
+        {/* Symmetrical 3-Tile Action Dock */}
+        <div className="mh-fin-actions">
+          <button
+            type="button"
+            className="mw-act-btn expense"
+            onClick={onOpenContracts}
+          >
+            <span className="mw-act-ico"><FileSignature size={15} /></span>
+            <span>{fr ? 'Contrat' : 'Contract'}</span>
+          </button>
+          <button
+            type="button"
+            className={`mw-act-btn ghost ${filter === 'pending' ? 'mh-act-selected' : ''}`}
+            onClick={() => setFilter(filter === 'pending' ? 'all' : 'pending')}
+          >
+            <span className="mw-act-ico"><Clock size={15} /></span>
+            <span>
+              {fr ? 'Attente' : 'Pending'}
+              {kpis.pendingCount > 0 ? ` (${kpis.pendingCount})` : ''}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={`mw-act-btn ghost ${filter === 'requests' ? 'mh-act-selected' : ''}`}
+            onClick={() => setFilter(filter === 'requests' ? 'all' : 'requests')}
+          >
+            <span className="mw-act-ico"><Sparkles size={15} /></span>
+            <span>
+              {fr ? 'Demandes' : 'Requests'}
+              {kpis.requestsCount > 0 ? ` (${kpis.requestsCount})` : ''}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* Revolut-style Floating Pill Rail (matching Mon Argent, never wraps) */}
+      <nav className="mw-pill-rail" role="tablist" aria-label={fr ? 'Filtres réservations' : 'Reservation filters'}>
+        {(
+          [
+            { id: 'all' as ResFilter, label: fr ? 'Toutes' : 'All', count: kpis.totalAll, urgent: false },
+            { id: 'confirmed' as ResFilter, label: fr ? 'Confirmées' : 'Confirmed', count: kpis.confirmedCount, urgent: false },
+            { id: 'pending' as ResFilter, label: fr ? 'En attente' : 'Pending', count: kpis.pendingCount, urgent: kpis.pendingCount > 0 },
+            { id: 'requests' as ResFilter, label: fr ? 'Demandes site' : 'Site requests', count: kpis.requestsCount, urgent: false },
+            { id: 'cancelled' as ResFilter, label: fr ? 'Annulées' : 'Cancelled', count: kpis.cancelledCount, urgent: false },
+          ] as const
+        ).map((tab) => {
+          const active = filter === tab.id;
+          return (
             <button
               key={tab.id}
               type="button"
-              className={`tab-btn ${filter === tab.id ? 'active' : ''}`}
+              role="tab"
+              aria-selected={active}
+              className={`mw-pill-tab ${active ? 'active' : ''} ${tab.urgent && !active ? 'has-urgent' : ''}`}
               onClick={() => setFilter(tab.id)}
             >
               <span>{tab.label}</span>
-              <span className="mh-tab-count">{tab.count}</span>
+              <em className={`mw-pill-count ${tab.urgent ? 'urgent' : ''}`}>{tab.count}</em>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Compact Search + Channel Strip */}
+      <div className="mh-res-filterbar">
+        <div className="mh-search-box mh-res-search">
+          <Search size={14} />
+          <input
+            type="search"
+            placeholder={fr ? 'Client, bien, réf...' : 'Guest, stay, ref...'}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {search && (
+            <button
+              type="button"
+              className="mh-res-search-clear"
+              onClick={() => setSearch('')}
+              aria-label={fr ? 'Effacer' : 'Clear'}
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+
+        <div className="segmented mh-res-channel-seg">
+          {(['all', 'airbnb', 'direct'] as const).map((ch) => (
+            <button
+              key={ch}
+              type="button"
+              className={channelFilter === ch ? 'active' : ''}
+              onClick={() => setChannelFilter(ch)}
+            >
+              {ch === 'all' ? (fr ? 'Tous' : 'All') : ch === 'airbnb' ? 'Airbnb' : 'Direct'}
             </button>
           ))}
         </div>
-
-        <div className="toolbar-group" style={{ flexWrap: 'wrap' }}>
-          <div className="mh-search-box">
-            <Search size={14} />
-            <input
-              type="search"
-              placeholder={fr ? 'Client, bien, réf...' : 'Guest, stay, ref...'}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-
-          <select
-            className="control-select"
-            value={propertyFilter}
-            onChange={(e) => setPropertyFilter(e.target.value)}
-          >
-            <option value="all">{fr ? 'Tous les logements' : 'All properties'}</option>
-            {properties.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-
-          <div className="segmented">
-            {(['all', 'airbnb', 'direct'] as const).map((ch) => (
-              <button
-                key={ch}
-                type="button"
-                className={channelFilter === ch ? 'active' : ''}
-                onClick={() => setChannelFilter(ch)}
-              >
-                {ch === 'all' ? (fr ? 'Tous' : 'All') : ch === 'airbnb' ? 'Airbnb' : 'Direct'}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
 
-      {/* Super-Clean Reservations Table */}
+      {/* Super-Clean Reservations Table (Desktop) + Native Cards (Mobile) */}
       {filter !== 'requests' && (
         <section className="card" style={{ overflow: 'hidden' }}>
           <div className="mh-card-head">
@@ -686,14 +788,14 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 {fr ? 'Suivi des réservations' : 'Reservations'} ({visibleContracts.length})
               </strong>
             </div>
-            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            <span className="mh-res-head-hint">
               {fr
                 ? 'Le bouton Contrat apparaît uniquement après signature.'
                 : 'Contract button appears only once signed.'}
             </span>
           </div>
 
-          <div className="mh-clean-table-wrap">
+          <div className="mh-clean-table-wrap mh-res-table-desktop">
             <table className="mh-clean-table">
               <thead>
                 <tr>
@@ -845,6 +947,139 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               </tbody>
             </table>
           </div>
+
+          {/* Native Mobile Card List */}
+          <div className="mh-res-mobile-list">
+            {visibleContracts.length === 0 ? (
+              <div className="mh-fin-empty-mobile">
+                {fr
+                  ? 'Aucune réservation trouvée pour ces filtres.'
+                  : 'No reservations match these filters.'}
+              </div>
+            ) : (
+              visibleContracts.map((c) => {
+                const nights = computeNightsCount(c.startDate, c.endDate);
+                const isSigned = c.status === 'signed';
+                const isAirbnb = c.bookingSource === 'airbnb';
+                const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
+                const netMad = getContractNetPayout(c);
+                const loadingContract = loadingInspectId === c.id;
+                const cancellingThis = cancellingId === c.id;
+                const isCancellable = c.status === 'sent' || c.status === 'viewed';
+                const waUrl = c.userPhone
+                  ? buildWhatsAppUrl(
+                      c.userPhone,
+                      fr
+                        ? `Bonjour ${c.userName}, merci pour votre réservation MarrakechHost à ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+                        : `Hello ${c.userName}, thank you for your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+                    )
+                  : '';
+
+                return (
+                  <article
+                    key={c.id}
+                    className={`mh-fin-mcard mh-res-mcard ${cancellingThis ? 'mh-item-deleting' : ''}`}
+                  >
+                    <div className="mh-fin-mcard-top">
+                      <div style={{ minWidth: 0 }}>
+                        <div className="mh-fin-mcard-name">{c.userName || '—'}</div>
+                        <div className="mh-fin-mcard-meta">
+                          {c.propertyName || '—'} · <span className="mono">{getRefCode(c.id)}</span>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                        <div className="mh-fin-mcard-amount num" style={{ color: '#059669' }}>
+                          {formatMoney(netMad, cur, language)}
+                        </div>
+                        {feeMad > 0 && (
+                          <div className="mh-fin-mcard-meta num">
+                            {fr ? 'Payé' : 'Paid'} {formatMoney(c.rentMad || 0, cur, language)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mh-res-mcard-chips">
+                      {renderStatusPill(c)}
+                      <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
+                        {isAirbnb ? 'Airbnb' : 'Direct'}
+                      </span>
+                      <span className="mh-res-date-chip">
+                        {c.startDate ? formatDate(c.startDate, language) : '—'}
+                        {c.endDate ? ` → ${formatDate(c.endDate, language)}` : ''}
+                        {nights > 0 ? ` · ${nights}n` : ''}
+                      </span>
+                      <span className="mh-res-date-chip">
+                        <Users size={11} />
+                        {Math.max(1, c.guestsCount ?? 1)}
+                      </span>
+                    </div>
+
+                    <div className="mh-res-mcard-foot">
+                      <span className="mh-fin-mcard-meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {c.userPhone || c.userEmail || '—'}
+                      </span>
+                      <div className="mh-res-actions">
+                        <button
+                          type="button"
+                          className="mh-icon-action eye"
+                          onClick={() => void openDetails(c)}
+                          title={fr ? 'Voir tous les détails' : 'View all details'}
+                          aria-label={fr ? 'Voir tous les détails' : 'View all details'}
+                        >
+                          <Eye size={15} />
+                        </button>
+                        {isSigned && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ height: 32, padding: '0 10px' }}
+                            disabled={loadingContract}
+                            onClick={() => void openContractModal(c)}
+                          >
+                            {loadingContract ? (
+                              <Loader2 size={13} className="spin" />
+                            ) : (
+                              <Printer size={13} />
+                            )}
+                            <span>{fr ? 'Contrat' : 'Contract'}</span>
+                          </button>
+                        )}
+                        {waUrl && (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mh-icon-action wa"
+                            title="WhatsApp"
+                            aria-label="WhatsApp"
+                          >
+                            <MessageCircle size={14} />
+                          </a>
+                        )}
+                        {isCancellable && (
+                          <button
+                            type="button"
+                            className="mh-icon-action danger"
+                            disabled={cancellingThis}
+                            onClick={() => void cancelContract(c)}
+                            title={fr ? 'Annuler & libérer les dates' : 'Cancel & free dates'}
+                            aria-label={fr ? 'Annuler' : 'Cancel'}
+                          >
+                            {cancellingThis ? (
+                              <Loader2 size={14} className="spin" />
+                            ) : (
+                              <Ban size={14} />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })
+            )}
+          </div>
         </section>
       )}
 
@@ -857,13 +1092,14 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               {fr ? 'Demandes depuis le site' : 'Website Requests'} ({visibleRequests.length})
             </strong>
           </div>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+          <span className="mh-res-head-hint">
             {fr
               ? 'Confirmez la demande puis envoyez le contrat officiel.'
               : 'Confirm the request, then send the official contract.'}
           </span>
         </div>
-        <div className="mh-clean-table-wrap">
+
+        <div className="mh-clean-table-wrap mh-res-table-desktop">
           <table className="mh-clean-table">
             <thead>
               <tr>
@@ -959,6 +1195,97 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Native Mobile Card List for Website Requests */}
+        <div className="mh-res-mobile-list">
+          {visibleRequests.length === 0 ? (
+            <div className="mh-fin-empty-mobile">
+              {fr ? 'Aucune demande site.' : 'No website requests.'}
+            </div>
+          ) : (
+            visibleRequests.map((r) => {
+              const busy = updatingReqId === r.id;
+              return (
+                <article
+                  key={r.id}
+                  className={`mh-fin-mcard mh-res-mcard ${busy ? 'mh-item-busy' : ''}`}
+                >
+                  <div className="mh-fin-mcard-top">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="mh-fin-mcard-name">{r.userName}</div>
+                      <div className="mh-fin-mcard-meta">
+                        {r.propertyName} · {r.reservationType}
+                      </div>
+                    </div>
+                    <div className="mh-fin-mcard-amount num">
+                      {r.amountMad > 0 ? formatMoney(r.amountMad, cur, language) : '—'}
+                    </div>
+                  </div>
+                  <div className="mh-res-mcard-chips">
+                    <span
+                      className={`badge ${
+                        r.status === 'confirmed'
+                          ? 'badge-success'
+                          : r.status === 'cancelled'
+                            ? 'badge-danger'
+                            : 'badge-warning'
+                      }`}
+                    >
+                      {r.status}
+                    </span>
+                    <span className="mh-res-date-chip">
+                      {formatDate(r.checkIn, language)}
+                      {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}
+                    </span>
+                    <span className="mh-res-date-chip">
+                      <Users size={11} />
+                      {r.guests}
+                    </span>
+                  </div>
+                  <div className="mh-res-mcard-foot">
+                    <span className="mh-fin-mcard-meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {r.userEmail}
+                    </span>
+                    <div className="mh-res-actions">
+                      <button
+                        type="button"
+                        className="mh-icon-action eye"
+                        onClick={() => setDetailRequest(r)}
+                        title={fr ? 'Voir détails' : 'View details'}
+                        aria-label={fr ? 'Voir détails' : 'View details'}
+                      >
+                        <Eye size={15} />
+                      </button>
+                      {r.status !== 'confirmed' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ height: 32 }}
+                          disabled={busy}
+                          onClick={() => void handleReqStatus(r.id, 'confirmed')}
+                        >
+                          {busy ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
+                          <span>{fr ? 'Confirmer' : 'Confirm'}</span>
+                        </button>
+                      )}
+                      {r.status !== 'cancelled' && (
+                        <button
+                          type="button"
+                          className="mh-icon-action danger"
+                          disabled={busy}
+                          onClick={() => void handleReqStatus(r.id, 'cancelled')}
+                          title={fr ? 'Annuler' : 'Cancel'}
+                        >
+                          <Ban size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })
+          )}
         </div>
       </section>
 

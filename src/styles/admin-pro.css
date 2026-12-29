@@ -8641,6 +8641,161 @@ a {
   }
 }
 
+/* =====================================================================
+   Réservations Hero Extras + Filterbar + Native Mobile Cards
+   ===================================================================== */
+.mh-res-chip-btn {
+  cursor: pointer;
+  appearance: none;
+  font-family: inherit;
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
 
+.mh-res-chip-btn:hover {
+  filter: brightness(1.12);
+}
 
+.mh-res-chip-btn:active {
+  transform: scale(0.95);
+}
 
+.mw-act-btn.ghost.mh-act-selected {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 56, 92, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 56, 92, 0.28) inset;
+}
+
+.mw-act-btn.ghost.mh-act-selected .mw-act-ico {
+  background: rgba(255, 56, 92, 0.26);
+  border: 1px solid rgba(255, 56, 92, 0.68);
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(255, 56, 92, 0.3);
+}
+
+.mh-res-filterbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mh-res-search {
+  flex: 1 1 240px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.mh-res-search-clear {
+  border: 0;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mh-res-search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.mh-res-channel-seg {
+  height: 40px;
+  padding: 4px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.mh-res-channel-seg button {
+  height: 100%;
+  border-radius: 999px;
+  padding: 0 14px;
+  font-size: 12.6px;
+  font-weight: 700;
+}
+
+.mh-res-head-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.mh-res-mobile-list {
+  display: none;
+}
+
+.mh-res-mcard {
+  gap: 10px;
+}
+
+.mh-res-mcard-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mh-res-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 11.4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mh-res-mcard-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+@media (max-width: 760px) {
+  .mh-res-table-desktop {
+    display: none;
+  }
+  .mh-res-mobile-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .mh-res-head-hint {
+    display: none;
+  }
+  .mh-res-filterbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mh-res-search {
+    flex: none;
+    width: 100%;
+  }
+  .mh-res-search input {
+    font-size: 16px;
+  }
+  .mh-res-channel-seg {
+    width: 100%;
+  }
+  .mh-res-channel-seg button {
+    flex: 1 1 0;
+    text-align: center;
+  }
+}
