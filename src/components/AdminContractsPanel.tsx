@@ -85,6 +85,7 @@ interface AdminContractsPanelProps {
   clients: ClientRef[];
   properties: PropertyRef[];
   onReload: () => Promise<void>;
+  onRefreshWallet?: () => void;
   onNotify?: (kind: 'ok' | 'err', text: string) => void;
   onPreviewContract?: (shareToken: string) => void;
   initialFilter?: 'all' | 'kyc_review';
@@ -505,6 +506,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   clients,
   properties,
   onReload,
+  onRefreshWallet,
   onPreviewContract,
   initialFilter = 'all',
   initialDraft = null,
@@ -513,6 +515,16 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const toast = useToast();
   const confirm = useConfirm();
   const fr = language === 'fr';
+  const payoutAccount = useMemo(() => {
+    const accs = (state.moneyAccounts ?? []).filter((a) => !a.isArchived);
+    return (
+      accs.find((a) => a.isPayoutDefault) ||
+      accs.find((a) => a.name.toLowerCase().includes('cih') && a.name.toLowerCase().includes('principal')) ||
+      accs.find((a) => a.type === 'bank') ||
+      accs[0] ||
+      null
+    );
+  }, [state.moneyAccounts]);
   const draftProp = initialDraft
     ? properties.find((p) => p.id === initialDraft.propertyId) ?? properties[0]
     : properties[0];
@@ -638,7 +650,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [savingFinancials, setSavingFinancials] = useState(false);
   const [loadingInspect, setLoadingInspect] = useState(false);
   const [syncingKyc, setSyncingKyc] = useState(false);
-  const [busyContract, setBusyContract] = useState<{ id: string; action: 'delete' | 'reopen' | 'cancel' | 'kyc' } | null>(null);
+  const [busyContract, setBusyContract] = useState<{ id: string; action: 'delete' | 'reopen' | 'cancel' | 'kyc' | 'sign' } | null>(null);
+  const [markSignedTarget, setMarkSignedTarget] = useState<ClientContract | null>(null);
+  const [markSignedPayout, setMarkSignedPayout] = useState<'pending' | 'paid'>('pending');
+  const [markAsSignedOnCreate, setMarkAsSignedOnCreate] = useState(false);
+  const [createPayoutStatus, setCreatePayoutStatus] = useState<'pending' | 'paid'>('paid');
 
   const counts = useMemo(() => {
     return {
@@ -756,12 +772,16 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     setDocDataUrl('');
     setAirbnbQuoteNote('');
     setExpiryDays(30);
+    setMarkAsSignedOnCreate(false);
+    setCreatePayoutStatus('paid');
     setComposeOpen(true);
   };
 
   const openEditContract = (c: ClientContract) => {
     if (c.status === 'signed') return;
     setEditingContractId(c.id);
+    setMarkAsSignedOnCreate(false);
+    setCreatePayoutStatus(c.payoutStatus === 'paid' ? 'paid' : 'pending');
     setRecipientMode('direct');
     setGuestName(c.userName || '');
     setGuestPhone(c.userPhone || '');
@@ -968,7 +988,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         toast.err(fr ? 'Entrez le nom complet du client.' : 'Enter the guest full name.');
         return;
       }
-      if (!guestPhone.trim() && !guestEmail.trim()) {
+      const skipContact = !editingContractId && markAsSignedOnCreate;
+      if (!skipContact && !guestPhone.trim() && !guestEmail.trim()) {
         toast.err(
           fr
             ? 'Saisissez un numéro WhatsApp ou une adresse email.'
@@ -1001,14 +1022,19 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 
     setSending(true);
     const isEditing = Boolean(editingContractId);
+    const archivingSigned = !isEditing && markAsSignedOnCreate;
     const tid = toast.loading(
       isEditing
         ? fr
           ? 'Enregistrement des modifications...'
           : 'Saving contract changes...'
-        : fr
-          ? 'Création du contrat sécurisé...'
-          : 'Creating secure contract...',
+        : archivingSigned
+          ? fr
+            ? 'Enregistrement de la réservation signée...'
+            : 'Saving signed reservation...'
+          : fr
+            ? 'Création du contrat sécurisé...'
+            : 'Creating secure contract...',
       { variant: isEditing ? 'update' : 'create' }
     );
     try {
@@ -1075,6 +1101,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             customHouseRules: customHouseRules.trim(),
             documentDataUrl: docDataUrl || undefined,
             documentName: docName || undefined,
+            markAsSigned: archivingSigned,
+            payoutStatus: archivingSigned ? createPayoutStatus : undefined,
           };
 
       const res = await fetch('/api/admin/clients', {
@@ -1101,11 +1129,17 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         return;
       }
       const saved = data.contract as ClientContract;
+      const ws = data?.walletSync as
+        | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
+        | null
+        | undefined;
+      if (ws?.synced || ws?.removed) onRefreshWallet?.();
       setComposeOpen(false);
       setEditingContractId(null);
-      if (!isEditing) {
+      if (!isEditing && !archivingSigned) {
         setShareTarget(saved);
       }
+      const targetName = ws?.accountName || payoutAccount?.name;
       toast.update(
         tid,
         'ok',
@@ -1113,9 +1147,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
           ? fr
             ? 'Contrat mis à jour avec succès.'
             : 'Contract updated successfully.'
-          : fr
-            ? 'Contrat créé ! Dates bloquées et lien prêt à envoyer.'
-            : 'Contract ready! Dates blocked & link ready to share.',
+          : archivingSigned
+            ? fr
+              ? `Réservation enregistrée comme signée${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
+              : `Reservation saved as signed${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
+            : fr
+              ? 'Contrat créé ! Dates bloquées et lien prêt à envoyer.'
+              : 'Contract ready! Dates blocked & link ready to share.',
         { variant: isEditing ? 'update' : 'create' }
       );
       await onReload();
@@ -1123,6 +1161,67 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'create' });
     } finally {
       setSending(false);
+    }
+  };
+
+  const openMarkSigned = (c: ClientContract) => {
+    setMarkSignedTarget(c);
+    setMarkSignedPayout(c.payoutStatus === 'paid' ? 'paid' : c.bookingSource === 'airbnb' ? 'pending' : 'paid');
+  };
+
+  const confirmMarkSigned = async () => {
+    if (!markSignedTarget || busyContract) return;
+    const c = markSignedTarget;
+    setBusyContract({ id: c.id, action: 'sign' });
+    const tid = toast.loading(fr ? 'Validation manuelle du contrat...' : 'Marking contract as signed...', {
+      variant: 'update',
+    });
+    try {
+      const res = await fetch('/api/admin/clients', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          kind: 'contract.status',
+          id: c.id,
+          status: 'signed',
+          payoutStatus: markSignedPayout,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const ws = data?.walletSync as
+          | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
+          | null
+          | undefined;
+        if (ws?.synced || ws?.removed) onRefreshWallet?.();
+        const targetName = ws?.accountName || payoutAccount?.name;
+        setMarkSignedTarget(null);
+        toast.update(
+          tid,
+          'ok',
+          markSignedPayout === 'paid'
+            ? fr
+              ? `Contrat marqué signé · Reçu${ws?.synced && targetName ? ` (+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName})` : ''}.`
+              : `Marked signed · Paid${ws?.synced && targetName ? ` (+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName})` : ''}.`
+            : fr
+              ? 'Contrat marqué signé (paiement en attente).'
+              : 'Contract marked signed (payout pending).',
+          { variant: 'update' }
+        );
+        await onReload();
+      } else {
+        toast.update(
+          tid,
+          'err',
+          data.message || (fr ? 'Impossible de marquer ce contrat signé.' : 'Could not mark contract signed.'),
+          { variant: 'update' }
+        );
+      }
+    } catch {
+      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+    } finally {
+      setBusyContract(null);
     }
   };
 
@@ -2136,7 +2235,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   </div>
                 )}
 
-                {c.status === 'signed' && (
+                {c.status === 'signed' ? (
                   <div className="mh-ct-loc-strip">
                     <span className="mh-ct-loc-label">
                       <MapPin size={13} />
@@ -2156,6 +2255,26 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       <MapPin size={12} />
                       <span>{fr ? 'Localisation' : 'Location'}</span>
                     </a>
+                  </div>
+                ) : (
+                  <div className="mh-ct-sign-strip">
+                    <span className="mh-ct-sign-label">
+                      <CheckCircle2 size={13} />
+                      <span>{fr ? 'Ancienne résa ou déjà signé ?' : 'Past stay or already signed?'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm mh-ct-sign-btn"
+                      disabled={isDeleting || isCancelling || isReopening || busyContract?.id === c.id}
+                      onClick={() => openMarkSigned(c)}
+                    >
+                      {busyContract?.id === c.id && busyContract.action === 'sign' ? (
+                        <Loader2 size={12} className="spin" />
+                      ) : (
+                        <CheckCircle2 size={12} />
+                      )}
+                      <span>{fr ? 'Marquer signé' : 'Mark signed'}</span>
+                    </button>
                   </div>
                 )}
 
@@ -3008,6 +3127,59 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
               </div>
             )}
 
+            {!editingContractId && (
+              <div className="mh-ct-old-box">
+                <label className="mh-ct-old-check">
+                  <input
+                    type="checkbox"
+                    checked={markAsSignedOnCreate}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setMarkAsSignedOnCreate(next);
+                      if (next) setCreatePayoutStatus('paid');
+                    }}
+                  />
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
+                      {fr
+                        ? 'Ancienne réservation — enregistrer directement comme signée'
+                        : 'Past reservation — save directly as signed'}
+                    </strong>
+                    <span style={{ fontSize: 11.8, color: 'var(--text-muted)', lineHeight: 1.35 }}>
+                      {fr
+                        ? 'Pas besoin de lien WhatsApp, d’email ou de scan CIN. Apparaît tout de suite dans Réservations & Revenus.'
+                        : 'Skips WhatsApp/email requirement and ID scan. Appears immediately in Reservations & Income.'}
+                    </span>
+                  </span>
+                </label>
+                {markAsSignedOnCreate && (
+                  <div className="mh-ct-old-payout-row">
+                    <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                      {fr ? 'Statut du paiement' : 'Payment status'}
+                    </span>
+                    <div className="segmented" style={{ padding: 3 }}>
+                      <button
+                        type="button"
+                        className={createPayoutStatus === 'pending' ? 'active' : ''}
+                        onClick={() => setCreatePayoutStatus('pending')}
+                      >
+                        {fr ? 'En attente' : 'Pending'}
+                      </button>
+                      <button
+                        type="button"
+                        className={createPayoutStatus === 'paid' ? 'active' : ''}
+                        onClick={() => setCreatePayoutStatus('paid')}
+                      >
+                        {fr
+                          ? `Reçu${payoutAccount ? ` → ${payoutAccount.name}` : ''}`
+                          : `Paid${payoutAccount ? ` → ${payoutAccount.name}` : ''}`}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
               <button
                 type="button"
@@ -3030,6 +3202,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   <Lock size={14} />
                 ) : editingContractId ? (
                   <Check size={14} />
+                ) : markAsSignedOnCreate ? (
+                  <CheckCircle2 size={14} />
                 ) : (
                   <Send size={14} />
                 )}
@@ -3039,9 +3213,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       ? fr
                         ? 'Enregistrement...'
                         : 'Saving...'
-                      : fr
-                        ? 'Création...'
-                        : 'Creating...'
+                      : markAsSignedOnCreate
+                        ? fr
+                          ? 'Archivage...'
+                          : 'Saving...'
+                        : fr
+                          ? 'Création...'
+                          : 'Creating...'
                     : dateConflicts.length > 0
                       ? fr
                         ? 'Dates déjà bloquées'
@@ -3050,9 +3228,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                         ? fr
                           ? 'Enregistrer les modifications'
                           : 'Save Changes'
-                        : fr
-                          ? 'Créer & obtenir le lien WhatsApp / Email'
-                          : 'Create & Get WhatsApp / Email Link'}
+                        : markAsSignedOnCreate
+                          ? fr
+                            ? 'Enregistrer comme signé'
+                            : 'Save as Signed'
+                          : fr
+                            ? 'Créer & obtenir le lien WhatsApp / Email'
+                            : 'Create & Get WhatsApp / Email Link'}
                 </span>
               </button>
             </div>
@@ -3577,6 +3759,130 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
           </div>
         </div>
       )}
+
+      {/* Manual Mark Signed Confirmation Modal */}
+      {markSignedTarget && (() => {
+        const netMad = getContractNetPayout(markSignedTarget);
+        const isSigningThis = busyContract?.id === markSignedTarget.id && busyContract.action === 'sign';
+        return (
+          <div className="auth-modal-backdrop" onClick={() => !isSigningThis && setMarkSignedTarget(null)}>
+            <div
+              className="mk-modal-card"
+              style={{ padding: 24, maxWidth: 460, display: 'flex', flexDirection: 'column', gap: 14 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div>
+                  <span className="badge badge-success" style={{ marginBottom: 8 }}>
+                    <CheckCircle2 size={12} />
+                    {fr ? 'Validation manuelle' : 'Manual Confirmation'}
+                  </span>
+                  <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>
+                    {fr ? 'Marquer ce contrat signé ?' : 'Mark this contract signed?'}
+                  </h2>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                    {markSignedTarget.userName || '—'} · {markSignedTarget.propertyName || '—'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={isSigningThis}
+                  onClick={() => setMarkSignedTarget(null)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 8,
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: 12.5,
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                    {fr ? 'Dates' : 'Dates'}
+                  </div>
+                  <div style={{ fontWeight: 700, marginTop: 2 }}>
+                    {markSignedTarget.startDate ? formatDate(markSignedTarget.startDate, language) : '—'}
+                    {markSignedTarget.endDate ? ` → ${formatDate(markSignedTarget.endDate, language)}` : ''}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                    {fr ? 'Net hôte' : 'Net payout'}
+                  </div>
+                  <div className="num" style={{ fontWeight: 800, color: '#059669', marginTop: 2 }}>
+                    {formatMoney(netMad, state.currency, language)}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  {fr ? 'Statut du paiement' : 'Payment status'}
+                </span>
+                <div className="segmented" style={{ padding: 3, width: '100%' }}>
+                  <button
+                    type="button"
+                    style={{ flex: 1 }}
+                    className={markSignedPayout === 'pending' ? 'active' : ''}
+                    disabled={isSigningThis}
+                    onClick={() => setMarkSignedPayout('pending')}
+                  >
+                    {fr ? 'En attente' : 'Pending'}
+                  </button>
+                  <button
+                    type="button"
+                    style={{ flex: 1 }}
+                    className={markSignedPayout === 'paid' ? 'active' : ''}
+                    disabled={isSigningThis}
+                    onClick={() => setMarkSignedPayout('paid')}
+                  >
+                    {fr
+                      ? `Déjà reçu${payoutAccount ? ` → ${payoutAccount.name}` : ''}`
+                      : `Already paid${payoutAccount ? ` → ${payoutAccount.name}` : ''}`}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ fontSize: 11.8, color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                {fr
+                  ? 'Le contrat apparaîtra immédiatement dans Réservations et Revenus (dates bloquées). Aucun scan CIN requis.'
+                  : 'The contract will appear immediately in Reservations and Income (dates blocked). No ID scan required.'}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 2 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isSigningThis}
+                  onClick={() => setMarkSignedTarget(null)}
+                >
+                  {fr ? 'Annuler' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ background: '#059669', borderColor: '#059669' }}
+                  disabled={isSigningThis}
+                  onClick={() => void confirmMarkSigned()}
+                >
+                  {isSigningThis ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
+                  <span>{fr ? 'Confirmer comme signé' : 'Confirm as signed'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

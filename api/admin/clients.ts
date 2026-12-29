@@ -592,8 +592,79 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
       if (kind === 'contract.status') {
         const rawStatus = String(body.status ?? '');
-        if (rawStatus !== 'sent' && rawStatus !== 'cancelled') {
+        if (rawStatus !== 'sent' && rawStatus !== 'cancelled' && rawStatus !== 'signed') {
           return sendJson(res, 400, { error: 'invalid_status' });
+        }
+        if (rawStatus === 'signed') {
+          const curRows = await sql`
+            SELECT * FROM client_contracts WHERE id = ${id} LIMIT 1
+          `;
+          const cur = curRows[0];
+          if (!cur) return sendJson(res, 404, { error: 'not_found' });
+          if (String(cur.status) === 'signed') {
+            return sendJson(res, 200, {
+              ok: true,
+              id,
+              status: 'signed',
+              contract: mapContractSummary(cur, false),
+            });
+          }
+          const propId = String(cur.property_id ?? '');
+          const sDate = String(cur.start_date ?? '');
+          const eDate = String(cur.end_date ?? '');
+          if (propId && sDate && eDate && eDate > sDate) {
+            const conflicts = await findOverlappingContracts(sql, propId, sDate, eDate, id);
+            if (conflicts.length > 0) {
+              return sendJson(res, 409, {
+                error: 'date_conflict',
+                message: formatConflictMessage(conflicts[0]),
+                conflicts,
+              });
+            }
+          }
+          const hasExplicitPayout = body.payoutStatus === 'paid' || body.payoutStatus === 'pending';
+          const nextPayoutStatus = hasExplicitPayout
+            ? String(body.payoutStatus)
+            : String(cur.payout_status || (cur.booking_source === 'airbnb' ? 'pending' : 'paid'));
+          const nextPaidAt =
+            nextPayoutStatus === 'paid'
+              ? cur.payout_paid_at ?? new Date().toISOString()
+              : null;
+          const updated = await sql`
+            UPDATE client_contracts
+            SET status = 'signed',
+                signed_at = COALESCE(signed_at, NOW()),
+                payout_status = ${nextPayoutStatus},
+                payout_paid_at = ${nextPaidAt},
+                house_rules_declined_at = NULL,
+                decline_reason = '',
+                updated_at = NOW()
+            WHERE id = ${id}
+            RETURNING *
+          `;
+          if (!updated[0]) return sendJson(res, 404, { error: 'not_found' });
+          const contractOwnerId = String(updated[0].owner_id || admin.id);
+          const walletSync =
+            hasExplicitPayout || nextPayoutStatus === 'paid'
+              ? await syncReservationPayoutToWallet(sql, {
+                  ownerId: contractOwnerId,
+                  contract: updated[0],
+                })
+              : null;
+          await logAudit(
+            { id: admin.id, email: admin.email },
+            'admin.contract_mark_signed',
+            'client_contract',
+            id,
+            `Manually marked contract as signed (payout=${nextPayoutStatus}${walletSync?.synced ? ` -> ${walletSync.accountName}` : walletSync?.removed ? ' removed from wallet' : ''})`
+          );
+          return sendJson(res, 200, {
+            ok: true,
+            id,
+            status: 'signed',
+            contract: mapContractSummary(updated[0], false),
+            walletSync,
+          });
         }
         if (rawStatus === 'sent') {
           const curRows = await sql`
@@ -935,7 +1006,15 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             message: 'Select a registered guest or enter the guest full name.',
           });
         }
-        if (!hasRegisteredUser && !guestPhoneInput && !guestEmailInput) {
+        const markAsSigned = Boolean(body.markAsSigned);
+        const requestedPayoutStatus =
+          body.payoutStatus === 'paid' || body.payoutStatus === 'pending'
+            ? String(body.payoutStatus)
+            : earnings.bookingSource === 'airbnb'
+              ? 'pending'
+              : 'paid';
+
+        if (!hasRegisteredUser && !markAsSigned && !guestPhoneInput && !guestEmailInput) {
           return sendJson(res, 400, {
             error: 'missing_contact',
             message: 'Provide a WhatsApp phone number or email address for the guest.',
@@ -985,16 +1064,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         }
 
         const shareToken = generateOpaqueToken(24);
+        const initialStatus = markAsSigned ? 'signed' : 'sent';
+        const initialSignedAt = markAsSigned ? new Date().toISOString() : null;
+        const initialPaidAt = markAsSigned && requestedPayoutStatus === 'paid' ? new Date().toISOString() : null;
 
         const inserted = await sql`
           INSERT INTO client_contracts (
             owner_id, user_id, user_email, user_name, user_phone, property_id, property_name,
             contract_type, title, start_date, end_date, rent_mad, deposit_mad, guests_count, children_count,
             booking_source, platform_fee_rate, platform_fee_vat_rate, platform_fee_mad, net_payout_mad,
-            payout_status,
+            payout_status, payout_paid_at,
             terms_text, house_rules, custom_house_rules,
             share_token, token_expires_at,
-            document_data_url, document_name, status
+            document_data_url, document_name, status, signed_at
           )
           VALUES (
             ${admin.id}, ${targetUserId}, ${finalGuestEmail}, ${finalGuestName}, ${finalGuestPhone},
@@ -1002,16 +1084,24 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             ${startDate}, ${endDate}, ${rentMad}, ${depositMad}, ${guestsCount}, ${childrenCount},
             ${earnings.bookingSource}, ${earnings.platformFeeRate}, ${earnings.platformFeeVatRate},
             ${earnings.platformFeeMad}, ${earnings.netPayoutMad},
-            ${earnings.bookingSource === 'airbnb' ? 'pending' : 'paid'},
+            ${requestedPayoutStatus}, ${initialPaidAt},
             ${termsText}, ${JSON.stringify(houseRules)}::jsonb, ${customHouseRules},
             ${shareToken}, NOW() + make_interval(days => ${expiryDays}),
-            ${documentDataUrl || null}, ${documentName}, 'sent'
+            ${documentDataUrl || null}, ${documentName}, ${initialStatus}, ${initialSignedAt}
           )
           RETURNING *
         `;
 
-        // If recipient already has a portal account, notify them in their inbox immediately
-        if (targetUserId) {
+        const walletSync =
+          markAsSigned && requestedPayoutStatus === 'paid'
+            ? await syncReservationPayoutToWallet(sql, {
+                ownerId: admin.id,
+                contract: inserted[0],
+              })
+            : null;
+
+        // If recipient already has a portal account and contract needs signing, notify them immediately
+        if (targetUserId && !markAsSigned) {
           await sql`
             INSERT INTO client_messages (user_id, sender_role, sender_name, topic, body)
             VALUES (
@@ -1023,13 +1113,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
         await logAudit(
           { id: admin.id, email: admin.email },
-          'admin.contract_send',
+          markAsSigned ? 'admin.contract_archive_signed' : 'admin.contract_send',
           'client_contract',
           String(inserted[0].id),
-          `Prepared contract "${title}" for ${finalGuestEmail || finalGuestPhone || finalGuestName} source=${earnings.bookingSource} gross=${rentMad} fee=${earnings.platformFeeMad} net=${earnings.netPayoutMad} (${houseRules.length} rules)`
+          `${markAsSigned ? 'Added signed contract' : 'Prepared contract'} "${title}" for ${finalGuestEmail || finalGuestPhone || finalGuestName} source=${earnings.bookingSource} gross=${rentMad} fee=${earnings.platformFeeMad} net=${earnings.netPayoutMad} payout=${requestedPayoutStatus}${walletSync?.synced ? ` -> ${walletSync.accountName}` : ''} (${houseRules.length} rules)`
         );
 
-        return sendJson(res, 201, { contract: mapContractSummary(inserted[0], false) });
+        return sendJson(res, 201, { contract: mapContractSummary(inserted[0], false), walletSync });
       }
 
       if (kind === 'contract.delete') {

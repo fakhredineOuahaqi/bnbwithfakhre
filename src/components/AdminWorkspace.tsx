@@ -667,6 +667,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                   };
                 })}
                 onReload={refreshHub}
+                onRefreshWallet={() => void refreshPortfolioSilent()}
                 onNotify={notify}
                 onPreviewContract={(tok) => setPreviewContractToken(tok)}
               />

@@ -584,13 +584,17 @@ export const LegalContractDocument: React.FC<LegalContractDocumentProps> = ({
                 </>
               ) : (
                 <div className="legal-sig-empty">
-                  {contract.status === 'declined'
+                  {contract.status === 'signed'
                     ? fr
-                      ? 'Refusé — non signé'
-                      : 'Declined — unsigned'
-                    : fr
-                      ? 'En attente de signature électronique'
-                      : 'Awaiting electronic signature'}
+                      ? 'Signé manuellement (archive hôte)'
+                      : 'Manually marked signed (host archive)'
+                    : contract.status === 'declined'
+                      ? fr
+                        ? 'Refusé — non signé'
+                        : 'Declined — unsigned'
+                      : fr
+                        ? 'En attente de signature électronique'
+                        : 'Awaiting electronic signature'}
                 </div>
               )}
             </div>
