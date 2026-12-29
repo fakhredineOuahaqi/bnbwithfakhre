@@ -6,13 +6,16 @@ import {
   CalendarClock,
   CalendarDays,
   CreditCard,
+  Download,
   FileSignature,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageCircle,
   Moon,
+  PlusSquare,
   Search,
+  Share,
   Sparkles,
   Sun,
   UserCircle,
@@ -23,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser, Currency, NavTab } from '../types';
 import { useApp } from '../context/AppContext';
+import { usePwa } from '../hooks/usePwa';
 import { getTranslations } from '../utils/i18n';
 import { CURRENCY_META, formatMonthLabel } from '../utils/currency';
 import { MenzilLogo } from './MenzilLogo';
@@ -68,6 +72,8 @@ export const Layout: React.FC<LayoutProps> = ({
   } = useApp();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [iosGuideOpen, setIosGuideOpen] = useState(false);
+  const { canInstall, promptInstall } = usePwa();
 
   const t = getTranslations(state.language);
 
@@ -309,6 +315,22 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </button>
 
+        {canInstall && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm mh-sidebar-install-btn"
+            style={{ justifyContent: 'flex-start', width: '100%' }}
+            onClick={async () => {
+              setMobileMenuOpen(false);
+              const res = await promptInstall();
+              if (res === 'ios') setIosGuideOpen(true);
+            }}
+          >
+            <Download size={13} color="#FF385C" />
+            <span>{fr ? 'Installer l’application' : 'Install App'}</span>
+          </button>
+        )}
+
         <button
           type="button"
           id={onClose ? undefined : 'btn-logout'}
@@ -531,6 +553,7 @@ export const Layout: React.FC<LayoutProps> = ({
           className={`mobile-nav-btn ${
             mobileMenuOpen ||
             activeTab === 'admin' ||
+            activeTab === 'calendar' ||
             activeTab === 'wallet' ||
             activeTab === 'tenants' ||
             activeTab === 'clients' ||
@@ -543,9 +566,39 @@ export const Layout: React.FC<LayoutProps> = ({
           aria-label={fr ? 'Plus de menus & Profil' : 'More & Profile'}
         >
           <Menu size={17} />
-          <span>{fr ? 'Profil' : 'Menu'}</span>
+          <span>{fr ? 'Plus' : 'More'}</span>
         </button>
       </nav>
+
+      {iosGuideOpen && (
+        <div className="modal-backdrop" onClick={() => setIosGuideOpen(false)}>
+          <div className="modal-dialog mh-ios-guide-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380 }}>
+            <div className="modal-header">
+              <h2 style={{ margin: 0, fontSize: 16 }}>{fr ? 'Installer sur iPhone' : 'Install on iPhone'}</h2>
+              <button type="button" className="icon-btn" onClick={() => setIosGuideOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="mh-ios-step">
+                <span className="mh-ios-step-num">1</span>
+                <Share size={17} color="#FF385C" />
+                <span>{fr ? 'Appuyez sur Partager dans Safari.' : 'Tap Share in Safari.'}</span>
+              </div>
+              <div className="mh-ios-step">
+                <span className="mh-ios-step-num">2</span>
+                <PlusSquare size={17} color="#FF385C" />
+                <span>{fr ? 'Choisissez « Sur l’écran d’accueil ».' : 'Select “Add to Home Screen”.'}</span>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={() => setIosGuideOpen(false)}>
+                {fr ? 'Compris' : 'Got it'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

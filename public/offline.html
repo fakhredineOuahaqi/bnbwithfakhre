@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#FF385C" />
+    <title>Hors ligne — MarrakechHost</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        min-height: 100dvh;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #f8fafc;
+        color: #0f172a;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+      }
+      @media (prefers-color-scheme: dark) {
+        html, body { background: #0b0f17; color: #f8fafc; }
+        .card { background: #131926 !important; border-color: rgba(255,255,255,0.08) !important; }
+        p { color: #94a3b8 !important; }
+      }
+      .card {
+        width: min(400px, 100%);
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 24px;
+        padding: 32px 26px;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+      }
+      .badge {
+        width: 68px;
+        height: 68px;
+        border-radius: 20px;
+        margin: 0 auto 18px;
+        background: linear-gradient(135deg, #FF385C, #D90B3E);
+        display: grid;
+        place-items: center;
+        box-shadow: 0 12px 28px rgba(255, 56, 92, 0.32);
+      }
+      .badge img {
+        width: 44px;
+        height: 44px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: #64748b;
+      }
+      button {
+        border: none;
+        border-radius: 14px;
+        background: linear-gradient(135deg, #FF385C, #D90B3E);
+        color: #fff;
+        font-size: 14.5px;
+        font-weight: 700;
+        padding: 13px 22px;
+        width: 100%;
+        cursor: pointer;
+        box-shadow: 0 10px 24px rgba(255, 56, 92, 0.28);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">
+        <img src="/menzil-logo.svg" alt="MarrakechHost" />
+      </div>
+      <h1>Connexion interrompue</h1>
+      <p>
+        MarrakechHost ne peut pas joindre le serveur pour le moment.
+        Vérifiez votre réseau Wi-Fi ou 4G puis réessayez.
+      </p>
+      <button type="button" onclick="window.location.reload()">Réessayer maintenant</button>
+    </main>
+  </body>
+</html>

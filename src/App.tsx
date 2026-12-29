@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import type { AuthConfig, AuthUser, Currency, Language, Theme } from './types';
 import { LandingPage } from './components/LandingPage';
 import { BrandLoader } from './components/BrandLoader';
+import { PwaManager } from './components/PwaManager';
 import { applyRouteSeo, type SeoRoute } from './utils/seo';
 
 // Lazy-loaded routes so anonymous visitors & contract guests download minimal JS
@@ -290,6 +291,7 @@ export function App() {
     navigatePath(redirectTo, true);
   };
 
+  const renderRoute = () => {
   // Standalone guest contract signing link (WhatsApp / Email — zero auth roundtrip!)
   if (contractToken) {
     return (
@@ -569,6 +571,17 @@ export function App() {
         onLogout={() => void handleLogout(onAdminRoute ? '/admin/login' : '/')}
       />
     </Suspense>
+  );
+  };
+
+  return (
+    <>
+      {renderRoute()}
+      <PwaManager
+        language={language}
+        suppressBanner={Boolean(contractToken || onboardingToken)}
+      />
+    </>
   );
 }
 
