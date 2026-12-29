@@ -271,6 +271,7 @@ export type NavTab =
   | 'tenants'
   | 'financials'
   | 'wallet'
+  | 'pockets'
   | 'maintenance'
   | 'assistant'
   | 'admin';

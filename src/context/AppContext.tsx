@@ -122,10 +122,11 @@ interface AppContextValue {
   updateMoneyBill: (id: string, patch: Partial<Omit<MoneyRecurringBill, 'id'>>) => Promise<boolean>;
   payMoneyBill: (id: string, opts?: { accountId?: string; paidDate?: string; amount?: number; logPropertyExpense?: boolean }) => Promise<boolean>;
   deleteMoneyBill: (id: string) => Promise<boolean>;
-  addMoneyGoal: (goal: Omit<MoneyGoal, 'id' | 'isCompleted'>) => Promise<boolean>;
+  addMoneyGoal: (goal: Omit<MoneyGoal, 'id' | 'isCompleted'> & { depositFromAccountId?: string }) => Promise<boolean>;
   updateMoneyGoal: (id: string, patch: Partial<Omit<MoneyGoal, 'id'>>) => Promise<boolean>;
-  contributeMoneyGoal: (id: string, amountMad: number, fromAccountId?: string) => Promise<boolean>;
-  deleteMoneyGoal: (id: string) => Promise<boolean>;
+  contributeMoneyGoal: (id: string, amountMad: number, fromAccountId?: string, notes?: string) => Promise<boolean>;
+  withdrawMoneyGoal: (id: string, amountMad: number, toAccountId?: string, notes?: string) => Promise<boolean>;
+  deleteMoneyGoal: (id: string, refundAccountId?: string) => Promise<boolean>;
 
   // Maintenance (auto-synced with expenses in PostgreSQL!)
   addMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id'>) => void;
@@ -424,27 +425,33 @@ function getActionToastLabels(
       variant: 'delete',
     },
     'wallet.goal.create': {
-      loading: [`Création de l’objectif${suffix}...`, `Creating goal${suffix}...`],
-      ok: [`Objectif créé${suffix} !`, `Goal created${suffix}!`],
-      err: ['Impossible de créer l’objectif.', 'Failed to create goal.'],
+      loading: [`Création du pocket${suffix}...`, `Creating pocket${suffix}...`],
+      ok: [`Pocket créé${suffix} !`, `Pocket created${suffix}!`],
+      err: ['Impossible de créer le pocket.', 'Failed to create pocket.'],
       variant: 'create',
     },
     'wallet.goal.update': {
-      loading: [`Mise à jour de l’objectif${suffix}...`, `Updating goal${suffix}...`],
-      ok: [`Objectif mis à jour${suffix} !`, `Goal updated${suffix}!`],
-      err: ['Impossible de mettre à jour l’objectif.', 'Failed to update goal.'],
+      loading: [`Mise à jour du pocket${suffix}...`, `Updating pocket${suffix}...`],
+      ok: [`Pocket mis à jour${suffix} !`, `Pocket updated${suffix}!`],
+      err: ['Impossible de mettre à jour le pocket.', 'Failed to update pocket.'],
       variant: 'update',
     },
     'wallet.goal.contribute': {
-      loading: [`Contribution à l’objectif${suffix}...`, `Contributing to goal${suffix}...`],
-      ok: [`Montant ajouté${suffix} !`, `Contribution added${suffix}!`],
-      err: ['Impossible d’ajouter la contribution.', 'Failed to contribute to goal.'],
+      loading: [`Dépôt vers le pocket${suffix}...`, `Adding money to pocket${suffix}...`],
+      ok: [`Montant déposé${suffix} !`, `Money added${suffix}!`],
+      err: ['Impossible de déposer dans le pocket.', 'Failed to add money to pocket.'],
       variant: 'save',
     },
+    'wallet.goal.withdraw': {
+      loading: [`Retrait depuis le pocket${suffix}...`, `Withdrawing from pocket${suffix}...`],
+      ok: [`Montant retiré${suffix} !`, `Money withdrawn${suffix}!`],
+      err: ['Impossible de retirer du pocket.', 'Failed to withdraw from pocket.'],
+      variant: 'update',
+    },
     'wallet.goal.delete': {
-      loading: [`Suppression de l’objectif${suffix}...`, `Deleting goal${suffix}...`],
-      ok: [`Objectif supprimé${suffix}.`, `Goal deleted${suffix}.`],
-      err: ['Impossible de supprimer l’objectif.', 'Failed to delete goal.'],
+      loading: [`Suppression du pocket${suffix}...`, `Deleting pocket${suffix}...`],
+      ok: [`Pocket supprimé${suffix}.`, `Pocket deleted${suffix}.`],
+      err: ['Impossible de supprimer le pocket.', 'Failed to delete pocket.'],
       variant: 'delete',
     },
     'maintenance.create': {
@@ -1014,18 +1021,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const contributeMoneyGoal: AppContextValue['contributeMoneyGoal'] = (id, amountMad, fromAccountId) => {
+  const contributeMoneyGoal: AppContextValue['contributeMoneyGoal'] = (id, amountMad, fromAccountId, notes) => {
     const label = (state.moneyGoals ?? []).find((g) => g.id === id)?.name;
     return mutateEntity('wallet.goal.contribute', {
       id,
-      data: { amountMad, fromAccountId },
+      data: { amountMad, fromAccountId, notes },
       itemLabel: label,
     });
   };
 
-  const deleteMoneyGoal: AppContextValue['deleteMoneyGoal'] = (id) => {
+  const withdrawMoneyGoal: AppContextValue['withdrawMoneyGoal'] = (id, amountMad, toAccountId, notes) => {
     const label = (state.moneyGoals ?? []).find((g) => g.id === id)?.name;
-    return mutateEntity('wallet.goal.delete', { id, itemLabel: label });
+    return mutateEntity('wallet.goal.withdraw', {
+      id,
+      data: { amountMad, toAccountId, notes },
+      itemLabel: label,
+    });
+  };
+
+  const deleteMoneyGoal: AppContextValue['deleteMoneyGoal'] = (id, refundAccountId) => {
+    const label = (state.moneyGoals ?? []).find((g) => g.id === id)?.name;
+    return mutateEntity('wallet.goal.delete', {
+      id,
+      data: refundAccountId ? { refundAccountId } : undefined,
+      itemLabel: label,
+    });
   };
 
   // Maintenance (auto-synced with expenses server-side in PostgreSQL)
@@ -1136,6 +1156,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addMoneyGoal,
         updateMoneyGoal,
         contributeMoneyGoal,
+        withdrawMoneyGoal,
         deleteMoneyGoal,
         addMaintenanceTicket,
         updateMaintenanceTicket,

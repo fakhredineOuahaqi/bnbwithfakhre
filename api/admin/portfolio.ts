@@ -1861,7 +1861,35 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       if (action === 'wallet.tx.delete' && SAFE_ID_REGEX.test(id)) {
+        const existingTx = (await sql`
+          SELECT source_type, source_id, to_account_id, amount_mad
+          FROM money_transactions
+          WHERE id = ${id} AND owner_id = ${ownerId}
+          LIMIT 1
+        `)[0];
         await sql`DELETE FROM money_transactions WHERE id = ${id} AND owner_id = ${ownerId}`;
+        // Reverse virtual pocket balance if a pocket transfer is deleted manually
+        if (existingTx && !existingTx.to_account_id && existingTx.source_id) {
+          const srcType = String(existingTx.source_type ?? '');
+          const srcId = String(existingTx.source_id ?? '');
+          const goalId = srcId.includes(':') ? srcId.split(':')[0] : srcId;
+          const amtMad = Number(existingTx.amount_mad ?? 0);
+          if ((srcType === 'pocket_deposit' || srcType === 'pocket_withdraw') && SAFE_ID_REGEX.test(goalId) && amtMad > 0) {
+            const gRow = (await sql`SELECT id, current_amount_mad, target_amount_mad, sync_with_account FROM money_goals WHERE id = ${goalId} AND owner_id = ${ownerId} LIMIT 1`)[0];
+            if (gRow && !gRow.sync_with_account) {
+              const curAmt = Number(gRow.current_amount_mad ?? 0);
+              const nextAmt = Math.max(0, Math.round((srcType === 'pocket_deposit' ? curAmt - amtMad : curAmt + amtMad) * 100) / 100);
+              const nextDone = nextAmt >= Number(gRow.target_amount_mad ?? 0);
+              await sql`
+                UPDATE money_goals
+                SET current_amount_mad = ${nextAmt},
+                    is_completed = ${nextDone},
+                    updated_at = NOW()
+                WHERE id = ${goalId} AND owner_id = ${ownerId}
+              `;
+            }
+          }
+        }
         await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.delete', 'money_tx', id, `Deleted tx ${id}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
@@ -2146,10 +2174,28 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 200, { state });
       }
 
-      // ---- SAVINGS GOALS / JARS ----
+      // ---- SAVINGS GOALS / REVOLUT POCKETS ----
+      const resolveMadToCurrencyAmount = async (amountMad: number, currency: string) => {
+        if (currency === 'MAD') return amountMad;
+        const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+        const ratesObj =
+          settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object'
+            ? (settingsRow.exchange_rates as Record<string, unknown>)
+            : {};
+        const rate =
+          Number(ratesObj[currency]) > 0.0001
+            ? Number(ratesObj[currency])
+            : currency === 'EUR'
+              ? 1 / 10.85
+              : currency === 'USD'
+                ? 1 / 10.0
+                : 1 / 12.75;
+        return Math.round(amountMad * rate * 100) / 100;
+      };
+
       if (action === 'wallet.goal.create') {
         const name = sanitizeText(data.name, 120);
-        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Goal name is required.' });
+        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Pocket name is required.' });
         const rawTarget = Number(data.targetAmountMad);
         if (!Number.isFinite(rawTarget) || rawTarget <= 0 || rawTarget > 500_000_000) {
           return sendJson(res, 400, { error: 'invalid_amount', message: 'Target amount must be greater than 0.' });
@@ -2166,11 +2212,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           if (accRow) linkedAccountId = String(accRow.id);
         }
         const syncWithAccount = Boolean(data.syncWithAccount && linkedAccountId);
+        const depositFromRaw = sanitizeText(data.depositFromAccountId, 120);
         const targetDate = isValidIsoDate(data.targetDate) ? data.targetDate : null;
         const color = safeHexColor(data.color, '#7C3AED');
         const icon = enumOr(data.icon, MONEY_GOAL_ICONS, 'target');
         const notes = sanitizeText(data.notes, 500);
-        const isCompleted = !syncWithAccount && currentAmountMad >= targetAmountMad;
+        const storedCurrent = syncWithAccount ? 0 : currentAmountMad;
+        const isCompleted = !syncWithAccount && storedCurrent >= targetAmountMad;
         const newId = makeId('wgoal', ownerId);
 
         await sql`
@@ -2179,11 +2227,37 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             linked_account_id, sync_with_account, target_date, color, icon, notes, is_completed
           )
           VALUES (
-            ${newId}, ${ownerId}, ${name}, ${targetAmountMad}, ${currentAmountMad},
+            ${newId}, ${ownerId}, ${name}, ${targetAmountMad}, ${storedCurrent},
             ${linkedAccountId}, ${syncWithAccount}, ${targetDate}, ${color}, ${icon}, ${notes}, ${isCompleted}
           )
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.create', 'money_goal', newId, `Created savings goal "${name}" (${targetAmountMad} MAD)`);
+
+        // Optional initial funding debited straight from a real account
+        if (depositFromRaw && currentAmountMad > 0 && (!syncWithAccount || depositFromRaw !== linkedAccountId)) {
+          const srcAcc = (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${depositFromRaw} AND owner_id = ${ownerId} LIMIT 1`)[0];
+          if (srcAcc) {
+            const srcCur = enumOr(srcAcc.currency, MONEY_CURRENCIES, 'MAD');
+            const txAmt = await resolveMadToCurrencyAmount(currentAmountMad, srcCur);
+            const today = new Date().toISOString().slice(0, 10);
+            const txId = makeId('wtx', ownerId);
+            const toAccId = syncWithAccount && linkedAccountId ? linkedAccountId : null;
+            await sql`
+              INSERT INTO money_transactions (
+                id, owner_id, type, account_id, to_account_id, category, title,
+                amount, currency, amount_mad, status, date, month, merchant, notes,
+                source_type, source_id
+              )
+              VALUES (
+                ${txId}, ${ownerId}, 'transfer', ${String(srcAcc.id)}, ${toAccId},
+                'transfer', ${`Dépôt · ${name}`}, ${txAmt}, ${srcCur}, ${currentAmountMad},
+                'completed', ${today}, ${today.slice(0, 7)}, ${name}, ${'Dépôt initial pocket'},
+                'pocket_deposit', ${`${newId}:${txId}`}
+              )
+            `;
+          }
+        }
+
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.create', 'money_goal', newId, `Created pocket "${name}" (${targetAmountMad} MAD)`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 201, { state, id: newId });
       }
@@ -2192,7 +2266,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const cur = (await sql`SELECT * FROM money_goals WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`)[0];
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
         const name = data.name !== undefined ? sanitizeText(data.name, 120) : String(cur.name);
-        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Goal name is required.' });
+        if (!name) return sendJson(res, 400, { error: 'invalid_name', message: 'Pocket name is required.' });
         const rawTarget = data.targetAmountMad !== undefined ? Number(data.targetAmountMad) : Number(cur.target_amount_mad ?? 0);
         if (!Number.isFinite(rawTarget) || rawTarget <= 0 || rawTarget > 500_000_000) {
           return sendJson(res, 400, { error: 'invalid_amount', message: 'Target amount must be greater than 0.' });
@@ -2217,7 +2291,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const color = data.color !== undefined ? safeHexColor(data.color, String(cur.color ?? '#7C3AED')) : String(cur.color ?? '#7C3AED');
         const icon = enumOr(data.icon ?? cur.icon, MONEY_GOAL_ICONS, 'target');
         const notes = data.notes !== undefined ? sanitizeText(data.notes, 500) : String(cur.notes ?? '');
-        const isCompleted = data.isCompleted !== undefined ? Boolean(data.isCompleted) : Boolean(cur.is_completed);
+        const isCompleted = data.isCompleted !== undefined ? Boolean(data.isCompleted) : (!syncWithAccount && currentAmountMad >= targetAmountMad);
 
         await sql`
           UPDATE money_goals
@@ -2234,7 +2308,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               updated_at = NOW()
           WHERE id = ${id} AND owner_id = ${ownerId}
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.update', 'money_goal', id, `Updated savings goal "${name}"`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.update', 'money_goal', id, `Updated pocket "${name}"`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }
@@ -2244,61 +2318,50 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
         const rawAmt = Number(data.amountMad);
         if (!Number.isFinite(rawAmt) || rawAmt <= 0 || rawAmt > 500_000_000) {
-          return sendJson(res, 400, { error: 'invalid_amount', message: 'Contribution must be greater than 0.' });
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Deposit must be greater than 0.' });
         }
         const amountMad = Math.round(rawAmt * 100) / 100;
         const fromAccId = sanitizeText(data.fromAccountId, 120);
+        const noteText = sanitizeText(data.notes, 300) || 'Dépôt pocket';
+        const txDate = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
         const linkedAccId = cur.linked_account_id ? String(cur.linked_account_id) : '';
+        const isSynced = Boolean(cur.sync_with_account && linkedAccId);
         let walletSync: { synced: boolean; accountName?: string; amount?: number; currency?: string } | null = null;
 
-        // Optional real internal bank transfer into the goal's linked account (e.g. Principal -> Épargne)
-        if (fromAccId && linkedAccId && fromAccId !== linkedAccId) {
+        // Debit source account (for bank-synced pockets, transfer to linkedAccId; for virtual pockets, to_account_id = NULL)
+        if (fromAccId && (!isSynced || fromAccId !== linkedAccId)) {
           const srcAcc = (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${fromAccId} AND owner_id = ${ownerId} LIMIT 1`)[0];
-          const dstAcc = (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${linkedAccId} AND owner_id = ${ownerId} LIMIT 1`)[0];
-          if (srcAcc && dstAcc) {
-            const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
-            const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
-              ? (settingsRow.exchange_rates as Record<string, unknown>)
-              : {};
+          const dstAcc = isSynced
+            ? (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${linkedAccId} AND owner_id = ${ownerId} LIMIT 1`)[0]
+            : null;
+          if (srcAcc && (!isSynced || dstAcc)) {
             const srcCur = enumOr(srcAcc.currency, MONEY_CURRENCIES, 'MAD');
-            const txAmt =
-              srcCur === 'MAD'
-                ? amountMad
-                : Math.round(
-                    amountMad *
-                      (Number(ratesObj[srcCur]) > 0.0001
-                        ? Number(ratesObj[srcCur])
-                        : srcCur === 'EUR'
-                          ? 1 / 10.85
-                          : srcCur === 'USD'
-                            ? 1 / 10.0
-                            : 1 / 12.75) *
-                      100
-                  ) / 100;
-            const today = new Date().toISOString().slice(0, 10);
+            const txAmt = await resolveMadToCurrencyAmount(amountMad, srcCur);
             const txId = makeId('wtx', ownerId);
             await sql`
               INSERT INTO money_transactions (
                 id, owner_id, type, account_id, to_account_id, category, title,
-                amount, currency, amount_mad, status, date, month, merchant, notes
+                amount, currency, amount_mad, status, date, month, merchant, notes,
+                source_type, source_id
               )
               VALUES (
-                ${txId}, ${ownerId}, 'transfer', ${String(srcAcc.id)}, ${String(dstAcc.id)},
-                'transfer', ${`Épargne · ${String(cur.name)}`}, ${txAmt}, ${srcCur}, ${amountMad},
-                'completed', ${today}, ${today.slice(0, 7)}, ${String(dstAcc.name)}, ${'Versement objectif'}
+                ${txId}, ${ownerId}, 'transfer', ${String(srcAcc.id)}, ${dstAcc ? String(dstAcc.id) : null},
+                'transfer', ${`Dépôt · ${String(cur.name)}`}, ${txAmt}, ${srcCur}, ${amountMad},
+                'completed', ${txDate}, ${txDate.slice(0, 7)}, ${String(cur.name)}, ${noteText},
+                'pocket_deposit', ${`${id}:${txId}`}
               )
             `;
             walletSync = {
               synced: true,
-              accountName: String(dstAcc.name),
+              accountName: String(srcAcc.name),
               amount: txAmt,
               currency: srcCur,
             };
           }
         }
 
-        // If goal is NOT live-synced with account balance, increment jar amount directly
-        if (!cur.sync_with_account) {
+        // Increment virtual pocket balance (synced pockets derive live balance from their linked account)
+        if (!isSynced) {
           const nextAmt = Math.round((Number(cur.current_amount_mad ?? 0) + amountMad) * 100) / 100;
           const nextDone = nextAmt >= Number(cur.target_amount_mad ?? 0);
           await sql`
@@ -2309,14 +2372,111 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             WHERE id = ${id} AND owner_id = ${ownerId}
           `;
         }
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.contribute', 'money_goal', id, `Contributed +${amountMad} MAD to goal "${String(cur.name)}"`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.contribute', 'money_goal', id, `Deposited +${amountMad} MAD to pocket "${String(cur.name)}"`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state, walletSync });
+      }
+
+      if (action === 'wallet.goal.withdraw' && SAFE_ID_REGEX.test(id)) {
+        const cur = (await sql`SELECT * FROM money_goals WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`)[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const rawAmt = Number(data.amountMad);
+        if (!Number.isFinite(rawAmt) || rawAmt <= 0 || rawAmt > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Withdrawal must be greater than 0.' });
+        }
+        const amountMad = Math.round(rawAmt * 100) / 100;
+        const toAccId = sanitizeText(data.toAccountId, 120);
+        const noteText = sanitizeText(data.notes, 300) || 'Retrait pocket';
+        const txDate = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
+        const linkedAccId = cur.linked_account_id ? String(cur.linked_account_id) : '';
+        const isSynced = Boolean(cur.sync_with_account && linkedAccId);
+
+        if (!isSynced) {
+          const curSaved = Number(cur.current_amount_mad ?? 0);
+          if (amountMad > curSaved + 0.01) {
+            return sendJson(res, 400, { error: 'insufficient_pocket', message: 'Amount exceeds the pocket balance.' });
+          }
+          const nextAmt = Math.max(0, Math.round((curSaved - amountMad) * 100) / 100);
+          const nextDone = nextAmt >= Number(cur.target_amount_mad ?? 0);
+          await sql`
+            UPDATE money_goals
+            SET current_amount_mad = ${nextAmt},
+                is_completed = ${nextDone},
+                updated_at = NOW()
+            WHERE id = ${id} AND owner_id = ${ownerId}
+          `;
+        }
+
+        let walletSync: { synced: boolean; accountName?: string; amount?: number; currency?: string } | null = null;
+        if (toAccId && (!isSynced || toAccId !== linkedAccId)) {
+          const dstAcc = (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${toAccId} AND owner_id = ${ownerId} LIMIT 1`)[0];
+          const srcAcc = isSynced
+            ? (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${linkedAccId} AND owner_id = ${ownerId} LIMIT 1`)[0]
+            : null;
+          if (dstAcc && (!isSynced || srcAcc)) {
+            const txCur = isSynced && srcAcc
+              ? enumOr(srcAcc.currency, MONEY_CURRENCIES, 'MAD')
+              : enumOr(dstAcc.currency, MONEY_CURRENCIES, 'MAD');
+            const txAmt = await resolveMadToCurrencyAmount(amountMad, txCur);
+            const txId = makeId('wtx', ownerId);
+            await sql`
+              INSERT INTO money_transactions (
+                id, owner_id, type, account_id, to_account_id, category, title,
+                amount, currency, amount_mad, status, date, month, merchant, notes,
+                source_type, source_id
+              )
+              VALUES (
+                ${txId}, ${ownerId}, 'transfer',
+                ${isSynced && srcAcc ? String(srcAcc.id) : String(dstAcc.id)},
+                ${isSynced ? String(dstAcc.id) : null},
+                'transfer', ${`Retrait · ${String(cur.name)}`}, ${txAmt}, ${txCur}, ${amountMad},
+                'completed', ${txDate}, ${txDate.slice(0, 7)}, ${String(cur.name)}, ${noteText},
+                'pocket_withdraw', ${`${id}:${txId}`}
+              )
+            `;
+            walletSync = {
+              synced: true,
+              accountName: String(dstAcc.name),
+              amount: txAmt,
+              currency: txCur,
+            };
+          }
+        }
+
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.withdraw', 'money_goal', id, `Withdrew -${amountMad} MAD from pocket "${String(cur.name)}"`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state, walletSync });
       }
 
       if (action === 'wallet.goal.delete' && SAFE_ID_REGEX.test(id)) {
+        const cur = (await sql`SELECT * FROM money_goals WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`)[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        const refundAccountId = sanitizeText(data.refundAccountId ?? body.refundAccountId, 120);
+        const curAmt = Number(cur.current_amount_mad ?? 0);
+        if (!cur.sync_with_account && curAmt > 0 && refundAccountId) {
+          const dstAcc = (await sql`SELECT id, name, currency FROM money_accounts WHERE id = ${refundAccountId} AND owner_id = ${ownerId} LIMIT 1`)[0];
+          if (dstAcc) {
+            const dstCur = enumOr(dstAcc.currency, MONEY_CURRENCIES, 'MAD');
+            const txAmt = await resolveMadToCurrencyAmount(curAmt, dstCur);
+            const today = new Date().toISOString().slice(0, 10);
+            const txId = makeId('wtx', ownerId);
+            await sql`
+              INSERT INTO money_transactions (
+                id, owner_id, type, account_id, to_account_id, category, title,
+                amount, currency, amount_mad, status, date, month, merchant, notes,
+                source_type, source_id
+              )
+              VALUES (
+                ${txId}, ${ownerId}, 'transfer', ${String(dstAcc.id)}, NULL,
+                'transfer', ${`Clôture · ${String(cur.name)}`}, ${txAmt}, ${dstCur}, ${curAmt},
+                'completed', ${today}, ${today.slice(0, 7)}, ${String(cur.name)}, ${'Solde restitué après suppression du pocket'},
+                'pocket_withdraw', ${`${id}:${txId}`}
+              )
+            `;
+          }
+        }
         await sql`DELETE FROM money_goals WHERE id = ${id} AND owner_id = ${ownerId}`;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.delete', 'money_goal', id, `Deleted savings goal ${id}`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.goal.delete', 'money_goal', id, `Deleted pocket ${id}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }

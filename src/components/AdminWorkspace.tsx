@@ -19,6 +19,7 @@ import { AdminOverviewHub } from './AdminOverviewHub';
 import { PropertiesPage } from './PropertiesPage';
 import { FinancialsPage } from './FinancialsPage';
 import { PersonalWalletPage } from './PersonalWalletPage';
+import { PocketsPage } from './PocketsPage';
 import { CalendarHeatmapPage } from './CalendarHeatmapPage';
 import { BillDueReminderModal } from './BillDueReminderModal';
 import { MaintenancePage } from './MaintenancePage';
@@ -91,6 +92,7 @@ const ADMIN_VALID_TABS: ReadonlySet<NavTab> = new Set<NavTab>([
   'tenants',
   'financials',
   'wallet',
+  'pockets',
   'maintenance',
   'assistant',
   'admin',
@@ -700,7 +702,12 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                 contracts={hub.contracts}
                 onOpenFinancials={() => handleSelectTab('financials')}
                 onOpenAssistant={() => setChatOpen(true)}
+                onOpenPockets={() => handleSelectTab('pockets')}
               />
+            )}
+
+            {activeTab === 'pockets' && (
+              <PocketsPage onOpenWallet={() => handleSelectTab('wallet')} />
             )}
 
             {activeTab === 'maintenance' && (

@@ -58,6 +58,11 @@ import { useApp } from '../context/AppContext';
 import { useConfirm } from '../context/confirmContext';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
 import { getContractNetPayout } from '../utils/contractMath';
+import {
+  computeAccountBalancesMad,
+  computeAccountStats,
+  computeVirtualPocketsTotalMad,
+} from '../utils/walletAccounts';
 import { WalletBillsSection } from './WalletBillsSection';
 import { WalletGoalsSection } from './WalletGoalsSection';
 import { CfoBriefCard } from './CfoBriefCard';
@@ -68,6 +73,7 @@ interface PersonalWalletPageProps {
   contracts?: ClientContract[];
   onOpenFinancials?: () => void;
   onOpenAssistant?: () => void;
+  onOpenPockets?: () => void;
 }
 
 const ACCOUNT_TYPES: { id: MoneyAccountType; fr: string; en: string }[] = [
@@ -276,6 +282,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   contracts = [],
   onOpenFinancials,
   onOpenAssistant,
+  onOpenPockets,
 }) => {
   const {
     state,
@@ -409,65 +416,14 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     return map;
   }, [accounts]);
 
-  // Live double-entry balance calculation per account
-  const accountStats = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        completedBalance: number;
-        pendingDelta: number;
-        inMad: number;
-        outMad: number;
-        txCount: number;
-      }
-    >();
-    for (const a of accounts) {
-      map.set(a.id, {
-        completedBalance: Number(a.initialBalance) || 0,
-        pendingDelta: 0,
-        inMad: 0,
-        outMad: 0,
-        txCount: 0,
-      });
-    }
-    for (const tx of transactions) {
-      const srcAcc = accountById.get(tx.accountId);
-      const srcStat = map.get(tx.accountId);
-      const amt = Number(tx.amount) || 0;
-      const amtMad = Number(tx.amountMad) || convertBetweenCurrencies(amt, tx.currency, 'MAD', rates);
+  // Live double-entry balance calculation per account (shared with PocketsPage)
+  const accountStats = useMemo(
+    () => computeAccountStats(accounts, transactions, rates),
+    [accounts, transactions, rates]
+  );
 
-      if (srcStat) {
-        srcStat.txCount += 1;
-        if (tx.type === 'income') {
-          if (tx.status === 'completed') srcStat.completedBalance += amt;
-          else srcStat.pendingDelta += amt;
-          srcStat.inMad += amtMad;
-        } else if (tx.type === 'expense') {
-          if (tx.status === 'completed') srcStat.completedBalance -= amt;
-          else srcStat.pendingDelta -= amt;
-          srcStat.outMad += amtMad;
-        } else if (tx.type === 'transfer') {
-          if (tx.status === 'completed') srcStat.completedBalance -= amt;
-          else srcStat.pendingDelta -= amt;
-        }
-      }
-
-      if (tx.type === 'transfer' && tx.toAccountId) {
-        const dstAcc = accountById.get(tx.toAccountId);
-        const dstStat = map.get(tx.toAccountId);
-        if (dstAcc && dstStat) {
-          dstStat.txCount += 1;
-          const credited =
-            srcAcc && srcAcc.currency === dstAcc.currency
-              ? amt
-              : convertBetweenCurrencies(amtMad, 'MAD', dstAcc.currency, rates);
-          if (tx.status === 'completed') dstStat.completedBalance += credited;
-          else dstStat.pendingDelta += credited;
-        }
-      }
-    }
-    return map;
-  }, [accounts, transactions, accountById, rates]);
+  const goals = useMemo(() => (Array.isArray(state.moneyGoals) ? state.moneyGoals : []), [state.moneyGoals]);
+  const virtualPocketsMad = useMemo(() => computeVirtualPocketsTotalMad(goals), [goals]);
 
   const includedAccounts = useMemo(
     () => activeAccounts.filter((a) => a.includeInTotal !== false),
@@ -475,7 +431,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   );
   const excludedCount = activeAccounts.length - includedAccounts.length;
 
-  // Net worth across active accounts included in total balance (MAD)
+  // Net worth across active included accounts + virtual Revolut-style pockets (MAD)
   const netWorthMad = useMemo(() => {
     let total = 0;
     for (const a of includedAccounts) {
@@ -483,8 +439,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       const bal = st ? st.completedBalance : a.initialBalance;
       total += convertBetweenCurrencies(bal, a.currency, 'MAD', rates);
     }
-    return Math.round(total * 100) / 100;
-  }, [includedAccounts, accountStats, rates]);
+    return Math.round((total + virtualPocketsMad) * 100) / 100;
+  }, [includedAccounts, accountStats, rates, virtualPocketsMad]);
 
   const totalPendingDeltaMad = useMemo(() => {
     let total = 0;
@@ -673,17 +629,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   }, [contracts, state.extraIncomes]);
 
   const bills = useMemo(() => (Array.isArray(state.moneyBills) ? state.moneyBills : []), [state.moneyBills]);
-  const goals = useMemo(() => (Array.isArray(state.moneyGoals) ? state.moneyGoals : []), [state.moneyGoals]);
 
-  const accountBalanceMad = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const acc of activeAccounts) {
-      const st = accountStats.get(acc.id);
-      const nativeBal = st ? st.completedBalance : acc.initialBalance;
-      map.set(acc.id, Math.round(convertBetweenCurrencies(nativeBal, acc.currency, 'MAD', rates) * 100) / 100);
-    }
-    return map;
-  }, [activeAccounts, accountStats, rates]);
+  const accountBalanceMad = useMemo(
+    () => computeAccountBalancesMad(activeAccounts, accountStats, rates),
+    [activeAccounts, accountStats, rates]
+  );
 
   // Average monthly net cashflow over last 3 months for Goal ETA calculation
   const avgMonthlySavingsMad = useMemo(() => {
@@ -1154,6 +1104,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 {fmtMoney(totalPendingDeltaMad)} {fr ? 'en attente' : 'pending'}
               </span>
             )}
+            {virtualPocketsMad > 0 && (
+              <button
+                type="button"
+                className="mh-fin-pill neutral mh-res-chip-btn"
+                onClick={() => (onOpenPockets ? onOpenPockets() : setSubTab('goals'))}
+              >
+                <Target size={11} />
+                {fr ? `dont ${fmtMoney(virtualPocketsMad)} pockets` : `incl. ${fmtMoney(virtualPocketsMad)} pockets`}
+              </button>
+            )}
           </div>
 
           {/* Slim Cashflow Ratio Bar */}
@@ -1439,7 +1399,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             },
             {
               id: 'goals' as WalletSubTab,
-              label: fr ? 'Objectifs' : 'Goals',
+              label: 'Pockets',
               icon: <Target size={14} />,
               count: goals.length,
               urgent: false,
@@ -1979,6 +1939,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           {tx.type === 'transfer' && dst && (
                             <span style={{ color: 'var(--text-muted)' }}> → {dst.name}</span>
                           )}
+                          {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_deposit' && (
+                            <span style={{ color: '#7C3AED' }}> → {tx.merchant || 'Pocket'}</span>
+                          )}
+                          {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_withdraw' && (
+                            <span style={{ color: '#059669' }}> ← {tx.merchant || 'Pocket'}</span>
+                          )}
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
                           <button
@@ -2088,7 +2054,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           <div className="mw-mtx-sub">
                             {src?.name || '—'}
                             {tx.type === 'transfer' && dst ? ` → ${dst.name}` : ''}
-                            {tx.merchant ? ` · ${tx.merchant}` : ''}
+                            {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_deposit' ? ` → ${tx.merchant || 'Pocket'}` : ''}
+                            {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_withdraw' ? ` ← ${tx.merchant || 'Pocket'}` : ''}
+                            {tx.merchant && tx.sourceType !== 'pocket_deposit' && tx.sourceType !== 'pocket_withdraw' ? ` · ${tx.merchant}` : ''}
                           </div>
                           <div className="mw-mtx-actions">
                             <button
@@ -2164,6 +2132,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           goals={goals}
           accounts={activeAccounts}
           accountBalanceMad={accountBalanceMad}
+          transactions={transactions}
           avgMonthlySavingsMad={avgMonthlySavingsMad}
           cur={cur}
           lang={lang}

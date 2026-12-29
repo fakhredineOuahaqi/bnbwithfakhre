@@ -19,6 +19,7 @@ import {
   Printer,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
   ShieldCheck,
   Trash2,
@@ -1451,98 +1452,194 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     return fr ? 'ENVOYÉ' : 'SENT';
   };
 
+  const feeRatioTotal = activeTotals.grossMad > 0 ? activeTotals.grossMad : 0;
+  const netPct = feeRatioTotal > 0 ? Math.max(0, Math.min(100, Math.round((activeTotals.netMad / feeRatioTotal) * 100))) : 0;
+  const feePct = feeRatioTotal > 0 ? Math.max(0, 100 - netPct) : 0;
+  const pendingSignCount = counts.sent + counts.viewed;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="page-header" style={{ marginBottom: 0 }}>
-        <div>
-          <h1>{fr ? 'Contrats, Règlement & Liens Sécurisés' : 'Contracts, House Rules & Share Links'}</h1>
-          <p>
-            {fr
-              ? 'Sélectionnez les règles adaptées à chaque client, générez un lien sécurisé et envoyez-le en 1 clic par WhatsApp ou Email. Le client accepte le règlement, dépose sa CIN protégée et signe.'
-              : 'Pick custom house rules per guest, generate a secure link, and send via WhatsApp or Email. Guests must accept the rules, submit protected ID, and e-sign.'}
-          </p>
-        </div>
-        <button type="button" className="btn btn-primary" onClick={openCompose}>
-          <Plus size={15} />
-          <span>{fr ? 'Nouveau contrat' : 'Create & Send Contract'}</span>
-        </button>
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* Luxury Obsidian-Coral Contrats Hero (matching Mon Argent / Réservations / Pockets) */}
+      <section className="mw-hero mh-ct-hero">
+        <div className="mw-hero-glow" aria-hidden="true" />
+        <div className="mw-hero-grid-tex" aria-hidden="true" />
 
-      {/* Live Earnings & Availability Strip */}
-      <div className="mh-earn-strip">
-        <div className="mh-earn-kpi">
-          <span className="mh-earn-label">{fr ? 'Payé par les clients (Brut)' : 'Guest Paid (Gross)'}</span>
-          <strong className="mh-earn-value num">{formatMoney(activeTotals.grossMad, 'MAD', language)}</strong>
-          <span className="mh-earn-sub">
-            {activeTotals.validCount} {fr ? 'contrat(s) actif(s) / signé(s)' : 'active / signed contract(s)'}
-          </span>
+        <div className="mw-hero-top">
+          <div className="mw-hero-eyebrow">
+            <span className="mw-hero-live-dot" aria-hidden="true" />
+            <span>{fr ? 'CONTRATS & KYC' : 'CONTRACTS & KYC'}</span>
+          </div>
+          <div className="mw-hero-controls">
+            <span className="mw-hero-meta-chip" style={{ height: 32 }}>
+              <Lock size={11} />
+              {activeTotals.blockedCount} {fr ? 'bloqué(s)' : 'blocked'}
+            </span>
+          </div>
         </div>
-        <div className="mh-earn-kpi fee">
-          <span className="mh-earn-label">{fr ? 'Frais Airbnb déduits' : 'Airbnb Host Fees'}</span>
-          <strong className="mh-earn-value num">
-            {activeTotals.feeMad > 0 ? `-${formatMoney(activeTotals.feeMad, 'MAD', language)}` : formatMoney(0, 'MAD', language)}
-          </strong>
-          <span className="mh-earn-sub">
-            {activeTotals.airbnbCount} {fr ? 'séjour(s) Airbnb (15,5% + TVA)' : 'Airbnb stay(s) (15.5% + VAT)'}
-          </span>
-        </div>
-        <div className="mh-earn-kpi net">
-          <span className="mh-earn-label">{fr ? 'Vous gagnez (Net)' : 'You Earn (Net)'}</span>
-          <strong className="mh-earn-value num">{formatMoney(activeTotals.netMad, 'MAD', language)}</strong>
-          <span className="mh-earn-sub">
-            {fr ? 'Après déduction des frais' : 'Actual net payout'}
-          </span>
-        </div>
-        <div className="mh-earn-kpi">
-          <span className="mh-earn-label">{fr ? 'Séjours bloqués' : 'Blocked Ranges'}</span>
-          <strong className="mh-earn-value num">{activeTotals.blockedCount}</strong>
-          <span className="mh-earn-sub">
-            {fr ? 'Double réservation bloquée' : 'Double-booking prevented'}
-          </span>
-        </div>
-      </div>
 
-      {/* Filters */}
-      <div className="toolbar" style={{ marginBottom: 0 }}>
-        <div className="segmented" style={{ flexWrap: 'wrap' }}>
+        <div className="mw-hero-stage">
+          <div className="mh-fin-stage-lbl">
+            <span>{fr ? 'Vous gagnez (Net)' : 'You earn (Net)'}</span>
+            {activeTotals.grossMad > 0 && (
+              <span className="mw-rate-pill pos">{netPct}%</span>
+            )}
+          </div>
+
+          {(() => {
+            const full = formatMoney(activeTotals.netMad, 'MAD', language);
+            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
+            if (!m) return <h1 className="mw-hero-balance num">{full}</h1>;
+            return (
+              <h1 className="mw-hero-balance num">
+                <span>{m[1]}</span>
+                <small className="mw-hero-cur">{m[2]}</small>
+              </h1>
+            );
+          })()}
+
+          <div className="mw-hero-sub">
+            <span className="mh-fin-pill ok">
+              <CheckCircle2 size={11} />
+              {fr ? 'Brut' : 'Gross'} {formatMoney(activeTotals.grossMad, 'MAD', language)}
+            </span>
+            {activeTotals.feeMad > 0 && (
+              <span className="mh-fin-pill neutral" style={{ color: '#fda4af', borderColor: 'rgba(255,56,92,0.32)' }}>
+                -{formatMoney(activeTotals.feeMad, 'MAD', language)} {fr ? 'frais' : 'fees'}
+              </span>
+            )}
+            {counts.kyc_review > 0 && (
+              <button
+                type="button"
+                className="mw-hero-pending mh-res-chip-btn"
+                onClick={() => setFilter('kyc_review')}
+              >
+                <ShieldCheck size={11} />
+                {counts.kyc_review} {fr ? 'KYC à valider' : 'KYC review'}
+              </button>
+            )}
+          </div>
+
+          <div className="mw-hero-flowbar" aria-hidden="true">
+            {feeRatioTotal > 0 ? (
+              <>
+                {netPct > 0 && <span className="mw-flow-inc" style={{ width: `${netPct}%` }} />}
+                {feePct > 0 && <span className="mw-flow-exp" style={{ width: `${feePct}%` }} />}
+              </>
+            ) : (
+              <span className="mw-flow-idle" />
+            )}
+          </div>
+        </div>
+
+        {/* Symmetrical 4-Col Desktop / 2×2 Mobile Glass Telemetry Strip */}
+        <div className="mh-fin-kpis">
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Brut clients' : 'Gross paid'}</span>
+            <strong className="num">{formatMoney(activeTotals.grossMad, 'MAD', language)}</strong>
+            <small>{activeTotals.validCount} {fr ? 'actif(s)' : 'active'}</small>
+          </div>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Frais Airbnb' : 'Airbnb fees'}</span>
+            <strong className="num" style={{ color: activeTotals.feeMad > 0 ? '#fda4af' : 'rgba(248,250,252,0.82)' }}>
+              {activeTotals.feeMad > 0 ? `-${formatMoney(activeTotals.feeMad, 'MAD', language)}` : formatMoney(0, 'MAD', language)}
+            </strong>
+            <small>{activeTotals.airbnbCount} {fr ? 'Airbnb (18,6%)' : 'Airbnb (18.6%)'}</small>
+          </div>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'En attente' : 'Pending'}</span>
+            <strong className="num">{pendingSignCount}</strong>
+            <small>{counts.kyc_review} {fr ? 'KYC à valider' : 'KYC review'}</small>
+          </div>
+          <div className="mh-fin-kpi">
+            <span className="mw-hero-kpi-lbl">{fr ? 'Signés' : 'Signed'}</span>
+            <strong className="num" style={{ color: counts.signed > 0 ? '#6ee7b7' : 'rgba(248,250,252,0.82)' }}>
+              {counts.signed}
+            </strong>
+            <small>{activeTotals.blockedCount} {fr ? 'dates bloquées' : 'blocked'}</small>
+          </div>
+        </div>
+
+        {/* Symmetrical 3-Tile Action Dock */}
+        <div className="mh-fin-actions">
+          <button type="button" className="mw-act-btn expense" onClick={openCompose}>
+            <span className="mw-act-ico"><Plus size={16} /></span>
+            <span>{fr ? 'Nouveau' : 'New'}</span>
+          </button>
           <button
             type="button"
-            className={filter === 'all' ? 'active' : ''}
-            onClick={() => setFilter('all')}
+            className={`mw-act-btn income ${filter === 'signed' ? 'mh-act-selected' : ''}`}
+            onClick={() => setFilter(filter === 'signed' ? 'all' : 'signed')}
           >
-            ALL ({counts.all})
+            <span className="mw-act-ico"><CheckCircle2 size={15} /></span>
+            <span>{fr ? `Signés (${counts.signed})` : `Signed (${counts.signed})`}</span>
           </button>
-          {(counts.kyc_review > 0 || filter === 'kyc_review') && (
+          <button
+            type="button"
+            className={`mw-act-btn ghost ${filter === 'kyc_review' ? 'mh-act-selected' : ''}`}
+            onClick={() => setFilter(filter === 'kyc_review' ? 'all' : 'kyc_review')}
+          >
+            <span className="mw-act-ico"><ShieldCheck size={15} /></span>
+            <span>{fr ? `KYC (${counts.kyc_review})` : `KYC (${counts.kyc_review})`}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Single-Row Floating Pill Rail (never wraps!) */}
+      <nav className="mw-pill-rail" role="tablist" aria-label={fr ? 'Filtres contrats' : 'Contract filters'}>
+        {(
+          [
+            { id: 'all' as const, label: fr ? 'Tous' : 'All', count: counts.all, urgent: false },
+            ...((counts.kyc_review > 0 || filter === 'kyc_review')
+              ? [{ id: 'kyc_review' as const, label: fr ? 'KYC à valider' : 'KYC review', count: counts.kyc_review, urgent: counts.kyc_review > 0 }]
+              : []),
+            { id: 'sent' as const, label: fr ? 'Envoyés' : 'Sent', count: counts.sent, urgent: false },
+            { id: 'viewed' as const, label: fr ? 'Ouverts' : 'Viewed', count: counts.viewed, urgent: false },
+            { id: 'signed' as const, label: fr ? 'Signés' : 'Signed', count: counts.signed, urgent: false },
+            { id: 'declined' as const, label: fr ? 'Refusés' : 'Declined', count: counts.declined, urgent: false },
+            { id: 'cancelled' as const, label: fr ? 'Annulés' : 'Cancelled', count: counts.cancelled, urgent: false },
+          ]
+        ).map((tab) => {
+          const active = filter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`mw-pill-tab ${active ? 'active' : ''} ${tab.urgent && !active ? 'has-urgent' : ''}`}
+              onClick={() => setFilter(tab.id)}
+            >
+              <span>{tab.label}</span>
+              <em className={`mw-pill-count ${tab.urgent ? 'urgent' : ''}`}>{tab.count}</em>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Full-Width Pill Search */}
+      <div className="mh-res-filterbar">
+        <div className="mh-search-box mh-res-search">
+          <Search size={14} />
+          <input
+            type="search"
+            placeholder={fr ? 'Rechercher client, tél., logement...' : 'Search guest, phone, stay...'}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {search && (
             <button
               type="button"
-              className={`mh-kyc-filter-btn ${filter === 'kyc_review' ? 'active' : ''}`}
-              onClick={() => setFilter('kyc_review')}
+              className="mh-res-search-clear"
+              onClick={() => setSearch('')}
+              aria-label={fr ? 'Effacer' : 'Clear'}
             >
-              {fr ? 'KYC À VÉRIFIER' : 'KYC REVIEW'} ({counts.kyc_review})
+              <X size={13} />
             </button>
           )}
-          {(['sent', 'viewed', 'signed', 'declined', 'cancelled'] as const).map((s) => (
-            <button
-              key={s}
-              type="button"
-              className={filter === s ? 'active' : ''}
-              onClick={() => setFilter(s)}
-            >
-              {s.toUpperCase()} ({counts[s]})
-            </button>
-          ))}
         </div>
-        <input
-          type="text"
-          className="input"
-          style={{ maxWidth: 280 }}
-          placeholder={fr ? 'Rechercher client, tél., bien...' : 'Search guest, phone, stay...'}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
       </div>
 
-      {/* Contracts Grid */}
+      {/* Tight System-Design Contracts Grid */}
       {filtered.length === 0 ? (
         <div className="card card-pad" style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
           <FileSignature size={28} style={{ marginBottom: 8, opacity: 0.55 }} />
@@ -1570,58 +1667,64 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             const netPayout = getContractNetPayout(c);
             const nights = computeNightsCount(c.startDate, c.endDate);
             const holdsDates = BLOCKING_CONTRACT_STATUSES.has(c.status) && Boolean(c.propertyId && c.startDate && c.endDate && c.endDate > c.startDate);
+            const initials = (c.userName || 'MH')
+              .split(/\s+/)
+              .filter(Boolean)
+              .map((w) => w[0])
+              .join('')
+              .slice(0, 2)
+              .toUpperCase();
+            const totalGuests = Math.max(1, c.guestsCount ?? 1);
+            const kids = Math.max(0, Math.min(totalGuests - 1, c.childrenCount ?? 0));
+            const adults = totalGuests - kids;
+            const guestBadge = kids > 0
+              ? fr ? `${adults} ad. + ${kids} enf.` : `${adults} ad. + ${kids} ch.`
+              : `${totalGuests} ${fr ? 'pers.' : totalGuests > 1 ? 'guests' : 'guest'}`;
+
             return (
               <article
                 key={c.id}
-                className={`pro-contract-card ${isDeleting ? 'mh-item-deleting' : isReopening || isCancelling || isKycBusy ? 'mh-item-busy' : ''}`}
+                className={`pro-contract-card mh-ct-card ${isDeleting ? 'mh-item-deleting' : isReopening || isCancelling || isKycBusy ? 'mh-item-busy' : ''}`}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 800, fontSize: 15.5 }}>{c.title}</span>
+                {/* Header: Guest Avatar + Name + Status Pill */}
+                <div className="mh-ct-head">
+                  <span className={`mh-ct-avatar ${isAirbnb ? 'airbnb' : 'direct'}`} aria-hidden="true">
+                    {initials}
+                  </span>
+                  <div className="mh-ct-head-main">
+                    <div className="mh-ct-guest-row">
+                      <strong className="mh-ct-guest">{c.userName || c.title}</strong>
+                      <span className={`badge ${statusBadge(c.status)} mh-ct-status`}>
+                        <span className="status-dot" />
+                        {statusLabel(c.status)}
+                      </span>
+                    </div>
+                    <div className="mh-ct-subline">
                       <span className={`mh-source-badge ${isAirbnb ? 'airbnb' : 'direct'}`}>
                         {isAirbnb ? 'Airbnb' : 'Direct'}
                       </span>
-                      <span
-                        className="badge badge-neutral"
-                        style={{ fontSize: 11 }}
-                        title={fr ? 'Voyageurs autorisés au contrat' : 'Allowed guests on contract'}
-                      >
-                        {(() => {
-                          const total = Math.max(1, c.guestsCount ?? 1);
-                          const kids = Math.max(0, Math.min(total - 1, c.childrenCount ?? 0));
-                          const adults = total - kids;
-                          if (kids > 0) {
-                            return fr
-                              ? `${adults} ad. + ${kids} enf.`
-                              : `${adults} ad. + ${kids} ch.`;
-                          }
-                          return `${total} ${fr ? 'pers.' : total > 1 ? 'guests' : 'guest'}`;
-                        })()}
+                      <span>{guestBadge}</span>
+                      {(c.userPhone || c.userEmail) && (
+                        <span className="mh-ct-contact">{c.userPhone || c.userEmail}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Single-line Property Bar + Blocked Pill */}
+                {c.propertyName && (
+                  <div className="mh-ct-propbar">
+                    <span className="mh-ct-propname" title={c.propertyName}>
+                      {c.propertyName}
+                    </span>
+                    {holdsDates && (
+                      <span className="mh-ct-lock">
+                        <Lock size={10} />
+                        {fr ? 'Bloqué' : 'Blocked'}
                       </span>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                      <strong>{c.userName}</strong>
-                      {c.userPhone ? ` · ${c.userPhone}` : ''}
-                      {c.userEmail ? ` · ${c.userEmail}` : ''}
-                    </div>
-                    {c.propertyName && (
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        <span>{c.propertyName}</span>
-                        {holdsDates && (
-                          <span title={fr ? 'Ces dates sont bloquées sur le calendrier' : 'These dates are blocked on the calendar'} style={{ color: '#e00b41', display: 'inline-flex', alignItems: 'center', gap: 3, fontWeight: 700, fontSize: 11 }}>
-                            <Lock size={10} />
-                            {fr ? 'Bloqué' : 'Blocked'}
-                          </span>
-                        )}
-                      </div>
                     )}
                   </div>
-                  <span className={`badge ${statusBadge(c.status)}`}>
-                    <span className="status-dot" />
-                    {statusLabel(c.status)}
-                  </span>
-                </div>
+                )}
 
                 {c.status === 'declined' && (
                   <div className="pro-declined-banner">
@@ -1637,58 +1740,34 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   </div>
                 )}
 
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
-                    gap: 8,
-                    padding: '10px 12px',
-                    borderRadius: 12,
-                    background: 'var(--bg-subtle)',
-                    fontSize: 12,
-                  }}
-                >
-                  <div>
-                    <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
-                      Dates{nights > 0 ? ` (${nights}n)` : ''}
-                    </div>
-                    <div style={{ fontWeight: 700 }}>
+                {/* Tight 2-Column Dates + Net Payout Bar (zero dead whitespace!) */}
+                <div className="mh-ct-metrics">
+                  <div className="mh-ct-metric">
+                    <span className="mh-ct-metric-lbl">
+                      {fr ? 'Séjour' : 'Stay'}{nights > 0 ? ` · ${nights}n` : ''}
+                    </span>
+                    <strong className="mh-ct-metric-val">
                       {c.startDate ? formatDate(c.startDate, language) : '—'}
-                    </div>
-                    {c.endDate && (
-                      <div style={{ fontSize: 10.8, color: 'var(--text-muted)' }}>
-                        → {formatDate(c.endDate, language)}
-                      </div>
-                    )}
+                      {c.endDate ? ` → ${formatDate(c.endDate, language)}` : ''}
+                    </strong>
                   </div>
-                  <div>
-                    <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
-                      {isAirbnb ? (fr ? 'Vous gagnez (Net)' : 'You earn (Net)') : fr ? 'Montant' : 'Amount'}
-                    </div>
-                    <div className="num" style={{ fontWeight: 800, color: isAirbnb ? '#059669' : undefined }}>
+                  <div className="mh-ct-metric right">
+                    <span className="mh-ct-metric-lbl">
+                      {isAirbnb ? (fr ? 'Net hôte' : 'Net payout') : fr ? 'Montant' : 'Amount'}
+                    </span>
+                    <strong className="mh-ct-metric-val num" style={{ color: '#059669' }}>
                       {formatMoney(netPayout, 'MAD', language)}
-                    </div>
+                    </strong>
                     {isAirbnb && (
-                      <div className="num" style={{ fontSize: 10.6, color: '#dc2626', fontWeight: 600 }}>
+                      <span className="mh-ct-fee-line num">
                         {fr ? 'Brut' : 'Gross'} {formatMoney(c.rentMad, 'MAD', language)} · -{formatMoney(c.platformFeeMad || 0, 'MAD', language)}
-                      </div>
+                      </span>
                     )}
-                  </div>
-                  <div>
-                    <div style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
-                      {fr ? 'Caution' : 'Deposit'}
-                    </div>
-                    <div className="num" style={{ fontWeight: 700, color: c.depositMad > 0 ? undefined : 'var(--text-muted)' }}>
-                      {c.depositMad > 0
-                        ? formatMoney(c.depositMad, 'MAD', language)
-                        : fr
-                          ? 'Aucune'
-                          : 'None'}
-                    </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11.5 }}>
+                {/* Compact Meta Chips */}
+                <div className="mh-ct-chips">
                   {rulesCount > 0 && (
                     <span
                       className={`badge ${
@@ -1701,12 +1780,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     >
                       <ShieldCheck size={11} />
                       {c.houseRulesAccepted
-                        ? fr
-                          ? `${rulesCount} règles acceptées`
-                          : `${rulesCount} rules accepted`
-                        : fr
-                          ? `${rulesCount} règle(s)`
-                          : `${rulesCount} rule(s)`}
+                        ? fr ? `${rulesCount} acceptées` : `${rulesCount} accepted`
+                        : fr ? `${rulesCount} règle(s)` : `${rulesCount} rule(s)`}
+                    </span>
+                  )}
+                  {c.depositMad > 0 && (
+                    <span className="badge badge-neutral num">
+                      {fr ? 'Caution' : 'Deposit'} {formatMoney(c.depositMad, 'MAD', language)}
                     </span>
                   )}
                   {c.hasDocument && (
@@ -1715,13 +1795,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   {c.kycStatus === 'approved' ? (
                     <span className="badge badge-success">
                       <ShieldCheck size={11} />
-                      {fr ? 'KYC Vérifié' : 'KYC Verified'}
+                      {fr ? 'KYC OK' : 'KYC OK'}
                       {c.kycFaceMatch !== null && c.kycFaceMatch !== undefined ? ` ${Math.round(c.kycFaceMatch)}%` : ''}
                       {c.kycDocNumberMasked ? ` · ${c.kycDocNumberMasked}` : ''}
                     </span>
                   ) : c.kycStatus === 'pending' ? (
                     <span className="badge badge-warning">
-                      {fr ? 'KYC En attente' : 'KYC Pending'}
+                      {fr ? 'KYC Attente' : 'KYC Pending'}
                     </span>
                   ) : c.kycStatus === 'review' ? (
                     <span className="badge badge-warning">
@@ -1947,27 +2027,15 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   </div>
                 )}
 
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 6,
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginTop: 'auto',
-                    paddingTop: 6,
-                    borderTop: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <div className="mh-ct-foot">
+                  <div className="mh-ct-foot-left">
                     {c.shareToken && c.status !== 'cancelled' && (
                       <>
                         <a
                           href={buildWhatsAppUrl(c.userPhone || '', waUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="btn btn-sm"
-                          style={{ background: '#16a34a', color: '#fff', borderColor: '#16a34a', textDecoration: 'none' }}
+                          className="btn btn-sm mh-ct-wa-btn"
                           title="Send via WhatsApp"
                         >
                           <MessageCircle size={13} />
@@ -1975,45 +2043,46 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                         </a>
                         <a
                           href={buildContractEmailHref(c, language)}
-                          className="btn btn-secondary btn-sm"
-                          style={{ textDecoration: 'none' }}
+                          className="mh-ct-ico-btn"
                           title="Send via Email"
+                          aria-label="Email"
                         >
-                          <Mail size={13} />
-                          <span>Email</span>
+                          <Mail size={14} />
                         </a>
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
+                          className="mh-ct-ico-btn"
                           onClick={() => void copyShareLink(c)}
-                          title="Copy link"
+                          title={fr ? 'Copier le lien' : 'Copy link'}
+                          aria-label={fr ? 'Copier le lien' : 'Copy link'}
                         >
-                          {copiedId === c.id ? <Check size={13} /> : <Copy size={13} />}
+                          {copiedId === c.id ? <Check size={14} /> : <Copy size={14} />}
                         </button>
                       </>
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <div className="mh-ct-foot-right">
                     {c.status !== 'signed' && (
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        className="mh-ct-ico-btn"
                         disabled={isDeleting || isCancelling}
                         onClick={() => openEditContract(c)}
                         title={fr ? 'Modifier avant signature' : 'Edit before signing'}
+                        aria-label={fr ? 'Modifier' : 'Edit'}
                       >
                         <Pencil size={13} />
-                        <span>{fr ? 'Modifier' : 'Edit'}</span>
                       </button>
                     )}
                     {(c.status === 'sent' || c.status === 'viewed') && (
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        className="mh-ct-ico-btn"
                         disabled={isDeleting || isCancelling}
                         onClick={() => void cancelContract(c)}
                         title={fr ? 'Annuler & libérer les dates' : 'Cancel & free dates'}
+                        aria-label={fr ? 'Annuler' : 'Cancel'}
                       >
                         {isCancelling ? <Loader2 size={13} className="spin" /> : <Ban size={13} />}
                       </button>
@@ -2021,10 +2090,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     {(c.status === 'declined' || c.status === 'cancelled') && (
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
+                        className="mh-ct-ico-btn"
                         disabled={isDeleting || isReopening}
                         onClick={() => void reopenContract(c.id)}
                         title={fr ? 'Réouvrir' : 'Reopen'}
+                        aria-label={fr ? 'Réouvrir' : 'Reopen'}
                       >
                         {isReopening ? <Loader2 size={13} className="spin" /> : <RotateCcw size={13} />}
                       </button>
@@ -2033,6 +2103,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
+                        style={{ height: 32, padding: '0 10px' }}
                         disabled={loadingInspect || isDeleting}
                         onClick={() => void openInspect(c.id)}
                       >
@@ -2042,9 +2113,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     )}
                     <button
                       type="button"
-                      className="btn btn-danger-soft btn-sm"
+                      className="mh-ct-ico-btn danger"
                       disabled={isDeleting}
                       onClick={() => void deleteContract(c)}
+                      title={fr ? 'Supprimer' : 'Delete'}
+                      aria-label={fr ? 'Supprimer' : 'Delete'}
                     >
                       {isDeleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
                     </button>

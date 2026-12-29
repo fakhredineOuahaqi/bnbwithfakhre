@@ -8,6 +8,7 @@ import {
   Globe,
   LayoutDashboard,
   Moon,
+  PiggyBank,
   Search,
   ShieldAlert,
   Sparkles,
@@ -97,6 +98,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: fr ? 'Navigation' : 'Navigate',
         icon: <Wallet size={16} />,
         run: () => go('wallet'),
+      },
+      {
+        id: 'go-pockets',
+        label: fr ? 'Pockets (Voiture, Maison...)' : 'Pockets (Car, Home...)',
+        group: fr ? 'Navigation' : 'Navigate',
+        hint: `${state.moneyGoals?.length ?? 0}`,
+        icon: <PiggyBank size={16} />,
+        run: () => go('pockets'),
       },
       {
         id: 'go-admin',

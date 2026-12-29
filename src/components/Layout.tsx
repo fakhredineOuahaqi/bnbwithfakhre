@@ -13,6 +13,7 @@ import {
   Menu,
   MessageCircle,
   Moon,
+  PiggyBank,
   PlusSquare,
   RefreshCw,
   Search,
@@ -163,6 +164,13 @@ export const Layout: React.FC<LayoutProps> = ({
           icon: <Wallet size={17} />,
           badge: dueBillsBadge > 0 ? dueBillsBadge : undefined,
           badgeUrgent: dueBillsBadge > 0,
+        },
+        {
+          id: 'pockets',
+          label: 'Pockets',
+          icon: <PiggyBank size={17} />,
+          badge: (state.moneyGoals?.length ?? 0) > 0 ? state.moneyGoals?.length : undefined,
+          badgeNeutral: true,
         },
         {
           id: 'maintenance',
