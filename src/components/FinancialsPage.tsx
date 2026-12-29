@@ -3376,19 +3376,21 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           onClick={() => !savingTransfer && setTransferModal(null)}
         >
           <div
-            className="modal"
-            style={{ maxWidth: 460 }}
+            className="modal-dialog"
+            role="dialog"
+            aria-modal="true"
+            style={{ maxWidth: 490 }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
               <div>
-                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Send size={16} color="#7c3aed" />
+                <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Send size={17} color="#7c3aed" />
                   <span>
                     {fr ? `Virement à ${transferModal.ownerLabel}` : `Transfer to ${transferModal.ownerLabel}`}
                   </span>
-                </h3>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
+                </h2>
+                <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 3 }}>
                   {transferModal.guestName
                     ? `${transferModal.guestName} · ${transferModal.property.name}`
                     : transferModal.property.name}
