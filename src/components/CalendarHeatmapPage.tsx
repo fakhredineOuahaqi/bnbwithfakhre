@@ -96,6 +96,7 @@ function addDaysIso(iso: string, days: number): string {
 interface NightCellInfo {
   status: 'signed' | 'pending' | 'turnover' | 'free';
   contract?: ClientContract;
+  checkoutContract?: ClientContract;
   isWeekend: boolean;
   peak: PeakEventInfo | null;
 }
@@ -210,17 +211,24 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
       let monthRevenueMad = 0;
       let openPeakNights = 0;
 
-      // Determine turnover dates (check-out morning of any signed stay)
+      // Determine turnover / check-out dates (endDate morning of any active stay; prefer signed)
       const turnoverSet = new Set<string>();
+      const checkoutMap = new Map<string, ClientContract>();
       for (const c of propContracts) {
-        if (c.status === 'signed' && /^\d{4}-\d{2}-\d{2}/.test(c.endDate)) {
-          turnoverSet.add(c.endDate.slice(0, 10));
+        if (!/^\d{4}-\d{2}-\d{2}/.test(c.endDate)) continue;
+        const endIso = c.endDate.slice(0, 10);
+        if (c.status === 'signed') {
+          turnoverSet.add(endIso);
+          checkoutMap.set(endIso, c);
+        } else if (!checkoutMap.has(endIso)) {
+          checkoutMap.set(endIso, c);
         }
       }
 
       const cells = days.map((iso): NightCellInfo => {
         const wk = isWeekendIso(iso);
         const peak = getMarrakechDemandForDate(iso);
+        const checkoutContract = checkoutMap.get(iso);
 
         // Stay occupies nights where start_date <= iso < end_date
         const signed = propContracts.find(
@@ -233,7 +241,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           bookedNights += 1;
           const totalNights = Math.max(1, computeNightsCount(signed.startDate, signed.endDate));
           monthRevenueMad += getContractNetPayout(signed) / totalNights;
-          return { status: 'signed', contract: signed, isWeekend: wk, peak };
+          return { status: 'signed', contract: signed, checkoutContract, isWeekend: wk, peak };
         }
 
         const pending = propContracts.find(
@@ -244,7 +252,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
         );
         if (pending) {
           pendingNights += 1;
-          return { status: 'pending', contract: pending, isWeekend: wk, peak };
+          return { status: 'pending', contract: pending, checkoutContract, isWeekend: wk, peak };
         }
 
         const hasPortalPending = propResPending.some(
@@ -252,12 +260,13 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
         );
         if (hasPortalPending) {
           pendingNights += 1;
-          return { status: 'pending', isWeekend: wk, peak };
+          return { status: 'pending', checkoutContract, isWeekend: wk, peak };
         }
 
         if (peak || wk) openPeakNights += 1;
         return {
           status: turnoverSet.has(iso) ? 'turnover' : 'free',
+          checkoutContract,
           isWeekend: wk,
           peak,
         };
@@ -809,9 +818,15 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                         rangeSel!.propertyId === row.prop.id &&
                         !isSelCheckout &&
                         (cell.status === 'signed' || cell.status === 'pending');
+                      const coClass = cell.checkoutContract
+                        ? cell.checkoutContract.status === 'signed'
+                          ? 'has-co-signed'
+                          : 'has-co-pending'
+                        : '';
                       const cls = [
                         'mh-hm-cell',
                         cell.status,
+                        coClass,
                         cell.isWeekend ? 'wk' : '',
                         cell.peak ? 'peak' : '',
                         iso === todayIso ? 'today' : '',
@@ -823,6 +838,11 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                       ]
                         .filter(Boolean)
                         .join(' ');
+                      const coLabel = cell.checkoutContract
+                        ? fr
+                          ? `Départ ${cell.checkoutContract.userName || 'client'} (12h)`
+                          : `Check-out ${cell.checkoutContract.userName || 'guest'} (12:00)`
+                        : '';
                       return (
                         <button
                           key={iso}
@@ -833,13 +853,17 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                               ? fr
                                 ? `${iso} — Départ 12h (nuit non incluse · libre pour nouvelle arrivée)`
                                 : `${iso} — Check-out 12:00 (night excluded · free for next check-in)`
-                              : cell.contract
-                                ? `${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
-                                : cell.status === 'turnover'
-                                  ? fr ? 'Rotation / ménage — libre pour nouvelle arrivée' : 'Turnover — free for check-in'
-                                  : fr
-                                    ? `${row.prop.name} · ${iso} — glissez jusqu’au jour de départ`
-                                    : `${row.prop.name} · ${iso} — drag to check-out day`
+                              : cell.contract && coLabel
+                                ? `${coLabel} · ${fr ? 'Arrivée' : 'Check-in'} ${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
+                                : cell.contract
+                                  ? `${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
+                                  : coLabel
+                                    ? fr
+                                      ? `${coLabel} · Libre pour nouvelle arrivée (15h)`
+                                      : `${coLabel} · Open for next check-in (15:00)`
+                                    : fr
+                                      ? `${row.prop.name} · ${iso} — glissez jusqu’au jour de départ`
+                                      : `${row.prop.name} · ${iso} — drag to check-out day`
                           }
                           onPointerDown={(e) => {
                             if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -960,9 +984,15 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                       Boolean(selBounds) &&
                       selBounds!.propertyId === row.prop.id &&
                       iso === selBounds!.endDate;
+                    const coClass = cell.checkoutContract
+                      ? cell.checkoutContract.status === 'signed'
+                        ? 'has-co-signed'
+                        : 'has-co-pending'
+                      : '';
                     const cls = [
                       'mh-hm-mini-cell',
                       cell.status,
+                      coClass,
                       cell.peak ? 'peak' : '',
                       iso === todayIso ? 'today' : '',
                       inSel ? 'sel' : '',
