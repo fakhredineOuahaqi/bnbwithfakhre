@@ -4,6 +4,7 @@ import { LandingPage } from './components/LandingPage';
 import { BrandLoader } from './components/BrandLoader';
 import { PwaManager } from './components/PwaManager';
 import { PullToRefresh } from './components/PullToRefresh';
+import { PdfShareSheet } from './components/PdfShareSheet';
 import { applyRouteSeo, type SeoRoute } from './utils/seo';
 
 // Lazy-loaded routes so anonymous visitors & contract guests download minimal JS
@@ -586,6 +587,7 @@ export function App() {
         language={language}
         suppressBanner={Boolean(contractToken || onboardingToken)}
       />
+      <PdfShareSheet language={language} />
     </>
   );
 }

@@ -10,7 +10,6 @@ import {
   FileSignature,
   FileText,
   MapPin,
-  Printer,
   RefreshCw,
   ShieldCheck,
   UploadCloud,
@@ -24,6 +23,7 @@ import {
   LegalContractDocument,
   type PlatformLegalInfo,
 } from './LegalContractDocument';
+import { PdfExportButton } from './PdfExportButton';
 
 interface ClientContractsTabProps {
   language: Language;
@@ -568,10 +568,13 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     <span>{fr ? 'Pièce jointe' : 'Attachment'}</span>
                   </a>
                 )}
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
-                  <Printer size={13} />
-                  <span>{fr ? 'Imprimer / PDF' : 'Print / PDF'}</span>
-                </button>
+                <PdfExportButton
+                  targetSelector=".printable-document .legal-doc"
+                  filename={`Contrat-${active.id.slice(0, 8).toUpperCase()}`}
+                  title={active.title}
+                  label={fr ? 'Imprimer / PDF' : 'Print / PDF'}
+                  className="btn btn-secondary btn-sm"
+                />
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActive(null)}>
                   <X size={16} />
                 </button>

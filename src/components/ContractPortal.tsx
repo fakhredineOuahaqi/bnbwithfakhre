@@ -13,7 +13,6 @@ import {
   Loader2,
   Lock,
   MapPin,
-  Printer,
   RefreshCw,
   RotateCw,
   ShieldCheck,
@@ -32,6 +31,7 @@ import { LegalContractDocument } from './LegalContractDocument';
 import { BrandLoader } from './BrandLoader';
 import { MenzilLogo } from './MenzilLogo';
 import { SignaturePaintPad } from './SignaturePaintPad';
+import { PdfExportButton } from './PdfExportButton';
 import fallbackPhoto from '../assets/gallery/photo2.jpg';
 
 interface ContractPortalProps {
@@ -1267,10 +1267,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </a>
               )}
               {(contract.status === 'signed' || contract.status === 'declined') && (
-                <button type="button" className="btn btn-secondary" onClick={() => window.print()}>
-                  <Printer size={14} />
-                  <span>{fr ? 'Imprimer / Enregistrer PDF' : 'Print / Save PDF'}</span>
-                </button>
+                <PdfExportButton
+                  targetSelector=".printable-document .legal-doc"
+                  filename={`Contrat-${contract.id.slice(0, 8).toUpperCase()}`}
+                  title={contract.title}
+                  label={fr ? 'Imprimer / Enregistrer PDF' : 'Print / Save PDF'}
+                  className="btn btn-secondary"
+                  iconSize={14}
+                />
               )}
               <button type="button" className="btn btn-primary" onClick={onExit}>
                 {fr ? 'Retour à MarrakechHost' : 'Return to MarrakechHost'}

@@ -658,7 +658,14 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                 language={state.language}
                 contracts={hub.contracts}
                 clients={hub.clients}
-                properties={hub.propertiesList}
+                properties={hub.propertiesList.map((p) => {
+                  const full = state.properties.find((sp) => sp.id === p.id);
+                  return {
+                    ...p,
+                    address: full?.address,
+                    googleMapsUrl: full?.googleMapsUrl,
+                  };
+                })}
                 onReload={refreshHub}
                 onNotify={notify}
                 onPreviewContract={(tok) => setPreviewContractToken(tok)}

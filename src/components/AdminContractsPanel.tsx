@@ -13,10 +13,10 @@ import {
   Loader2,
   Lock,
   Mail,
+  MapPin,
   MessageCircle,
   Pencil,
   Plus,
-  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -53,6 +53,7 @@ import { LegalContractDocument } from './LegalContractDocument';
 import { ContractAvailabilityCalendar } from './ContractAvailabilityCalendar';
 import { useConfirm } from '../context/confirmContext';
 import { useToast } from './ToastSystem';
+import { PdfExportButton } from './PdfExportButton';
 
 interface ClientRef {
   id: string;
@@ -73,6 +74,8 @@ interface PropertyRef {
   nightlyRateMad: number;
   isPublic: boolean;
   airbnbUrl?: string;
+  address?: string;
+  googleMapsUrl?: string;
 }
 
 interface AdminContractsPanelProps {
@@ -123,8 +126,26 @@ const CATEGORY_ORDER: HouseRuleCategory[] = [
   'checkout',
 ];
 
-function getContractShareUrl(token: string): string {
-  return `${window.location.origin}/?contract=${encodeURIComponent(token)}`;
+const CONTRACT_MSG_LANG_KEY = 'mh_contract_msg_lang_map';
+
+function loadMsgLangMap(): Record<string, Language> {
+  try {
+    const raw = localStorage.getItem(CONTRACT_MSG_LANG_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, Language> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === 'fr' || v === 'en') out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function getContractShareUrl(token: string, lang?: Language): string {
+  const base = `${window.location.origin}/?contract=${encodeURIComponent(token)}`;
+  return lang ? `${base}&lang=${lang}` : base;
 }
 
 function formatContractMessageLabel(c: ClientContract): string {
@@ -137,7 +158,7 @@ function formatContractMessageLabel(c: ClientContract): string {
 }
 
 function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string {
-  const link = c.shareToken ? getContractShareUrl(c.shareToken) : window.location.origin;
+  const link = c.shareToken ? getContractShareUrl(c.shareToken, lang) : window.location.origin;
   const rulesCount = (c.houseRules?.length ?? 0) + (c.customHouseRules?.trim() ? 1 : 0);
   const dates = c.startDate
     ? `${formatDate(c.startDate, lang)}${c.endDate ? ` → ${formatDate(c.endDate, lang)}` : ''}`
@@ -180,7 +201,7 @@ function buildContractWhatsAppMessage(c: ClientContract, lang: Language): string
 }
 
 function buildContractEmailHref(c: ClientContract, lang: Language): string {
-  const link = c.shareToken ? getContractShareUrl(c.shareToken) : window.location.origin;
+  const link = c.shareToken ? getContractShareUrl(c.shareToken, lang) : window.location.origin;
   const contractLabel = formatContractMessageLabel(c);
   const subject =
     lang === 'fr'
@@ -191,6 +212,58 @@ function buildContractEmailHref(c: ClientContract, lang: Language): string {
       ? `Bonjour ${c.userName},\n\nVotre contrat « ${contractLabel} » est prêt.\n\nOuvrez ce lien sécurisé pour :\n1. Lire le contrat et accepter le règlement intérieur\n2. Déposer votre CIN ou Passeport (données strictement protégées)\n3. Signer électroniquement en ligne\n\nLien sécurisé :\n${link}\n\nNote : Sans acceptation du règlement intérieur, MarrakechHost ne peut malheureusement pas confirmer l'hébergement.\n\nBien cordialement,\nMarrakechHost Concierge`
       : `Hello ${c.userName},\n\nYour contract "${contractLabel}" is ready.\n\nOpen this secure link to:\n1. Review the contract and accept the house rules\n2. Upload your CIN or Passport (protected personal data)\n3. Sign electronically online\n\nSecure link:\n${link}\n\nNote: Without acceptance of the house rules, MarrakechHost cannot host this stay.\n\nBest regards,\nMarrakechHost Concierge`;
   return `mailto:${encodeURIComponent(c.userEmail || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+function buildLocationWhatsAppMessage(
+  c: ClientContract,
+  prop: PropertyRef | undefined,
+  lang: Language
+): string {
+  const address = (prop?.address || c.propertyAddress || '').trim();
+  const safeMaps =
+    prop?.googleMapsUrl && /^https?:\/\//i.test(prop.googleMapsUrl)
+      ? prop.googleMapsUrl
+      : c.propertyGoogleMapsUrl && /^https?:\/\//i.test(c.propertyGoogleMapsUrl)
+        ? c.propertyGoogleMapsUrl
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+            [address || c.propertyName || prop?.name || 'Marrakech', prop?.city || 'Marrakech', 'Morocco'].filter(Boolean).join(', ')
+          )}`;
+  const dates = c.startDate
+    ? `${formatDate(c.startDate, lang)}${c.endDate ? ` → ${formatDate(c.endDate, lang)}` : ''}`
+    : '';
+  const propLabel = c.propertyName || prop?.name || 'MarrakechHost';
+
+  if (lang === 'fr') {
+    return [
+      `Bonjour ${c.userName},`,
+      '',
+      `Merci pour votre signature ! Voici la localisation exacte pour votre séjour à ${propLabel} :`,
+      dates ? `📅 Dates : ${dates} (Arrivée 15h · Départ 12h)` : `🕒 Arrivée 15h · Départ 12h`,
+      address ? `🏠 Adresse : ${address}` : '',
+      `📍 Google Maps :`,
+      safeMaps,
+      '',
+      `À très bientôt à Marrakech !`,
+      `MarrakechHost Concierge`,
+    ]
+      .filter((l, i, arr) => l !== '' || (i > 0 && arr[i - 1] !== ''))
+      .join('\n');
+  }
+
+  return [
+    `Hello ${c.userName},`,
+    '',
+    `Thank you for signing your contract! Here is the exact location for your stay at ${propLabel}:`,
+    dates ? `📅 Dates: ${dates} (Check-in 3 PM · Check-out 12 PM)` : `🕒 Check-in 3 PM · Check-out 12 PM`,
+    address ? `🏠 Address: ${address}` : '',
+    `📍 Google Maps:`,
+    safeMaps,
+    '',
+    `See you soon in Marrakech!`,
+    `MarrakechHost Concierge`,
+  ]
+    .filter((l, i, arr) => l !== '' || (i > 0 && arr[i - 1] !== ''))
+    .join('\n');
 }
 
 type KycDeclineReasonId = 'name_mismatch' | 'dob_mismatch' | 'blurry' | 'missing_back' | 'expired';
@@ -465,6 +538,19 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [existingDocName, setExistingDocName] = useState<string>('');
   const [removeExistingDoc, setRemoveExistingDoc] = useState(false);
   const [shareTarget, setShareTarget] = useState<ClientContract | null>(null);
+  const [msgLangMap, setMsgLangMap] = useState<Record<string, Language>>(() => loadMsgLangMap());
+  const getContractMsgLang = (contractId: string): Language => msgLangMap[contractId] ?? language;
+  const setContractMsgLang = (contractId: string, nextLang: Language) => {
+    setMsgLangMap((prev) => {
+      const updated = { ...prev, [contractId]: nextLang };
+      try {
+        localStorage.setItem(CONTRACT_MSG_LANG_KEY, JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
+      return updated;
+    });
+  };
   const [notifyKycTarget, setNotifyKycTarget] = useState<{
     contract: ClientContract;
     decision: 'approved' | 'declined';
@@ -842,10 +928,15 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 
   const copyShareLink = async (contract: ClientContract) => {
     if (!contract.shareToken) return;
+    const msgLang = getContractMsgLang(contract.id);
     try {
-      await navigator.clipboard.writeText(getContractShareUrl(contract.shareToken));
+      await navigator.clipboard.writeText(getContractShareUrl(contract.shareToken, msgLang));
       setCopiedId(contract.id);
-      toast.ok(fr ? 'Lien du contrat copié !' : 'Contract link copied!');
+      toast.ok(
+        fr
+          ? `Lien copié (${msgLang.toUpperCase()}) !`
+          : `Contract link copied (${msgLang.toUpperCase()})!`
+      );
       window.setTimeout(() => setCopiedId(null), 1800);
     } catch {
       toast.err(fr ? 'Copie impossible.' : 'Could not copy link.');
@@ -1656,8 +1747,16 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         <div className="pro-contract-grid">
           {filtered.map((c) => {
             const rulesCount = (c.houseRules?.length ?? 0) + (c.customHouseRules?.trim() ? 1 : 0);
+            const msgLang = getContractMsgLang(c.id);
+            const propRef = properties.find((p) => p.id === c.propertyId);
             const waUrl = c.shareToken
-              ? buildContractWhatsAppMessage(c, language)
+              ? buildContractWhatsAppMessage(c, msgLang)
+              : '';
+            const locationWaUrl = c.status === 'signed'
+              ? buildWhatsAppUrl(
+                  c.userPhone || '',
+                  buildLocationWhatsAppMessage(c, propRef, msgLang)
+                )
               : '';
             const isDeleting = busyContract?.id === c.id && busyContract.action === 'delete';
             const isReopening = busyContract?.id === c.id && busyContract.action === 'reopen';
@@ -2027,6 +2126,29 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   </div>
                 )}
 
+                {c.status === 'signed' && (
+                  <div className="mh-ct-loc-strip">
+                    <span className="mh-ct-loc-label">
+                      <MapPin size={13} />
+                      <span>{fr ? 'Contrat signé · Localisation client' : 'Signed · Guest location'}</span>
+                    </span>
+                    <a
+                      href={locationWaUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-sm mh-ct-loc-btn"
+                      title={
+                        fr
+                          ? `Renvoyer la localisation sur WhatsApp (${msgLang.toUpperCase()})`
+                          : `Send location on WhatsApp (${msgLang.toUpperCase()})`
+                      }
+                    >
+                      <MapPin size={12} />
+                      <span>{fr ? 'Localisation' : 'Location'}</span>
+                    </a>
+                  </div>
+                )}
+
                 <div className="mh-ct-foot">
                   <div className="mh-ct-foot-left">
                     {c.shareToken && c.status !== 'cancelled' && (
@@ -2036,15 +2158,31 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn btn-sm mh-ct-wa-btn"
-                          title="Send via WhatsApp"
+                          title={
+                            fr
+                              ? `Envoyer sur WhatsApp (${msgLang.toUpperCase()})`
+                              : `Send via WhatsApp (${msgLang.toUpperCase()})`
+                          }
                         >
                           <MessageCircle size={13} />
                           <span>WhatsApp</span>
                         </a>
+                        <button
+                          type="button"
+                          className="mh-ct-lang-btn"
+                          onClick={() => setContractMsgLang(c.id, msgLang === 'fr' ? 'en' : 'fr')}
+                          title={
+                            fr
+                              ? 'Changer la langue du message client (FR / EN)'
+                              : 'Switch guest message language (FR / EN)'
+                          }
+                        >
+                          {msgLang.toUpperCase()}
+                        </button>
                         <a
-                          href={buildContractEmailHref(c, language)}
+                          href={buildContractEmailHref(c, msgLang)}
                           className="mh-ct-ico-btn"
-                          title="Send via Email"
+                          title={`Email (${msgLang.toUpperCase()})`}
                           aria-label="Email"
                         >
                           <Mail size={14} />
@@ -2053,7 +2191,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                           type="button"
                           className="mh-ct-ico-btn"
                           onClick={() => void copyShareLink(c)}
-                          title={fr ? 'Copier le lien' : 'Copy link'}
+                          title={fr ? `Copier le lien (${msgLang.toUpperCase()})` : `Copy link (${msgLang.toUpperCase()})`}
                           aria-label={fr ? 'Copier le lien' : 'Copy link'}
                         >
                           {copiedId === c.id ? <Check size={14} /> : <Copy size={14} />}
@@ -2895,106 +3033,133 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         </div>
       )}
 
-      {/* Post-Create Share Contract Link Modal (WhatsApp + Email + Copy + Preview) */}
-      {shareTarget && shareTarget.shareToken && (
-        <div className="auth-modal-backdrop" onClick={() => setShareTarget(null)}>
-          <div
-            className="mk-modal-card"
-            style={{ padding: 26, maxWidth: 560, display: 'flex', flexDirection: 'column', gap: 16 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-              <div>
-                <span className="badge badge-success" style={{ marginBottom: 8 }}>
-                  <CheckCircle2 size={12} />
-                  {fr ? 'Contrat prêt à envoyer' : 'Contract Link Ready'}
+      {/* Post-Create Share Contract Link Modal (WhatsApp + Email + Copy + Preview + FR/EN Picker) */}
+      {shareTarget && shareTarget.shareToken && (() => {
+        const shareLang = getContractMsgLang(shareTarget.id);
+        const shareUrl = getContractShareUrl(shareTarget.shareToken, shareLang);
+        return (
+          <div className="auth-modal-backdrop" onClick={() => setShareTarget(null)}>
+            <div
+              className="mk-modal-card"
+              style={{ padding: 26, maxWidth: 560, display: 'flex', flexDirection: 'column', gap: 16 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <div>
+                  <span className="badge badge-success" style={{ marginBottom: 8 }}>
+                    <CheckCircle2 size={12} />
+                    {fr ? 'Contrat prêt à envoyer' : 'Contract Link Ready'}
+                  </span>
+                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{shareTarget.title}</h2>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                    {shareTarget.userName} · {(shareTarget.houseRules?.length ?? 0)} {fr ? 'règles sélectionnées' : 'house rules selected'}
+                  </div>
+                </div>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShareTarget(null)}>
+                  <X size={16} />
+                </button>
+              </div>
+
+              {/* Guest Message & Portal Language Picker */}
+              <div className="mh-ct-share-lang-row">
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  {fr ? 'Langue du message & du lien client' : 'Guest message & link language'}
                 </span>
-                <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{shareTarget.title}</h2>
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                  {shareTarget.userName} · {(shareTarget.houseRules?.length ?? 0)} {fr ? 'règles sélectionnées' : 'house rules selected'}
+                <div className="segmented" style={{ padding: 3 }}>
+                  <button
+                    type="button"
+                    className={shareLang === 'fr' ? 'active' : ''}
+                    onClick={() => setContractMsgLang(shareTarget.id, 'fr')}
+                  >
+                    Français (FR)
+                  </button>
+                  <button
+                    type="button"
+                    className={shareLang === 'en' ? 'active' : ''}
+                    onClick={() => setContractMsgLang(shareTarget.id, 'en')}
+                  >
+                    English (EN)
+                  </button>
                 </div>
               </div>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShareTarget(null)}>
-                <X size={16} />
-              </button>
-            </div>
 
-            <div className="pro-link-box">
-              <span style={{ flex: 1 }}>{getContractShareUrl(shareTarget.shareToken)}</span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void copyShareLink(shareTarget)}
-              >
-                {copiedId === shareTarget.id ? <Check size={14} /> : <Copy size={14} />}
-              </button>
-            </div>
-
-            <div className="pro-share-grid">
-              <a
-                href={buildWhatsAppUrl(
-                  shareTarget.userPhone || '',
-                  buildContractWhatsAppMessage(shareTarget, language)
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="pro-share-btn whatsapp"
-              >
-                <MessageCircle size={15} />
-                <span>WhatsApp</span>
-              </a>
-              <a
-                href={buildContractEmailHref(shareTarget, language)}
-                className="pro-share-btn email"
-              >
-                <Mail size={15} />
-                <span>Email</span>
-              </a>
-              <button
-                type="button"
-                className="pro-share-btn copy"
-                onClick={() => void copyShareLink(shareTarget)}
-              >
-                {copiedId === shareTarget.id ? <Check size={15} /> : <Copy size={15} />}
-                <span>{fr ? 'Copier' : 'Copy Link'}</span>
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingTop: 6, borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {fr
-                  ? 'Le client ouvrira un parcours mobile en 4 étapes sans compte requis.'
-                  : 'The guest gets a 4-step mobile signing wizard — no login needed.'}
-              </div>
-              {onPreviewContract ? (
+              <div className="pro-link-box">
+                <span style={{ flex: 1 }}>{shareUrl}</span>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    const tok = shareTarget.shareToken!;
-                    setShareTarget(null);
-                    onPreviewContract(tok);
-                  }}
+                  onClick={() => void copyShareLink(shareTarget)}
                 >
-                  <ExternalLink size={13} />
-                  <span>{fr ? 'Aperçu client' : 'Preview Steps'}</span>
+                  {copiedId === shareTarget.id ? <Check size={14} /> : <Copy size={14} />}
                 </button>
-              ) : (
+              </div>
+
+              <div className="pro-share-grid">
                 <a
-                  href={getContractShareUrl(shareTarget.shareToken)}
+                  href={buildWhatsAppUrl(
+                    shareTarget.userPhone || '',
+                    buildContractWhatsAppMessage(shareTarget, shareLang)
+                  )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-secondary btn-sm"
-                  style={{ textDecoration: 'none' }}
+                  className="pro-share-btn whatsapp"
                 >
-                  <ExternalLink size={13} />
-                  <span>{fr ? 'Ouvrir' : 'Open Link'}</span>
+                  <MessageCircle size={15} />
+                  <span>WhatsApp ({shareLang.toUpperCase()})</span>
                 </a>
-              )}
+                <a
+                  href={buildContractEmailHref(shareTarget, shareLang)}
+                  className="pro-share-btn email"
+                >
+                  <Mail size={15} />
+                  <span>Email ({shareLang.toUpperCase()})</span>
+                </a>
+                <button
+                  type="button"
+                  className="pro-share-btn copy"
+                  onClick={() => void copyShareLink(shareTarget)}
+                >
+                  {copiedId === shareTarget.id ? <Check size={15} /> : <Copy size={15} />}
+                  <span>{fr ? 'Copier' : 'Copy Link'}</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingTop: 6, borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {fr
+                    ? 'Le lien ouvrira automatiquement le contrat dans la langue choisie.'
+                    : 'The link automatically opens the signing portal in the selected language.'}
+                </div>
+                {onPreviewContract ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      const tok = shareTarget.shareToken!;
+                      setShareTarget(null);
+                      onPreviewContract(tok);
+                    }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>{fr ? 'Aperçu client' : 'Preview Steps'}</span>
+                  </button>
+                ) : (
+                  <a
+                    href={shareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary btn-sm"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>{fr ? 'Ouvrir' : 'Open Link'}</span>
+                  </a>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 1-Click Guest Notification Modal (KYC Approved / Declined) */}
       {notifyKycTarget && (() => {
@@ -3239,10 +3404,31 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                     <span>{fr ? 'Valider KYC' : 'Approve KYC'}</span>
                   </button>
                 )}
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
-                  <Printer size={13} />
-                  <span>{fr ? 'Imprimer / PDF' : 'Print / Save PDF'}</span>
-                </button>
+                {inspecting.status === 'signed' && (
+                  <a
+                    href={buildWhatsAppUrl(
+                      inspecting.userPhone || '',
+                      buildLocationWhatsAppMessage(
+                        inspecting,
+                        properties.find((p) => p.id === inspecting.propertyId),
+                        getContractMsgLang(inspecting.id)
+                      )
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-sm mh-ct-loc-btn"
+                  >
+                    <MapPin size={13} />
+                    <span>{fr ? 'Localisation' : 'Location'}</span>
+                  </a>
+                )}
+                <PdfExportButton
+                  targetSelector=".printable-document .legal-doc"
+                  filename={`Contrat-${inspecting.id.slice(0, 8).toUpperCase()}-${inspecting.userName || 'client'}`}
+                  title={inspecting.title}
+                  label={fr ? 'Imprimer / PDF' : 'Print / Save PDF'}
+                  loadingLabel={fr ? 'PDF...' : 'PDF...'}
+                />
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setInspecting(null)}>
                   <X size={16} />
                 </button>

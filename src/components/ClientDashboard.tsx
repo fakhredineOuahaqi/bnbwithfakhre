@@ -50,6 +50,7 @@ import { MenzilLogo } from './MenzilLogo';
 import { ClientContractsTab } from './ClientContractsTab';
 import { useConfirm } from '../context/confirmContext';
 import { useToast } from './ToastSystem';
+import { PdfExportButton } from './PdfExportButton';
 
 type ClientTab =
   | 'home'
@@ -1646,10 +1647,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div className="modal-header">
               <h2>{fr ? 'Confirmation de réservation' : 'Reservation Confirmation'}</h2>
               <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => window.print()}>
-                  <Printer size={14} />
-                  <span>{fr ? 'Imprimer / PDF' : 'Print / PDF'}</span>
-                </button>
+                <PdfExportButton
+                  targetSelector=".receipt-sheet.printable-document"
+                  filename={`Reservation-${summaryRes.id.slice(0, 8).toUpperCase()}`}
+                  title={fr ? 'Confirmation de réservation' : 'Reservation Confirmation'}
+                  label={fr ? 'Imprimer / PDF' : 'Print / PDF'}
+                  iconSize={14}
+                />
                 <button type="button" className="icon-btn" onClick={() => setSummaryRes(null)}>
                   <X size={16} />
                 </button>

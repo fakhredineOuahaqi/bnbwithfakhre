@@ -1,9 +1,10 @@
 import React from 'react';
-import { Printer, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { Lease, Property, RentPayment, Tenant } from '../types';
 import { useApp } from '../context/AppContext';
 import { getTranslations } from '../utils/i18n';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
+import { PdfExportButton } from './PdfExportButton';
 
 interface ReceiptModalProps {
   mode: 'receipt' | 'lease';
@@ -39,14 +40,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               : `${t.tenants.leaseSummary} — ${property.name}`}
           </h2>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => window.print()}
-            >
-              <Printer size={14} />
-              <span>{t.common.print}</span>
-            </button>
+            <PdfExportButton
+              targetSelector=".receipt-sheet.printable-document"
+              filename={isReceipt ? `Quittance-${payment.receiptNumber || payment.month}` : `Bail-${property.name}`}
+              title={isReceipt ? t.financials.receiptTitle : t.tenants.leaseSummary}
+              label={t.common.print}
+              iconSize={14}
+            />
             <button type="button" className="icon-btn" onClick={onClose} aria-label={t.common.close}>
               <X size={16} />
             </button>

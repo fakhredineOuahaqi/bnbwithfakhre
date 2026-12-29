@@ -42,6 +42,7 @@ import {
 import { compareContractIdentity } from '../utils/identityMatch';
 import { LegalContractDocument } from './LegalContractDocument';
 import { useToast } from './ToastSystem';
+import { PdfExportButton } from './PdfExportButton';
 
 interface PropertyRef {
   id: string;
@@ -1908,14 +1909,13 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => window.print()}
-                >
-                  <Printer size={13} />
-                  <span>{fr ? 'Imprimer / PDF' : 'Print / Save PDF'}</span>
-                </button>
+                <PdfExportButton
+                  targetSelector=".printable-document .legal-doc"
+                  filename={`Contrat-${getRefCode(inspecting.id)}-${inspecting.userName || 'guest'}`}
+                  title={inspecting.title}
+                  label={fr ? 'Imprimer / PDF' : 'Print / Save PDF'}
+                  loadingLabel={fr ? 'PDF...' : 'PDF...'}
+                />
                 <button
                   type="button"
                   className="icon-btn"
