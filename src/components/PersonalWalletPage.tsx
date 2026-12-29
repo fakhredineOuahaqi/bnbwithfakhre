@@ -1412,64 +1412,73 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         </section>
       )}
 
-      {/* Sub-tab Navigation */}
-      <div className="mw-tabs-bar">
-        <div className="tabs-bar" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`tab-btn ${subTab === 'overview' ? 'active' : ''}`}
-            onClick={() => setSubTab('overview')}
-          >
-            <Layers size={15} />
-            <span>{fr ? 'Vue d’ensemble' : 'Overview'}</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${subTab === 'transactions' ? 'active' : ''}`}
-            onClick={() => setSubTab('transactions')}
-          >
-            <Repeat size={15} />
-            <span>{fr ? 'Transactions' : 'Transactions'}</span>
-            <span className="mh-tab-count">{periodTransactions.length}</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${subTab === 'bills' ? 'active' : ''}`}
-            onClick={() => setSubTab('bills')}
-          >
-            <CalendarClock size={15} />
-            <span>{fr ? 'Factures' : 'Bills'}</span>
-            <span className="mh-tab-count">{bills.filter((b) => b.isActive).length}</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${subTab === 'goals' ? 'active' : ''}`}
-            onClick={() => setSubTab('goals')}
-          >
-            <Target size={15} />
-            <span>{fr ? 'Objectifs' : 'Goals'}</span>
-            <span className="mh-tab-count">{goals.length}</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${subTab === 'accounts' ? 'active' : ''}`}
-            onClick={() => setSubTab('accounts')}
-          >
-            <Landmark size={15} />
-            <span>{fr ? 'Comptes' : 'Accounts'}</span>
-            <span className="mh-tab-count">{activeAccounts.length}</span>
-          </button>
-          <button
-            type="button"
-            className={`tab-btn ${subTab === 'budgets' ? 'active' : ''}`}
-            onClick={() => setSubTab('budgets')}
-          >
-            <PiggyBank size={15} />
-            <span>{fr ? 'Budgets' : 'Budgets'}</span>
-            <span className="mh-tab-count">{budgets.length}</span>
-          </button>
-        </div>
-      </div>
+      {/* Sub-tab Floating Pill Rail (Revolut-style, never wraps!) */}
+      <nav className="mw-pill-rail" role="tablist" aria-label={fr ? 'Sections Mon Argent' : 'Wallet sections'}>
+        {(
+          [
+            {
+              id: 'overview' as WalletSubTab,
+              label: fr ? 'Aperçu' : 'Overview',
+              icon: <Layers size={14} />,
+              count: undefined,
+              urgent: false,
+            },
+            {
+              id: 'transactions' as WalletSubTab,
+              label: fr ? 'Transactions' : 'Activity',
+              icon: <Repeat size={14} />,
+              count: periodTransactions.length,
+              urgent: false,
+            },
+            {
+              id: 'bills' as WalletSubTab,
+              label: fr ? 'Factures' : 'Bills',
+              icon: <CalendarClock size={14} />,
+              count: bills.filter((b) => b.isActive).length,
+              urgent: bills.some((b) => b.isActive && /^\d{4}-\d{2}-\d{2}$/.test(b.nextDueDate) && b.nextDueDate <= todayIso),
+            },
+            {
+              id: 'goals' as WalletSubTab,
+              label: fr ? 'Objectifs' : 'Goals',
+              icon: <Target size={14} />,
+              count: goals.length,
+              urgent: false,
+            },
+            {
+              id: 'accounts' as WalletSubTab,
+              label: fr ? 'Comptes' : 'Accounts',
+              icon: <Landmark size={14} />,
+              count: activeAccounts.length,
+              urgent: false,
+            },
+            {
+              id: 'budgets' as WalletSubTab,
+              label: fr ? 'Budgets' : 'Budgets',
+              icon: <PiggyBank size={14} />,
+              count: budgets.length,
+              urgent: false,
+            },
+          ] as const
+        ).map((tab) => {
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`mw-pill-tab ${active ? 'active' : ''} ${tab.urgent && !active ? 'has-urgent' : ''}`}
+              onClick={() => setSubTab(tab.id)}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+              {tab.count !== undefined && (
+                <em className={`mw-pill-count ${tab.urgent ? 'urgent' : ''}`}>{tab.count}</em>
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Onboarding empty state when 0 accounts exist */}
       {accounts.length === 0 && subTab === 'overview' && (
