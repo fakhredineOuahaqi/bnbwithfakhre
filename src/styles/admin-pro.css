@@ -9663,3 +9663,98 @@ a {
     color: var(--text-primary);
   }
 }
+
+/* Explicit payout action buttons inside expanded Financials dropdown rows */
+.mh-payout-act-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mh-payout-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  max-width: 100%;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 750;
+  cursor: pointer;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, filter 0.14s ease, background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.mh-payout-act-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mh-payout-act-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.mh-payout-act-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.mh-payout-act-btn.mark-paid {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.24);
+}
+
+.mh-payout-act-btn.mark-paid:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.mh-payout-act-btn.mark-pending {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.mh-payout-act-btn.mark-pending:hover:not(:disabled) {
+  border-color: rgba(217, 119, 6, 0.45);
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+[data-theme='dark'] .mh-payout-act-btn.mark-pending:hover:not(:disabled) {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.15);
+}
+
+.mh-payout-paid-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.12);
+  border: 1px solid rgba(5, 150, 105, 0.28);
+  color: #047857;
+  font-size: 11.8px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+[data-theme='dark'] .mh-payout-paid-chip {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.34);
+  color: #6ee7b7;
+}
+

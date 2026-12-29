@@ -1489,26 +1489,45 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             </div>
                             {inc.notes && <div className="mh-fin-mcard-note">{inc.notes}</div>}
                             <div className="mh-fin-mcard-foot">
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <button
-                                  type="button"
-                                  className={`mh-payout-pill ${payout}`}
-                                  disabled={toggling || deleting}
-                                  onClick={() => void handleToggleIncomeStatus(inc)}
-                                >
-                                  {toggling ? (
-                                    <Loader2 size={11} className="spin" />
-                                  ) : payout === 'paid' ? (
-                                    <CheckCircle2 size={11} />
-                                  ) : (
-                                    <Clock size={11} />
-                                  )}
-                                  <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
-                                </button>
-                                {payout === 'paid' && inc.payoutPaidAt && (
-                                  <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                    {formatDate(inc.payoutPaidAt.slice(0, 10), lang)}
-                                  </span>
+                              <div className="mh-payout-act-row">
+                                {payout === 'pending' ? (
+                                  <button
+                                    type="button"
+                                    className="mh-payout-act-btn mark-paid"
+                                    disabled={toggling || deleting}
+                                    onClick={() => void handleToggleIncomeStatus(inc)}
+                                  >
+                                    {toggling ? (
+                                      <Loader2 size={13} className="spin" />
+                                    ) : (
+                                      <CheckCircle2 size={13} />
+                                    )}
+                                    <span>{fr ? 'Marquer reçu' : 'Mark received'}</span>
+                                  </button>
+                                ) : (
+                                  <>
+                                    <span className="mh-payout-paid-chip">
+                                      <CheckCircle2 size={12} />
+                                      <span>
+                                        {fr ? 'Reçu' : 'Paid'}
+                                        {inc.payoutPaidAt ? ` · ${formatDate(inc.payoutPaidAt.slice(0, 10), lang)}` : ''}
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="mh-payout-act-btn mark-pending"
+                                      disabled={toggling || deleting}
+                                      onClick={() => void handleToggleIncomeStatus(inc)}
+                                      title={fr ? 'Remettre en attente' : 'Mark as pending'}
+                                    >
+                                      {toggling ? (
+                                        <Loader2 size={11} className="spin" />
+                                      ) : (
+                                        <RotateCcw size={11} />
+                                      )}
+                                      <span>{fr ? 'En attente' : 'Pending'}</span>
+                                    </button>
+                                  </>
                                 )}
                               </div>
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
@@ -1773,26 +1792,52 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               </div>
                             </div>
                             <div className="mh-fin-mcard-foot">
-                              <button
-                                type="button"
-                                className={`mh-payout-pill ${payout}`}
-                                disabled={toggling}
-                                onClick={() => void handleToggleContractPayout(c)}
-                              >
-                                {toggling ? (
-                                  <Loader2 size={11} className="spin" />
-                                ) : payout === 'paid' ? (
-                                  <CheckCircle2 size={11} />
+                              <div className="mh-payout-act-row" style={{ width: '100%', justifyContent: 'space-between' }}>
+                                {payout === 'pending' ? (
+                                  <button
+                                    type="button"
+                                    className="mh-payout-act-btn mark-paid"
+                                    style={{ width: '100%' }}
+                                    disabled={toggling}
+                                    onClick={() => void handleToggleContractPayout(c)}
+                                  >
+                                    {toggling ? (
+                                      <Loader2 size={14} className="spin" />
+                                    ) : (
+                                      <CheckCircle2 size={14} />
+                                    )}
+                                    <span>
+                                      {fr
+                                        ? `Marquer reçu${payoutAccount ? ` → ${payoutAccount.name}` : ''}`
+                                        : `Mark received${payoutAccount ? ` → ${payoutAccount.name}` : ''}`}
+                                    </span>
+                                  </button>
                                 ) : (
-                                  <Clock size={11} />
+                                  <>
+                                    <span className="mh-payout-paid-chip">
+                                      <CheckCircle2 size={12} />
+                                      <span>
+                                        {fr ? 'Reçu' : 'Paid'}
+                                        {c.payoutPaidAt ? ` · ${formatDate(c.payoutPaidAt.slice(0, 10), lang)}` : ''}
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="mh-payout-act-btn mark-pending"
+                                      disabled={toggling}
+                                      onClick={() => void handleToggleContractPayout(c)}
+                                      title={fr ? 'Remettre en attente' : 'Mark as pending'}
+                                    >
+                                      {toggling ? (
+                                        <Loader2 size={11} className="spin" />
+                                      ) : (
+                                        <RotateCcw size={11} />
+                                      )}
+                                      <span>{fr ? 'Remettre en attente' : 'Mark pending'}</span>
+                                    </button>
+                                  </>
                                 )}
-                                <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
-                              </button>
-                              {payout === 'paid' && c.payoutPaidAt && (
-                                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                                  {formatDate(c.payoutPaidAt.slice(0, 10), lang)}
-                                </span>
-                              )}
+                              </div>
                             </div>
                           </div>
                         </div>
