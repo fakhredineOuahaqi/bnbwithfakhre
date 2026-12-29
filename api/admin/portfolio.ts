@@ -27,9 +27,10 @@ import {
 import {
   computeOwnerShareMad,
   removeOwnerSettlementFromWallet,
+  removeOwnerTransferFromWallet,
   removePayoutFromWallet,
   syncExtraIncomePayoutToWallet,
-  syncOwnerSettlementToWallet,
+  syncOwnerTransferToWallet,
 } from '../_walletSync.js';
 import { seedOwnerPortfolio } from '../_seedPortfolio.js';
 import {
@@ -427,6 +428,25 @@ function mapMoneyGoal(r: Record<string, unknown>) {
   };
 }
 
+function mapOwnerTransfer(r: Record<string, unknown>) {
+  return {
+    id: String(r.id),
+    propertyId: String(r.property_id),
+    contractId: r.contract_id ? String(r.contract_id) : null,
+    amountMad: Number(r.amount_mad ?? 0),
+    accountId: r.account_id ? String(r.account_id) : null,
+    accountName: r.account_name ? String(r.account_name) : '',
+    isExternal: Boolean(r.is_external),
+    date: String(r.transfer_date ?? ''),
+    notes: r.notes ? String(r.notes) : undefined,
+    createdAt: r.created_at
+      ? r.created_at instanceof Date
+        ? r.created_at.toISOString()
+        : String(r.created_at)
+      : undefined,
+  };
+}
+
 async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail: string) {
   await seedOwnerPortfolio(ownerId, ownerName, ownerEmail, false);
   const sql = getSql();
@@ -439,6 +459,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     pays,
     exps,
     extraIncs,
+    ownerTrans,
     moneyAccs,
     moneyTxs,
     moneyBuds,
@@ -455,6 +476,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     sql`SELECT * FROM rent_payments WHERE owner_id = ${ownerId} ORDER BY month DESC, created_at DESC`,
     sql`SELECT * FROM expenses WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
     sql`SELECT * FROM extra_incomes WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
+    sql`SELECT * FROM owner_transfers WHERE owner_id = ${ownerId} ORDER BY transfer_date DESC, created_at DESC`.catch(() => []),
     sql`SELECT * FROM money_accounts WHERE owner_id = ${ownerId} ORDER BY is_archived ASC, created_at ASC`,
     sql`SELECT * FROM money_transactions WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC LIMIT 1000`,
     sql`SELECT * FROM money_budgets WHERE owner_id = ${ownerId} ORDER BY category ASC`,
@@ -508,6 +530,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     payments: pays.map(mapPayment),
     expenses: exps.map(mapExpense),
     extraIncomes: extraIncs.map(mapExtraIncome),
+    ownerTransfers: (ownerTrans as Array<Record<string, unknown>>).map(mapOwnerTransfer),
     moneyAccounts: moneyAccs.map(mapMoneyAccount),
     moneyTransactions: moneyTxs.map(mapMoneyTransaction),
     moneyBudgets: moneyBuds.map(mapMoneyBudget),
@@ -1672,9 +1695,175 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         });
       }
 
+      if (action === 'owner.transfer.create') {
+        const propertyId = sanitizeText(data.propertyId, 120);
+        const contractId = typeof data.contractId === 'string' && data.contractId.trim() ? data.contractId.trim() : null;
+        const isExternal = data.isExternal === true;
+        const accountIdRaw = typeof data.accountId === 'string' && data.accountId.trim() ? data.accountId.trim() : null;
+        const rawAmount = Number(data.amountMad ?? 0);
+        if (!propertyId) return sendJson(res, 400, { error: 'invalid_property' });
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 50_000_000) {
+          return sendJson(res, 400, {
+            error: 'invalid_amount',
+            message: 'Le montant du virement doit être supérieur à 0.',
+          });
+        }
+        const amountMad = Math.round(rawAmount * 100) / 100;
+        const transferDate = isValidIsoDate(data.date) ? String(data.date) : new Date().toISOString().slice(0, 10);
+        const notes = sanitizeText(data.notes, 500);
+
+        const propRows = await sql`
+          SELECT id, name, is_managed_for_other, owner_label, owner_commission_pct
+          FROM properties WHERE id = ${propertyId} AND owner_id = ${ownerId} LIMIT 1
+        `;
+        const prop = propRows[0];
+        if (!prop || !prop.is_managed_for_other) {
+          return sendJson(res, 400, { error: 'not_managed_property', message: 'Ce logement n’est pas géré pour un tiers.' });
+        }
+        const ownerLabel = String(prop.owner_label || 'Propriétaire');
+
+        let guestName = '';
+        let linkedContractShareMad = 0;
+        if (contractId) {
+          const cRows = await sql`
+            SELECT id, user_name, rent_mad, booking_source, platform_fee_mad, net_payout_mad, payout_status, status
+            FROM client_contracts WHERE id = ${contractId} AND property_id = ${propertyId} LIMIT 1
+          `;
+          if (cRows[0]) {
+            guestName = String(cRows[0].user_name || '');
+            const rMad = Number(cRows[0].rent_mad ?? 0);
+            const fMad = Number(cRows[0].platform_fee_mad ?? 0);
+            const rn = Number(cRows[0].net_payout_mad ?? 0);
+            const net =
+              String(cRows[0].booking_source) === 'airbnb'
+                ? Math.max(0, rn > 0 || fMad > 0 ? rn : rMad - fMad)
+                : rMad;
+            linkedContractShareMad = computeOwnerShareMad(net, prop.owner_commission_pct).ownerShareMad;
+          }
+        }
+
+        let resolvedAccId: string | null = null;
+        let resolvedAccName = '';
+        if (!isExternal && accountIdRaw) {
+          const accRows = await sql`
+            SELECT id, name FROM money_accounts
+            WHERE id = ${accountIdRaw} AND owner_id = ${ownerId} AND is_archived = FALSE
+            LIMIT 1
+          `;
+          if (accRows[0]) {
+            resolvedAccId = String(accRows[0].id);
+            resolvedAccName = String(accRows[0].name);
+          }
+        }
+
+        const transferId = makeId('otr', ownerId);
+        const walletSync = await syncOwnerTransferToWallet(sql, {
+          ownerId,
+          transferId,
+          amountMad,
+          ownerLabel,
+          propertyName: String(prop.name || ''),
+          guestName,
+          accountId: resolvedAccId,
+          isExternal,
+          transferDate,
+          notes,
+        });
+        if (!isExternal && walletSync.accountId) {
+          resolvedAccId = walletSync.accountId;
+          resolvedAccName = walletSync.accountName || resolvedAccName;
+        }
+
+        await sql`
+          INSERT INTO owner_transfers (
+            id, owner_id, property_id, contract_id, amount_mad,
+            account_id, account_name, is_external, transfer_date, notes
+          )
+          VALUES (
+            ${transferId}, ${ownerId}, ${propertyId}, ${contractId}, ${amountMad},
+            ${isExternal ? null : resolvedAccId},
+            ${isExternal ? '' : resolvedAccName},
+            ${isExternal}, ${transferDate}, ${notes}
+          )
+        `;
+
+        if (contractId && linkedContractShareMad > 0) {
+          const sumRows = await sql`
+            SELECT COALESCE(SUM(amount_mad), 0)::numeric AS paid_total
+            FROM owner_transfers
+            WHERE owner_id = ${ownerId} AND contract_id = ${contractId}
+          `;
+          const paidTotal = Number(sumRows[0]?.paid_total ?? 0);
+          const isFullyPaid = paidTotal + 0.01 >= linkedContractShareMad;
+          await sql`
+            UPDATE client_contracts
+            SET owner_settled = ${isFullyPaid},
+                owner_settled_at = ${isFullyPaid ? new Date().toISOString() : null},
+                updated_at = NOW()
+            WHERE id = ${contractId}
+          `;
+        }
+
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'owner.transfer.create',
+          'owner_transfer',
+          transferId,
+          `Transferred ${amountMad} MAD to "${ownerLabel}"${isExternal ? ' (external / outside accounts)' : walletSync.accountName ? ` <- ${walletSync.accountName}` : ''}`
+        );
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: transferId, walletSync });
+      }
+
+      if (action === 'owner.transfer.delete' && SAFE_ID_REGEX.test(id)) {
+        const ws = await removeOwnerTransferFromWallet(sql, ownerId, id);
+        const deleted = await sql`
+          DELETE FROM owner_transfers
+          WHERE id = ${id} AND owner_id = ${ownerId}
+          RETURNING property_id, contract_id, amount_mad
+        `;
+        const del = deleted[0];
+        if (del?.contract_id) {
+          const cid = String(del.contract_id);
+          const cRows = await sql`
+            SELECT c.rent_mad, c.booking_source, c.platform_fee_mad, c.net_payout_mad, p.owner_commission_pct
+            FROM client_contracts c
+            LEFT JOIN properties p ON p.id = c.property_id
+            WHERE c.id = ${cid} LIMIT 1
+          `;
+          if (cRows[0]) {
+            const rMad = Number(cRows[0].rent_mad ?? 0);
+            const fMad = Number(cRows[0].platform_fee_mad ?? 0);
+            const rn = Number(cRows[0].net_payout_mad ?? 0);
+            const net =
+              String(cRows[0].booking_source) === 'airbnb'
+                ? Math.max(0, rn > 0 || fMad > 0 ? rn : rMad - fMad)
+                : rMad;
+            const share = computeOwnerShareMad(net, cRows[0].owner_commission_pct).ownerShareMad;
+            const sumRows = await sql`
+              SELECT COALESCE(SUM(amount_mad), 0)::numeric AS paid_total
+              FROM owner_transfers
+              WHERE owner_id = ${ownerId} AND contract_id = ${cid}
+            `;
+            const isFullyPaid = share > 0 && Number(sumRows[0]?.paid_total ?? 0) + 0.01 >= share;
+            await sql`
+              UPDATE client_contracts
+              SET owner_settled = ${isFullyPaid},
+                  owner_settled_at = ${isFullyPaid ? new Date().toISOString() : null},
+                  updated_at = NOW()
+              WHERE id = ${cid}
+            `;
+          }
+        }
+        await logAudit({ id: admin.id, email: admin.email }, 'owner.transfer.delete', 'owner_transfer', id, `Deleted owner transfer ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state, walletSync: ws.removed ? { removed: true, accountName: ws.accountName } : null });
+      }
+
       if (action === 'owner.settle_batch') {
         const propertyId = sanitizeText(data.propertyId, 120);
-        const accountId = typeof data.accountId === 'string' && data.accountId.trim() ? data.accountId.trim() : undefined;
+        const isExternal = data.isExternal === true;
+        const accountId = typeof data.accountId === 'string' && data.accountId.trim() ? data.accountId.trim() : null;
         if (!propertyId) return sendJson(res, 400, { error: 'invalid_property' });
         const propRows = await sql`
           SELECT id, name, is_managed_for_other, owner_label, owner_commission_pct
@@ -1685,23 +1874,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           return sendJson(res, 400, { error: 'not_managed_property', message: 'Ce logement n’est pas géré pour un tiers.' });
         }
         const ownerLabel = String(prop.owner_label || 'Propriétaire');
-        const settledAt = new Date().toISOString();
+        const transferDate = isValidIsoDate(data.date) ? String(data.date) : new Date().toISOString().slice(0, 10);
+        const notes = sanitizeText(data.notes, 500) || 'Virement groupé';
 
-        const unpaidContracts = await sql`
-          SELECT id, owner_id, user_name, property_name, rent_mad, booking_source, platform_fee_mad, net_payout_mad, payout_status
+        const paidContracts = await sql`
+          SELECT id, rent_mad, booking_source, platform_fee_mad, net_payout_mad
           FROM client_contracts
           WHERE property_id = ${propertyId}
             AND status = 'signed'
-            AND owner_settled = FALSE
             AND (payout_status = 'paid' OR (payout_status IS NULL AND booking_source <> 'airbnb'))
         `;
-
-        let count = 0;
-        let totalMad = 0;
-        let accountName: string | undefined;
-        let currency: string | undefined;
-
-        for (const c of unpaidContracts) {
+        let totalReceivedOwnerMad = 0;
+        for (const c of paidContracts) {
           const rentMad = Number(c.rent_mad ?? 0);
           const feeMad = Number(c.platform_fee_mad ?? 0);
           const rawNet = Number(c.net_payout_mad ?? 0);
@@ -1709,50 +1893,69 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             String(c.booking_source) === 'airbnb'
               ? Math.max(0, rawNet > 0 || feeMad > 0 ? rawNet : rentMad - feeMad)
               : rentMad;
-          const { ownerShareMad } = computeOwnerShareMad(netMad, prop.owner_commission_pct);
-          if (ownerShareMad <= 0) continue;
-          const cid = String(c.id);
-          await sql`
-            UPDATE client_contracts
-            SET owner_settled = TRUE, owner_settled_at = ${settledAt}, updated_at = NOW()
-            WHERE id = ${cid}
-          `;
-          const ws = await syncOwnerSettlementToWallet(sql, {
-            ownerId: String(c.owner_id || ownerId),
-            sourceType: 'owner_settlement_contract',
-            sourceId: cid,
-            settled: true,
-            amountMad: ownerShareMad,
-            ownerLabel,
-            guestName: String(c.user_name || ''),
-            propertyName: String(prop.name || c.property_name || ''),
-            accountId,
-            settledAt,
-          });
-          if (ws.accountName) accountName = ws.accountName;
-          if (ws.currency) currency = ws.currency;
-          count += 1;
-          totalMad += ownerShareMad;
+          totalReceivedOwnerMad += computeOwnerShareMad(netMad, prop.owner_commission_pct).ownerShareMad;
+        }
+        const paidTransRows = await sql`
+          SELECT COALESCE(SUM(amount_mad), 0)::numeric AS total_sent
+          FROM owner_transfers
+          WHERE owner_id = ${ownerId} AND property_id = ${propertyId}
+        `;
+        const alreadySentMad = Number(paidTransRows[0]?.total_sent ?? 0);
+        const remainingMad = Math.max(0, Math.round((totalReceivedOwnerMad - alreadySentMad) * 100) / 100);
+        const requestedAmt = data.amountMad !== undefined ? Number(data.amountMad) : remainingMad;
+        const totalMad = Math.round(Math.max(0, requestedAmt) * 100) / 100;
+        if (totalMad <= 0) {
+          return sendJson(res, 400, { error: 'nothing_owed', message: 'Aucun montant restant à reverser.' });
         }
 
-        totalMad = Math.round(totalMad * 100) / 100;
+        const transferId = makeId('otr', ownerId);
+        const walletSync = await syncOwnerTransferToWallet(sql, {
+          ownerId,
+          transferId,
+          amountMad: totalMad,
+          ownerLabel,
+          propertyName: String(prop.name || ''),
+          accountId,
+          isExternal,
+          transferDate,
+          notes,
+        });
+        await sql`
+          INSERT INTO owner_transfers (
+            id, owner_id, property_id, contract_id, amount_mad,
+            account_id, account_name, is_external, transfer_date, notes
+          )
+          VALUES (
+            ${transferId}, ${ownerId}, ${propertyId}, NULL, ${totalMad},
+            ${isExternal ? null : walletSync.accountId || accountId},
+            ${isExternal ? '' : walletSync.accountName || ''},
+            ${isExternal}, ${transferDate}, ${notes}
+          )
+        `;
+        if (totalMad + 0.01 >= remainingMad) {
+          await sql`
+            UPDATE client_contracts
+            SET owner_settled = TRUE, owner_settled_at = ${new Date().toISOString()}, updated_at = NOW()
+            WHERE property_id = ${propertyId}
+              AND status = 'signed'
+              AND (payout_status = 'paid' OR (payout_status IS NULL AND booking_source <> 'airbnb'))
+          `;
+        }
         await logAudit(
           { id: admin.id, email: admin.email },
           'owner.settle_batch',
           'property',
           propertyId,
-          `Batch settled ${count} item(s) totaling ${totalMad} MAD to "${ownerLabel}"${accountName ? ` <- ${accountName}` : ''}`
+          `Settled ${totalMad} MAD to "${ownerLabel}"${isExternal ? ' (external)' : walletSync.accountName ? ` <- ${walletSync.accountName}` : ''}`
         );
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, {
           state,
-          count,
+          id: transferId,
+          count: 1,
           totalMad,
-          accountName,
-          walletSync:
-            count > 0 && accountName
-              ? { synced: true, direction: 'out', accountName, amount: totalMad, currency: currency || 'MAD' }
-              : null,
+          accountName: walletSync.accountName,
+          walletSync: isExternal ? { synced: false, isExternal: true } : walletSync,
         });
       }
 
@@ -2015,6 +2218,45 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           LIMIT 1
         `)[0];
         await sql`DELETE FROM money_transactions WHERE id = ${id} AND owner_id = ${ownerId}`;
+        if (existingTx?.source_type === 'owner_transfer' && existingTx.source_id) {
+          const deletedOt = await sql`
+            DELETE FROM owner_transfers
+            WHERE id = ${String(existingTx.source_id)} AND owner_id = ${ownerId}
+            RETURNING contract_id
+          `;
+          if (deletedOt[0]?.contract_id) {
+            const cid = String(deletedOt[0].contract_id);
+            const cRows = await sql`
+              SELECT c.rent_mad, c.booking_source, c.platform_fee_mad, c.net_payout_mad, p.owner_commission_pct
+              FROM client_contracts c
+              LEFT JOIN properties p ON p.id = c.property_id
+              WHERE c.id = ${cid} LIMIT 1
+            `;
+            if (cRows[0]) {
+              const rMad = Number(cRows[0].rent_mad ?? 0);
+              const fMad = Number(cRows[0].platform_fee_mad ?? 0);
+              const rn = Number(cRows[0].net_payout_mad ?? 0);
+              const net =
+                String(cRows[0].booking_source) === 'airbnb'
+                  ? Math.max(0, rn > 0 || fMad > 0 ? rn : rMad - fMad)
+                  : rMad;
+              const share = computeOwnerShareMad(net, cRows[0].owner_commission_pct).ownerShareMad;
+              const sumRows = await sql`
+                SELECT COALESCE(SUM(amount_mad), 0)::numeric AS paid_total
+                FROM owner_transfers
+                WHERE owner_id = ${ownerId} AND contract_id = ${cid}
+              `;
+              const isFullyPaid = share > 0 && Number(sumRows[0]?.paid_total ?? 0) + 0.01 >= share;
+              await sql`
+                UPDATE client_contracts
+                SET owner_settled = ${isFullyPaid},
+                    owner_settled_at = ${isFullyPaid ? new Date().toISOString() : null},
+                    updated_at = NOW()
+                WHERE id = ${cid}
+              `;
+            }
+          }
+        }
         // Reverse virtual pocket balance if a pocket transfer is deleted manually
         if (existingTx && !existingTx.to_account_id && existingTx.source_id) {
           const srcType = String(existingTx.source_type ?? '');

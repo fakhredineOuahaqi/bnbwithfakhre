@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 18;
+const SCHEMA_VERSION = 19;
 const REQUIRED_TABLES = [
   'users',
   'sessions',
@@ -75,6 +75,7 @@ const REQUIRED_TABLES = [
   'rent_payments',
   'expenses',
   'extra_incomes',
+  'owner_transfers',
   'money_accounts',
   'money_transactions',
   'money_budgets',
@@ -761,7 +762,23 @@ async function runSchemaMigrations(
       await sql`CREATE INDEX IF NOT EXISTS idx_leases_owner ON leases(owner_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_payments_owner_month ON rent_payments(owner_id, month)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_expenses_owner_month ON expenses(owner_id, month)`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS owner_transfers (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE CASCADE,
+          contract_id TEXT,
+          amount_mad NUMERIC(12, 2) NOT NULL,
+          account_id TEXT REFERENCES money_accounts(id) ON DELETE SET NULL,
+          account_name TEXT NOT NULL DEFAULT '',
+          is_external BOOLEAN NOT NULL DEFAULT FALSE,
+          transfer_date TEXT NOT NULL,
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
       await sql`CREATE INDEX IF NOT EXISTS idx_extra_incomes_owner_month ON extra_incomes(owner_id, month)`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_owner_transfers_owner ON owner_transfers(owner_id, property_id, transfer_date DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_accounts_owner ON money_accounts(owner_id, is_archived)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_owner_month ON money_transactions(owner_id, month, date DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_account ON money_transactions(account_id)`;

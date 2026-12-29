@@ -10539,3 +10539,201 @@ a {
     justify-content: space-between;
   }
 }
+
+.mh-owner-partial-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  white-space: nowrap;
+}
+[data-theme="dark"] .mh-owner-partial-chip {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.2);
+}
+
+.mh-owner-hist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.mh-owner-hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.mh-owner-hist-row:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+.mh-owner-hist-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.mh-owner-hist-date {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.mh-owner-hist-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.mh-owner-hist-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.mh-owner-hist-right strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: #6d28d9;
+}
+[data-theme="dark"] .mh-owner-hist-right strong {
+  color: #c4b5fd;
+}
+
+.mh-owner-src-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mh-owner-src-pill.bank {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(14, 165, 233, 0.28);
+}
+.mh-owner-src-pill.ext {
+  color: #475569;
+  background: rgba(100, 116, 139, 0.12);
+  border: 1px solid rgba(100, 116, 139, 0.28);
+}
+[data-theme="dark"] .mh-owner-src-pill.bank {
+  color: #7dd3fc;
+  background: rgba(14, 165, 233, 0.18);
+}
+[data-theme="dark"] .mh-owner-src-pill.ext {
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.mh-owner-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.mh-owner-preset-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.mh-owner-preset-btn:hover,
+.mh-owner-preset-btn.active {
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.45);
+  background: rgba(124, 58, 237, 0.12);
+}
+[data-theme="dark"] .mh-owner-preset-btn.active {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.22);
+}
+
+.mh-owner-source-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mh-owner-src-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.mh-owner-src-card strong {
+  display: block;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.mh-owner-src-card small {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.mh-owner-src-card.active {
+  border-color: #7c3aed;
+  background: rgba(124, 58, 237, 0.08);
+  color: #6d28d9;
+}
+.mh-owner-src-card.active.ext {
+  border-color: #475569;
+  background: rgba(100, 116, 139, 0.12);
+  color: #334155;
+}
+[data-theme="dark"] .mh-owner-src-card.active {
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.18);
+}
+[data-theme="dark"] .mh-owner-src-card.active.ext {
+  color: #e2e8f0;
+  border-color: #94a3b8;
+  background: rgba(148, 163, 184, 0.18);
+}
+.mh-owner-src-card:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mh-owner-ext-note {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  line-height: 1.4;
+}
+
+@media (max-width: 520px) {
+  .mh-owner-source-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

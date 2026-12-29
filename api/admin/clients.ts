@@ -42,6 +42,7 @@ import {
 import {
   computeOwnerShareMad,
   removeOwnerSettlementFromWallet,
+  removeOwnerTransferFromWallet,
   removePayoutFromWallet,
   syncOwnerSettlementToWallet,
   syncReservationPayoutToWallet,
@@ -825,6 +826,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         });
         if (nextStatus === 'pending') {
           await removeOwnerSettlementFromWallet(sql, contractOwnerId, 'owner_settlement_contract', id);
+          const linkedTransfers = await sql`
+            DELETE FROM owner_transfers
+            WHERE owner_id = ${contractOwnerId} AND contract_id = ${id}
+            RETURNING id
+          `;
+          for (const tr of linkedTransfers) {
+            await removeOwnerTransferFromWallet(sql, contractOwnerId, String(tr.id));
+          }
         }
         await logAudit(
           { id: admin.id, email: admin.email },
@@ -1248,6 +1257,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const contractOwnerId = deletedRows[0]?.owner_id ? String(deletedRows[0].owner_id) : admin.id;
         await removePayoutFromWallet(sql, contractOwnerId, 'contract_payout', id);
         await removeOwnerSettlementFromWallet(sql, contractOwnerId, 'owner_settlement_contract', id);
+        const linkedTransfers = await sql`
+          DELETE FROM owner_transfers
+          WHERE owner_id = ${contractOwnerId} AND contract_id = ${id}
+          RETURNING id
+        `;
+        for (const tr of linkedTransfers) {
+          await removeOwnerTransferFromWallet(sql, contractOwnerId, String(tr.id));
+        }
         await logAudit({ id: admin.id, email: admin.email }, 'admin.contract_delete', 'client_contract', id, `Deleted contract ${id}`);
         return sendJson(res, 200, { ok: true, id });
       }

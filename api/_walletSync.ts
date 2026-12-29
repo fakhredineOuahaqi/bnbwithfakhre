@@ -577,3 +577,141 @@ export async function syncOwnerSettlementToWallet(
   };
 }
 
+export async function removeOwnerTransferFromWallet(
+  sql: SqlClient,
+  ownerId: string,
+  transferId: string
+): Promise<{ removed: boolean; accountName?: string }> {
+  const existing = await sql`
+    SELECT a.name
+    FROM money_transactions t
+    LEFT JOIN money_accounts a ON a.id = t.account_id
+    WHERE t.owner_id = ${ownerId}
+      AND t.source_type = 'owner_transfer'
+      AND t.source_id = ${transferId}
+    LIMIT 1
+  `;
+  const deleted = await sql`
+    DELETE FROM money_transactions
+    WHERE owner_id = ${ownerId}
+      AND source_type = 'owner_transfer'
+      AND source_id = ${transferId}
+    RETURNING id
+  `;
+  return {
+    removed: deleted.length > 0,
+    accountName: existing[0]?.name ? String(existing[0].name) : undefined,
+  };
+}
+
+export async function syncOwnerTransferToWallet(
+  sql: SqlClient,
+  params: {
+    ownerId: string;
+    transferId: string;
+    amountMad: number;
+    ownerLabel: string;
+    propertyName?: string;
+    guestName?: string;
+    accountId?: string | null;
+    isExternal: boolean;
+    transferDate: string;
+    notes?: string;
+  }
+): Promise<WalletSyncResult & { direction?: 'out'; isExternal?: boolean }> {
+  const {
+    ownerId,
+    transferId,
+    ownerLabel,
+    propertyName,
+    guestName,
+    accountId,
+    isExternal,
+    transferDate,
+    notes,
+  } = params;
+  if (isExternal || !transferId) {
+    await removeOwnerTransferFromWallet(sql, ownerId, transferId);
+    return { synced: false, isExternal: true };
+  }
+  const amountMad = Math.round(Math.max(0, Number(params.amountMad) || 0) * 100) / 100;
+  if (!Number.isFinite(amountMad) || amountMad <= 0) {
+    return { synced: false, reason: 'zero_amount' };
+  }
+
+  let targetAcc: PayoutAccountInfo | null = null;
+  if (accountId) {
+    const accRows = await sql`
+      SELECT id, name, currency FROM money_accounts
+      WHERE id = ${accountId} AND owner_id = ${ownerId} AND is_archived = FALSE
+      LIMIT 1
+    `;
+    if (accRows[0]) {
+      targetAcc = {
+        id: String(accRows[0].id),
+        name: String(accRows[0].name),
+        currency: normCurrency(accRows[0].currency),
+      };
+    }
+  }
+  if (!targetAcc) {
+    targetAcc = await resolvePayoutAccount(sql, ownerId);
+  }
+  if (!targetAcc) {
+    return { synced: false, reason: 'no_account' };
+  }
+
+  const rates = await getOwnerRates(sql, ownerId);
+  const amount = convertMadToCurrency(amountMad, targetAcc.currency, rates);
+  const label = (ownerLabel || 'Propriétaire').trim();
+  const titleParts = [`Reversement ${label}`, (guestName || '').trim()].filter(Boolean);
+  const title = titleParts.join(' · ').slice(0, 160);
+  const noteText = [
+    (propertyName || '').trim(),
+    (notes || '').trim(),
+    `Auto-sync · ${label}`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 800);
+  const date = isoDateOrToday(transferDate);
+  const month = date.slice(0, 7);
+  const newId = makeTxId(ownerId);
+
+  await sql`
+    INSERT INTO money_transactions (
+      id, owner_id, type, account_id, category, title,
+      amount, currency, amount_mad, status, date, month,
+      merchant, notes, source_type, source_id
+    )
+    VALUES (
+      ${newId}, ${ownerId}, 'expense', ${targetAcc.id}, 'family', ${title},
+      ${amount}, ${targetAcc.currency}, ${amountMad}, 'completed', ${date}, ${month},
+      ${label}, ${noteText}, 'owner_transfer', ${transferId}
+    )
+    ON CONFLICT (owner_id, source_type, source_id) WHERE source_id IS NOT NULL
+    DO UPDATE SET
+      account_id = EXCLUDED.account_id,
+      amount = EXCLUDED.amount,
+      currency = EXCLUDED.currency,
+      amount_mad = EXCLUDED.amount_mad,
+      title = EXCLUDED.title,
+      merchant = EXCLUDED.merchant,
+      notes = EXCLUDED.notes,
+      date = EXCLUDED.date,
+      month = EXCLUDED.month,
+      status = 'completed'
+  `;
+
+  return {
+    synced: true,
+    direction: 'out',
+    accountId: targetAcc.id,
+    accountName: targetAcc.name,
+    amount,
+    currency: targetAcc.currency,
+    amountMad,
+  };
+}
+
+

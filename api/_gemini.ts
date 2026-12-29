@@ -285,6 +285,7 @@ async function buildPortfolioContext(
     maintRows,
     resRows,
     extraIncomeRows,
+    ownerTransferRows,
     walletAccRows,
     walletTxRows,
     walletBudgetRows,
@@ -335,6 +336,13 @@ async function buildPortfolioContext(
       WHERE owner_id = ${ownerId}
       ORDER BY date DESC
       LIMIT 50
+    `.catch(() => []),
+    sql`
+      SELECT property_id, amount_mad, is_external, transfer_date, account_name
+      FROM owner_transfers
+      WHERE owner_id = ${ownerId}
+      ORDER BY transfer_date DESC
+      LIMIT 60
     `.catch(() => []),
     sql`
       SELECT id, name, type, currency, initial_balance, is_archived, is_payout_default, include_in_total
@@ -541,6 +549,11 @@ async function buildPortfolioContext(
     return `- ${String(g.name)} | saved=${saved} MAD / target=${Number(g.target_amount_mad || 0)} MAD${g.target_date ? ` | deadline=${String(g.target_date)}` : ''}${g.is_completed ? ' | COMPLETED' : ''}`;
   });
 
+  const ownerTransferredByProp = new Map<string, number>();
+  for (const ot of ownerTransferRows as Array<Record<string, unknown>>) {
+    const pid = String(ot.property_id || '');
+    if (pid) ownerTransferredByProp.set(pid, (ownerTransferredByProp.get(pid) || 0) + (Number(ot.amount_mad) || 0));
+  }
   const propById = new Map<string, Record<string, unknown>>(
     (propRows as Array<Record<string, unknown>>).map((p) => [String(p.id), p])
   );
@@ -556,8 +569,9 @@ async function buildPortfolioContext(
       .map((c) => `${c.startDate}→${c.endDate} (${c.status})`)
       .join(', ');
     const syncInfo = p.airbnb_price_source ? ` | Airbnb sync: ${String(p.airbnb_price_source)}` : '';
+    const sentToOwner = Math.round((ownerTransferredByProp.get(pid) || 0) * 100) / 100;
     const managedInfo = p.is_managed_for_other
-      ? ` | MANAGED FOR "${String(p.owner_label || 'Propriétaire')}" (commission=${Number(p.owner_commission_pct || 0)}%, signed contracts ONLY are pass-through; refunds/extra incomes belong 100% to host)`
+      ? ` | MANAGED FOR "${String(p.owner_label || 'Propriétaire')}" (commission=${Number(p.owner_commission_pct || 0)}%, signed contracts ONLY are pass-through; refunds belong 100% to host; already_transferred=${sentToOwner} MAD)`
       : '';
     return `- id="${pid}" name="${String(p.name)}" | type=${String(p.type)} | status=${String(p.status)} | ${String(p.neighborhood || '')}, ${String(p.city)} | ${rate} MAD/nuit (base ${Number(p.base_rent_mad || 0)}, caution ${Number(p.deposit_mad || 0)}) | max ${Number(p.max_guests || 0)} pers. | ${Number(p.rooms || 0)} ch, ${Number(p.beds || 0)} lits, ${Number(p.bathrooms || 0)} sdb | rev=${inc} MAD, exp=${exp} MAD, profit=${inc - exp} MAD${managedInfo}${p.airbnb_url ? ' | lié Airbnb' : ''}${syncInfo} | blocked(30d)=${bookedRanges || 'NONE (all free)'}`;
   });

@@ -497,6 +497,19 @@ export interface LandlordProfile {
 
 export type ReminderTone = 'friendly' | 'professional' | 'firm';
 
+export interface OwnerTransfer {
+  id: string;
+  propertyId: string;
+  contractId?: string | null;
+  amountMad: number;
+  accountId?: string | null;
+  accountName?: string;
+  isExternal: boolean;
+  date: string; // YYYY-MM-DD
+  notes?: string;
+  createdAt?: string;
+}
+
 export interface AppState {
   language: Language;
   currency: Currency;
@@ -509,6 +522,7 @@ export interface AppState {
   payments: RentPayment[];
   expenses: Expense[];
   extraIncomes?: ExtraIncome[];
+  ownerTransfers?: OwnerTransfer[];
   moneyAccounts?: MoneyAccount[];
   moneyTransactions?: MoneyTransaction[];
   moneyBudgets?: MoneyBudget[];

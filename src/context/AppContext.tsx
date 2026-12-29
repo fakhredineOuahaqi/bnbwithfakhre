@@ -17,6 +17,7 @@ import type {
   MoneyTransaction,
   MoneyTxStatus,
   OnboardingInvite,
+  OwnerTransfer,
   PaymentMethod,
   Property,
   PropertyStatus,
@@ -109,6 +110,8 @@ interface AppContextValue {
   setExtraIncomeStatus: (id: string, payoutStatus: 'pending' | 'paid') => Promise<boolean>;
   setExtraIncomeOwnerSettled: (id: string, settled: boolean, accountId?: string) => Promise<boolean>;
   settleOwnerBatch: (propertyId: string, accountId?: string) => Promise<boolean>;
+  addOwnerTransfer: (payload: Omit<OwnerTransfer, 'id' | 'accountName' | 'createdAt'>) => Promise<boolean>;
+  deleteOwnerTransfer: (id: string) => Promise<boolean>;
   deleteExtraIncome: (id: string) => Promise<boolean>;
 
   // Personal Money Wallet (general accounts, transactions, transfers, budgets)
@@ -175,6 +178,7 @@ function emptyState(): AppState {
     payments: [],
     expenses: [],
     extraIncomes: [],
+    ownerTransfers: [],
     moneyAccounts: [],
     moneyTransactions: [],
     moneyBudgets: [],
@@ -190,6 +194,7 @@ function hydrateSnapshot(raw: AppState): AppState {
     customMonths: Array.isArray(raw.customMonths) ? raw.customMonths : [],
     auditLog: Array.isArray(raw.auditLog) ? raw.auditLog : [],
     extraIncomes: Array.isArray(raw.extraIncomes) ? raw.extraIncomes : [],
+    ownerTransfers: Array.isArray(raw.ownerTransfers) ? raw.ownerTransfers : [],
     moneyAccounts: Array.isArray(raw.moneyAccounts) ? raw.moneyAccounts : [],
     moneyTransactions: Array.isArray(raw.moneyTransactions) ? raw.moneyTransactions : [],
     moneyBudgets: Array.isArray(raw.moneyBudgets) ? (raw.moneyBudgets as MoneyBudget[]) : [],
@@ -359,6 +364,18 @@ function getActionToastLabels(
       ok: [`Reversement enregistré !`, `Owner transfer recorded!`],
       err: ['Impossible d’enregistrer le reversement.', 'Failed to record owner transfer.'],
       variant: 'save',
+    },
+    'owner.transfer.create': {
+      loading: [`Enregistrement du virement...`, `Recording transfer...`],
+      ok: [`Virement enregistré !`, `Transfer recorded!`],
+      err: ['Impossible d’enregistrer le virement.', 'Failed to record transfer.'],
+      variant: 'save',
+    },
+    'owner.transfer.delete': {
+      loading: [`Suppression du virement...`, `Deleting transfer...`],
+      ok: [`Virement supprimé.`, `Transfer deleted.`],
+      err: ['Impossible de supprimer le virement.', 'Failed to delete transfer.'],
+      variant: 'delete',
     },
     'income.delete': {
       loading: [`Suppression du revenu${suffix}...`, `Deleting income${suffix}...`],
@@ -662,12 +679,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = await res.json();
         if (data?.state) applyServerState(data.state as AppState);
         const ws = data?.walletSync as
-          | { synced?: boolean; removed?: boolean; direction?: string; accountName?: string; amount?: number; currency?: string }
+          | { synced?: boolean; removed?: boolean; isExternal?: boolean; direction?: string; accountName?: string; amount?: number; currency?: string }
           | null
           | undefined;
         let subtext: string | undefined;
         if (ws?.synced && ws.accountName) {
-          if (action === 'wallet.bill.pay' || action === 'income.owner_settle' || action === 'owner.settle_batch' || ws.direction === 'out') {
+          if (
+            action === 'wallet.bill.pay' ||
+            action === 'income.owner_settle' ||
+            action === 'owner.settle_batch' ||
+            action === 'owner.transfer.create' ||
+            ws.direction === 'out'
+          ) {
             subtext =
               state.language === 'fr'
                 ? `-${ws.amount ?? ''} ${ws.currency ?? 'MAD'} débité de ${ws.accountName}`
@@ -678,6 +701,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ? `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} ajouté à ${ws.accountName}`
                 : `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} added to ${ws.accountName}`;
           }
+        } else if (ws?.isExternal) {
+          subtext =
+            state.language === 'fr'
+              ? 'Hors de vos comptes (soldes bancaires inchangés)'
+              : 'Outside your accounts (bank balances unchanged)';
         } else if (ws?.removed && ws.accountName) {
           subtext =
             state.language === 'fr'
@@ -951,6 +979,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  const addOwnerTransfer: AppContextValue['addOwnerTransfer'] = (payload) => {
+    const label = state.properties.find((p) => p.id === payload.propertyId)?.ownerLabel || undefined;
+    return mutateEntity('owner.transfer.create', {
+      data: payload as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const deleteOwnerTransfer: AppContextValue['deleteOwnerTransfer'] = (id) => {
+    return mutateEntity('owner.transfer.delete', { id });
+  };
+
   const deleteExtraIncome = (id: string) => {
     const label = (state.extraIncomes ?? []).find((x) => x.id === id)?.guestName;
     return mutateEntity('income.delete', { id, itemLabel: label });
@@ -1173,6 +1213,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setExtraIncomeStatus,
         setExtraIncomeOwnerSettled,
         settleOwnerBatch,
+        addOwnerTransfer,
+        deleteOwnerTransfer,
         deleteExtraIncome,
         addMoneyAccount,
         updateMoneyAccount,

@@ -474,7 +474,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   }, [transactions, periodFilter, selectedAccountId]);
 
   const isOwnerSettlementTx = (tx: MoneyTransaction) =>
-    tx.sourceType === 'owner_settlement_contract' || tx.sourceType === 'owner_settlement_income';
+    tx.sourceType === 'owner_settlement_contract' ||
+    tx.sourceType === 'owner_settlement_income' ||
+    tx.sourceType === 'owner_transfer';
 
   const periodSummary = useMemo(() => {
     let incomeMad = 0;
@@ -615,7 +617,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [filteredTransactions]);
 
-  // MarrakechHost Business Payout Bridge (read-only live check, excludes pass-through owner shares!)
+  // MarrakechHost Business Payout Bridge (read-only live check, excludes pass-through signed contracts minus owner_transfers!)
   const businessBridge = useMemo(() => {
     const propById = new Map(state.properties.map((p) => [p.id, p]));
     const splitOwnerShare = (amount: number, propertyId: string) => {
@@ -627,11 +629,15 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       return { hostShare, ownerShare, label: p.ownerLabel || (fr ? 'Propriétaire' : 'Owner') };
     };
     const extraIncs = Array.isArray(state.extraIncomes) ? state.extraIncomes : [];
+    const ownerTrans = Array.isArray(state.ownerTransfers) ? state.ownerTransfers : [];
     const signed = contracts.filter((c) => c.status === 'signed');
     let receivedMad = 0;
     let pendingMad = 0;
-    let ownerReservedMad = 0;
-    const ownerLabels = new Set<string>();
+    const ownerReceivedByProp = new Map<string, { amount: number; label: string }>();
+    const ownerSentByProp = new Map<string, number>();
+    for (const tr of ownerTrans) {
+      ownerSentByProp.set(tr.propertyId, (ownerSentByProp.get(tr.propertyId) || 0) + (tr.amountMad || 0));
+    }
     for (const c of signed) {
       const net = getContractNetPayout(c);
       const { hostShare, ownerShare, label } = splitOwnerShare(net, c.propertyId);
@@ -639,12 +645,22 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         c.payoutStatus === 'paid' || (c.payoutStatus !== 'pending' && c.bookingSource !== 'airbnb');
       if (isPaid) {
         receivedMad += hostShare;
-        if (ownerShare > 0 && !c.ownerSettled) {
-          ownerReservedMad += ownerShare;
-          ownerLabels.add(label);
+        if (ownerShare > 0) {
+          const prev = ownerReceivedByProp.get(c.propertyId) || { amount: 0, label };
+          ownerReceivedByProp.set(c.propertyId, { amount: prev.amount + ownerShare, label });
         }
       } else {
         pendingMad += hostShare;
+      }
+    }
+    let ownerReservedMad = 0;
+    const ownerLabels = new Set<string>();
+    for (const [pid, info] of ownerReceivedByProp.entries()) {
+      const sent = ownerSentByProp.get(pid) || 0;
+      const rem = Math.max(0, info.amount - sent);
+      if (rem > 0.01) {
+        ownerReservedMad += rem;
+        ownerLabels.add(info.label);
       }
     }
     for (const inc of extraIncs) {
@@ -657,7 +673,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       ownerReservedMad: Math.round(ownerReservedMad * 100) / 100,
       ownerReservedLabel: [...ownerLabels].join(' / ') || (fr ? 'tiers' : 'owner'),
     };
-  }, [contracts, state.extraIncomes, state.properties, fr]);
+  }, [contracts, state.extraIncomes, state.ownerTransfers, state.properties, fr]);
 
   const bills = useMemo(() => (Array.isArray(state.moneyBills) ? state.moneyBills : []), [state.moneyBills]);
 
@@ -1961,9 +1977,10 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                                 {(tx.sourceType === 'contract_payout' ||
                                   tx.sourceType === 'extra_income_payout' ||
                                   tx.sourceType === 'owner_settlement_contract' ||
-                                  tx.sourceType === 'owner_settlement_income') && (
+                                  tx.sourceType === 'owner_settlement_income' ||
+                                  tx.sourceType === 'owner_transfer') && (
                                   <span
-                                    className={`mw-auto-pill${tx.sourceType.startsWith('owner_settlement_') ? ' owner' : ''}`}
+                                    className={`mw-auto-pill${tx.sourceType.startsWith('owner_') ? ' owner' : ''}`}
                                   >
                                     {tx.sourceType === 'contract_payout'
                                       ? fr ? 'Auto · Séjour' : 'Auto · Stay'
@@ -2098,9 +2115,10 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                             {(tx.sourceType === 'contract_payout' ||
                               tx.sourceType === 'extra_income_payout' ||
                               tx.sourceType === 'owner_settlement_contract' ||
-                              tx.sourceType === 'owner_settlement_income') && (
+                              tx.sourceType === 'owner_settlement_income' ||
+                              tx.sourceType === 'owner_transfer') && (
                               <span
-                                className={`mw-auto-pill${tx.sourceType.startsWith('owner_settlement_') ? ' owner' : ''}`}
+                                className={`mw-auto-pill${tx.sourceType.startsWith('owner_') ? ' owner' : ''}`}
                               >
                                 {tx.sourceType === 'contract_payout'
                                   ? fr ? 'Auto · Séjour' : 'Auto · Stay'
