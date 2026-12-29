@@ -7196,6 +7196,61 @@
     color: var(--text-muted);
     margin: -2px 0 2px;
   }
+  .mh-hm-head-month-nav {
+    display: none !important;
+  }
+  .mh-hm-mobile-monthbar {
+    position: sticky;
+    top: calc(var(--mh-topbar-h, 108px) + 6px);
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+    border: 1px solid var(--border-subtle);
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    box-shadow: 0 8px 22px -10px rgba(15, 23, 42, 0.22);
+  }
+  .mh-hm-mobile-month-mid {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .mh-hm-mobile-month-lbl {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--text-primary);
+    text-transform: capitalize;
+    white-space: nowrap;
+  }
+  .mh-hm-mobile-today-btn {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 56, 92, 0.28);
+    background: rgba(255, 56, 92, 0.09);
+    color: #e00b41;
+    font-size: 10.8px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  [data-theme='dark'] .mh-hm-mobile-today-btn {
+    color: #fda4af;
+  }
+  .mh-hm-mobile-monthbar .icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
 }
 
 /* Due-Bill Reminder Pop-Up Modal */

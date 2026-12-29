@@ -146,6 +146,32 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
     };
   }, [hasRangeSel]);
 
+  // Keep mobile sticky month switcher aligned pixel-perfectly below the live sticky topbar
+  useEffect(() => {
+    const updateTopbarHeight = () => {
+      const topbar = document.querySelector<HTMLElement>('.topbar');
+      if (!topbar) return;
+      const h = Math.ceil(topbar.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty('--mh-topbar-h', `${h}px`);
+      }
+    };
+    updateTopbarHeight();
+    const topbar = document.querySelector<HTMLElement>('.topbar');
+    const ro = typeof ResizeObserver !== 'undefined' && topbar ? new ResizeObserver(updateTopbarHeight) : null;
+    if (ro && topbar) ro.observe(topbar);
+    window.addEventListener('resize', updateTopbarHeight);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateTopbarHeight);
+    };
+  }, []);
+
+  const goToMonth = (nextYm: string) => {
+    setRangeSel(null);
+    setActiveMonth(nextYm);
+  };
+
   const days = useMemo(() => getMonthDays(activeMonth), [activeMonth]);
   const properties = useMemo(() => state.properties ?? [], [state.properties]);
 
@@ -560,11 +586,11 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
               : 'Multi-property occupancy, turnover windows, nightly rates, and high-season demand alerts.'}
           </p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="mh-hm-head-month-nav" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
             className="icon-btn"
-            onClick={() => setActiveMonth((m) => shiftMonth(m, -1))}
+            onClick={() => goToMonth(shiftMonth(activeMonth, -1))}
             aria-label={fr ? 'Mois précédent' : 'Previous month'}
           >
             <ChevronLeft size={16} />
@@ -573,7 +599,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           <button
             type="button"
             className="icon-btn"
-            onClick={() => setActiveMonth((m) => shiftMonth(m, 1))}
+            onClick={() => goToMonth(shiftMonth(activeMonth, 1))}
             aria-label={fr ? 'Mois suivant' : 'Next month'}
           >
             <ChevronRight size={16} />
@@ -581,7 +607,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setActiveMonth(todayIso.slice(0, 7))}
+            onClick={() => goToMonth(todayIso.slice(0, 7))}
           >
             {fr ? 'Aujourd’hui' : 'Today'}
           </button>
@@ -796,6 +822,37 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
 
           {/* Mobile Stacked Heatmap Cards (native finger drag-select + tap-range!) */}
           <div ref={mobileCardsRef} className={`mh-hm-mobile-cards ${selBounds ? 'has-selection' : ''}`}>
+            <div className="mh-hm-mobile-monthbar" role="region" aria-label={fr ? 'Changer de mois' : 'Change month'}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => goToMonth(shiftMonth(activeMonth, -1))}
+                aria-label={fr ? 'Mois précédent' : 'Previous month'}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <div className="mh-hm-mobile-month-mid">
+                <span className="mh-hm-mobile-month-lbl">{formatMonthLabel(activeMonth, lang)}</span>
+                {activeMonth !== todayIso.slice(0, 7) && (
+                  <button
+                    type="button"
+                    className="mh-hm-mobile-today-btn"
+                    onClick={() => goToMonth(todayIso.slice(0, 7))}
+                  >
+                    {fr ? 'Aujourd’hui' : 'Today'}
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => goToMonth(shiftMonth(activeMonth, 1))}
+                aria-label={fr ? 'Mois suivant' : 'Next month'}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+
             {rows.map((row) => (
               <div key={row.prop.id} className="card mh-hm-mcard">
                 <div className="mh-hm-mcard-head">
