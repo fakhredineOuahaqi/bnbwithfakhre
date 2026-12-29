@@ -336,7 +336,7 @@ async function buildPortfolioContext(
       LIMIT 50
     `.catch(() => []),
     sql`
-      SELECT id, name, type, currency, initial_balance, is_archived, is_payout_default
+      SELECT id, name, type, currency, initial_balance, is_archived, is_payout_default, include_in_total
       FROM money_accounts
       WHERE owner_id = ${ownerId}
       ORDER BY is_archived ASC, is_payout_default DESC, created_at ASC
@@ -513,7 +513,7 @@ async function buildPortfolioContext(
 
   const walletAccountsSummary = wAccs.map(
     (a) =>
-      `- id="${String(a.id)}" name="${String(a.name)}" (${String(a.type)}, ${String(a.currency)}${a.is_payout_default ? ', DEFAULT PAYOUT ACCOUNT' : ''}): ${Math.round((accBalMap.get(String(a.id)) || 0) * 100) / 100} ${String(a.currency)}`
+      `- id="${String(a.id)}" name="${String(a.name)}" (${String(a.type)}, ${String(a.currency)}${a.is_payout_default ? ', DEFAULT PAYOUT ACCOUNT' : ''}${a.include_in_total === false ? ', EXCLUDED FROM TOTAL BALANCE' : ''}): ${Math.round((accBalMap.get(String(a.id)) || 0) * 100) / 100} ${String(a.currency)}`
   );
   const walletRecentTxSummary = wTxs.slice(0, 18).map((tx) => {
     const src = accNameById.get(String(tx.account_id)) || 'Compte';

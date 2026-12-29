@@ -549,6 +549,7 @@ export interface MoneyAccount {
   notes?: string;
   isArchived?: boolean;
   isPayoutDefault?: boolean;
+  includeInTotal?: boolean;
 }
 
 export interface MoneyTransaction {

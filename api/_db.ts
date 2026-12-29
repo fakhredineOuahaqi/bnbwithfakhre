@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 const REQUIRED_TABLES = [
   'users',
   'sessions',
@@ -421,11 +421,13 @@ async function runSchemaMigrations(
           notes TEXT NOT NULL DEFAULT '',
           is_archived BOOLEAN NOT NULL DEFAULT FALSE,
           is_payout_default BOOLEAN NOT NULL DEFAULT FALSE,
+          include_in_total BOOLEAN NOT NULL DEFAULT TRUE,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
       await sql`ALTER TABLE money_accounts ADD COLUMN IF NOT EXISTS is_payout_default BOOLEAN NOT NULL DEFAULT FALSE`;
+      await sql`ALTER TABLE money_accounts ADD COLUMN IF NOT EXISTS include_in_total BOOLEAN NOT NULL DEFAULT TRUE`;
 
       await sql`
         CREATE TABLE IF NOT EXISTS money_transactions (

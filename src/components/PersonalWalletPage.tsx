@@ -340,6 +340,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     lastFour: '',
     notes: '',
     isPayoutDefault: false,
+    includeInTotal: true,
   });
 
   // Transaction Modal
@@ -468,27 +469,33 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     return map;
   }, [accounts, transactions, accountById, rates]);
 
-  // Net worth across active accounts in MAD
+  const includedAccounts = useMemo(
+    () => activeAccounts.filter((a) => a.includeInTotal !== false),
+    [activeAccounts]
+  );
+  const excludedCount = activeAccounts.length - includedAccounts.length;
+
+  // Net worth across active accounts included in total balance (MAD)
   const netWorthMad = useMemo(() => {
     let total = 0;
-    for (const a of activeAccounts) {
+    for (const a of includedAccounts) {
       const st = accountStats.get(a.id);
       const bal = st ? st.completedBalance : a.initialBalance;
       total += convertBetweenCurrencies(bal, a.currency, 'MAD', rates);
     }
     return Math.round(total * 100) / 100;
-  }, [activeAccounts, accountStats, rates]);
+  }, [includedAccounts, accountStats, rates]);
 
   const totalPendingDeltaMad = useMemo(() => {
     let total = 0;
-    for (const a of activeAccounts) {
+    for (const a of includedAccounts) {
       const st = accountStats.get(a.id);
       if (st && st.pendingDelta !== 0) {
         total += convertBetweenCurrencies(st.pendingDelta, a.currency, 'MAD', rates);
       }
     }
     return Math.round(total * 100) / 100;
-  }, [activeAccounts, accountStats, rates]);
+  }, [includedAccounts, accountStats, rates]);
 
   // Period options union
   const periodOptions = useMemo(() => {
@@ -692,7 +699,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   const safeToSpend = useMemo(() => {
     const liquidTypes = new Set<MoneyAccountType>(['bank', 'cash', 'card', 'wallet']);
     let liquidCashMad = 0;
-    for (const acc of activeAccounts) {
+    for (const acc of includedAccounts) {
       if (liquidTypes.has(acc.type)) {
         liquidCashMad += accountBalanceMad.get(acc.id) ?? 0;
       }
@@ -719,7 +726,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       return m3.reduce((s, m) => s + m.expenseMad, 0) / m3.length;
     })();
     const effectiveBurn = Math.max(monthlyBurnBills, avgMonthlyExp);
-    const totalAllActiveMad = activeAccounts.reduce((s, a) => s + (accountBalanceMad.get(a.id) ?? 0), 0);
+    const totalAllActiveMad = includedAccounts.reduce((s, a) => s + (accountBalanceMad.get(a.id) ?? 0), 0);
     const runwayMonths = effectiveBurn > 100 ? Math.round((totalAllActiveMad / effectiveBurn) * 10) / 10 : null;
     const safeMad = Math.round((liquidCashMad + pendingInMad - billsNext30Mad) * 100) / 100;
     const urgentBillsCount = activeBills.filter((b) => {
@@ -738,7 +745,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       runwayMonths,
       urgentBillsCount,
     };
-  }, [activeAccounts, accountBalanceMad, includePendingInSafe, businessBridge.pendingMad, bills, todayIso, cashflowSeries]);
+  }, [includedAccounts, accountBalanceMad, includePendingInSafe, businessBridge.pendingMad, bills, todayIso, cashflowSeries]);
 
   // Budgets calculation (always monthly vs selected month or current month)
   const budgetMonth = periodFilter === 'all' ? thisMonth : periodFilter;
@@ -789,6 +796,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       lastFour: '',
       notes: '',
       isPayoutDefault: activeAccounts.length === 0,
+      includeInTotal: true,
     });
     setAccModalOpen(true);
   };
@@ -804,6 +812,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       lastFour: acc.lastFour || '',
       notes: acc.notes || '',
       isPayoutDefault: Boolean(acc.isPayoutDefault),
+      includeInTotal: acc.includeInTotal !== false,
     });
     setAccModalOpen(true);
   };
@@ -881,6 +890,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         lastFour: accForm.lastFour.trim().slice(0, 8),
         notes: accForm.notes.trim(),
         isPayoutDefault: accForm.isPayoutDefault,
+        includeInTotal: accForm.includeInTotal,
       };
       const ok = editingAccId
         ? await updateMoneyAccount(editingAccId, payload)
@@ -1123,14 +1133,19 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mw-hero-sub">
             <span className="mw-hero-meta-chip">
               <Wallet size={11} />
-              {activeAccounts.length}{' '}
-              {fr
-                ? activeAccounts.length > 1
-                  ? 'comptes actifs'
-                  : 'compte actif'
-                : activeAccounts.length > 1
-                  ? 'active accounts'
-                  : 'active account'}
+              {excludedCount > 0
+                ? fr
+                  ? `${includedAccounts.length}/${activeAccounts.length} comptes inclus`
+                  : `${includedAccounts.length}/${activeAccounts.length} included`
+                : `${activeAccounts.length} ${
+                    fr
+                      ? activeAccounts.length > 1
+                        ? 'comptes actifs'
+                        : 'compte actif'
+                      : activeAccounts.length > 1
+                        ? 'active accounts'
+                        : 'active account'
+                  }`}
             </span>
             {totalPendingDeltaMad !== 0 && (
               <span className="mw-hero-pending">
@@ -1270,6 +1285,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   {acc.isPayoutDefault && (
                     <span className="mw-payout-badge" title={fr ? 'Reçoit les versements Airbnb & réservations' : 'Receives Airbnb & reservation payouts'}>
                       Airbnb
+                    </span>
+                  )}
+                  {acc.includeInTotal === false && (
+                    <span className="mw-excluded-badge" title={fr ? 'Exclu du solde total' : 'Excluded from total balance'}>
+                      <EyeOff size={9} />
+                      <span>{fr ? 'Hors total' : 'Excluded'}</span>
                     </span>
                   )}
                   <span className="mw-acc-cur">{acc.currency}</span>
@@ -1484,6 +1505,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     lastFour: '',
                     notes: '',
                     isPayoutDefault: p.type === 'bank' && activeAccounts.length === 0,
+                    includeInTotal: true,
                   });
                   setAccModalOpen(true);
                 }}
@@ -2202,6 +2224,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               <span>{fr ? 'Versements Airbnb' : 'Airbnb Payouts'}</span>
                             </span>
                           )}
+                          {acc.includeInTotal === false && !acc.isArchived && (
+                            <span className="mw-excluded-badge">
+                              <EyeOff size={10} />
+                              <span>{fr ? 'Hors solde total' : 'Excluded from total'}</span>
+                            </span>
+                          )}
                           {acc.isArchived && (
                             <span className="badge badge-neutral">
                               {fr ? 'Archivé' : 'Archived'}
@@ -2523,6 +2551,27 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       value={accForm.notes}
                       onChange={(e) => setAccForm({ ...accForm, notes: e.target.value })}
                     />
+                  </div>
+                  <div className="form-field full">
+                    <label className={`mw-checkbox-card ${accForm.includeInTotal ? 'checked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={accForm.includeInTotal}
+                        onChange={(e) => setAccForm({ ...accForm, includeInTotal: e.target.checked })}
+                      />
+                      <div>
+                        <strong>
+                          {fr
+                            ? 'Inclure ce compte dans le solde total'
+                            : 'Include this account in total balance'}
+                        </strong>
+                        <span>
+                          {fr
+                            ? 'Décochez pour suivre ce compte séparément sans l’additionner au total affiché en haut de Mon Argent.'
+                            : 'Uncheck to track this account separately without adding its balance to your main total.'}
+                        </span>
+                      </div>
+                    </label>
                   </div>
                   <div className="form-field full">
                     <label className={`mw-checkbox-card ${accForm.isPayoutDefault ? 'checked' : ''}`}>

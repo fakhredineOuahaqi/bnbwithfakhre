@@ -345,6 +345,7 @@ function mapMoneyAccount(r: Record<string, unknown>) {
     notes: r.notes ? String(r.notes) : undefined,
     isArchived: Boolean(r.is_archived),
     isPayoutDefault: Boolean(r.is_payout_default),
+    includeInTotal: r.include_in_total !== false,
   };
 }
 
@@ -1651,16 +1652,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const isPayoutDefault =
           data.isPayoutDefault === true ||
           (!existingDef[0] && name.toLowerCase().includes('cih') && name.toLowerCase().includes('principal'));
+        const includeInTotal = data.includeInTotal !== false;
         const newId = makeId('wacc', ownerId);
 
         if (isPayoutDefault) {
           await sql`UPDATE money_accounts SET is_payout_default = FALSE WHERE owner_id = ${ownerId}`;
         }
         await sql`
-          INSERT INTO money_accounts (id, owner_id, name, type, currency, initial_balance, color, last_four, notes, is_payout_default)
-          VALUES (${newId}, ${ownerId}, ${name}, ${type}, ${currency}, ${initialBalance}, ${color}, ${lastFour}, ${notes}, ${isPayoutDefault})
+          INSERT INTO money_accounts (id, owner_id, name, type, currency, initial_balance, color, last_four, notes, is_payout_default, include_in_total)
+          VALUES (${newId}, ${ownerId}, ${name}, ${type}, ${currency}, ${initialBalance}, ${color}, ${lastFour}, ${notes}, ${isPayoutDefault}, ${includeInTotal})
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.create', 'money_account', newId, `Created account "${name}" (${type}, ${currency}${isPayoutDefault ? ', payout default' : ''})`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.create', 'money_account', newId, `Created account "${name}" (${type}, ${currency}${isPayoutDefault ? ', payout default' : ''}${includeInTotal ? '' : ', excluded from total'})`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 201, { state, id: newId });
       }
@@ -1684,6 +1686,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const isArchived = data.isArchived !== undefined ? Boolean(data.isArchived) : Boolean(cur.is_archived);
         const requestedDefault = data.isPayoutDefault !== undefined ? Boolean(data.isPayoutDefault) : Boolean(cur.is_payout_default);
         const isPayoutDefault = isArchived ? false : requestedDefault;
+        const includeInTotal = data.includeInTotal !== undefined ? Boolean(data.includeInTotal) : cur.include_in_total !== false;
 
         if (isPayoutDefault) {
           await sql`UPDATE money_accounts SET is_payout_default = FALSE WHERE owner_id = ${ownerId} AND id <> ${id}`;
@@ -1699,10 +1702,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               notes = ${notes},
               is_archived = ${isArchived},
               is_payout_default = ${isPayoutDefault},
+              include_in_total = ${includeInTotal},
               updated_at = NOW()
           WHERE id = ${id} AND owner_id = ${ownerId}
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.update', 'money_account', id, `Updated account "${name}"${isPayoutDefault ? ' (payout default)' : ''}`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.account.update', 'money_account', id, `Updated account "${name}"${isPayoutDefault ? ' (payout default)' : ''}${includeInTotal ? '' : ' (excluded from total)'}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }
