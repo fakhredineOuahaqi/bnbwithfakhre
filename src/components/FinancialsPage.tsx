@@ -349,7 +349,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       .filter((c) => c.status === 'signed')
       .filter((c) => (periodFilter === 'all' ? true : getContractMonth(c) === periodFilter))
       .filter((c) => (propertyFilter === 'all' ? true : c.propertyId === propertyFilter))
-      .sort((a, b) => (b.startDate || b.sentAt).localeCompare(a.startDate || a.sentAt));
+      .sort((a, b) => {
+        const toMs = (v?: string | null) => {
+          if (!v) return 0;
+          const n = Date.parse(v);
+          return Number.isNaN(n) ? 0 : n;
+        };
+        const diff = toMs(b.signedAt || b.sentAt) - toMs(a.signedAt || a.sentAt);
+        if (diff !== 0) return diff;
+        return (b.startDate || b.sentAt || '').localeCompare(a.startDate || a.sentAt || '');
+      });
   }, [contracts, periodFilter, propertyFilter]);
 
   const filteredExtraIncomes = useMemo(() => {

@@ -378,6 +378,13 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           const ap = phaseRank[getStayPhase(a.startDate, a.endDate, today)];
           const bp = phaseRank[getStayPhase(b.startDate, b.endDate, today)];
           if (ap !== bp) return ap - bp;
+          const toMs = (v?: string | null) => {
+            if (!v) return 0;
+            const n = Date.parse(v);
+            return Number.isNaN(n) ? 0 : n;
+          };
+          const diff = toMs(b.signedAt || b.sentAt) - toMs(a.signedAt || a.sentAt);
+          if (diff !== 0) return diff;
         }
         return (b.startDate || b.sentAt).localeCompare(a.startDate || a.sentAt);
       });

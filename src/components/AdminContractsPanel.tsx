@@ -709,22 +709,38 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return contracts.filter((c) => {
-      if (filter === 'kyc_review') {
-        if (!isKycReviewContract(c)) return false;
-      } else if (filter !== 'all' && c.status !== filter) {
-        return false;
-      }
-      if (
-        q &&
-        !`${c.title} ${c.userName} ${c.userEmail} ${c.userPhone ?? ''} ${c.propertyName}`
-          .toLowerCase()
-          .includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
+    const toMs = (v?: string | null) => {
+      if (!v) return 0;
+      const n = Date.parse(v);
+      return Number.isNaN(n) ? 0 : n;
+    };
+    return contracts
+      .filter((c) => {
+        if (filter === 'kyc_review') {
+          if (!isKycReviewContract(c)) return false;
+        } else if (filter !== 'all' && c.status !== filter) {
+          return false;
+        }
+        if (
+          q &&
+          !`${c.title} ${c.userName} ${c.userEmail} ${c.userPhone ?? ''} ${c.propertyName}`
+            .toLowerCase()
+            .includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aSigned = a.status === 'signed' ? 0 : 1;
+        const bSigned = b.status === 'signed' ? 0 : 1;
+        if (aSigned !== bSigned) return aSigned - bSigned;
+        const aDate = aSigned === 0 ? a.signedAt || a.sentAt : a.sentAt;
+        const bDate = bSigned === 0 ? b.signedAt || b.sentAt : b.sentAt;
+        const diff = toMs(bDate) - toMs(aDate);
+        if (diff !== 0) return diff;
+        return toMs(b.sentAt) - toMs(a.sentAt);
+      });
   }, [contracts, filter, search]);
 
   const ctFilterKey = `${filter}|${search.trim().toLowerCase()}`;

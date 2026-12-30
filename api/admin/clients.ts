@@ -466,7 +466,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                  (guest_id_doc_data_url IS NOT NULL) AS has_guest_id_doc,
                  (signature_data_url IS NOT NULL) AS has_signature
           FROM client_contracts
-          ORDER BY sent_at DESC
+          ORDER BY
+            CASE WHEN status = 'signed' THEN 0 ELSE 1 END ASC,
+            CASE WHEN status = 'signed' THEN COALESCE(signed_at, sent_at) ELSE sent_at END DESC,
+            sent_at DESC
           LIMIT 100
         `,
         sql`

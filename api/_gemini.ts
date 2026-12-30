@@ -307,7 +307,10 @@ async function buildPortfolioContext(
       SELECT id, property_id, property_name, user_name, start_date, end_date, rent_mad, booking_source,
              platform_fee_mad, net_payout_mad, payout_status, owner_settled, status, guests_count, children_count, kyc_status
       FROM client_contracts
-      ORDER BY sent_at DESC
+      ORDER BY
+        CASE WHEN status = 'signed' THEN 0 ELSE 1 END ASC,
+        CASE WHEN status = 'signed' THEN COALESCE(signed_at, sent_at) ELSE sent_at END DESC,
+        sent_at DESC
       LIMIT 60
     `,
     sql`
