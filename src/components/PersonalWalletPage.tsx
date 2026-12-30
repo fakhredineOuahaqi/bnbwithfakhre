@@ -2259,7 +2259,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 const st = accountStats.get(acc.id);
                 const bal = st ? st.completedBalance : acc.initialBalance;
                 const pending = st ? st.pendingDelta : 0;
+                const inVal = Math.round((st?.inNative || 0) * 100) / 100;
+                const outVal = Math.round((st?.outNative || 0) * 100) / 100;
+                const transferNet = Math.round((st?.transferNetNative || 0) * 100) / 100;
                 const typeInfo = ACCOUNT_TYPES.find((t) => t.id === acc.type);
+                const balFormatted = fmtNative(bal, acc.currency);
+                const balParts = /^(.+?)\s+(DH|€|\$|£|MAD|EUR|USD|GBP)$/i.exec(balFormatted.trim());
                 return (
                   <div
                     key={acc.id}
@@ -2267,29 +2272,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     style={{ ['--acc-color' as string]: acc.color || '#FF385C' }}
                   >
                     <div className="mw-acc-big-top">
-                      <span className="mw-acc-icon lg" style={{ background: `${acc.color}1c`, color: acc.color }}>
-                        {renderAccountIcon(acc.type, 20)}
+                      <span className="mw-acc-icon lg" style={{ background: `${acc.color}1a`, color: acc.color }}>
+                        {renderAccountIcon(acc.type, 19)}
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="mw-acc-big-title" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <span>{acc.name}</span>
-                          {acc.isPayoutDefault && !acc.isArchived && (
-                            <span className="mw-payout-badge">
-                              <CheckCircle2 size={10} />
-                              <span>{fr ? 'Versements Airbnb' : 'Airbnb Payouts'}</span>
-                            </span>
-                          )}
-                          {acc.includeInTotal === false && !acc.isArchived && (
-                            <span className="mw-excluded-badge">
-                              <EyeOff size={10} />
-                              <span>{fr ? 'Hors solde total' : 'Excluded from total'}</span>
-                            </span>
-                          )}
-                          {acc.isArchived && (
-                            <span className="badge badge-neutral">
-                              {fr ? 'Archivé' : 'Archived'}
-                            </span>
-                          )}
+                        <div className="mw-acc-big-title" title={acc.name}>
+                          {acc.name}
                         </div>
                         <div className="mw-acc-big-sub">
                           {fr ? typeInfo?.fr : typeInfo?.en} · {acc.currency}
@@ -2298,32 +2286,71 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       </div>
                     </div>
 
-                    <div className="mw-acc-big-bal num" style={{ color: bal < 0 ? '#dc2626' : undefined }}>
-                      {fmtNative(bal, acc.currency)}
+                    <div className="mw-acc-big-tags">
+                      {acc.isPayoutDefault && !acc.isArchived && (
+                        <span className="mw-payout-badge">
+                          <CheckCircle2 size={10} />
+                          <span>{fr ? 'Versements Airbnb' : 'Airbnb Payouts'}</span>
+                        </span>
+                      )}
+                      {acc.includeInTotal === false && !acc.isArchived && (
+                        <span className="mw-excluded-badge">
+                          <EyeOff size={10} />
+                          <span>{fr ? 'Hors solde total' : 'Excluded from total'}</span>
+                        </span>
+                      )}
+                      {acc.isArchived && (
+                        <span className="badge badge-neutral">
+                          {fr ? 'Archivé' : 'Archived'}
+                        </span>
+                      )}
                     </div>
-                    {acc.currency !== 'MAD' && (
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -4 }}>
-                        ≈ {fmtMoney(convertBetweenCurrencies(bal, acc.currency, 'MAD', rates))}
-                      </div>
-                    )}
 
-                    <div className="mw-acc-big-metrics">
-                      <div>
-                        <span>{fr ? 'Solde initial' : 'Starting'}</span>
-                        <strong className="num">{fmtNative(acc.initialBalance, acc.currency)}</strong>
+                    <div className="mw-acc-big-bal-wrap">
+                      <div className="mw-acc-big-bal num" style={{ color: bal < 0 ? '#dc2626' : undefined }}>
+                        {balParts ? (
+                          <>
+                            <span>{balParts[1]}</span>
+                            <small>{balParts[2]}</small>
+                          </>
+                        ) : (
+                          balFormatted
+                        )}
                       </div>
-                      <div>
-                        <span>{fr ? 'Entrées' : 'Inflows'}</span>
-                        <strong className="num" style={{ color: '#059669' }}>
-                          +{fmtMoney(st?.inMad || 0)}
-                        </strong>
+                      {acc.currency !== 'MAD' && (
+                        <div className="mw-acc-big-fx">
+                          ≈ {fmtMoney(convertBetweenCurrencies(bal, acc.currency, 'MAD', rates))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mw-acc-big-metrics-box">
+                      <div className="mw-acc-big-metrics">
+                        <div>
+                          <span>{fr ? 'Initial' : 'Start'}</span>
+                          <strong className="num">{fmtNative(acc.initialBalance, acc.currency)}</strong>
+                        </div>
+                        <div>
+                          <span>{fr ? 'Entrées' : 'In'}</span>
+                          <strong className="num" style={{ color: inVal > 0 ? '#059669' : 'var(--text-muted)' }}>
+                            {inVal > 0 ? `+${fmtNative(inVal, acc.currency)}` : fmtNative(0, acc.currency)}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>{fr ? 'Sorties' : 'Out'}</span>
+                          <strong className="num" style={{ color: outVal > 0 ? '#e11d48' : 'var(--text-muted)' }}>
+                            {outVal > 0 ? `-${fmtNative(outVal, acc.currency)}` : fmtNative(0, acc.currency)}
+                          </strong>
+                        </div>
                       </div>
-                      <div>
-                        <span>{fr ? 'Sorties' : 'Outflows'}</span>
-                        <strong className="num" style={{ color: '#e11d48' }}>
-                          -{fmtMoney(st?.outMad || 0)}
-                        </strong>
-                      </div>
+                      {transferNet !== 0 && (
+                        <div className="mw-acc-big-xfer">
+                          <span>{fr ? 'Virements internes' : 'Transfers'}</span>
+                          <strong className="num" style={{ color: transferNet > 0 ? '#059669' : 'var(--text-secondary)' }}>
+                            {transferNet > 0 ? `+${fmtNative(transferNet, acc.currency)}` : fmtNative(transferNet, acc.currency)}
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
                     {pending !== 0 && (
@@ -2339,51 +2366,61 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     {acc.notes && <div className="mh-fin-mcard-note">{acc.notes}</div>}
 
                     <div className="mw-acc-big-foot">
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => openCreateTx('expense', { accountId: acc.id })}
-                        >
-                          <Plus size={12} />
-                          <span>{fr ? 'Opération' : 'Log tx'}</span>
-                        </button>
-                        {!acc.isArchived && !acc.isPayoutDefault && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm mw-acc-log-btn"
+                        onClick={() => openCreateTx('expense', { accountId: acc.id })}
+                      >
+                        <Plus size={12} />
+                        <span>{fr ? 'Opération' : 'Log tx'}</span>
+                      </button>
+                      <div className="mw-acc-foot-icons">
+                        {!acc.isArchived && (
                           <button
                             type="button"
-                            className="btn btn-secondary btn-sm"
-                            style={{ color: '#047857', borderColor: 'rgba(5,150,105,0.3)' }}
+                            className={`icon-btn mw-acc-payout-btn${acc.isPayoutDefault ? ' active' : ''}`}
+                            disabled={acc.isPayoutDefault}
                             onClick={() => void updateMoneyAccount(acc.id, { isPayoutDefault: true })}
+                            title={
+                              acc.isPayoutDefault
+                                ? fr
+                                  ? 'Compte par défaut pour les versements Airbnb'
+                                  : 'Default Airbnb payout account'
+                                : fr
+                                  ? 'Définir comme compte de versements Airbnb'
+                                  : 'Set as Airbnb payout account'
+                            }
+                            aria-label={fr ? 'Compte de versements Airbnb' : 'Airbnb payout account'}
                           >
-                            <Landmark size={12} />
-                            <span>{fr ? 'Compte Airbnb' : 'Set payout'}</span>
+                            <Landmark size={13} />
                           </button>
                         )}
-                      </div>
-                      <div style={{ display: 'inline-flex', gap: 6 }}>
                         <button
                           type="button"
                           className="icon-btn"
                           onClick={() => openEditAccount(acc)}
                           title={fr ? 'Modifier' : 'Edit'}
+                          aria-label={fr ? 'Modifier' : 'Edit'}
                         >
-                          <Pencil size={14} />
+                          <Pencil size={13} />
                         </button>
                         <button
                           type="button"
                           className="icon-btn"
                           onClick={() => void updateMoneyAccount(acc.id, { isArchived: !acc.isArchived })}
                           title={acc.isArchived ? (fr ? 'Restaurer' : 'Restore') : fr ? 'Archiver' : 'Archive'}
+                          aria-label={acc.isArchived ? (fr ? 'Restaurer' : 'Restore') : fr ? 'Archiver' : 'Archive'}
                         >
-                          <Archive size={14} />
+                          <Archive size={13} />
                         </button>
                         <button
                           type="button"
-                          className="icon-btn"
+                          className="icon-btn mw-acc-del-btn"
                           onClick={() => void handleDeleteAccount(acc)}
                           title={fr ? 'Supprimer' : 'Delete'}
+                          aria-label={fr ? 'Supprimer' : 'Delete'}
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={13} />
                         </button>
                       </div>
                     </div>

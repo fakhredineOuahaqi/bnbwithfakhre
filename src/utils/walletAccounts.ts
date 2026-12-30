@@ -18,6 +18,9 @@ export interface AccountStatEntry {
   pendingDelta: number;
   inMad: number;
   outMad: number;
+  inNative: number;
+  outNative: number;
+  transferNetNative: number;
   txCount: number;
 }
 
@@ -45,6 +48,9 @@ export function computeAccountStats(
       pendingDelta: 0,
       inMad: 0,
       outMad: 0,
+      inNative: 0,
+      outNative: 0,
+      transferNetNative: 0,
       txCount: 0,
     });
   }
@@ -59,20 +65,36 @@ export function computeAccountStats(
     if (srcStat) {
       srcStat.txCount += 1;
       if (tx.type === 'income') {
-        if (tx.status === 'completed') srcStat.completedBalance += amt;
-        else srcStat.pendingDelta += amt;
+        if (tx.status === 'completed') {
+          srcStat.completedBalance += amt;
+          srcStat.inNative += amt;
+        } else {
+          srcStat.pendingDelta += amt;
+        }
         srcStat.inMad += amtMad;
       } else if (tx.type === 'expense') {
-        if (tx.status === 'completed') srcStat.completedBalance -= amt;
-        else srcStat.pendingDelta -= amt;
+        if (tx.status === 'completed') {
+          srcStat.completedBalance -= amt;
+          srcStat.outNative += amt;
+        } else {
+          srcStat.pendingDelta -= amt;
+        }
         srcStat.outMad += amtMad;
       } else if (tx.type === 'transfer') {
         if (isVirtualPocketWithdraw) {
-          if (tx.status === 'completed') srcStat.completedBalance += amt;
-          else srcStat.pendingDelta += amt;
+          if (tx.status === 'completed') {
+            srcStat.completedBalance += amt;
+            srcStat.transferNetNative += amt;
+          } else {
+            srcStat.pendingDelta += amt;
+          }
         } else {
-          if (tx.status === 'completed') srcStat.completedBalance -= amt;
-          else srcStat.pendingDelta -= amt;
+          if (tx.status === 'completed') {
+            srcStat.completedBalance -= amt;
+            srcStat.transferNetNative -= amt;
+          } else {
+            srcStat.pendingDelta -= amt;
+          }
         }
       }
     }
@@ -86,8 +108,12 @@ export function computeAccountStats(
           srcAcc && srcAcc.currency === dstAcc.currency
             ? amt
             : convertBetweenCurrencies(amtMad, 'MAD', dstAcc.currency, rates);
-        if (tx.status === 'completed') dstStat.completedBalance += credited;
-        else dstStat.pendingDelta += credited;
+        if (tx.status === 'completed') {
+          dstStat.completedBalance += credited;
+          dstStat.transferNetNative += credited;
+        } else {
+          dstStat.pendingDelta += credited;
+        }
       }
     }
   }
