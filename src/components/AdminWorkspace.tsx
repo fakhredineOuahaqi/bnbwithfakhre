@@ -22,6 +22,7 @@ import { PersonalWalletPage } from './PersonalWalletPage';
 import { PocketsPage } from './PocketsPage';
 import { CalendarHeatmapPage } from './CalendarHeatmapPage';
 import { BillDueReminderModal } from './BillDueReminderModal';
+import { CheckoutReminderModal } from './CheckoutReminderModal';
 import { MaintenancePage } from './MaintenancePage';
 import { AssistantPage } from './AssistantPage';
 import { AdminPage } from './AdminPage';
@@ -34,7 +35,7 @@ import { CommandPalette } from './CommandPalette';
 import { ContractPortal } from './ContractPortal';
 import { BrandLoader } from './BrandLoader';
 import { useToast } from './ToastSystem';
-import { isContractPast } from '../utils/contractMath';
+import { addDaysIso, isContractPast } from '../utils/contractMath';
 
 interface AdminWorkspaceProps {
   authUser: AuthUser;
@@ -173,7 +174,11 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     draft: null,
   });
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
+  const tomorrowIso = useMemo(() => addDaysIso(todayIso, 1), [todayIso]);
   const [manualDueOpen, setManualDueOpen] = useState(false);
+  const [hubLoaded, setHubLoaded] = useState(false);
+  const [checkoutDismissed, setCheckoutDismissed] = useState(false);
+  const [manualCheckoutOpen, setManualCheckoutOpen] = useState(false);
 
   const dueBills = useMemo(() => {
     return (state.moneyBills ?? [])
@@ -189,6 +194,24 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
   // Shared live hospitality hub state from /api/admin/clients
   const [hub, setHub] = useState<HubState>(EMPTY_HUB);
+
+  const tomorrowCheckouts = useMemo(() => {
+    return hub.contracts
+      .filter((c) => c.status === 'signed' && c.endDate === tomorrowIso)
+      .sort((a, b) =>
+        (a.propertyName || '').localeCompare(b.propertyName || '') ||
+        (a.userName || '').localeCompare(b.userName || '')
+      );
+  }, [hub.contracts, tomorrowIso]);
+
+  const showCheckoutModal =
+    manualCheckoutOpen ||
+    (hubLoaded && !showDueModal && !checkoutDismissed && tomorrowCheckouts.length > 0);
+
+  const handleCloseCheckoutModal = useCallback(() => {
+    setManualCheckoutOpen(false);
+    setCheckoutDismissed(true);
+  }, []);
 
   const notify = useCallback(
     (kind: 'ok' | 'err', text: string) => {
@@ -215,6 +238,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
       });
     } catch {
       // Transient fetch error ignored
+    } finally {
+      setHubLoaded(true);
     }
   }, []);
 
@@ -249,13 +274,15 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         if (activeTab !== 'assistant') {
           setChatOpen((prev) => !prev);
         }
+      } else if (e.key === 'Escape' && showCheckoutModal && !commandOpen && !showDueModal) {
+        handleCloseCheckoutModal();
       } else if (e.key === 'Escape' && chatOpen && !commandOpen && !showDueModal) {
         setChatOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, chatOpen, commandOpen, showDueModal]);
+  }, [activeTab, chatOpen, commandOpen, showDueModal, showCheckoutModal, handleCloseCheckoutModal]);
 
   // Ensure URL reflects the restored tab on reload and follow browser Back/Forward
   useEffect(() => {
@@ -475,6 +502,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         onOpenKycReview={openKycReview}
         dueBillsBadge={dueBills.length}
         onOpenDueBills={() => setManualDueOpen(true)}
+        tomorrowCheckoutsBadge={tomorrowCheckouts.length}
+        onOpenTomorrowCheckouts={() => setManualCheckoutOpen(true)}
       >
         {kycReviewContracts.length > 0 && activeTab !== 'overview' && (
           <div className="mh-kyc-alert-strip" role="alert">
@@ -818,6 +847,18 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
             // ignore
           }
           handleSelectTab('wallet');
+        }}
+      />
+
+      <CheckoutReminderModal
+        open={showCheckoutModal}
+        checkouts={tomorrowCheckouts}
+        allContracts={hub.contracts}
+        tomorrowIso={tomorrowIso}
+        onClose={handleCloseCheckoutModal}
+        onViewReservations={() => {
+          handleCloseCheckoutModal();
+          handleSelectTab('reservations');
         }}
       />
     </>

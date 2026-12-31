@@ -47,6 +47,8 @@ interface LayoutProps {
   onOpenKycReview?: () => void;
   dueBillsBadge?: number;
   onOpenDueBills?: () => void;
+  tomorrowCheckoutsBadge?: number;
+  onOpenTomorrowCheckouts?: () => void;
   children: React.ReactNode;
 }
 
@@ -63,6 +65,8 @@ export const Layout: React.FC<LayoutProps> = ({
   onOpenKycReview,
   dueBillsBadge = 0,
   onOpenDueBills,
+  tomorrowCheckoutsBadge = 0,
+  onOpenTomorrowCheckouts,
   children,
 }) => {
   const {
@@ -421,6 +425,29 @@ export const Layout: React.FC<LayoutProps> = ({
                 >
                   <CalendarClock size={16} />
                   <span className="mh-bell-count">{dueBillsBadge > 9 ? '9+' : dueBillsBadge}</span>
+                </button>
+              )}
+
+              {/* Tomorrow Check-Out Reminder Button */}
+              {isAdmin && tomorrowCheckoutsBadge > 0 && (
+                <button
+                  id="btn-tomorrow-checkouts"
+                  type="button"
+                  className="icon-btn mh-bell-btn mh-checkout-bell-btn"
+                  onClick={() => (onOpenTomorrowCheckouts ? onOpenTomorrowCheckouts() : handleSelectNav('reservations'))}
+                  title={
+                    fr
+                      ? `${tomorrowCheckoutsBadge} départ(s) prévu(s) demain à 12h`
+                      : `${tomorrowCheckoutsBadge} check-out(s) tomorrow at 12:00`
+                  }
+                  aria-label={
+                    fr
+                      ? `${tomorrowCheckoutsBadge} départ(s) demain`
+                      : `${tomorrowCheckoutsBadge} check-out(s) tomorrow`
+                  }
+                >
+                  <LogOut size={15} />
+                  <span className="mh-bell-count">{tomorrowCheckoutsBadge > 9 ? '9+' : tomorrowCheckoutsBadge}</span>
                 </button>
               )}
 
