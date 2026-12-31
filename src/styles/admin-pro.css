@@ -8391,6 +8391,29 @@
   white-space: nowrap;
 }
 
+.mh-co-ico-action {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mh-co-preview {
+  margin: 0;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-sans);
+  font-size: 12.2px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
 .mh-checkout-bell-btn {
   background: rgba(2, 132, 199, 0.13) !important;
   border-color: rgba(2, 132, 199, 0.42) !important;

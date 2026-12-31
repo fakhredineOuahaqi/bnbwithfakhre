@@ -2,8 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   Building2,
   CalendarDays,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  Eye,
   LogOut,
   MessageCircle,
   Phone,
@@ -26,26 +29,54 @@ interface CheckoutReminderModalProps {
   onViewReservations: () => void;
 }
 
+function getGuestFirstName(fullName?: string | null): string {
+  const clean = (fullName || '').trim();
+  if (!clean) return '';
+  return clean.split(/\s+/)[0] || clean;
+}
+
 function buildCheckoutWhatsAppMessage(
   contract: ClientContract,
   lang: Language,
   tomorrowLabel: string
 ): string {
-  const name = contract.userName?.trim() || (lang === 'fr' ? 'Bonjour' : 'Hello');
+  const first = getGuestFirstName(contract.userName);
   const prop = contract.propertyName?.trim() || (lang === 'fr' ? 'le logement' : 'the apartment');
   if (lang === 'fr') {
     return (
-      `Bonjour ${name}, nous espérons que vous passez un excellent séjour à ${prop} !\n\n` +
-      `Petit rappel : le départ (check-out) est prévu demain (${tomorrowLabel}) à 12h00.\n` +
-      `Merci de vérifier vos effets personnels, d'éteindre la climatisation/lumières et de laisser les clés comme convenu.\n\n` +
-      `Bon retour et merci pour votre confiance — MarrakechHost`
+      `Bonjour${first ? ` ${first}` : ''} 😊\n\n` +
+      `Nous espérons que vous passez un excellent séjour à *${prop}* !\n\n` +
+      `Petit rappel amical : le départ (check-out) est prévu *demain (${tomorrowLabel}) à 12h00 au plus tard*.\n\n` +
+      `Pour organiser le passage de la femme de ménage dans les meilleures conditions, vers quelle heure pensez-vous quitter le logement ? Répondez simplement par un chiffre :\n\n` +
+      `1️⃣ Avant 09h00\n` +
+      `2️⃣ 09h00 – 10h00\n` +
+      `3️⃣ 10h00 – 11h00\n` +
+      `4️⃣ 11h00 – 12h00\n` +
+      `5️⃣ Pas encore sûr(e)\n\n` +
+      `Avant de partir, merci de bien vouloir :\n` +
+      `• Vérifier tous vos effets personnels\n` +
+      `• Éteindre la climatisation et les lumières\n` +
+      `• Laisser les clés comme convenu\n\n` +
+      `Merci beaucoup et très bonne fin de séjour ! 🌟\n` +
+      `— MarrakechHost`
     );
   }
   return (
-    `Hello ${name}, we hope you're having a wonderful stay at ${prop}!\n\n` +
-    `Quick reminder: check-out is tomorrow (${tomorrowLabel}) at 12:00 PM.\n` +
-    `Please make sure to take all personal belongings, turn off AC/lights, and leave the keys as arranged.\n\n` +
-    `Safe travels and thank you for staying with us — MarrakechHost`
+    `Hello${first ? ` ${first}` : ''} 😊\n\n` +
+    `We hope you're having a wonderful stay at *${prop}*!\n\n` +
+    `Just a friendly reminder that check-out is *tomorrow (${tomorrowLabel}) by 12:00 PM at the latest*.\n\n` +
+    `To help us schedule our cleaning lady smoothly, roughly what time do you plan to leave? Simply reply with a number:\n\n` +
+    `1️⃣ Before 9:00 AM\n` +
+    `2️⃣ 9:00 – 10:00 AM\n` +
+    `3️⃣ 10:00 – 11:00 AM\n` +
+    `4️⃣ 11:00 AM – 12:00 PM\n` +
+    `5️⃣ Not sure yet\n\n` +
+    `Before you go, please kindly:\n` +
+    `• Double-check all personal belongings\n` +
+    `• Turn off the AC and lights\n` +
+    `• Leave the keys as arranged\n\n` +
+    `Thank you so much and safe travels! 🌟\n` +
+    `— MarrakechHost`
   );
 }
 
@@ -61,6 +92,8 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
   const lang = state.language;
   const fr = lang === 'fr';
   const [msgLang, setMsgLang] = useState<Language>(lang);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const sameDayTurnoverPropIds = useMemo(() => {
     const ids = new Set<string>();
@@ -82,6 +115,18 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
   const turnoverCount = checkouts.filter((c) => sameDayTurnoverPropIds.has(c.propertyId)).length;
   const tomorrowLabel = formatDate(tomorrowIso, lang);
   const waTomorrowLabel = formatDate(tomorrowIso, msgLang);
+
+  const handleCopyMessage = async (contractId: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(contractId);
+      window.setTimeout(() => {
+        setCopiedId((cur) => (cur === contractId ? null : cur));
+      }, 1800);
+    } catch {
+      // Clipboard blocked in restricted contexts
+    }
+  };
 
   return (
     <div
@@ -149,7 +194,7 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
         {/* Body: List of Departing Guests */}
         <div className="mh-due-body">
           <div className="mh-co-lang-row">
-            <span>{fr ? 'Langue du rappel WhatsApp' : 'WhatsApp reminder language'}</span>
+            <span>{fr ? 'Langue du rappel WhatsApp (avec choix d’heure)' : 'WhatsApp reminder language (with time poll)'}</span>
             <div className="mh-co-lang-seg" role="group" aria-label={fr ? 'Langue WhatsApp' : 'WhatsApp language'}>
               <button
                 type="button"
@@ -188,9 +233,10 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                 .slice(0, 2)
                 .toUpperCase();
               const cleanPhone = (c.userPhone || '').trim();
-              const waUrl = cleanPhone
-                ? buildWhatsAppUrl(cleanPhone, buildCheckoutWhatsAppMessage(c, msgLang, waTomorrowLabel))
-                : '';
+              const messageText = buildCheckoutWhatsAppMessage(c, msgLang, waTomorrowLabel);
+              const waUrl = cleanPhone ? buildWhatsAppUrl(cleanPhone, messageText) : '';
+              const showPreview = previewId === c.id;
+              const isCopied = copiedId === c.id;
 
               return (
                 <div key={c.id} className={`mh-due-item mh-co-item ${hasTurnover ? 'turnover' : ''}`}>
@@ -235,29 +281,49 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                     )}
                   </div>
 
-                  {(waUrl || cleanPhone) && (
-                    <div className="mh-co-actions">
-                      {waUrl && (
-                        <a
-                          href={waUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn btn-sm mh-co-wa-btn"
-                        >
-                          <MessageCircle size={13} />
-                          <span>{fr ? 'Envoyer rappel WhatsApp' : 'Send WhatsApp reminder'}</span>
-                        </a>
-                      )}
-                      {cleanPhone && (
-                        <a
-                          href={`tel:${cleanPhone.replace(/\s+/g, '')}`}
-                          className="btn btn-secondary btn-sm mh-co-call-btn"
-                        >
-                          <Phone size={13} />
-                          <span>{cleanPhone}</span>
-                        </a>
-                      )}
-                    </div>
+                  <div className="mh-co-actions">
+                    {waUrl && (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-sm mh-co-wa-btn"
+                      >
+                        <MessageCircle size={13} />
+                        <span>{fr ? 'Envoyer rappel WhatsApp' : 'Send WhatsApp reminder'}</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm mh-co-ico-action"
+                      onClick={() => setPreviewId(showPreview ? null : c.id)}
+                      title={fr ? 'Aperçu du message' : 'Preview message'}
+                      aria-label={fr ? 'Aperçu du message' : 'Preview message'}
+                    >
+                      <Eye size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm mh-co-ico-action"
+                      onClick={() => void handleCopyMessage(c.id, messageText)}
+                      title={isCopied ? (fr ? 'Copié !' : 'Copied!') : fr ? 'Copier le message' : 'Copy message'}
+                      aria-label={fr ? 'Copier le message' : 'Copy message'}
+                    >
+                      {isCopied ? <Check size={13} color="#059669" /> : <Copy size={13} />}
+                    </button>
+                    {cleanPhone && (
+                      <a
+                        href={`tel:${cleanPhone.replace(/\s+/g, '')}`}
+                        className="btn btn-secondary btn-sm mh-co-call-btn"
+                      >
+                        <Phone size={13} />
+                        <span>{cleanPhone}</span>
+                      </a>
+                    )}
+                  </div>
+
+                  {showPreview && (
+                    <pre className="mh-co-preview">{messageText}</pre>
                   )}
                 </div>
               );
