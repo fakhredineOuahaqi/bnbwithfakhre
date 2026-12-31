@@ -34,6 +34,7 @@ import { CommandPalette } from './CommandPalette';
 import { ContractPortal } from './ContractPortal';
 import { BrandLoader } from './BrandLoader';
 import { useToast } from './ToastSystem';
+import { isContractPast } from '../utils/contractMath';
 
 interface AdminWorkspaceProps {
   authUser: AuthUser;
@@ -467,8 +468,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         authUser={authUser}
         onLogout={onLogout}
         onOpenCommandPalette={() => setCommandOpen(true)}
-        reservationsBadge={hub.contracts.filter((c) => c.status === 'signed').length}
-        contractsBadge={hub.contracts.filter((c) => c.status === 'sent' || c.status === 'viewed').length}
+        reservationsBadge={hub.contracts.filter((c) => c.status === 'signed' && !isContractPast(c, todayIso)).length}
+        contractsBadge={hub.contracts.filter((c) => (c.status === 'sent' || c.status === 'viewed') && !isContractPast(c, todayIso)).length}
         guestsBadge={stayedGuestsCount}
         kycReviewBadge={kycReviewContracts.length}
         onOpenKycReview={openKycReview}

@@ -4,6 +4,7 @@ import {
   Ban,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -45,6 +46,8 @@ import {
   findContractDateConflicts,
   findNextAvailableRange,
   getContractNetPayout,
+  getTodayIso,
+  isContractPast,
   isValidDateStr,
 } from '../utils/contractMath';
 import { useApp } from '../context/AppContext';
@@ -544,7 +547,8 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     email: state.landlord.email || '',
     ice: state.landlord.ice || '',
   };
-  const [filter, setFilter] = useState<'all' | 'kyc_review' | ClientContract['status']>(initialFilter);
+  const [today] = useState(() => getTodayIso());
+  const [filter, setFilter] = useState<'all' | 'past' | 'kyc_review' | ClientContract['status']>(initialFilter);
   const [search, setSearch] = useState('');
   const CT_PAGE_SIZE = 10;
   const [ctLimitState, setCtLimitState] = useState<{ key: string; count: number }>({
@@ -657,16 +661,18 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
   const [createPayoutStatus, setCreatePayoutStatus] = useState<'pending' | 'paid'>('paid');
 
   const counts = useMemo(() => {
+    const active = contracts.filter((c) => !isContractPast(c, today));
     return {
-      all: contracts.length,
+      all: active.length,
+      past: contracts.length - active.length,
       kyc_review: contracts.filter(isKycReviewContract).length,
-      sent: contracts.filter((c) => c.status === 'sent').length,
-      viewed: contracts.filter((c) => c.status === 'viewed').length,
-      signed: contracts.filter((c) => c.status === 'signed').length,
+      sent: active.filter((c) => c.status === 'sent').length,
+      viewed: active.filter((c) => c.status === 'viewed').length,
+      signed: active.filter((c) => c.status === 'signed').length,
       declined: contracts.filter((c) => c.status === 'declined').length,
       cancelled: contracts.filter((c) => c.status === 'cancelled').length,
     };
-  }, [contracts]);
+  }, [contracts, today]);
 
   const activeTotals = useMemo(() => {
     const valid = contracts.filter((c) => BLOCKING_CONTRACT_STATUSES.has(c.status));
@@ -674,9 +680,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     const feeMad = valid.reduce((acc, c) => acc + (c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0), 0);
     const netMad = valid.reduce((acc, c) => acc + getContractNetPayout(c), 0);
     const airbnbCount = valid.filter((c) => c.bookingSource === 'airbnb').length;
-    const blockedCount = valid.filter((c) => Boolean(c.propertyId && isValidDateStr(c.startDate) && isValidDateStr(c.endDate) && c.endDate > c.startDate)).length;
+    const blockedCount = valid.filter(
+      (c) =>
+        !isContractPast(c, today) &&
+        Boolean(c.propertyId && isValidDateStr(c.startDate) && isValidDateStr(c.endDate) && c.endDate > c.startDate)
+    ).length;
     return { grossMad, feeMad, netMad, airbnbCount, blockedCount, validCount: valid.length };
-  }, [contracts]);
+  }, [contracts, today]);
 
   const composeNights = useMemo(() => computeNightsCount(startDate, endDate), [startDate, endDate]);
 
@@ -716,10 +726,16 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
     };
     return contracts
       .filter((c) => {
+        const ended = isContractPast(c, today);
         if (filter === 'kyc_review') {
           if (!isKycReviewContract(c)) return false;
-        } else if (filter !== 'all' && c.status !== filter) {
-          return false;
+        } else if (filter === 'past') {
+          if (!ended) return false;
+        } else if (filter === 'declined' || filter === 'cancelled') {
+          if (c.status !== filter) return false;
+        } else {
+          if (ended) return false;
+          if (filter !== 'all' && c.status !== filter) return false;
         }
         if (
           q &&
@@ -741,7 +757,19 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         if (diff !== 0) return diff;
         return toMs(b.sentAt) - toMs(a.sentAt);
       });
-  }, [contracts, filter, search]);
+  }, [contracts, filter, search, today]);
+
+  const pastSearchMatches = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q || filter === 'past') return 0;
+    return contracts.filter(
+      (c) =>
+        isContractPast(c, today) &&
+        `${c.title} ${c.userName} ${c.userEmail} ${c.userPhone ?? ''} ${c.propertyName}`
+          .toLowerCase()
+          .includes(q)
+    ).length;
+  }, [contracts, filter, search, today]);
 
   const ctFilterKey = `${filter}|${search.trim().toLowerCase()}`;
   const ctLimit = ctLimitState.key === ctFilterKey ? ctLimitState.count : CT_PAGE_SIZE;
@@ -1733,6 +1761,16 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                 {counts.kyc_review} {fr ? 'KYC à valider' : 'KYC review'}
               </button>
             )}
+            {counts.past > 0 && (
+              <button
+                type="button"
+                className="mh-fin-pill neutral mh-res-chip-btn"
+                onClick={() => setFilter('past')}
+              >
+                <CheckCircle2 size={11} />
+                {counts.past} {fr ? (counts.past > 1 ? 'terminés' : 'terminé') : 'ended'}
+              </button>
+            )}
           </div>
 
           <div className="mw-hero-flowbar" aria-hidden="true">
@@ -1811,6 +1849,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             { id: 'sent' as const, label: fr ? 'Envoyés' : 'Sent', count: counts.sent, urgent: false },
             { id: 'viewed' as const, label: fr ? 'Ouverts' : 'Viewed', count: counts.viewed, urgent: false },
             { id: 'signed' as const, label: fr ? 'Signés' : 'Signed', count: counts.signed, urgent: false },
+            { id: 'past' as const, label: fr ? 'Passés' : 'Past', count: counts.past, urgent: false },
             { id: 'declined' as const, label: fr ? 'Refusés' : 'Declined', count: counts.declined, urgent: false },
             { id: 'cancelled' as const, label: fr ? 'Annulés' : 'Cancelled', count: counts.cancelled, urgent: false },
           ]
@@ -1860,13 +1899,31 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
         <div className="card card-pad" style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
           <FileSignature size={28} style={{ marginBottom: 8, opacity: 0.55 }} />
           <div style={{ fontWeight: 700, marginBottom: 4 }}>
-            {fr ? 'Aucun contrat trouvé' : 'No contracts found'}
+            {filter === 'past'
+              ? fr ? 'Aucun contrat passé' : 'No past contracts'
+              : fr ? 'Aucun contrat trouvé' : 'No contracts found'}
           </div>
           <p style={{ margin: 0, fontSize: 13 }}>
-            {fr
-              ? 'Créez un contrat avec règles personnalisées pour générer un lien WhatsApp / Email prêt à envoyer.'
-              : 'Create a contract with tailored house rules to generate a WhatsApp / Email signing link.'}
+            {filter === 'past'
+              ? fr
+                ? 'Les contrats dont la date de fin est dépassée apparaîtront ici automatiquement.'
+                : 'Contracts whose end date has passed automatically move here.'
+              : fr
+                ? 'Créez un contrat avec règles personnalisées pour générer un lien WhatsApp / Email prêt à envoyer.'
+                : 'Create a contract with tailored house rules to generate a WhatsApp / Email signing link.'}
           </p>
+          {pastSearchMatches > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ marginTop: 12 }}
+              onClick={() => setFilter('past')}
+            >
+              {fr
+                ? `Voir ${pastSearchMatches} résultat(s) dans Passés`
+                : `View ${pastSearchMatches} match(es) in Past`}
+            </button>
+          )}
         </div>
       ) : (
         <div className="pro-contract-grid">
@@ -1890,7 +1947,11 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             const isAirbnb = c.bookingSource === 'airbnb';
             const netPayout = getContractNetPayout(c);
             const nights = computeNightsCount(c.startDate, c.endDate);
-            const holdsDates = BLOCKING_CONTRACT_STATUSES.has(c.status) && Boolean(c.propertyId && c.startDate && c.endDate && c.endDate > c.startDate);
+            const isEnded = isContractPast(c, today);
+            const holdsDates =
+              BLOCKING_CONTRACT_STATUSES.has(c.status) &&
+              !isEnded &&
+              Boolean(c.propertyId && c.startDate && c.endDate && c.endDate > c.startDate);
             const initials = (c.userName || 'MH')
               .split(/\s+/)
               .filter(Boolean)
@@ -1908,7 +1969,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             return (
               <article
                 key={c.id}
-                className={`pro-contract-card mh-ct-card ${isDeleting ? 'mh-item-deleting' : isReopening || isCancelling || isKycBusy ? 'mh-item-busy' : ''}`}
+                className={`pro-contract-card mh-ct-card ${isEnded ? 'is-ended' : ''} ${isDeleting ? 'mh-item-deleting' : isReopening || isCancelling || isKycBusy ? 'mh-item-busy' : ''}`}
               >
                 {/* Header: Guest Avatar + Name + Status Pill */}
                 <div className="mh-ct-head">
@@ -1918,10 +1979,19 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   <div className="mh-ct-head-main">
                     <div className="mh-ct-guest-row">
                       <strong className="mh-ct-guest">{c.userName || c.title}</strong>
-                      <span className={`badge ${statusBadge(c.status)} mh-ct-status`}>
-                        <span className="status-dot" />
-                        {statusLabel(c.status)}
-                      </span>
+                      {isEnded ? (
+                        <span className={`badge mh-badge-ended mh-ct-status ${c.status !== 'signed' ? 'expired' : ''}`}>
+                          {c.status === 'signed' ? <CheckCircle2 size={11} /> : <Clock size={11} />}
+                          {c.status === 'signed'
+                            ? fr ? 'TERMINÉ' : 'ENDED'
+                            : fr ? 'EXPIRÉ' : 'ENDED'}
+                        </span>
+                      ) : (
+                        <span className={`badge ${statusBadge(c.status)} mh-ct-status`}>
+                          <span className="status-dot" />
+                          {statusLabel(c.status)}
+                        </span>
+                      )}
                     </div>
                     <div className="mh-ct-subline">
                       <span className={`mh-source-badge ${isAirbnb ? 'airbnb' : 'direct'}`}>
@@ -1935,18 +2005,25 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Single-line Property Bar + Blocked Pill */}
+                {/* Single-line Property Bar + Blocked / Ended Pill */}
                 {c.propertyName && (
                   <div className="mh-ct-propbar">
                     <span className="mh-ct-propname" title={c.propertyName}>
                       {c.propertyName}
                     </span>
-                    {holdsDates && (
+                    {holdsDates ? (
                       <span className="mh-ct-lock">
                         <Lock size={10} />
                         {fr ? 'Bloqué' : 'Blocked'}
                       </span>
-                    )}
+                    ) : isEnded ? (
+                      <span className={`mh-ct-ended-state ${c.status === 'signed' ? 'signed' : ''}`}>
+                        {c.status === 'signed' && <CheckCircle2 size={10} />}
+                        {c.status === 'signed'
+                          ? fr ? 'Signé' : 'Signed'
+                          : fr ? 'Non signé' : 'Unsigned'}
+                      </span>
+                    ) : null}
                   </div>
                 )}
 

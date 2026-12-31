@@ -37,7 +37,11 @@ import {
   DEFAULT_AIRBNB_HOST_FEE_PCT,
   DEFAULT_AIRBNB_VAT_PCT,
   getContractNetPayout,
-  isValidDateStr,
+  getStayPhase,
+  getTodayIso,
+  isContractPast,
+  isReservationRequestPast,
+  type StayPhase,
 } from '../utils/contractMath';
 import { compareContractIdentity } from '../utils/identityMatch';
 import { LegalContractDocument } from './LegalContractDocument';
@@ -62,23 +66,8 @@ interface AdminReservationsPageProps {
   onOpenContracts: () => void;
 }
 
-type ResFilter = 'all' | 'confirmed' | 'pending' | 'requests' | 'cancelled';
+type ResFilter = 'all' | 'confirmed' | 'pending' | 'requests' | 'past' | 'cancelled';
 type ChannelFilter = 'all' | ContractBookingSource;
-type StayPhase = 'in_stay' | 'upcoming' | 'completed' | 'unscheduled';
-
-function getTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function getStayPhase(startDate: string, endDate: string, today: string): StayPhase {
-  if (!isValidDateStr(startDate)) return 'unscheduled';
-  if (isValidDateStr(endDate) && endDate > startDate) {
-    if (today >= startDate && today < endDate) return 'in_stay';
-    if (today < startDate) return 'upcoming';
-    return 'completed';
-  }
-  return today <= startDate ? 'upcoming' : 'completed';
-}
 
 function getRefCode(id: string): string {
   const clean = id.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8);
@@ -305,28 +294,35 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
 
   // KPI summary (signed contracts = confirmed reservations)
   const kpis = useMemo(() => {
-    const signed = contracts.filter((c) => c.status === 'signed');
-    const pendingContracts = contracts.filter((c) => c.status === 'sent' || c.status === 'viewed');
-    const pendingReqs = reservations.filter((r) => r.status === 'pending');
+    const activeContracts = contracts.filter((c) => !isContractPast(c, today));
+    const pastContracts = contracts.filter((c) => isContractPast(c, today));
+    const activeRequests = reservations.filter((r) => !isReservationRequestPast(r, today));
+    const pastRequests = reservations.filter((r) => isReservationRequestPast(r, today));
 
-    const inStay = signed.filter((c) => getStayPhase(c.startDate, c.endDate, today) === 'in_stay').length;
-    const upcoming = signed.filter((c) => getStayPhase(c.startDate, c.endDate, today) === 'upcoming').length;
+    const allSigned = contracts.filter((c) => c.status === 'signed');
+    const activeSigned = activeContracts.filter((c) => c.status === 'signed');
+    const pendingContracts = activeContracts.filter((c) => c.status === 'sent' || c.status === 'viewed');
+    const pendingReqs = activeRequests.filter((r) => r.status === 'pending');
 
-    const grossMad = signed.reduce((acc, c) => acc + (c.rentMad || 0), 0);
-    const feeMad = signed.reduce(
+    const inStay = activeSigned.filter((c) => getStayPhase(c.startDate, c.endDate, today) === 'in_stay').length;
+    const upcoming = activeSigned.filter((c) => getStayPhase(c.startDate, c.endDate, today) === 'upcoming').length;
+
+    const grossMad = allSigned.reduce((acc, c) => acc + (c.rentMad || 0), 0);
+    const feeMad = allSigned.reduce(
       (acc, c) => acc + (c.bookingSource === 'airbnb' ? c.platformFeeMad || 0 : 0),
       0
     );
-    const netMad = signed.reduce((acc, c) => acc + getContractNetPayout(c), 0);
+    const netMad = allSigned.reduce((acc, c) => acc + getContractNetPayout(c), 0);
 
     return {
-      confirmedCount: signed.length,
+      confirmedCount: activeSigned.length,
       pendingCount: pendingContracts.length + pendingReqs.length,
-      requestsCount: reservations.length,
+      requestsCount: activeRequests.length,
+      pastCount: pastContracts.length + pastRequests.length,
       cancelledCount:
         contracts.filter((c) => c.status === 'cancelled' || c.status === 'declined').length +
         reservations.filter((r) => r.status === 'cancelled').length,
-      totalAll: contracts.length + reservations.length,
+      totalAll: activeContracts.length + activeRequests.length,
       inStay,
       upcoming,
       grossMad,
@@ -347,9 +343,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
     };
     return contracts
       .filter((c) => {
+        const ended = isContractPast(c, today);
+        if (filter === 'past') return ended;
+        if (filter === 'cancelled') return c.status === 'cancelled' || c.status === 'declined';
+        if (ended) return false;
         if (filter === 'confirmed') return c.status === 'signed';
         if (filter === 'pending') return c.status === 'sent' || c.status === 'viewed';
-        if (filter === 'cancelled') return c.status === 'cancelled' || c.status === 'declined';
         return true;
       })
       .filter((c) => (propertyFilter === 'all' ? true : c.propertyId === propertyFilter))
@@ -393,14 +392,21 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   const visibleRequests = useMemo(() => {
     if (channelFilter === 'airbnb') return [];
     return reservations.filter((r) => {
-      if (filter === 'confirmed' && r.status !== 'confirmed') return false;
-      if (filter === 'pending' && r.status !== 'pending') return false;
-      if (filter === 'cancelled' && r.status !== 'cancelled') return false;
+      const ended = isReservationRequestPast(r, today);
+      if (filter === 'past') {
+        if (!ended) return false;
+      } else if (filter === 'cancelled') {
+        if (r.status !== 'cancelled') return false;
+      } else {
+        if (ended) return false;
+        if (filter === 'confirmed' && r.status !== 'confirmed') return false;
+        if (filter === 'pending' && r.status !== 'pending') return false;
+      }
       if (propertyFilter !== 'all' && r.propertyId !== propertyFilter) return false;
       if (!query) return true;
       return [r.userName, r.userEmail, r.propertyName, r.notes].join(' ').toLowerCase().includes(query);
     });
-  }, [reservations, filter, propertyFilter, channelFilter, query]);
+  }, [reservations, filter, propertyFilter, channelFilter, query, today]);
 
   const resFilterKey = `${filter}|${propertyFilter}|${channelFilter}|${query}`;
   const contractsLimit = resLimits.key === resFilterKey ? resLimits.contracts : RES_PAGE_SIZE;
@@ -413,7 +419,6 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
     () => visibleRequests.slice(0, requestsLimit),
     [visibleRequests, requestsLimit]
   );
-
   const bumpResLimit = (bucket: 'contracts' | 'requests', delta: number | 'reset') => {
     setResLimits((prev) => {
       const base =
@@ -428,8 +433,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   };
 
   const renderStatusPill = (c: ClientContract) => {
+    const phase = getStayPhase(c.startDate, c.endDate, today);
     if (c.status === 'signed') {
-      const phase = getStayPhase(c.startDate, c.endDate, today);
       if (phase === 'in_stay') {
         return (
           <span className="badge badge-success">
@@ -448,9 +453,9 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       }
       if (phase === 'completed') {
         return (
-          <span className="badge badge-neutral">
+          <span className="badge mh-badge-ended">
             <CheckCircle2 size={11} />
-            {fr ? 'Terminé' : 'Completed'}
+            {fr ? 'Terminé' : 'Ended'}
           </span>
         );
       }
@@ -458,6 +463,14 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         <span className="badge badge-success">
           <CheckCircle2 size={11} />
           {fr ? 'Confirmée' : 'Confirmed'}
+        </span>
+      );
+    }
+    if ((c.status === 'viewed' || c.status === 'sent') && phase === 'completed') {
+      return (
+        <span className="badge mh-badge-ended expired">
+          <Clock size={11} />
+          {fr ? 'Expiré' : 'Ended'}
         </span>
       );
     }
@@ -669,6 +682,16 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 {kpis.requestsCount} {fr ? 'demande(s) site' : 'site req.'}
               </button>
             )}
+            {kpis.pastCount > 0 && (
+              <button
+                type="button"
+                className="mh-fin-pill neutral mh-res-chip-btn"
+                onClick={() => setFilter('past')}
+              >
+                <CheckCircle2 size={11} />
+                {kpis.pastCount} {fr ? (kpis.pastCount > 1 ? 'passées' : 'passée') : 'past'}
+              </button>
+            )}
           </div>
 
           {/* Slim Confirmed / Pending / Cancelled Ratio Bar */}
@@ -762,6 +785,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             { id: 'confirmed' as ResFilter, label: fr ? 'Confirmées' : 'Confirmed', count: kpis.confirmedCount, urgent: false },
             { id: 'pending' as ResFilter, label: fr ? 'En attente' : 'Pending', count: kpis.pendingCount, urgent: kpis.pendingCount > 0 },
             { id: 'requests' as ResFilter, label: fr ? 'Demandes site' : 'Site requests', count: kpis.requestsCount, urgent: false },
+            { id: 'past' as ResFilter, label: fr ? 'Passées' : 'Past', count: kpis.pastCount, urgent: false },
             { id: 'cancelled' as ResFilter, label: fr ? 'Annulées' : 'Cancelled', count: kpis.cancelledCount, urgent: false },
           ] as const
         ).map((tab) => {
@@ -825,13 +849,20 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <CalendarCheck2 size={16} color="#FF385C" />
               <strong>
-                {fr ? 'Suivi des réservations' : 'Reservations'} ({visibleContracts.length})
+                {filter === 'past'
+                  ? fr ? 'Réservations passées' : 'Past reservations'
+                  : fr ? 'Suivi des réservations' : 'Reservations'}{' '}
+                ({visibleContracts.length})
               </strong>
             </div>
             <span className="mh-res-head-hint">
-              {fr
-                ? 'Le bouton Contrat apparaît uniquement après signature.'
-                : 'Contract button appears only once signed.'}
+              {filter === 'past'
+                ? fr
+                  ? 'Séjours terminés déplacés automatiquement après la date de départ.'
+                  : 'Ended stays automatically move here after their check-out date.'
+                : fr
+                  ? 'Le bouton Contrat apparaît uniquement après signature.'
+                  : 'Contract button appears only once signed.'}
             </span>
           </div>
 
@@ -852,15 +883,20 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 {visibleContracts.length === 0 ? (
                   <tr>
                     <td colSpan={7} style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
-                      {fr
-                        ? 'Aucune réservation trouvée pour ces filtres.'
-                        : 'No reservations match these filters.'}
+                      {filter === 'past'
+                        ? fr
+                          ? 'Aucune réservation passée.'
+                          : 'No past reservations yet.'
+                        : fr
+                          ? 'Aucune réservation trouvée pour ces filtres.'
+                          : 'No reservations match these filters.'}
                     </td>
                   </tr>
                 ) : (
                   shownContracts.map((c) => {
                     const nights = computeNightsCount(c.startDate, c.endDate);
                     const isSigned = c.status === 'signed';
+                    const isEnded = isContractPast(c, today);
                     const isAirbnb = c.bookingSource === 'airbnb';
                     const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                     const netMad = getContractNetPayout(c);
@@ -879,7 +915,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     return (
                       <tr
                         key={c.id}
-                        className={cancellingThis ? 'mh-item-deleting' : undefined}
+                        className={[
+                          cancellingThis ? 'mh-item-deleting' : '',
+                          isEnded ? 'mh-row-ended' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ') || undefined}
                       >
                         <td>
                           <div className="mh-res-primary">{c.userName || '—'}</div>
@@ -992,14 +1033,19 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           <div className="mh-res-mobile-list">
             {visibleContracts.length === 0 ? (
               <div className="mh-fin-empty-mobile">
-                {fr
-                  ? 'Aucune réservation trouvée pour ces filtres.'
-                  : 'No reservations match these filters.'}
+                {filter === 'past'
+                  ? fr
+                    ? 'Aucune réservation passée.'
+                    : 'No past reservations yet.'
+                  : fr
+                    ? 'Aucune réservation trouvée pour ces filtres.'
+                    : 'No reservations match these filters.'}
               </div>
             ) : (
               shownContracts.map((c) => {
                 const nights = computeNightsCount(c.startDate, c.endDate);
                 const isSigned = c.status === 'signed';
+                const isEnded = isContractPast(c, today);
                 const isAirbnb = c.bookingSource === 'airbnb';
                 const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                 const netMad = getContractNetPayout(c);
@@ -1018,7 +1064,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 return (
                   <article
                     key={c.id}
-                    className={`mh-fin-mcard mh-res-mcard ${cancellingThis ? 'mh-item-deleting' : ''}`}
+                    className={`mh-fin-mcard mh-res-mcard ${isEnded ? 'is-ended' : ''} ${cancellingThis ? 'mh-item-deleting' : ''}`}
                   >
                     <div className="mh-fin-mcard-top">
                       <div style={{ minWidth: 0 }}>
@@ -1132,6 +1178,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       )}
 
       {/* Website Reservation Requests */}
+      {(filter !== 'past' || visibleRequests.length > 0) && (
       <section className="card" style={{ overflow: 'hidden' }}>
         <div className="mh-card-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1169,8 +1216,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               ) : (
                 shownRequests.map((r) => {
                   const busy = updatingReqId === r.id;
+                  const ended = isReservationRequestPast(r, today);
                   return (
-                    <tr key={r.id} className={busy ? 'mh-item-busy' : undefined}>
+                    <tr
+                      key={r.id}
+                      className={[busy ? 'mh-item-busy' : '', ended ? 'mh-row-ended' : ''].filter(Boolean).join(' ') || undefined}
+                    >
                       <td>
                         <div className="mh-res-primary">{r.userName}</div>
                         <div className="mh-res-sub">{r.userEmail}</div>
@@ -1186,17 +1237,24 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                         {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
-                        <span
-                          className={`badge ${
-                            r.status === 'confirmed'
-                              ? 'badge-success'
-                              : r.status === 'cancelled'
-                                ? 'badge-danger'
-                                : 'badge-warning'
-                          }`}
-                        >
-                          {r.status}
-                        </span>
+                        {ended ? (
+                          <span className="badge mh-badge-ended">
+                            <CheckCircle2 size={11} />
+                            {fr ? 'Terminé' : 'Ended'}
+                          </span>
+                        ) : (
+                          <span
+                            className={`badge ${
+                              r.status === 'confirmed'
+                                ? 'badge-success'
+                                : r.status === 'cancelled'
+                                  ? 'badge-danger'
+                                  : 'badge-warning'
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        )}
                       </td>
                       <td className="text-right num" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
                         {r.amountMad > 0 ? formatMoney(r.amountMad, cur, language) : '—'}
@@ -1254,10 +1312,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           ) : (
             shownRequests.map((r) => {
               const busy = updatingReqId === r.id;
+              const ended = isReservationRequestPast(r, today);
               return (
                 <article
                   key={r.id}
-                  className={`mh-fin-mcard mh-res-mcard ${busy ? 'mh-item-busy' : ''}`}
+                  className={`mh-fin-mcard mh-res-mcard ${ended ? 'is-ended' : ''} ${busy ? 'mh-item-busy' : ''}`}
                 >
                   <div className="mh-fin-mcard-top">
                     <div style={{ minWidth: 0 }}>
@@ -1271,17 +1330,24 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     </div>
                   </div>
                   <div className="mh-res-mcard-chips">
-                    <span
-                      className={`badge ${
-                        r.status === 'confirmed'
-                          ? 'badge-success'
-                          : r.status === 'cancelled'
-                            ? 'badge-danger'
-                            : 'badge-warning'
-                      }`}
-                    >
-                      {r.status}
-                    </span>
+                    {ended ? (
+                      <span className="badge mh-badge-ended">
+                        <CheckCircle2 size={11} />
+                        {fr ? 'Terminé' : 'Ended'}
+                      </span>
+                    ) : (
+                      <span
+                        className={`badge ${
+                          r.status === 'confirmed'
+                            ? 'badge-success'
+                            : r.status === 'cancelled'
+                              ? 'badge-danger'
+                              : 'badge-warning'
+                        }`}
+                      >
+                        {r.status}
+                      </span>
+                    )}
                     <span className="mh-res-date-chip">
                       {formatDate(r.checkIn, language)}
                       {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}
@@ -1344,6 +1410,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           onReset={() => bumpResLimit('requests', 'reset')}
         />
       </section>
+      )}
 
       {/* EYE MODAL — Full Reservation Details (Contract-backed) */}
       {detailContract && (() => {
@@ -1897,7 +1964,15 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               </div>
               <div className="mh-detail-kv">
                 <span>{fr ? 'Statut' : 'Status'}</span>
-                <strong>{detailRequest.status}</strong>
+                <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {isReservationRequestPast(detailRequest, today) ? (
+                    <span className="badge mh-badge-ended">
+                      <CheckCircle2 size={11} />
+                      {fr ? 'Terminé' : 'Ended'}
+                    </span>
+                  ) : null}
+                  <span>{detailRequest.status}</span>
+                </strong>
               </div>
               {detailRequest.notes && (
                 <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--bg-subtle)', fontSize: 12.5, color: 'var(--text-secondary)' }}>

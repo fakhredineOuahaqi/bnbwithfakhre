@@ -231,3 +231,39 @@ export function buildBlockedNightsMap(
   }
   return map;
 }
+
+export type StayPhase = 'in_stay' | 'upcoming' | 'completed' | 'unscheduled';
+
+export function getTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Classifies a stay relative to `today` (YYYY-MM-DD) using the Airbnb exclusive check-out rule:
+ * guests are `in_stay` while `startDate <= today < endDate`, and `completed` once `today >= endDate`.
+ */
+export function getStayPhase(startDate: string, endDate: string, today: string): StayPhase {
+  if (!isValidDateStr(startDate)) return 'unscheduled';
+  if (isValidDateStr(endDate) && endDate > startDate) {
+    if (today >= startDate && today < endDate) return 'in_stay';
+    if (today < startDate) return 'upcoming';
+    return 'completed';
+  }
+  return today <= startDate ? 'upcoming' : 'completed';
+}
+
+export function isContractPast(
+  contract: Pick<ClientContract, 'status' | 'startDate' | 'endDate'>,
+  today: string = getTodayIso()
+): boolean {
+  if (contract.status === 'cancelled' || contract.status === 'declined') return false;
+  return getStayPhase(contract.startDate, contract.endDate, today) === 'completed';
+}
+
+export function isReservationRequestPast(
+  req: { status: string; checkIn: string; checkOut?: string },
+  today: string = getTodayIso()
+): boolean {
+  if (req.status === 'cancelled') return false;
+  return getStayPhase(req.checkIn, req.checkOut || '', today) === 'completed';
+}
