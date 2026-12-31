@@ -1174,7 +1174,7 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
       }
       const saved = data.contract as ClientContract;
       const ws = data?.walletSync as
-        | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
+        | { synced?: boolean; removed?: boolean; reason?: string; accountName?: string; amount?: number; currency?: string }
         | null
         | undefined;
       if (ws?.synced || ws?.removed) onRefreshWallet?.();
@@ -1192,9 +1192,13 @@ export const AdminContractsPanel: React.FC<AdminContractsPanelProps> = ({
             ? 'Contrat mis à jour avec succès.'
             : 'Contract updated successfully.'
           : archivingSigned
-            ? fr
-              ? `Réservation enregistrée comme signée${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
-              : `Reservation saved as signed${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
+            ? ws?.reason === 'managed_for_other'
+              ? fr
+                ? 'Réservation enregistrée comme signée · exclue de Mon Argent.'
+                : 'Reservation saved as signed · excluded from My Wallet.'
+              : fr
+                ? `Réservation enregistrée comme signée${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
+                : `Reservation saved as signed${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
             : fr
               ? 'Contrat créé ! Dates bloquées et lien prêt à envoyer.'
               : 'Contract ready! Dates blocked & link ready to share.',

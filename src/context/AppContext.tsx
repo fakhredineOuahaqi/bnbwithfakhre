@@ -679,7 +679,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = await res.json();
         if (data?.state) applyServerState(data.state as AppState);
         const ws = data?.walletSync as
-          | { synced?: boolean; removed?: boolean; isExternal?: boolean; direction?: string; accountName?: string; amount?: number; currency?: string }
+          | {
+              synced?: boolean;
+              removed?: boolean;
+              isExternal?: boolean;
+              reason?: string;
+              direction?: string;
+              accountName?: string;
+              amount?: number;
+              currency?: string;
+            }
           | null
           | undefined;
         let subtext: string | undefined;
@@ -701,6 +710,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ? `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} ajouté à ${ws.accountName}`
                 : `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} added to ${ws.accountName}`;
           }
+        } else if (ws?.reason === 'managed_for_other') {
+          subtext =
+            state.language === 'fr'
+              ? 'Exclu de Mon Argent (logement géré pour un tiers)'
+              : 'Excluded from My Wallet (managed for another owner)';
         } else if (ws?.isExternal) {
           subtext =
             state.language === 'fr'

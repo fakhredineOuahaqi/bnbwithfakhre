@@ -6,7 +6,7 @@ type SqlClient = ReturnType<typeof getSql>;
 export interface WalletSyncResult {
   synced: boolean;
   removed?: boolean;
-  reason?: 'no_account' | 'zero_amount';
+  reason?: 'no_account' | 'zero_amount' | 'managed_for_other';
   accountId?: string;
   accountName?: string;
   amount?: number;
@@ -143,9 +143,28 @@ export async function syncReservationPayoutToWallet(
 
   const netMad = Number(contract.net_payout_mad ?? 0);
   const grossMad = Number(contract.rent_mad ?? 0);
-  const amountMad = Math.round((netMad > 0 ? netMad : grossMad) * 100) / 100;
-  if (!Number.isFinite(amountMad) || amountMad <= 0) {
+  const fullAmountMad = Math.round((netMad > 0 ? netMad : grossMad) * 100) / 100;
+  if (!Number.isFinite(fullAmountMad) || fullAmountMad <= 0) {
     return { synced: false, reason: 'zero_amount' };
+  }
+
+  let amountMad = fullAmountMad;
+  const propId = String(contract.property_id ?? '').trim();
+  if (propId) {
+    const propRows = await sql`
+      SELECT is_managed_for_other, owner_commission_pct
+      FROM properties
+      WHERE id = ${propId} AND owner_id = ${ownerId}
+      LIMIT 1
+    `;
+    const prop = propRows[0];
+    if (prop?.is_managed_for_other) {
+      const { hostShareMad } = computeOwnerShareMad(fullAmountMad, prop.owner_commission_pct);
+      if (hostShareMad <= 0) {
+        return { synced: false, reason: 'managed_for_other' };
+      }
+      amountMad = hostShareMad;
+    }
   }
 
   const existingRows = await sql`
@@ -456,6 +475,10 @@ export async function syncOwnerSettlementToWallet(
     };
   }
 
+  if (sourceType === 'owner_settlement_contract') {
+    return { synced: false, reason: 'managed_for_other' };
+  }
+
   const amountMad = Math.round(Math.max(0, Number(params.amountMad) || 0) * 100) / 100;
   if (!Number.isFinite(amountMad) || amountMad <= 0) {
     return { synced: false, reason: 'zero_amount' };
@@ -509,7 +532,7 @@ export async function syncOwnerSettlementToWallet(
   const title = titleParts.join(' · ').slice(0, 160);
   const notes = [
     (propertyName || '').trim(),
-    sourceType === 'owner_settlement_contract' ? 'Part séjour reversée' : 'Remboursement reversé',
+    'Remboursement reversé',
     `Auto-sync · ${label}`,
   ]
     .filter(Boolean)
@@ -611,6 +634,7 @@ export async function syncOwnerTransferToWallet(
     transferId: string;
     amountMad: number;
     ownerLabel: string;
+    propertyId?: string;
     propertyName?: string;
     guestName?: string;
     accountId?: string | null;
@@ -623,6 +647,7 @@ export async function syncOwnerTransferToWallet(
     ownerId,
     transferId,
     ownerLabel,
+    propertyId,
     propertyName,
     guestName,
     accountId,
@@ -633,6 +658,18 @@ export async function syncOwnerTransferToWallet(
   if (isExternal || !transferId) {
     await removeOwnerTransferFromWallet(sql, ownerId, transferId);
     return { synced: false, isExternal: true };
+  }
+  if (propertyId) {
+    const propRows = await sql`
+      SELECT is_managed_for_other, owner_commission_pct
+      FROM properties
+      WHERE id = ${propertyId} AND owner_id = ${ownerId}
+      LIMIT 1
+    `;
+    const prop = propRows[0];
+    if (prop?.is_managed_for_other && Number(prop.owner_commission_pct ?? 0) <= 0) {
+      return { synced: false, reason: 'managed_for_other' };
+    }
   }
   const amountMad = Math.round(Math.max(0, Number(params.amountMad) || 0) * 100) / 100;
   if (!Number.isFinite(amountMad) || amountMad <= 0) {

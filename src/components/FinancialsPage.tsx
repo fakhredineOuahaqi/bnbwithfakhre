@@ -904,7 +904,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       }
       onPatchContract?.(data.contract as ClientContract);
       const ws = data?.walletSync as
-        | { synced?: boolean; removed?: boolean; accountName?: string; amount?: number; currency?: string }
+        | { synced?: boolean; removed?: boolean; reason?: string; accountName?: string; amount?: number; currency?: string }
         | null
         | undefined;
       if (ws?.synced || ws?.removed || (nextStatus === 'pending' && c.ownerSettled)) onRefreshWallet?.();
@@ -912,9 +912,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       onNotify?.(
         'ok',
         nextStatus === 'paid'
-          ? fr
-            ? `Versement marqué reçu (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
-            : `Marked as received (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
+          ? ws?.reason === 'managed_for_other'
+            ? fr
+              ? `Versement marqué reçu (${c.userName || c.propertyName}) · exclu de Mon Argent.`
+              : `Marked as received (${c.userName || c.propertyName}) · excluded from My Wallet.`
+            : fr
+              ? `Versement marqué reçu (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
+              : `Marked as received (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
           : fr
             ? `Versement remis en attente (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · retiré de ${targetName}` : ''}.`
             : `Marked as pending (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · removed from ${targetName}` : ''}.`

@@ -457,46 +457,75 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     return Math.round(total * 100) / 100;
   }, [includedAccounts, accountStats, rates]);
 
-  // Period options union
-  const periodOptions = useMemo(() => {
-    const set = new Set<string>([thisMonth, ...availableMonths]);
-    for (const tx of transactions) {
-      if (tx.month) set.add(tx.month);
+  // Exclude 100%-managed-for-other stays (e.g., Appartement cosy / Mon frère) and their
+  // pass-through transfers from all Mon Argent reports, categories, charts, and lists,
+  // while keeping raw `transactions` inside `computeAccountStats` so real bank balances stay exact.
+  const managedOtherContractIds = useMemo(() => {
+    const managedPropIds = new Set(
+      state.properties
+        .filter((p) => p.isManagedForOther && Number(p.ownerCommissionPct ?? 0) <= 0)
+        .map((p) => p.id)
+    );
+    const ids = new Set<string>();
+    if (managedPropIds.size === 0) return ids;
+    for (const c of contracts) {
+      if (managedPropIds.has(c.propertyId)) ids.add(c.id);
     }
-    return [...set].filter(Boolean).sort((a, b) => b.localeCompare(a));
-  }, [availableMonths, transactions, thisMonth]);
-
-  // Period + account scoped transactions for analytics
-  const periodTransactions = useMemo(() => {
-    return transactions.filter((tx) => {
-      if (periodFilter !== 'all' && tx.month !== periodFilter) return false;
-      if (selectedAccountId !== 'all') {
-        if (tx.accountId !== selectedAccountId && tx.toAccountId !== selectedAccountId) return false;
-      }
-      return true;
-    });
-  }, [transactions, periodFilter, selectedAccountId]);
+    return ids;
+  }, [state.properties, contracts]);
 
   const isOwnerSettlementTx = (tx: MoneyTransaction) =>
     tx.sourceType === 'owner_settlement_contract' ||
     tx.sourceType === 'owner_settlement_income' ||
     tx.sourceType === 'owner_transfer';
 
+  const personalTransactions = useMemo(() => {
+    return transactions.filter((tx) => {
+      if (
+        tx.sourceType === 'owner_settlement_contract' ||
+        tx.sourceType === 'owner_settlement_income' ||
+        tx.sourceType === 'owner_transfer'
+      ) {
+        return false;
+      }
+      if (tx.sourceType === 'contract_payout' && tx.sourceId && managedOtherContractIds.has(tx.sourceId)) {
+        return false;
+      }
+      return true;
+    });
+  }, [transactions, managedOtherContractIds]);
+
+  // Period options union
+  const periodOptions = useMemo(() => {
+    const set = new Set<string>([thisMonth, ...availableMonths]);
+    for (const tx of personalTransactions) {
+      if (tx.month) set.add(tx.month);
+    }
+    return [...set].filter(Boolean).sort((a, b) => b.localeCompare(a));
+  }, [availableMonths, personalTransactions, thisMonth]);
+
+  // Period + account scoped transactions for analytics
+  const periodTransactions = useMemo(() => {
+    return personalTransactions.filter((tx) => {
+      if (periodFilter !== 'all' && tx.month !== periodFilter) return false;
+      if (selectedAccountId !== 'all') {
+        if (tx.accountId !== selectedAccountId && tx.toAccountId !== selectedAccountId) return false;
+      }
+      return true;
+    });
+  }, [personalTransactions, periodFilter, selectedAccountId]);
+
   const periodSummary = useMemo(() => {
     let incomeMad = 0;
     let expenseMad = 0;
     let pendingMad = 0;
     let transferCount = 0;
-    let ownerPassThroughOutMad = 0;
     for (const tx of periodTransactions) {
       if (tx.type === 'transfer') {
         transferCount += 1;
         continue;
       }
-      if (isOwnerSettlementTx(tx)) {
-        ownerPassThroughOutMad += tx.amountMad || 0;
-        continue;
-      }
+      if (isOwnerSettlementTx(tx)) continue;
       if (tx.type === 'income') {
         incomeMad += tx.amountMad || 0;
         if (tx.status === 'pending') pendingMad += tx.amountMad || 0;
@@ -512,7 +541,6 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       expenseMad: Math.round(expenseMad * 100) / 100,
       netMad: Math.round(netMad * 100) / 100,
       pendingMad: Math.round(pendingMad * 100) / 100,
-      ownerPassThroughOutMad: Math.round(ownerPassThroughOutMad * 100) / 100,
       savingsRate,
       transferCount,
     };
@@ -525,7 +553,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     return months.map((m) => {
       let inc = 0;
       let exp = 0;
-      for (const tx of transactions) {
+      for (const tx of personalTransactions) {
         if (tx.month !== m) continue;
         if (selectedAccountId !== 'all' && tx.accountId !== selectedAccountId) continue;
         if (isOwnerSettlementTx(tx)) continue;
@@ -540,7 +568,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         netMad: Math.round((inc - exp) * 100) / 100,
       };
     });
-  }, [periodFilter, thisMonth, transactions, selectedAccountId, lang]);
+  }, [periodFilter, thisMonth, personalTransactions, selectedAccountId, lang]);
 
   const chartMaxVal = useMemo(
     () => Math.max(100, ...cashflowSeries.flatMap((d) => [d.incomeMad, d.expenseMad])),
@@ -774,8 +802,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     const effectiveBurn = Math.max(monthlyBurnBills, avgMonthlyExp);
     const totalAllActiveMad = includedAccounts.reduce((s, a) => s + (accountBalanceMad.get(a.id) ?? 0), 0);
     const runwayMonths = effectiveBurn > 100 ? Math.round((totalAllActiveMad / effectiveBurn) * 10) / 10 : null;
-    const ownerReservedMad = businessBridge.ownerReservedMad;
-    const safeMad = Math.round((liquidCashMad + pendingInMad - billsNext30Mad - ownerReservedMad) * 100) / 100;
+    const safeMad = Math.round((liquidCashMad + pendingInMad - billsNext30Mad) * 100) / 100;
     const urgentBillsCount = activeBills.filter((b) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(b.nextDueDate)) return false;
       const days = Math.round(
@@ -788,19 +815,17 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       liquidCashMad: Math.round(liquidCashMad * 100) / 100,
       pendingInMad: Math.round(pendingInMad * 100) / 100,
       billsNext30Mad: Math.round(billsNext30Mad * 100) / 100,
-      ownerReservedMad: Math.round(ownerReservedMad * 100) / 100,
-      ownerReservedLabel: businessBridge.ownerReservedLabel,
       safeMad,
       runwayMonths,
       urgentBillsCount,
     };
-  }, [includedAccounts, accountBalanceMad, includePendingInSafe, businessBridge.pendingMad, businessBridge.ownerReservedMad, businessBridge.ownerReservedLabel, bills, todayIso, cashflowSeries]);
+  }, [includedAccounts, accountBalanceMad, includePendingInSafe, businessBridge.pendingMad, bills, todayIso, cashflowSeries]);
 
   // Budgets calculation (always monthly vs selected month or current month)
   const budgetMonth = periodFilter === 'all' ? thisMonth : periodFilter;
   const budgetRows = useMemo(() => {
     const spentMap = new Map<MoneyCategory, number>();
-    for (const tx of transactions) {
+    for (const tx of personalTransactions) {
       if (tx.type !== 'expense' || tx.month !== budgetMonth) continue;
       spentMap.set(tx.category, (spentMap.get(tx.category) || 0) + (tx.amountMad || 0));
     }
@@ -817,7 +842,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         };
       })
       .sort((a, b) => b.pct - a.pct);
-  }, [budgets, transactions, budgetMonth]);
+  }, [budgets, personalTransactions, budgetMonth]);
 
   const budgetTotals = useMemo(() => {
     const limit = budgetRows.reduce((s, r) => s + r.monthlyLimitMad, 0);
@@ -1627,11 +1652,6 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               </div>
             </div>
             <div className="mw-safe-right">
-              {safeToSpend.ownerReservedMad > 0 && (
-                <span className="mh-owner-badge-pill">
-                  {fr ? `Réservé ${safeToSpend.ownerReservedLabel} : ${fmtMoney(safeToSpend.ownerReservedMad)}` : `Reserved ${safeToSpend.ownerReservedLabel}: ${fmtMoney(safeToSpend.ownerReservedMad)}`}
-                </span>
-              )}
               {safeToSpend.runwayMonths !== null && (
                 <span className="mw-runway-pill">
                   {fr ? `Autonomie ~${safeToSpend.runwayMonths} mois` : `Runway ~${safeToSpend.runwayMonths} mo`}
@@ -1653,12 +1673,6 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 <span>{fr ? 'Cash disponible (Banque + Cash + Cartes)' : 'Liquid cash (Bank + Cash + Cards)'}</span>
                 <strong className="num" style={{ color: '#059669' }}>+{fmtMoney(safeToSpend.liquidCashMad)}</strong>
               </div>
-              {safeToSpend.ownerReservedMad > 0 && (
-                <div className="mw-safe-row">
-                  <span>{fr ? `Réservé · ${safeToSpend.ownerReservedLabel} (à reverser)` : `Reserved · ${safeToSpend.ownerReservedLabel} (owed)`}</span>
-                  <strong className="num" style={{ color: '#7c3aed' }}>-{fmtMoney(safeToSpend.ownerReservedMad)}</strong>
-                </div>
-              )}
               <div className="mw-safe-row">
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
                   <input
@@ -2057,7 +2071,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   activeAccounts.find((a) => a.type === 'bank') ||
                   activeAccounts[0] ||
                   null;
-                const syncedCount = transactions.filter(
+                const syncedCount = personalTransactions.filter(
                   (t) => t.sourceType === 'contract_payout' || t.sourceType === 'extra_income_payout'
                 ).length;
                 return (
@@ -2286,11 +2300,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               ))}
             </div>
 
-            {(periodSummary.transferCount > 0 || periodSummary.ownerPassThroughOutMad > 0) && (
+            {periodSummary.transferCount > 0 && (
               <p className="mw-cat-footnote">
                 {fr
-                  ? 'Hors virements internes et reversements propriétaire (totaux alignés avec le solde principal).'
-                  : 'Excludes internal transfers and owner pass-through payouts so totals match your main balance.'}
+                  ? 'Hors virements internes entre vos comptes.'
+                  : 'Excludes internal transfers between your accounts.'}
               </p>
             )}
           </div>
@@ -2664,7 +2678,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           goals={goals}
           accounts={activeAccounts}
           accountBalanceMad={accountBalanceMad}
-          transactions={transactions}
+          transactions={personalTransactions}
           avgMonthlySavingsMad={avgMonthlySavingsMad}
           cur={cur}
           lang={lang}
