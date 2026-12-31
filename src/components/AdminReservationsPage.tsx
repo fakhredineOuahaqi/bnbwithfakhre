@@ -292,14 +292,31 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
     }
   };
 
+  // Scope contracts & site requests by selected property and channel so hero profits,
+  // KPI cards, ratio bar, pill counts, and tables always stay 100% in sync.
+  const scopedContracts = useMemo(() => {
+    return contracts
+      .filter((c) => (propertyFilter === 'all' ? true : c.propertyId === propertyFilter))
+      .filter((c) =>
+        channelFilter === 'all' ? true : (c.bookingSource || 'direct') === channelFilter
+      );
+  }, [contracts, propertyFilter, channelFilter]);
+
+  const scopedRequests = useMemo(() => {
+    if (channelFilter === 'airbnb') return [];
+    return reservations.filter((r) =>
+      propertyFilter === 'all' ? true : r.propertyId === propertyFilter
+    );
+  }, [reservations, propertyFilter, channelFilter]);
+
   // KPI summary (signed contracts = confirmed reservations)
   const kpis = useMemo(() => {
-    const activeContracts = contracts.filter((c) => !isContractPast(c, today));
-    const pastContracts = contracts.filter((c) => isContractPast(c, today));
-    const activeRequests = reservations.filter((r) => !isReservationRequestPast(r, today));
-    const pastRequests = reservations.filter((r) => isReservationRequestPast(r, today));
+    const activeContracts = scopedContracts.filter((c) => !isContractPast(c, today));
+    const pastContracts = scopedContracts.filter((c) => isContractPast(c, today));
+    const activeRequests = scopedRequests.filter((r) => !isReservationRequestPast(r, today));
+    const pastRequests = scopedRequests.filter((r) => isReservationRequestPast(r, today));
 
-    const allSigned = contracts.filter((c) => c.status === 'signed');
+    const allSigned = scopedContracts.filter((c) => c.status === 'signed');
     const activeSigned = activeContracts.filter((c) => c.status === 'signed');
     const pendingContracts = activeContracts.filter((c) => c.status === 'sent' || c.status === 'viewed');
     const pendingReqs = activeRequests.filter((r) => r.status === 'pending');
@@ -320,8 +337,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       requestsCount: activeRequests.length,
       pastCount: pastContracts.length + pastRequests.length,
       cancelledCount:
-        contracts.filter((c) => c.status === 'cancelled' || c.status === 'declined').length +
-        reservations.filter((r) => r.status === 'cancelled').length,
+        scopedContracts.filter((c) => c.status === 'cancelled' || c.status === 'declined').length +
+        scopedRequests.filter((r) => r.status === 'cancelled').length,
       totalAll: activeContracts.length + activeRequests.length,
       inStay,
       upcoming,
@@ -329,7 +346,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       feeMad,
       netMad,
     };
-  }, [contracts, reservations, today]);
+  }, [scopedContracts, scopedRequests, today]);
 
   const query = search.trim().toLowerCase();
 
@@ -341,7 +358,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       completed: 2,
       unscheduled: 3,
     };
-    return contracts
+    return scopedContracts
       .filter((c) => {
         const ended = isContractPast(c, today);
         if (filter === 'past') return ended;
@@ -351,10 +368,6 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         if (filter === 'pending') return c.status === 'sent' || c.status === 'viewed';
         return true;
       })
-      .filter((c) => (propertyFilter === 'all' ? true : c.propertyId === propertyFilter))
-      .filter((c) =>
-        channelFilter === 'all' ? true : (c.bookingSource || 'direct') === channelFilter
-      )
       .filter((c) => {
         if (!query) return true;
         return [
@@ -387,11 +400,10 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         }
         return (b.startDate || b.sentAt).localeCompare(a.startDate || a.sentAt);
       });
-  }, [contracts, filter, propertyFilter, channelFilter, query, today]);
+  }, [scopedContracts, filter, query, today]);
 
   const visibleRequests = useMemo(() => {
-    if (channelFilter === 'airbnb') return [];
-    return reservations.filter((r) => {
+    return scopedRequests.filter((r) => {
       const ended = isReservationRequestPast(r, today);
       if (filter === 'past') {
         if (!ended) return false;
@@ -402,11 +414,10 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         if (filter === 'confirmed' && r.status !== 'confirmed') return false;
         if (filter === 'pending' && r.status !== 'pending') return false;
       }
-      if (propertyFilter !== 'all' && r.propertyId !== propertyFilter) return false;
       if (!query) return true;
       return [r.userName, r.userEmail, r.propertyName, r.notes].join(' ').toLowerCase().includes(query);
     });
-  }, [reservations, filter, propertyFilter, channelFilter, query, today]);
+  }, [scopedRequests, filter, query, today]);
 
   const resFilterKey = `${filter}|${propertyFilter}|${channelFilter}|${query}`;
   const contractsLimit = resLimits.key === resFilterKey ? resLimits.contracts : RES_PAGE_SIZE;
