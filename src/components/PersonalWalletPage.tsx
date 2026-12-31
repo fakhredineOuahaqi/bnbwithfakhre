@@ -26,6 +26,7 @@ import {
   Loader2,
   MoreHorizontal,
   Pencil,
+  PieChart,
   PiggyBank,
   Plane,
   Plus,
@@ -67,7 +68,7 @@ import { WalletBillsSection } from './WalletBillsSection';
 import { WalletGoalsSection } from './WalletGoalsSection';
 import { CfoBriefCard } from './CfoBriefCard';
 
-type WalletSubTab = 'overview' | 'transactions' | 'bills' | 'goals' | 'accounts' | 'budgets';
+type WalletSubTab = 'overview' | 'categories' | 'transactions' | 'bills' | 'goals' | 'accounts' | 'budgets';
 
 interface PersonalWalletPageProps {
   contracts?: ClientContract[];
@@ -266,7 +267,7 @@ function convertBetweenCurrencies(
 }
 
 function getInitialWalletSubTab(): WalletSubTab {
-  const valid = new Set<WalletSubTab>(['overview', 'transactions', 'bills', 'goals', 'accounts', 'budgets']);
+  const valid = new Set<WalletSubTab>(['overview', 'categories', 'transactions', 'bills', 'goals', 'accounts', 'budgets']);
   try {
     const fromUrl = new URLSearchParams(window.location.search).get('wtab');
     if (fromUrl && valid.has(fromUrl as WalletSubTab)) return fromUrl as WalletSubTab;
@@ -325,6 +326,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | MoneyTxStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [donutMode, setDonutMode] = useState<'expense' | 'income'>('expense');
+  const [catViewMode, setCatViewMode] = useState<'both' | 'income' | 'expense'>('both');
+  const [expandedCats, setExpandedCats] = useState<Record<string, boolean>>({});
   const [hideBalances, setHideBalances] = useState<boolean>(() => {
     try {
       return localStorage.getItem('mh_wallet_privacy') === '1';
@@ -543,28 +547,73 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     [cashflowSeries]
   );
 
-  // Category Spending Breakdown (Donut + list)
-  const categoryBreakdown = useMemo(() => {
-    const map = new Map<MoneyCategory, { amountMad: number; count: number }>();
-    let total = 0;
-    for (const tx of periodTransactions) {
-      if (tx.type !== 'expense' || isOwnerSettlementTx(tx)) continue;
-      const curEntry = map.get(tx.category) || { amountMad: 0, count: 0 };
-      curEntry.amountMad += tx.amountMad || 0;
-      curEntry.count += 1;
-      map.set(tx.category, curEntry);
-      total += tx.amountMad || 0;
-    }
-    const items = [...map.entries()]
-      .map(([category, info]) => ({
-        category,
-        amountMad: Math.round(info.amountMad * 100) / 100,
-        count: info.count,
-        pct: total > 0 ? Math.round((info.amountMad / total) * 100) : 0,
-      }))
-      .sort((a, b) => b.amountMad - a.amountMad);
-    return { items, total: Math.round(total * 100) / 100 };
+  // Grouped Category Breakdowns (Revenue & Expenses) with full line-item details
+  const { incomeBreakdown, expenseBreakdown } = useMemo(() => {
+    const build = (kind: 'income' | 'expense') => {
+      const map = new Map<
+        MoneyCategory,
+        { amountMad: number; pendingMad: number; pendingCount: number; count: number; txs: MoneyTransaction[] }
+      >();
+      let total = 0;
+      let txCount = 0;
+      let totalPendingMad = 0;
+      for (const tx of periodTransactions) {
+        if (tx.type !== kind || isOwnerSettlementTx(tx)) continue;
+        const curEntry = map.get(tx.category) || {
+          amountMad: 0,
+          pendingMad: 0,
+          pendingCount: 0,
+          count: 0,
+          txs: [],
+        };
+        const amt = tx.amountMad || 0;
+        curEntry.amountMad += amt;
+        curEntry.count += 1;
+        curEntry.txs.push(tx);
+        if (tx.status === 'pending') {
+          curEntry.pendingMad += amt;
+          curEntry.pendingCount += 1;
+          totalPendingMad += amt;
+        }
+        map.set(tx.category, curEntry);
+        total += amt;
+        txCount += 1;
+      }
+      const items = [...map.entries()]
+        .map(([category, info]) => ({
+          category,
+          amountMad: Math.round(info.amountMad * 100) / 100,
+          pendingMad: Math.round(info.pendingMad * 100) / 100,
+          pendingCount: info.pendingCount,
+          count: info.count,
+          txs: [...info.txs].sort((a, b) => b.date.localeCompare(a.date) || (b.amountMad || 0) - (a.amountMad || 0)),
+          pct: total > 0 ? Math.round((info.amountMad / total) * 100) : 0,
+        }))
+        .sort((a, b) => b.amountMad - a.amountMad);
+      return {
+        items,
+        total: Math.round(total * 100) / 100,
+        txCount,
+        pendingMad: Math.round(totalPendingMad * 100) / 100,
+      };
+    };
+    return {
+      incomeBreakdown: build('income'),
+      expenseBreakdown: build('expense'),
+    };
   }, [periodTransactions]);
+
+  const activeDonutBreakdown = donutMode === 'income' ? incomeBreakdown : expenseBreakdown;
+
+  const toggleCatExpanded = (key: string) => {
+    setExpandedCats((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const openCategoryDetails = (kind: 'income' | 'expense', category: MoneyCategory) => {
+    setCatViewMode((prev) => (prev === 'both' || prev === kind ? prev : kind));
+    setExpandedCats((prev) => ({ ...prev, [`${kind}:${category}`]: true }));
+    setSubTab('categories');
+  };
 
   // Top Merchants / Destinations ("where does my money go?")
   const topMerchants = useMemo(() => {
@@ -1042,12 +1091,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  // Donut SVG segments
+  // Donut SVG segments (switches smoothly between Expenses and Revenue)
   const donutSegments = useMemo(() => {
     const r = 56;
     const circ = 2 * Math.PI * r;
-    const items = categoryBreakdown.items.slice(0, 7);
-    const total = categoryBreakdown.total || 1;
+    const items = activeDonutBreakdown.items.slice(0, 7);
+    const total = activeDonutBreakdown.total || 1;
     let offset = 0;
     return items.map((item) => {
       const frac = item.amountMad / total;
@@ -1062,7 +1111,214 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       offset += len;
       return seg;
     });
-  }, [categoryBreakdown]);
+  }, [activeDonutBreakdown]);
+
+  const renderCategoryPanel = (kind: 'income' | 'expense') => {
+    const isIncome = kind === 'income';
+    const data = isIncome ? incomeBreakdown : expenseBreakdown;
+    const sign = isIncome ? '+' : '-';
+    const accentColor = isIncome ? '#059669' : '#e11d48';
+
+    return (
+      <section className="card mw-cat-panel" aria-label={isIncome ? (fr ? 'Revenus par catégorie' : 'Revenue by category') : fr ? 'Dépenses par catégorie' : 'Expenses by category'}>
+        <div className="mw-cat-panel-head">
+          <div className="mw-cat-panel-title">
+            <span className={`mw-cat-panel-ico ${kind}`} aria-hidden="true">
+              {isIncome ? <ArrowDownLeft size={17} /> : <ArrowUpRight size={17} />}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <strong>
+                {isIncome
+                  ? fr ? 'Revenus par catégorie' : 'Revenue by category'
+                  : fr ? 'Dépenses par catégorie' : 'Expenses by category'}
+              </strong>
+              <small>
+                {data.items.length} {fr ? 'cat.' : 'cat.'} · {data.txCount} {fr ? 'op.' : 'tx'}
+                {data.pendingMad > 0
+                  ? fr ? ` · ${fmtMoney(data.pendingMad)} en attente` : ` · ${fmtMoney(data.pendingMad)} pending`
+                  : ''}
+              </small>
+            </div>
+          </div>
+          <div className="mw-cat-panel-right">
+            <strong className={`mw-cat-panel-total num ${kind}`}>
+              {data.total > 0 ? `${sign}${fmtMoney(data.total)}` : fmtMoney(0)}
+            </strong>
+            <button
+              type="button"
+              className="mh-ct-ico-btn"
+              onClick={() => openCreateTx(kind)}
+              title={isIncome ? (fr ? 'Ajouter un revenu' : 'Add revenue') : fr ? 'Ajouter une dépense' : 'Add expense'}
+              aria-label={isIncome ? (fr ? 'Ajouter un revenu' : 'Add revenue') : fr ? 'Ajouter une dépense' : 'Add expense'}
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+        </div>
+
+        {data.items.length === 0 ? (
+          <div className="mw-empty-mini">
+            <p>
+              {isIncome
+                ? fr ? 'Aucun revenu enregistré sur cette période.' : 'No revenue recorded for this period.'
+                : fr ? 'Aucune dépense enregistrée sur cette période.' : 'No expenses recorded for this period.'}
+            </p>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openCreateTx(kind)}>
+              <Plus size={13} />
+              <span>{isIncome ? (fr ? 'Ajouter un revenu' : 'Add revenue') : fr ? 'Ajouter une dépense' : 'Add expense'}</span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="mw-cat-stackwrap" aria-hidden="true">
+              <div className="mw-cat-stackbar">
+                {data.items.map((item) => {
+                  const meta = CATEGORY_META[item.category] || CATEGORY_META.other;
+                  const share = data.total > 0 ? (item.amountMad / data.total) * 100 : 0;
+                  return (
+                    <span
+                      key={item.category}
+                      className="mw-cat-stackseg"
+                      style={{ width: `${Math.max(1.5, share)}%`, background: meta.color }}
+                      title={`${fr ? meta.fr : meta.en}: ${fmtMoney(item.amountMad)} (${item.pct}%)`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mw-cat-acc-list">
+              {data.items.map((item) => {
+                const meta = CATEGORY_META[item.category] || CATEGORY_META.other;
+                const key = `${kind}:${item.category}`;
+                const isOpen = Boolean(expandedCats[key]);
+                return (
+                  <div key={key} className={`mw-cat-acc ${isOpen ? 'open' : ''}`}>
+                    <button
+                      type="button"
+                      className="mw-cat-acc-head"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleCatExpanded(key)}
+                    >
+                      <span className="mw-cat-ico" style={{ background: meta.bg, color: meta.color }}>
+                        {renderCategoryIcon(item.category, 15)}
+                      </span>
+                      <div className="mw-cat-acc-mid">
+                        <div className="mw-cat-acc-line">
+                          <span className="mw-cat-acc-name">{fr ? meta.fr : meta.en}</span>
+                          <span className="mw-cat-acc-count num">
+                            {item.count} {fr ? 'op.' : 'tx'}
+                          </span>
+                          {item.pendingCount > 0 && (
+                            <span className="mw-cat-acc-pend">
+                              <Clock size={10} />
+                              {item.pendingCount}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mw-cat-bar-bg">
+                          <span
+                            className="mw-cat-bar-fill"
+                            style={{ width: `${Math.max(4, item.pct)}%`, background: meta.color }}
+                          />
+                        </div>
+                      </div>
+                      <div className="mw-cat-acc-right">
+                        <div className="mw-cat-acc-amt">
+                          <strong className="num" style={{ color: accentColor }}>
+                            {sign}{fmtMoney(item.amountMad)}
+                          </strong>
+                          <span className="num">{item.pct}%</span>
+                        </div>
+                        <ChevronDown size={15} className="mw-cat-chev" />
+                      </div>
+                    </button>
+
+                    {isOpen && (
+                      <div className="mw-cat-acc-body">
+                        {item.txs.map((tx) => {
+                          const accName = accountById.get(tx.accountId)?.name || '';
+                          const isAuto = Boolean(tx.sourceType);
+                          const hasForeign = tx.currency !== 'MAD';
+                          return (
+                            <div key={tx.id} className="mw-cat-tx-row">
+                              <div className="mw-cat-tx-main">
+                                <div className="mw-cat-tx-title">{tx.title}</div>
+                                <div className="mw-cat-tx-meta">
+                                  <span>{formatDate(tx.date, lang)}</span>
+                                  {accName && <span className="mw-cat-tx-tag">{accName}</span>}
+                                  {tx.merchant && tx.merchant !== tx.title && (
+                                    <span>· {tx.merchant}</span>
+                                  )}
+                                  {tx.status === 'pending' && (
+                                    <span className="mw-cat-tx-tag pending">
+                                      {fr ? 'En attente' : 'Pending'}
+                                    </span>
+                                  )}
+                                  {isAuto && (
+                                    <span className="mw-cat-tx-tag auto">Auto</span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="mw-cat-tx-right">
+                                <div className="mw-cat-tx-amt">
+                                  <strong className="num" style={{ color: accentColor }}>
+                                    {hideBalances
+                                      ? '••••'
+                                      : `${sign}${hasForeign ? formatNativeAmount(tx.amount, tx.currency, lang) : fmtMoney(tx.amountMad)}`}
+                                  </strong>
+                                  {hasForeign && !hideBalances && (
+                                    <small className="num">≈ {fmtMoney(tx.amountMad)}</small>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="mh-ct-ico-btn"
+                                  style={{ width: 28, height: 28, borderRadius: 8 }}
+                                  onClick={() => openEditTx(tx)}
+                                  title={fr ? 'Modifier' : 'Edit'}
+                                  aria-label={fr ? 'Modifier' : 'Edit'}
+                                >
+                                  <Pencil size={12} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        <div className="mw-cat-acc-foot">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => openCreateTx(kind, { category: item.category })}
+                          >
+                            <Plus size={12} />
+                            <span>{fr ? 'Ajouter ici' : 'Add here'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => {
+                              setTypeFilter(kind);
+                              setCategoryFilter(item.category);
+                              setSubTab('transactions');
+                            }}
+                          >
+                            <span>{fr ? 'Voir dans Transactions' : 'View in Activity'}</span>
+                            <ArrowRight size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </section>
+    );
+  };
 
   const txModalAccount = accountById.get(txForm.accountId);
   const txModalCurrency: Currency = txModalAccount?.currency || 'MAD';
@@ -1445,6 +1701,13 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               urgent: false,
             },
             {
+              id: 'categories' as WalletSubTab,
+              label: fr ? 'Catégories' : 'Categories',
+              icon: <PieChart size={14} />,
+              count: incomeBreakdown.items.length + expenseBreakdown.items.length,
+              urgent: false,
+            },
+            {
               id: 'transactions' as WalletSubTab,
               label: fr ? 'Transactions' : 'Activity',
               icon: <Repeat size={14} />,
@@ -1628,27 +1891,74 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             </div>
           </div>
 
-          {/* Where My Money Goes — SVG Donut + Interactive Ranking */}
+          {/* Revenue & Expenses Donut — Toggle + Drilldown to Categories */}
           <div className="card mw-panel">
-            <div className="mh-fin-head" style={{ padding: '14px 18px' }}>
+            <div className="mh-fin-head" style={{ padding: '14px 18px', gap: 10, flexWrap: 'wrap' }}>
               <div className="mh-fin-head-title">
-                <PiggyBank size={16} color="#059669" style={{ flexShrink: 0 }} />
-                <strong>{fr ? 'Où va mon argent ?' : 'Where does my money go?'}</strong>
+                <PieChart
+                  size={16}
+                  color={donutMode === 'income' ? '#059669' : '#FF385C'}
+                  style={{ flexShrink: 0 }}
+                />
+                <strong>
+                  {donutMode === 'income'
+                    ? fr ? 'Sources de revenus' : 'Revenue sources'
+                    : fr ? 'Où va mon argent ?' : 'Where does my money go?'}
+                </strong>
               </div>
-              <span className="mh-fin-head-sub">
-                {periodFilter === 'all' ? (fr ? 'Total' : 'All time') : formatMonthLabel(periodFilter, lang)}
-              </span>
+              <div className="mw-donut-head-actions">
+                <div className="mw-donut-seg" role="tablist" aria-label={fr ? 'Type de répartition' : 'Breakdown type'}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={donutMode === 'expense'}
+                    className={donutMode === 'expense' ? 'active exp' : ''}
+                    onClick={() => setDonutMode('expense')}
+                  >
+                    {fr ? 'Dépenses' : 'Expenses'}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={donutMode === 'income'}
+                    className={donutMode === 'income' ? 'active inc' : ''}
+                    onClick={() => setDonutMode('income')}
+                  >
+                    {fr ? 'Revenus' : 'Revenue'}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ height: 28, padding: '0 9px', fontSize: 11.4 }}
+                  onClick={() => {
+                    setCatViewMode('both');
+                    setSubTab('categories');
+                  }}
+                >
+                  <span>{fr ? 'Détails' : 'Details'}</span>
+                  <ArrowRight size={12} />
+                </button>
+              </div>
             </div>
-            {categoryBreakdown.items.length === 0 ? (
+            {activeDonutBreakdown.items.length === 0 ? (
               <div className="mw-empty-mini">
                 <p>
-                  {fr
-                    ? 'Aucune dépense enregistrée sur cette période.'
-                    : 'No expenses recorded for this period yet.'}
+                  {donutMode === 'income'
+                    ? fr
+                      ? 'Aucun revenu enregistré sur cette période.'
+                      : 'No revenue recorded for this period yet.'
+                    : fr
+                      ? 'Aucune dépense enregistrée sur cette période.'
+                      : 'No expenses recorded for this period yet.'}
                 </p>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => openCreateTx('expense')}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => openCreateTx(donutMode)}>
                   <Plus size={13} />
-                  <span>{fr ? 'Ajouter une dépense' : 'Add an expense'}</span>
+                  <span>
+                    {donutMode === 'income'
+                      ? fr ? 'Ajouter un revenu' : 'Add revenue'
+                      : fr ? 'Ajouter une dépense' : 'Add an expense'}
+                  </span>
                 </button>
               </div>
             ) : (
@@ -1663,39 +1973,36 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         cy="70"
                         r={seg.r}
                         fill="none"
-                        stroke={CATEGORY_META[seg.category].color}
+                        stroke={(CATEGORY_META[seg.category] || CATEGORY_META.other).color}
                         strokeWidth="16"
                         strokeDasharray={seg.dashArray}
                         strokeDashoffset={seg.dashOffset}
                         transform="rotate(-90 70 70)"
                         style={{ cursor: 'pointer', transition: 'stroke-dasharray 0.35s ease' }}
-                        onClick={() => {
-                          setCategoryFilter(seg.category);
-                          setTypeFilter('expense');
-                          setSubTab('transactions');
-                        }}
+                        onClick={() => openCategoryDetails(donutMode, seg.category)}
                       />
                     ))}
                   </svg>
                   <div className="mw-donut-center">
-                    <span>{fr ? 'Dépensé' : 'Spent'}</span>
-                    <strong className="num">{fmtMoney(categoryBreakdown.total)}</strong>
+                    <span>{donutMode === 'income' ? (fr ? 'Reçu' : 'Earned') : fr ? 'Dépensé' : 'Spent'}</span>
+                    <strong
+                      className="num"
+                      style={{ color: donutMode === 'income' ? '#059669' : undefined }}
+                    >
+                      {fmtMoney(activeDonutBreakdown.total)}
+                    </strong>
                   </div>
                 </div>
 
                 <div className="mw-cat-list">
-                  {categoryBreakdown.items.slice(0, 6).map((item) => {
-                    const meta = CATEGORY_META[item.category];
+                  {activeDonutBreakdown.items.slice(0, 6).map((item) => {
+                    const meta = CATEGORY_META[item.category] || CATEGORY_META.other;
                     return (
                       <button
                         key={item.category}
                         type="button"
                         className="mw-cat-row"
-                        onClick={() => {
-                          setCategoryFilter(item.category);
-                          setTypeFilter('expense');
-                          setSubTab('transactions');
-                        }}
+                        onClick={() => openCategoryDetails(donutMode, item.category)}
                       >
                         <span className="mw-cat-ico" style={{ background: meta.bg, color: meta.color }}>
                           {renderCategoryIcon(item.category, 14)}
@@ -1703,7 +2010,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         <div className="mw-cat-info">
                           <div className="mw-cat-top">
                             <span>{fr ? meta.fr : meta.en}</span>
-                            <strong className="num">{fmtMoney(item.amountMad)}</strong>
+                            <strong
+                              className="num"
+                              style={{ color: donutMode === 'income' ? '#059669' : undefined }}
+                            >
+                              {fmtMoney(item.amountMad)}
+                            </strong>
                           </div>
                           <div className="mw-cat-bar-bg">
                             <span
@@ -1841,6 +2153,149 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* SUB-TAB 1B: CATEGORIES BREAKDOWN (Revenue & Expenses grouped with expandable line items) */}
+      {subTab === 'categories' && (() => {
+        const visibleKinds: ('income' | 'expense')[] =
+          catViewMode === 'both'
+            ? ['income', 'expense']
+            : [catViewMode];
+        const visibleKeys = visibleKinds.flatMap((k) =>
+          (k === 'income' ? incomeBreakdown.items : expenseBreakdown.items).map((it) => `${k}:${it.category}`)
+        );
+        const allOpen = visibleKeys.length > 0 && visibleKeys.every((k) => expandedCats[k]);
+        const netMad = incomeBreakdown.total - expenseBreakdown.total;
+
+        return (
+          <div className="mw-cat-tab">
+            {/* Compact 3-KPI Reconciliation Strip */}
+            <div className="mw-cat-kpis">
+              <div className="mw-cat-kpi income">
+                <span className="mw-cat-kpi-lbl">
+                  <ArrowDownLeft size={12} style={{ color: '#059669' }} />
+                  {fr ? 'Revenus' : 'Revenue'}
+                </span>
+                <strong className="num" style={{ color: '#059669' }}>
+                  {incomeBreakdown.total > 0 ? `+${fmtMoney(incomeBreakdown.total)}` : fmtMoney(0)}
+                </strong>
+                <small>
+                  {incomeBreakdown.items.length} {fr ? 'cat.' : 'cat.'} · {incomeBreakdown.txCount} {fr ? 'op.' : 'tx'}
+                </small>
+              </div>
+              <div className="mw-cat-kpi expense">
+                <span className="mw-cat-kpi-lbl">
+                  <ArrowUpRight size={12} style={{ color: '#e11d48' }} />
+                  {fr ? 'Dépenses' : 'Expenses'}
+                </span>
+                <strong className="num" style={{ color: '#e11d48' }}>
+                  {expenseBreakdown.total > 0 ? `-${fmtMoney(expenseBreakdown.total)}` : fmtMoney(0)}
+                </strong>
+                <small>
+                  {expenseBreakdown.items.length} {fr ? 'cat.' : 'cat.'} · {expenseBreakdown.txCount} {fr ? 'op.' : 'tx'}
+                </small>
+              </div>
+              <div className="mw-cat-kpi net">
+                <span className="mw-cat-kpi-lbl">
+                  <TrendingUp size={12} style={{ color: '#6366f1' }} />
+                  {fr ? 'Solde net' : 'Net flow'}
+                </span>
+                <strong className="num" style={{ color: netMad >= 0 ? '#059669' : '#dc2626' }}>
+                  {netMad >= 0 ? '+' : ''}
+                  {fmtMoney(netMad)}
+                </strong>
+                <small>
+                  {incomeBreakdown.total > 0
+                    ? fr
+                      ? `Taux d’épargne : ${periodSummary.savingsRate}%`
+                      : `Savings rate: ${periodSummary.savingsRate}%`
+                    : periodFilter === 'all'
+                      ? fr ? 'Total cumulé' : 'All time'
+                      : formatMonthLabel(periodFilter, lang)}
+                </small>
+              </div>
+            </div>
+
+            {/* Clean Toolbar: Both / Revenue / Expenses + Expand All */}
+            <div className="mw-cat-toolbar">
+              <div className="mw-cat-view-seg" role="tablist" aria-label={fr ? 'Filtrer catégories' : 'Filter categories'}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={catViewMode === 'both'}
+                  className={catViewMode === 'both' ? 'active' : ''}
+                  onClick={() => setCatViewMode('both')}
+                >
+                  <span>{fr ? 'Tout' : 'Both'}</span>
+                  <em className="num">{incomeBreakdown.items.length + expenseBreakdown.items.length}</em>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={catViewMode === 'income'}
+                  className={catViewMode === 'income' ? 'active' : ''}
+                  onClick={() => setCatViewMode('income')}
+                >
+                  <span>{fr ? 'Revenus' : 'Revenue'}</span>
+                  <em className="num">{incomeBreakdown.items.length}</em>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={catViewMode === 'expense'}
+                  className={catViewMode === 'expense' ? 'active' : ''}
+                  onClick={() => setCatViewMode('expense')}
+                >
+                  <span>{fr ? 'Dépenses' : 'Expenses'}</span>
+                  <em className="num">{expenseBreakdown.items.length}</em>
+                </button>
+              </div>
+
+              {visibleKeys.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    if (allOpen) {
+                      setExpandedCats({});
+                    } else {
+                      const next: Record<string, boolean> = {};
+                      for (const k of visibleKeys) next[k] = true;
+                      setExpandedCats(next);
+                    }
+                  }}
+                >
+                  <ChevronDown
+                    size={13}
+                    style={{
+                      transform: allOpen ? 'rotate(180deg)' : undefined,
+                      transition: 'transform 0.16s ease',
+                    }}
+                  />
+                  <span>
+                    {allOpen
+                      ? fr ? 'Tout réduire' : 'Collapse all'
+                      : fr ? 'Tout déplier' : 'Expand all'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            <div className={`mw-cat-grid ${catViewMode !== 'both' ? 'single' : ''}`}>
+              {visibleKinds.map((kind) => (
+                <React.Fragment key={kind}>{renderCategoryPanel(kind)}</React.Fragment>
+              ))}
+            </div>
+
+            {(periodSummary.transferCount > 0 || periodSummary.ownerPassThroughOutMad > 0) && (
+              <p className="mw-cat-footnote">
+                {fr
+                  ? 'Hors virements internes et reversements propriétaire (totaux alignés avec le solde principal).'
+                  : 'Excludes internal transfers and owner pass-through payouts so totals match your main balance.'}
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {/* SUB-TAB 2: TRANSACTIONS LEDGER (Desktop Table + Zero-Scroll Grouped Mobile Cards) */}
       {subTab === 'transactions' && (
