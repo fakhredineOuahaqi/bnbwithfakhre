@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlarmClock,
   AlertTriangle,
   Building2,
   CalendarClock,
@@ -16,6 +17,9 @@ import {
 import type { MoneyRecurringBill } from '../types';
 import { useApp } from '../context/AppContext';
 import { formatDate, formatMoney } from '../utils/currency';
+import { addDaysIso } from '../utils/contractMath';
+
+const SNOOZE_OPTIONS = [1, 2, 4, 7] as const;
 
 interface BillDueReminderModalProps {
   open: boolean;
@@ -41,7 +45,7 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
   onViewAllBills,
   onAddAccount,
 }) => {
-  const { state, payMoneyBill } = useApp();
+  const { state, payMoneyBill, updateMoneyBill } = useApp();
   const lang = state.language;
   const fr = lang === 'fr';
   const cur = state.currency;
@@ -67,6 +71,7 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
   const [selectedAccounts, setSelectedAccounts] = useState<Record<string, string>>({});
   const [logPropFlags, setLogPropFlags] = useState<Record<string, boolean>>({});
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [snoozingKey, setSnoozingKey] = useState<string | null>(null);
   const [paidCountSession, setPaidCountSession] = useState(0);
 
   if (!open) return null;
@@ -77,7 +82,7 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
 
   const handlePayNow = async (bill: MoneyRecurringBill) => {
     const accountId = selectedAccounts[bill.id] || bill.accountId || defaultAccountId;
-    if (!accountId || payingId) return;
+    if (!accountId || payingId || snoozingKey) return;
     const logPropertyExpense = Boolean(
       bill.propertyId && (logPropFlags[bill.id] !== undefined ? logPropFlags[bill.id] : true)
     );
@@ -94,6 +99,38 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
       }
     } finally {
       setPayingId(null);
+    }
+  };
+
+  const handleSnooze = async (bill: MoneyRecurringBill, days: number) => {
+    if (payingId || snoozingKey) return;
+    const nextDueDate = addDaysIso(todayIso, days);
+    const preservedDueDay = bill.dueDay || Number(bill.nextDueDate.slice(8, 10)) || 1;
+    setSnoozingKey(`${bill.id}:${days}`);
+    try {
+      await updateMoneyBill(bill.id, {
+        nextDueDate,
+        dueDay: preservedDueDay,
+      });
+    } finally {
+      setSnoozingKey(null);
+    }
+  };
+
+  const handleSnoozeAll = async (days: number) => {
+    if (payingId || snoozingKey || dueBills.length === 0) return;
+    const nextDueDate = addDaysIso(todayIso, days);
+    setSnoozingKey(`all:${days}`);
+    try {
+      for (const bill of dueBills) {
+        const preservedDueDay = bill.dueDay || Number(bill.nextDueDate.slice(8, 10)) || 1;
+        await updateMoneyBill(bill.id, {
+          nextDueDate,
+          dueDay: preservedDueDay,
+        });
+      }
+    } finally {
+      setSnoozingKey(null);
     }
   };
 
@@ -244,7 +281,7 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                             setSelectedAccounts((prev) => ({ ...prev, [bill.id]: e.target.value }))
                           }
                           aria-label={fr ? 'Compte à débiter' : 'Account to debit'}
-                          disabled={isPaying}
+                          disabled={isPaying || Boolean(snoozingKey)}
                         >
                           {activeAccounts.map((a) => (
                             <option key={a.id} value={a.id}>
@@ -257,7 +294,7 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                       <button
                         type="button"
                         className="mh-due-pay-btn"
-                        disabled={isPaying || !accId}
+                        disabled={isPaying || Boolean(snoozingKey) || !accId}
                         onClick={() => void handlePayNow(bill)}
                       >
                         {isPaying ? (
@@ -289,6 +326,42 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                         </span>
                       </label>
                     )}
+
+                    <div className="mh-due-snooze-box">
+                      <div className="mh-due-snooze-head">
+                        <AlarmClock size={12} />
+                        <span>
+                          {fr ? 'Pas encore payée ? Me rappeler dans :' : 'Not paid yet? Remind me in:'}
+                        </span>
+                      </div>
+                      <div className="mh-due-snooze-row">
+                        {SNOOZE_OPTIONS.map((days) => {
+                          const target = addDaysIso(todayIso, days);
+                          const isBusy = snoozingKey === `${bill.id}:${days}`;
+                          return (
+                            <button
+                              key={days}
+                              type="button"
+                              className="mh-due-snooze-btn"
+                              disabled={isPaying || Boolean(snoozingKey)}
+                              onClick={() => void handleSnooze(bill, days)}
+                              title={
+                                fr
+                                  ? `Reporter au ${formatDate(target, lang)}`
+                                  : `Remind on ${formatDate(target, lang)}`
+                              }
+                            >
+                              {isBusy && <Loader2 size={12} className="spin" />}
+                              <span>
+                                {days === 1
+                                  ? fr ? 'Demain' : '1 day'
+                                  : fr ? `${days} jours` : `${days} days`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 );
               })}
@@ -308,13 +381,37 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                 {fr ? 'Fermer' : 'Done'}
               </button>
             </>
+          ) : dueBills.length > 1 ? (
+            <div className="mh-due-foot-snooze-all">
+              <span>
+                <AlarmClock size={13} />
+                {fr ? 'Tout reporter :' : 'Snooze all:'}
+              </span>
+              <div className="mh-due-foot-snooze-btns">
+                {([2, 4, 7] as const).map((days) => {
+                  const isBusy = snoozingKey === `all:${days}`;
+                  return (
+                    <button
+                      key={days}
+                      type="button"
+                      className="mh-due-snooze-btn"
+                      style={{ minWidth: 52 }}
+                      disabled={Boolean(payingId) || Boolean(snoozingKey)}
+                      onClick={() => void handleSnoozeAll(days)}
+                    >
+                      {isBusy ? <Loader2 size={12} className="spin" /> : `+${days}${fr ? 'j' : 'd'}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, fontWeight: 700, color: '#be123c' }}>
-              <AlertTriangle size={13} />
+            <div className="mh-due-foot-note">
+              <AlarmClock size={13} style={{ flexShrink: 0, color: '#d97706' }} />
               <span>
                 {fr
-                  ? 'Cliquez sur « Payer maintenant » pour chaque facture due afin de fermer cette fenêtre.'
-                  : 'Tap "Pay now" on each due bill to dismiss this alert.'}
+                  ? 'Payez maintenant ou choisissez un rappel (Demain, 2j, 4j, 7j) pour continuer.'
+                  : 'Pay now or pick a reminder (1d, 2d, 4d, 7d) to continue.'}
               </span>
             </div>
           )}
