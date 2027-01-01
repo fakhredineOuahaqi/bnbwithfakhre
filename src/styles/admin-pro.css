@@ -7037,6 +7037,41 @@
   color: #c4b5fd;
 }
 
+.mw-acc-bal-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11.4px;
+  color: var(--text-muted);
+}
+
+.mw-acc-bal-hint strong {
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.mw-acc-bal-hint .after {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.mw-acc-bal-hint .pos {
+  font-weight: 800;
+  color: #059669;
+}
+
+[data-theme='dark'] .mw-acc-bal-hint .pos {
+  color: #34d399;
+}
+
+.mw-acc-bal-hint .neg {
+  font-weight: 800;
+  color: #e11d48;
+}
+
 .mw-amount-box {
   display: flex;
   align-items: center;

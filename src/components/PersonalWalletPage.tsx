@@ -3460,6 +3460,34 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     const isCapMode =
                       txForm.type === 'transfer' &&
                       (txForm.sourceType === 'investment_out' || txForm.sourceType === 'investment_in');
+                    const getAccBal = (a: MoneyAccount) => {
+                      const st = accountStats.get(a.id);
+                      return st ? st.completedBalance : a.initialBalance;
+                    };
+                    const fmtAccOpt = (a: MoneyAccount) =>
+                      `${a.name} — ${fmtNative(getAccBal(a), a.currency)}`;
+                    const enteredAmt = parseDecimalInput(txForm.amount);
+                    const hasValidAmt = Number.isFinite(enteredAmt) && enteredAmt > 0;
+                    const srcAcc = accountById.get(txForm.accountId);
+                    const dstAcc = !isCapMode && txForm.type === 'transfer'
+                      ? accountById.get(txForm.toAccountId)
+                      : undefined;
+                    const isSrcInflow = isCapMode && txForm.sourceType === 'investment_in';
+                    const srcBal = srcAcc ? getAccBal(srcAcc) : 0;
+                    const srcNext = srcAcc && hasValidAmt
+                      ? isSrcInflow
+                        ? srcBal + enteredAmt
+                        : txForm.type === 'income'
+                          ? srcBal + enteredAmt
+                          : srcBal - enteredAmt
+                      : null;
+                    const dstBal = dstAcc ? getAccBal(dstAcc) : 0;
+                    const dstCredited = dstAcc && srcAcc && hasValidAmt
+                      ? srcAcc.currency === dstAcc.currency
+                        ? enteredAmt
+                        : convertBetweenCurrencies(enteredAmt, srcAcc.currency, dstAcc.currency, rates)
+                      : 0;
+                    const dstNext = dstAcc && hasValidAmt ? dstBal + dstCredited : null;
                     return (
                       <>
                         <div className="form-field">
@@ -3484,14 +3512,33 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                             className="select"
                             required
                             value={txForm.accountId}
-                            onChange={(e) => setTxForm({ ...txForm, accountId: e.target.value })}
+                            onChange={(e) => {
+                              const nextSrcId = e.target.value;
+                              const nextTo =
+                                txForm.type === 'transfer' && !isCapMode && txForm.toAccountId === nextSrcId
+                                  ? accounts.find((a) => a.id !== nextSrcId)?.id || ''
+                                  : txForm.toAccountId;
+                              setTxForm({ ...txForm, accountId: nextSrcId, toAccountId: nextTo });
+                            }}
                           >
                             {accounts.map((a) => (
                               <option key={a.id} value={a.id}>
-                                {a.name} ({a.currency})
+                                {fmtAccOpt(a)}
                               </option>
                             ))}
                           </select>
+                          {srcAcc && (
+                            <div className="mw-acc-bal-hint num">
+                              <span>
+                                {fr ? 'Solde :' : 'Balance:'} <strong>{fmtNative(srcBal, srcAcc.currency)}</strong>
+                              </span>
+                              {!editingTxId && srcNext !== null && (
+                                <span className={srcNext < 0 ? 'neg' : 'after'}>
+                                  → {fmtNative(srcNext, srcAcc.currency)}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {txForm.type === 'transfer' && !isCapMode ? (
@@ -3507,10 +3554,22 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                                 .filter((a) => a.id !== txForm.accountId)
                                 .map((a) => (
                                   <option key={a.id} value={a.id}>
-                                    {a.name} ({a.currency})
+                                    {fmtAccOpt(a)}
                                   </option>
                                 ))}
                             </select>
+                            {dstAcc && (
+                              <div className="mw-acc-bal-hint num">
+                                <span>
+                                  {fr ? 'Solde :' : 'Balance:'} <strong>{fmtNative(dstBal, dstAcc.currency)}</strong>
+                                </span>
+                                {!editingTxId && dstNext !== null && (
+                                  <span className="pos">
+                                    → {fmtNative(dstNext, dstAcc.currency)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <div className="form-field">
