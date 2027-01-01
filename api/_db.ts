@@ -59,7 +59,7 @@ export function isAdminEmail(email: string): boolean {
   return getAllowedAdminEmails().includes(target);
 }
 
-const SCHEMA_VERSION = 20;
+const SCHEMA_VERSION = 21;
 const REQUIRED_TABLES = [
   'users',
   'sessions',
@@ -77,6 +77,7 @@ const REQUIRED_TABLES = [
   'extra_incomes',
   'owner_transfers',
   'caisse_entries',
+  'caisse_deals',
   'money_accounts',
   'money_transactions',
   'money_budgets',
@@ -788,13 +789,39 @@ async function runSchemaMigrations(
           original_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
           currency TEXT NOT NULL DEFAULT 'MAD',
           notes TEXT NOT NULL DEFAULT '',
+          deal_id TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`ALTER TABLE caisse_entries ADD COLUMN IF NOT EXISTS deal_id TEXT`;
+      await sql`
+        CREATE TABLE IF NOT EXISTS caisse_deals (
+          id TEXT PRIMARY KEY,
+          owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          deal_date TEXT NOT NULL,
+          sell_date TEXT NOT NULL DEFAULT '',
+          month TEXT NOT NULL,
+          currency TEXT NOT NULL DEFAULT 'EUR',
+          amount NUMERIC(14, 2) NOT NULL,
+          buy_rate NUMERIC(12, 4) NOT NULL,
+          sell_rate NUMERIC(12, 4) NOT NULL DEFAULT 0,
+          cost_mad NUMERIC(14, 2) NOT NULL DEFAULT 0,
+          revenue_mad NUMERIC(14, 2) NOT NULL DEFAULT 0,
+          profit_mad NUMERIC(14, 2) NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'open',
+          buy_source TEXT NOT NULL DEFAULT '',
+          sell_office TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
       await sql`ALTER TABLE landlord_settings ADD COLUMN IF NOT EXISTS caisse_monthly_goal_mad NUMERIC(12, 2) NOT NULL DEFAULT 0`;
       await sql`CREATE INDEX IF NOT EXISTS idx_extra_incomes_owner_month ON extra_incomes(owner_id, month)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_owner_transfers_owner ON owner_transfers(owner_id, property_id, transfer_date DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_caisse_entries_owner_month ON caisse_entries(owner_id, month, entry_date DESC)`;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_caisse_entries_deal_id ON caisse_entries(deal_id) WHERE deal_id IS NOT NULL`;
+      await sql`CREATE INDEX IF NOT EXISTS idx_caisse_deals_owner_month ON caisse_deals(owner_id, month, deal_date DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_accounts_owner ON money_accounts(owner_id, is_archived)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_owner_month ON money_transactions(owner_id, month, date DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_money_tx_account ON money_transactions(account_id)`;

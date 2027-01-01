@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Banknote,
   CalendarDays,
   ChevronLeft,
@@ -28,8 +29,9 @@ import {
   formatShortMonth,
 } from '../utils/currency';
 import { getTodayIso } from '../utils/contractMath';
+import { CaisseDealsTab } from './CaisseDealsTab';
 
-type CaisseView = 'progression' | 'calendar' | 'history';
+type CaisseView = 'progression' | 'deals' | 'calendar' | 'history';
 
 const DEFAULT_RATES: Record<Currency, number> = {
   MAD: 1,
@@ -95,6 +97,7 @@ export const CaissePage: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState<string>(() => todayIso.slice(0, 7));
   const [view, setView] = useState<CaisseView>('progression');
   const [hideBalances, setHideBalances] = useState(false);
+  const [focusDealId, setFocusDealId] = useState<string | null>(null);
 
   // Quick-add form state
   const [quickDate, setQuickDate] = useState<string>(() => todayIso);
@@ -136,6 +139,14 @@ export const CaissePage: React.FC = () => {
     () => (Array.isArray(state.caisseEntries) ? state.caisseEntries : []),
     [state.caisseEntries]
   );
+  const deals = useMemo(
+    () => (Array.isArray(state.caisseDeals) ? state.caisseDeals : []),
+    [state.caisseDeals]
+  );
+  const openDealsCount = useMemo(
+    () => deals.filter((d) => d.status === 'open').length,
+    [deals]
+  );
   const goalMad = Math.max(0, Number(state.caisseMonthlyGoalMad ?? 0));
 
   const focusMonth = selectedMonth === 'all' ? currentMonthIso : selectedMonth;
@@ -154,6 +165,16 @@ export const CaissePage: React.FC = () => {
     if (selectedMonth === 'all') return entries;
     return entries.filter((e) => e.month === selectedMonth);
   }, [entries, selectedMonth]);
+
+  const dealIncomeMad = useMemo(
+    () =>
+      Math.round(
+        scopedEntries
+          .filter((e) => Boolean(e.dealId))
+          .reduce((s, e) => s + (Number(e.amountMad) || 0), 0) * 100
+      ) / 100,
+    [scopedEntries]
+  );
 
   // Month stats (for all recorded months)
   const monthlySummaries = useMemo(() => {
@@ -531,9 +552,15 @@ export const CaissePage: React.FC = () => {
       <div className="mw-cs-entry-left">
         <span className={`mw-cs-cur-badge cur-${e.currency.toLowerCase()}`}>{e.currency}</span>
         <div className="mw-cs-entry-meta">
-          <div className="mw-cs-entry-title">
+          <div className="mw-cs-entry-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {e.dealId && (
+              <span className="mw-cs-deal-badge">
+                <ArrowLeftRight size={10} />
+                {fr ? 'Change' : 'FX'}
+              </span>
+            )}
             {e.notes ? (
-              <span>{e.notes}</span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.notes}</span>
             ) : (
               <span className="muted">{fr ? 'Extra bureau de change' : 'Exchange office extra'}</span>
             )}
@@ -551,24 +578,41 @@ export const CaissePage: React.FC = () => {
       <div className="mw-cs-entry-right">
         <strong className="num mw-cs-entry-amt">+{fmt(e.amountMad)}</strong>
         <div className="mw-cs-entry-actions">
-          <button
-            type="button"
-            className="mw-cs-ico-btn"
-            onClick={() => openEdit(e)}
-            title={fr ? 'Modifier' : 'Edit'}
-            aria-label={fr ? 'Modifier' : 'Edit'}
-          >
-            <Pencil size={13} />
-          </button>
-          <button
-            type="button"
-            className="mw-cs-ico-btn danger"
-            onClick={() => void handleDelete(e)}
-            title={fr ? 'Supprimer' : 'Delete'}
-            aria-label={fr ? 'Supprimer' : 'Delete'}
-          >
-            <Trash2 size={13} />
-          </button>
+          {e.dealId ? (
+            <button
+              type="button"
+              className="mw-cs-ico-btn"
+              onClick={() => {
+                setFocusDealId(e.dealId ?? null);
+                setView('deals');
+              }}
+              title={fr ? 'Ouvrir dans Change' : 'Open in Exchange tab'}
+              aria-label={fr ? 'Ouvrir dans Change' : 'Open in Exchange tab'}
+            >
+              <ArrowLeftRight size={13} />
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="mw-cs-ico-btn"
+                onClick={() => openEdit(e)}
+                title={fr ? 'Modifier' : 'Edit'}
+                aria-label={fr ? 'Modifier' : 'Edit'}
+              >
+                <Pencil size={13} />
+              </button>
+              <button
+                type="button"
+                className="mw-cs-ico-btn danger"
+                onClick={() => void handleDelete(e)}
+                title={fr ? 'Supprimer' : 'Delete'}
+                aria-label={fr ? 'Supprimer' : 'Delete'}
+              >
+                <Trash2 size={13} />
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -682,6 +726,18 @@ export const CaissePage: React.FC = () => {
                   ? 'entries'
                   : 'entry'}
             </span>
+            {dealIncomeMad > 0 && (
+              <button
+                type="button"
+                className="mw-cs-deal-chip-hero num"
+                onClick={() => setView('deals')}
+              >
+                <ArrowLeftRight size={11} />
+                <span>
+                  {fr ? `dont +${fmt(dealIncomeMad)} change` : `incl. +${fmt(dealIncomeMad)} FX`}
+                </span>
+              </button>
+            )}
             <span className="mw-hero-meta-chip mw-cs-sep-chip">
               {fr ? 'Séparé de Mon Argent' : 'Separate from My Wallet'}
             </span>
@@ -768,87 +824,89 @@ export const CaissePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Ultra-Fast 1-Line Quick-Add Card */}
-      <form className="mw-cs-quick" onSubmit={handleQuickSubmit}>
-        <div className="mw-cs-quick-top">
-          <div className="mw-cs-quick-title">
-            <span className="mw-cs-quick-ico">
-              <Plus size={14} />
-            </span>
-            <span>{fr ? 'Ajouter un extra du jour' : 'Log daily extra'}</span>
-            {quickCurrency !== 'MAD' && quickPreviewMad > 0 && (
-              <span className="mw-cs-conv-pill num">
-                ≈ {formatMoney(quickPreviewMad, 'MAD', lang)}
+      {/* Ultra-Fast 1-Line Quick-Add Card (shown outside Change tab to stay focused) */}
+      {view !== 'deals' && (
+        <form className="mw-cs-quick" onSubmit={handleQuickSubmit}>
+          <div className="mw-cs-quick-top">
+            <div className="mw-cs-quick-title">
+              <span className="mw-cs-quick-ico">
+                <Plus size={14} />
               </span>
-            )}
+              <span>{fr ? 'Ajouter un extra du jour' : 'Log daily extra'}</span>
+              {quickCurrency !== 'MAD' && quickPreviewMad > 0 && (
+                <span className="mw-cs-conv-pill num">
+                  ≈ {formatMoney(quickPreviewMad, 'MAD', lang)}
+                </span>
+              )}
+            </div>
+            <div className="mw-cs-chips" aria-label={fr ? 'Montants rapides' : 'Quick amounts'}>
+              {QUICK_AMOUNTS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className="mw-cs-chip num"
+                  onClick={() => handleQuickChip(n)}
+                >
+                  +{n}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="mw-cs-chips" aria-label={fr ? 'Montants rapides' : 'Quick amounts'}>
-            {QUICK_AMOUNTS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                className="mw-cs-chip num"
-                onClick={() => handleQuickChip(n)}
-              >
-                +{n}
-              </button>
-            ))}
-          </div>
-        </div>
 
-        <div className="mw-cs-quick-row">
-          <input
-            type="date"
-            className="mw-cs-input date"
-            value={quickDate}
-            onChange={(e) => setQuickDate(e.target.value)}
-            aria-label={fr ? 'Date' : 'Date'}
-            required
-          />
-          <input
-            ref={amountInputRef}
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min="0.01"
-            className="mw-cs-input amount num"
-            placeholder={fr ? 'Montant' : 'Amount'}
-            value={quickAmount}
-            onChange={(e) => setQuickAmount(e.target.value)}
-            aria-label={fr ? 'Montant' : 'Amount'}
-            required
-          />
-          <select
-            className="mw-cs-input cur"
-            value={quickCurrency}
-            onChange={(e) => setQuickCurrency(e.target.value as Currency)}
-            aria-label={fr ? 'Devise' : 'Currency'}
-          >
-            {CURRENCIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            className="mw-cs-input note"
-            maxLength={300}
-            placeholder={fr ? 'Note (optionnel)...' : 'Note (optional)...'}
-            value={quickNotes}
-            onChange={(e) => setQuickNotes(e.target.value)}
-            aria-label={fr ? 'Note' : 'Note'}
-          />
-          <button
-            type="submit"
-            className="mw-cs-submit"
-            disabled={savingQuick || !Number.isFinite(quickAmountNum) || quickAmountNum <= 0}
-          >
-            <Plus size={15} />
-            <span>{savingQuick ? '...' : fr ? 'Ajouter' : 'Add'}</span>
-          </button>
-        </div>
-      </form>
+          <div className="mw-cs-quick-row">
+            <input
+              type="date"
+              className="mw-cs-input date"
+              value={quickDate}
+              onChange={(e) => setQuickDate(e.target.value)}
+              aria-label={fr ? 'Date' : 'Date'}
+              required
+            />
+            <input
+              ref={amountInputRef}
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              className="mw-cs-input amount num"
+              placeholder={fr ? 'Montant' : 'Amount'}
+              value={quickAmount}
+              onChange={(e) => setQuickAmount(e.target.value)}
+              aria-label={fr ? 'Montant' : 'Amount'}
+              required
+            />
+            <select
+              className="mw-cs-input cur"
+              value={quickCurrency}
+              onChange={(e) => setQuickCurrency(e.target.value as Currency)}
+              aria-label={fr ? 'Devise' : 'Currency'}
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              className="mw-cs-input note"
+              maxLength={300}
+              placeholder={fr ? 'Note (optionnel)...' : 'Note (optional)...'}
+              value={quickNotes}
+              onChange={(e) => setQuickNotes(e.target.value)}
+              aria-label={fr ? 'Note' : 'Note'}
+            />
+            <button
+              type="submit"
+              className="mw-cs-submit"
+              disabled={savingQuick || !Number.isFinite(quickAmountNum) || quickAmountNum <= 0}
+            >
+              <Plus size={15} />
+              <span>{savingQuick ? '...' : fr ? 'Ajouter' : 'Add'}</span>
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Sub-view Pill Rail */}
       <nav className="mw-pill-rail" role="tablist" aria-label={fr ? 'Vues caisse' : 'Caisse views'}>
@@ -858,6 +916,12 @@ export const CaissePage: React.FC = () => {
               id: 'progression' as CaisseView,
               label: fr ? 'Progression' : 'Progress',
               icon: <TrendingUp size={14} />,
+            },
+            {
+              id: 'deals' as CaisseView,
+              label: fr ? 'Change' : 'Exchange',
+              icon: <ArrowLeftRight size={14} />,
+              count: openDealsCount > 0 ? openDealsCount : deals.length,
             },
             {
               id: 'calendar' as CaisseView,
@@ -891,6 +955,18 @@ export const CaissePage: React.FC = () => {
           );
         })}
       </nav>
+
+      {/* VIEW: EXCHANGE BUY / RESELL DEALS */}
+      {view === 'deals' && (
+        <CaisseDealsTab
+          todayIso={todayIso}
+          selectedMonth={selectedMonth}
+          hideBalances={hideBalances}
+          onSelectMonth={handleSelectMonth}
+          focusDealId={focusDealId}
+          onClearFocusDeal={() => setFocusDealId(null)}
+        />
+      )}
 
       {/* VIEW 1: PROGRESSION */}
       {view === 'progression' && (

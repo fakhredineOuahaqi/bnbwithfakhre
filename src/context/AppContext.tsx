@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type {
   AppState,
+  CaisseDealCurrency,
+  CaisseDealStatus,
   Currency,
   Expense,
   ExtraIncome,
@@ -147,6 +149,38 @@ interface AppContextValue {
   ) => Promise<boolean>;
   deleteCaisseEntry: (id: string) => Promise<boolean>;
   setCaisseMonthlyGoal: (monthlyGoalMad: number) => Promise<boolean>;
+  addCaisseDeal: (payload: {
+    dealDate: string;
+    sellDate?: string;
+    currency: CaisseDealCurrency;
+    amount: number;
+    buyRate: number;
+    sellRate?: number;
+    status?: CaisseDealStatus;
+    buySource?: string;
+    sellOffice?: string;
+    notes?: string;
+  }) => Promise<boolean>;
+  updateCaisseDeal: (
+    id: string,
+    patch: Partial<{
+      dealDate: string;
+      sellDate: string;
+      currency: CaisseDealCurrency;
+      amount: number;
+      buyRate: number;
+      sellRate: number;
+      status: CaisseDealStatus;
+      buySource: string;
+      sellOffice: string;
+      notes: string;
+    }>
+  ) => Promise<boolean>;
+  closeCaisseDeal: (
+    id: string,
+    payload: { sellRate: number; sellDate?: string; sellOffice?: string; notes?: string }
+  ) => Promise<boolean>;
+  deleteCaisseDeal: (id: string) => Promise<boolean>;
 
   // Maintenance (auto-synced with expenses in PostgreSQL!)
   addMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id'>) => void;
@@ -195,6 +229,7 @@ function emptyState(): AppState {
     extraIncomes: [],
     ownerTransfers: [],
     caisseEntries: [],
+    caisseDeals: [],
     caisseMonthlyGoalMad: 0,
     moneyAccounts: [],
     moneyTransactions: [],
@@ -213,6 +248,7 @@ function hydrateSnapshot(raw: AppState): AppState {
     extraIncomes: Array.isArray(raw.extraIncomes) ? raw.extraIncomes : [],
     ownerTransfers: Array.isArray(raw.ownerTransfers) ? raw.ownerTransfers : [],
     caisseEntries: Array.isArray(raw.caisseEntries) ? raw.caisseEntries : [],
+    caisseDeals: Array.isArray(raw.caisseDeals) ? raw.caisseDeals : [],
     caisseMonthlyGoalMad: Math.max(0, Number(raw.caisseMonthlyGoalMad ?? 0)),
     moneyAccounts: Array.isArray(raw.moneyAccounts) ? raw.moneyAccounts : [],
     moneyTransactions: Array.isArray(raw.moneyTransactions) ? raw.moneyTransactions : [],
@@ -527,6 +563,30 @@ function getActionToastLabels(
       ok: [`Objectif mensuel mis à jour !`, `Monthly goal updated!`],
       err: ['Impossible d’enregistrer l’objectif.', 'Failed to save goal.'],
       variant: 'save',
+    },
+    'caisse.deal.create': {
+      loading: [`Enregistrement change${suffix}...`, `Saving exchange deal${suffix}...`],
+      ok: [`Opération enregistrée${suffix} !`, `Exchange deal saved${suffix}!`],
+      err: ['Impossible d’enregistrer l’opération.', 'Failed to save exchange deal.'],
+      variant: 'create',
+    },
+    'caisse.deal.update': {
+      loading: [`Mise à jour change${suffix}...`, `Updating exchange deal${suffix}...`],
+      ok: [`Opération mise à jour${suffix} !`, `Exchange deal updated${suffix}!`],
+      err: ['Impossible de modifier l’opération.', 'Failed to update exchange deal.'],
+      variant: 'update',
+    },
+    'caisse.deal.close': {
+      loading: [`Clôture de la vente${suffix}...`, `Closing sale${suffix}...`],
+      ok: [`Vente enregistrée & ajoutée en Caisse !`, `Sale closed & profit added to Caisse!`],
+      err: ['Impossible de clôturer la vente.', 'Failed to close sale.'],
+      variant: 'save',
+    },
+    'caisse.deal.delete': {
+      loading: [`Suppression opération${suffix}...`, `Deleting exchange deal${suffix}...`],
+      ok: [`Opération supprimée${suffix}.`, `Exchange deal deleted${suffix}.`],
+      err: ['Impossible de supprimer l’opération.', 'Failed to delete exchange deal.'],
+      variant: 'delete',
     },
     'maintenance.create': {
       loading: [`Création du ticket${suffix}...`, `Creating ticket${suffix}...`],
@@ -1200,6 +1260,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setCaisseMonthlyGoal: AppContextValue['setCaisseMonthlyGoal'] = (monthlyGoalMad) =>
     mutateEntity('caisse.goal', { data: { monthlyGoalMad } });
 
+  const addCaisseDeal: AppContextValue['addCaisseDeal'] = (payload) =>
+    mutateEntity('caisse.deal.create', {
+      data: payload as unknown as Record<string, unknown>,
+      itemLabel: `${payload.amount} ${payload.currency}`,
+    });
+
+  const updateCaisseDeal: AppContextValue['updateCaisseDeal'] = (id, patch) => {
+    const existing = (state.caisseDeals ?? []).find((d) => d.id === id);
+    const label = patch.amount !== undefined
+      ? `${patch.amount} ${patch.currency ?? existing?.currency ?? 'EUR'}`
+      : existing
+        ? `${existing.amount} ${existing.currency}`
+        : undefined;
+    return mutateEntity('caisse.deal.update', {
+      id,
+      data: patch as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const closeCaisseDeal: AppContextValue['closeCaisseDeal'] = (id, payload) => {
+    const existing = (state.caisseDeals ?? []).find((d) => d.id === id);
+    return mutateEntity('caisse.deal.close', {
+      id,
+      data: payload as unknown as Record<string, unknown>,
+      itemLabel: existing ? `${existing.amount} ${existing.currency}` : undefined,
+    });
+  };
+
+  const deleteCaisseDeal: AppContextValue['deleteCaisseDeal'] = (id) =>
+    mutateEntity('caisse.deal.delete', { id });
+
   // Maintenance (auto-synced with expenses server-side in PostgreSQL)
   const addMaintenanceTicket = (ticket: Omit<MaintenanceTicket, 'id'>) => {
     void mutateEntity('maintenance.create', { data: ticket as unknown as Record<string, unknown>, itemLabel: ticket.title });
@@ -1318,6 +1410,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateCaisseEntry,
         deleteCaisseEntry,
         setCaisseMonthlyGoal,
+        addCaisseDeal,
+        updateCaisseDeal,
+        closeCaisseDeal,
+        deleteCaisseDeal,
         addMaintenanceTicket,
         updateMaintenanceTicket,
         deleteMaintenanceTicket,

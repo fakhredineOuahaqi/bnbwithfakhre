@@ -511,6 +511,9 @@ export interface OwnerTransfer {
   createdAt?: string;
 }
 
+export type CaisseDealCurrency = 'EUR' | 'USD' | 'GBP' | 'CHF' | 'CAD' | 'AED' | 'SAR' | 'OTHER';
+export type CaisseDealStatus = 'open' | 'sold';
+
 export interface CaisseEntry {
   id: string;
   date: string; // YYYY-MM-DD
@@ -519,7 +522,28 @@ export interface CaisseEntry {
   originalAmount: number;
   currency: Currency;
   notes?: string;
+  dealId?: string | null;
   createdAt?: string;
+}
+
+export interface CaisseDeal {
+  id: string;
+  dealDate: string; // YYYY-MM-DD (buy date)
+  sellDate?: string; // YYYY-MM-DD (when resold)
+  month: string; // YYYY-MM (sellDate month if sold, else dealDate month)
+  currency: CaisseDealCurrency;
+  amount: number;
+  buyRate: number;
+  sellRate: number;
+  costMad: number;
+  revenueMad: number;
+  profitMad: number;
+  status: CaisseDealStatus;
+  buySource?: string;
+  sellOffice?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface AppState {
@@ -536,6 +560,7 @@ export interface AppState {
   extraIncomes?: ExtraIncome[];
   ownerTransfers?: OwnerTransfer[];
   caisseEntries?: CaisseEntry[];
+  caisseDeals?: CaisseDeal[];
   caisseMonthlyGoalMad?: number;
   moneyAccounts?: MoneyAccount[];
   moneyTransactions?: MoneyTransaction[];

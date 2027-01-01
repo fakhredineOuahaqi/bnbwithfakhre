@@ -447,6 +447,8 @@ function mapOwnerTransfer(r: Record<string, unknown>) {
   };
 }
 
+const CAISSE_DEAL_CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'AED', 'SAR', 'OTHER'] as const;
+
 function mapCaisseEntry(r: Record<string, unknown>) {
   const date = String(r.entry_date ?? '');
   return {
@@ -457,10 +459,43 @@ function mapCaisseEntry(r: Record<string, unknown>) {
     originalAmount: Number(r.original_amount ?? r.amount_mad ?? 0),
     currency: enumOr(r.currency, MONEY_CURRENCIES, 'MAD'),
     notes: r.notes ? String(r.notes) : undefined,
+    dealId: r.deal_id ? String(r.deal_id) : null,
     createdAt: r.created_at
       ? r.created_at instanceof Date
         ? r.created_at.toISOString()
         : String(r.created_at)
+      : undefined,
+  };
+}
+
+function mapCaisseDeal(r: Record<string, unknown>) {
+  const dealDate = String(r.deal_date ?? '');
+  const sellDate = r.sell_date ? String(r.sell_date) : '';
+  return {
+    id: String(r.id),
+    dealDate,
+    sellDate: sellDate || undefined,
+    month: String(r.month ?? (sellDate || dealDate).slice(0, 7)),
+    currency: enumOr(r.currency, CAISSE_DEAL_CURRENCIES, 'EUR'),
+    amount: Number(r.amount ?? 0),
+    buyRate: Number(r.buy_rate ?? 0),
+    sellRate: Number(r.sell_rate ?? 0),
+    costMad: Number(r.cost_mad ?? 0),
+    revenueMad: Number(r.revenue_mad ?? 0),
+    profitMad: Number(r.profit_mad ?? 0),
+    status: r.status === 'sold' ? 'sold' : 'open',
+    buySource: r.buy_source ? String(r.buy_source) : undefined,
+    sellOffice: r.sell_office ? String(r.sell_office) : undefined,
+    notes: r.notes ? String(r.notes) : undefined,
+    createdAt: r.created_at
+      ? r.created_at instanceof Date
+        ? r.created_at.toISOString()
+        : String(r.created_at)
+      : undefined,
+    updatedAt: r.updated_at
+      ? r.updated_at instanceof Date
+        ? r.updated_at.toISOString()
+        : String(r.updated_at)
       : undefined,
   };
 }
@@ -479,6 +514,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     extraIncs,
     ownerTrans,
     caisseRows,
+    caisseDealRows,
     moneyAccs,
     moneyTxs,
     moneyBuds,
@@ -497,6 +533,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     sql`SELECT * FROM extra_incomes WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
     sql`SELECT * FROM owner_transfers WHERE owner_id = ${ownerId} ORDER BY transfer_date DESC, created_at DESC`.catch(() => []),
     sql`SELECT * FROM caisse_entries WHERE owner_id = ${ownerId} ORDER BY entry_date DESC, created_at DESC LIMIT 2000`.catch(() => []),
+    sql`SELECT * FROM caisse_deals WHERE owner_id = ${ownerId} ORDER BY COALESCE(NULLIF(sell_date, ''), deal_date) DESC, created_at DESC LIMIT 2000`.catch(() => []),
     sql`SELECT * FROM money_accounts WHERE owner_id = ${ownerId} ORDER BY is_archived ASC, created_at ASC`,
     sql`SELECT * FROM money_transactions WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC LIMIT 1000`,
     sql`SELECT * FROM money_budgets WHERE owner_id = ${ownerId} ORDER BY category ASC`,
@@ -552,6 +589,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     extraIncomes: extraIncs.map(mapExtraIncome),
     ownerTransfers: (ownerTrans as Array<Record<string, unknown>>).map(mapOwnerTransfer),
     caisseEntries: (caisseRows as Array<Record<string, unknown>>).map(mapCaisseEntry),
+    caisseDeals: (caisseDealRows as Array<Record<string, unknown>>).map(mapCaisseDeal),
     caisseMonthlyGoalMad: Math.max(0, Number(s.caisse_monthly_goal_mad ?? 0)),
     moneyAccounts: moneyAccs.map(mapMoneyAccount),
     moneyTransactions: moneyTxs.map(mapMoneyTransaction),
@@ -3086,6 +3124,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const curRows = await sql`SELECT * FROM caisse_entries WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
         const cur = curRows[0];
         if (!cur) return sendJson(res, 404, { error: 'not_found' });
+        if (cur.deal_id) {
+          return sendJson(res, 409, {
+            error: 'linked_deal',
+            message: 'Modifiez ce revenu directement depuis l’onglet Change.',
+          });
+        }
 
         const date = data.date !== undefined && isValidIsoDate(data.date) ? data.date : String(cur.entry_date);
         const month = date.slice(0, 7);
@@ -3127,6 +3171,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       if (action === 'caisse.delete' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT deal_id FROM caisse_entries WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        if (curRows[0]?.deal_id) {
+          return sendJson(res, 409, {
+            error: 'linked_deal',
+            message: 'Supprimez ce revenu directement depuis l’onglet Change.',
+          });
+        }
         await sql`DELETE FROM caisse_entries WHERE id = ${id} AND owner_id = ${ownerId}`;
         await logAudit({ id: admin.id, email: admin.email }, 'caisse.delete', 'caisse_entry', id, `Deleted caisse entry ${id}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
@@ -3146,6 +3197,218 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           WHERE owner_id = ${ownerId}
         `;
         await logAudit({ id: admin.id, email: admin.email }, 'caisse.goal', 'settings', ownerId, `Updated caisse monthly goal to ${monthlyGoalMad} MAD`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      const syncDealToCaisseEntry = async (deal: {
+        id: string;
+        status: string;
+        sellDate: string;
+        currency: string;
+        amount: number;
+        buyRate: number;
+        sellRate: number;
+        profitMad: number;
+        sellOffice: string;
+      }) => {
+        if (deal.status === 'sold' && deal.profitMad > 0 && isValidIsoDate(deal.sellDate)) {
+          const month = deal.sellDate.slice(0, 7);
+          const officeSuffix = deal.sellOffice ? ` · ${deal.sellOffice}` : '';
+          const noteText = sanitizeText(
+            `Change ${deal.amount} ${deal.currency} (${deal.buyRate} → ${deal.sellRate})${officeSuffix}`,
+            300
+          );
+          const existing = await sql`
+            SELECT id FROM caisse_entries WHERE owner_id = ${ownerId} AND deal_id = ${deal.id} LIMIT 1
+          `;
+          if (existing[0]) {
+            await sql`
+              UPDATE caisse_entries
+              SET entry_date = ${deal.sellDate},
+                  month = ${month},
+                  amount_mad = ${deal.profitMad},
+                  original_amount = ${deal.profitMad},
+                  currency = 'MAD',
+                  notes = ${noteText}
+              WHERE id = ${String(existing[0].id)} AND owner_id = ${ownerId}
+            `;
+          } else {
+            const entryId = makeId('csed', ownerId);
+            await sql`
+              INSERT INTO caisse_entries (
+                id, owner_id, entry_date, month, amount_mad, original_amount, currency, notes, deal_id
+              )
+              VALUES (
+                ${entryId}, ${ownerId}, ${deal.sellDate}, ${month}, ${deal.profitMad}, ${deal.profitMad}, 'MAD', ${noteText}, ${deal.id}
+              )
+            `;
+          }
+        } else {
+          await sql`DELETE FROM caisse_entries WHERE owner_id = ${ownerId} AND deal_id = ${deal.id}`;
+        }
+      };
+
+      if (action === 'caisse.deal.create') {
+        const rawAmount = Number(data.amount);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const rawBuyRate = Number(data.buyRate);
+        if (!Number.isFinite(rawBuyRate) || rawBuyRate <= 0 || rawBuyRate > 10_000) {
+          return sendJson(res, 400, { error: 'invalid_rate', message: 'Buy rate must be greater than 0.' });
+        }
+        const rawSellRate = data.sellRate === '' || data.sellRate === undefined || data.sellRate === null
+          ? 0
+          : Number(data.sellRate);
+        if (!Number.isFinite(rawSellRate) || rawSellRate < 0 || rawSellRate > 10_000) {
+          return sendJson(res, 400, { error: 'invalid_rate', message: 'Sell rate must be 0 or greater.' });
+        }
+        const amount = Math.round(rawAmount * 100) / 100;
+        const buyRate = Math.round(rawBuyRate * 10000) / 10000;
+        const requestedOpen = data.status === 'open';
+        const isSold = !requestedOpen && rawSellRate > 0;
+        const sellRate = isSold ? Math.round(rawSellRate * 10000) / 10000 : 0;
+        const currency = enumOr(data.currency, CAISSE_DEAL_CURRENCIES, 'EUR');
+        const dealDate = isValidIsoDate(data.dealDate) ? data.dealDate : new Date().toISOString().slice(0, 10);
+        const sellDate = isSold ? (isValidIsoDate(data.sellDate) ? data.sellDate : dealDate) : '';
+        const month = (isSold ? sellDate : dealDate).slice(0, 7);
+        const costMad = Math.round(amount * buyRate * 100) / 100;
+        const revenueMad = isSold ? Math.round(amount * sellRate * 100) / 100 : 0;
+        const profitMad = isSold ? Math.round((revenueMad - costMad) * 100) / 100 : 0;
+        const status = isSold ? 'sold' : 'open';
+        const buySource = sanitizeText(data.buySource, 120);
+        const sellOffice = sanitizeText(data.sellOffice, 120);
+        const notes = sanitizeText(data.notes, 300);
+        const newId = makeId('cdl', ownerId);
+
+        await sql`
+          INSERT INTO caisse_deals (
+            id, owner_id, deal_date, sell_date, month, currency, amount,
+            buy_rate, sell_rate, cost_mad, revenue_mad, profit_mad,
+            status, buy_source, sell_office, notes
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${dealDate}, ${sellDate}, ${month}, ${currency}, ${amount},
+            ${buyRate}, ${sellRate}, ${costMad}, ${revenueMad}, ${profitMad},
+            ${status}, ${buySource}, ${sellOffice}, ${notes}
+          )
+        `;
+        await syncDealToCaisseEntry({
+          id: newId,
+          status,
+          sellDate,
+          currency,
+          amount,
+          buyRate,
+          sellRate,
+          profitMad,
+          sellOffice,
+        });
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          'caisse.deal.create',
+          'caisse_deal',
+          newId,
+          `${status === 'sold' ? 'Sold' : 'Opened'} exchange deal ${amount} ${currency} (${buyRate}${isSold ? ` -> ${sellRate}, profit ${profitMad} MAD` : ''})`
+        );
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if ((action === 'caisse.deal.update' || action === 'caisse.deal.close') && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM caisse_deals WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+
+        const rawAmount = data.amount !== undefined ? Number(data.amount) : Number(cur.amount ?? 0);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const rawBuyRate = data.buyRate !== undefined ? Number(data.buyRate) : Number(cur.buy_rate ?? 0);
+        if (!Number.isFinite(rawBuyRate) || rawBuyRate <= 0 || rawBuyRate > 10_000) {
+          return sendJson(res, 400, { error: 'invalid_rate', message: 'Buy rate must be greater than 0.' });
+        }
+        let rawSellRate = Number(cur.sell_rate ?? 0);
+        if (data.sellRate !== undefined) {
+          rawSellRate = data.sellRate === '' || data.sellRate === null ? 0 : Number(data.sellRate);
+        }
+        if (action === 'caisse.deal.close' && (!Number.isFinite(rawSellRate) || rawSellRate <= 0)) {
+          return sendJson(res, 400, { error: 'invalid_rate', message: 'Sell rate must be greater than 0.' });
+        }
+        if (!Number.isFinite(rawSellRate) || rawSellRate < 0 || rawSellRate > 10_000) {
+          return sendJson(res, 400, { error: 'invalid_rate', message: 'Sell rate must be 0 or greater.' });
+        }
+
+        const amount = Math.round(rawAmount * 100) / 100;
+        const buyRate = Math.round(rawBuyRate * 10000) / 10000;
+        const currency = data.currency !== undefined
+          ? enumOr(data.currency, CAISSE_DEAL_CURRENCIES, 'EUR')
+          : enumOr(cur.currency, CAISSE_DEAL_CURRENCIES, 'EUR');
+        const dealDate = data.dealDate !== undefined && isValidIsoDate(data.dealDate)
+          ? data.dealDate
+          : String(cur.deal_date);
+        const requestedOpen = action !== 'caisse.deal.close' && data.status === 'open';
+        const isSold = !requestedOpen && rawSellRate > 0;
+        const sellRate = isSold ? Math.round(rawSellRate * 10000) / 10000 : 0;
+        const fallbackSellDate = cur.sell_date ? String(cur.sell_date) : (action === 'caisse.deal.close' ? new Date().toISOString().slice(0, 10) : dealDate);
+        const sellDate = isSold
+          ? (data.sellDate !== undefined && isValidIsoDate(data.sellDate) ? data.sellDate : fallbackSellDate)
+          : '';
+        const month = (isSold ? sellDate : dealDate).slice(0, 7);
+        const costMad = Math.round(amount * buyRate * 100) / 100;
+        const revenueMad = isSold ? Math.round(amount * sellRate * 100) / 100 : 0;
+        const profitMad = isSold ? Math.round((revenueMad - costMad) * 100) / 100 : 0;
+        const status = isSold ? 'sold' : 'open';
+        const buySource = data.buySource !== undefined ? sanitizeText(data.buySource, 120) : String(cur.buy_source ?? '');
+        const sellOffice = data.sellOffice !== undefined ? sanitizeText(data.sellOffice, 120) : String(cur.sell_office ?? '');
+        const notes = data.notes !== undefined ? sanitizeText(data.notes, 300) : String(cur.notes ?? '');
+
+        await sql`
+          UPDATE caisse_deals
+          SET deal_date = ${dealDate},
+              sell_date = ${sellDate},
+              month = ${month},
+              currency = ${currency},
+              amount = ${amount},
+              buy_rate = ${buyRate},
+              sell_rate = ${sellRate},
+              cost_mad = ${costMad},
+              revenue_mad = ${revenueMad},
+              profit_mad = ${profitMad},
+              status = ${status},
+              buy_source = ${buySource},
+              sell_office = ${sellOffice},
+              notes = ${notes},
+              updated_at = NOW()
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await syncDealToCaisseEntry({
+          id,
+          status,
+          sellDate,
+          currency,
+          amount,
+          buyRate,
+          sellRate,
+          profitMad,
+          sellOffice,
+        });
+        await logAudit(
+          { id: admin.id, email: admin.email },
+          action,
+          'caisse_deal',
+          id,
+          `${status === 'sold' ? 'Sold' : 'Updated'} exchange deal ${amount} ${currency} (${buyRate}${isSold ? ` -> ${sellRate}, profit ${profitMad} MAD` : ''})`
+        );
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'caisse.deal.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM caisse_entries WHERE owner_id = ${ownerId} AND deal_id = ${id}`;
+        await sql`DELETE FROM caisse_deals WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'caisse.deal.delete', 'caisse_deal', id, `Deleted exchange deal ${id}`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }
