@@ -133,6 +133,21 @@ interface AppContextValue {
   withdrawMoneyGoal: (id: string, amountMad: number, toAccountId?: string, notes?: string) => Promise<boolean>;
   deleteMoneyGoal: (id: string, refundAccountId?: string) => Promise<boolean>;
 
+  // Exchange-office daily caisse extras (kept separate from Mon Argent balances)
+  addCaisseEntry: (payload: {
+    date: string;
+    amount: number;
+    currency: Currency;
+    notes?: string;
+    amountMad?: number;
+  }) => Promise<boolean>;
+  updateCaisseEntry: (
+    id: string,
+    patch: Partial<{ date: string; amount: number; currency: Currency; notes: string; amountMad: number }>
+  ) => Promise<boolean>;
+  deleteCaisseEntry: (id: string) => Promise<boolean>;
+  setCaisseMonthlyGoal: (monthlyGoalMad: number) => Promise<boolean>;
+
   // Maintenance (auto-synced with expenses in PostgreSQL!)
   addMaintenanceTicket: (ticket: Omit<MaintenanceTicket, 'id'>) => void;
   updateMaintenanceTicket: (id: string, patch: Partial<MaintenanceTicket>) => void;
@@ -179,6 +194,8 @@ function emptyState(): AppState {
     expenses: [],
     extraIncomes: [],
     ownerTransfers: [],
+    caisseEntries: [],
+    caisseMonthlyGoalMad: 0,
     moneyAccounts: [],
     moneyTransactions: [],
     moneyBudgets: [],
@@ -195,6 +212,8 @@ function hydrateSnapshot(raw: AppState): AppState {
     auditLog: Array.isArray(raw.auditLog) ? raw.auditLog : [],
     extraIncomes: Array.isArray(raw.extraIncomes) ? raw.extraIncomes : [],
     ownerTransfers: Array.isArray(raw.ownerTransfers) ? raw.ownerTransfers : [],
+    caisseEntries: Array.isArray(raw.caisseEntries) ? raw.caisseEntries : [],
+    caisseMonthlyGoalMad: Math.max(0, Number(raw.caisseMonthlyGoalMad ?? 0)),
     moneyAccounts: Array.isArray(raw.moneyAccounts) ? raw.moneyAccounts : [],
     moneyTransactions: Array.isArray(raw.moneyTransactions) ? raw.moneyTransactions : [],
     moneyBudgets: Array.isArray(raw.moneyBudgets) ? (raw.moneyBudgets as MoneyBudget[]) : [],
@@ -484,6 +503,30 @@ function getActionToastLabels(
       ok: [`Pocket supprimé${suffix}.`, `Pocket deleted${suffix}.`],
       err: ['Impossible de supprimer le pocket.', 'Failed to delete pocket.'],
       variant: 'delete',
+    },
+    'caisse.create': {
+      loading: [`Ajout caisse${suffix}...`, `Saving caisse entry${suffix}...`],
+      ok: [`Extra enregistré${suffix} !`, `Extra logged${suffix}!`],
+      err: ['Impossible d’enregistrer l’extra.', 'Failed to log extra.'],
+      variant: 'create',
+    },
+    'caisse.update': {
+      loading: [`Modification caisse${suffix}...`, `Updating caisse entry${suffix}...`],
+      ok: [`Entrée mise à jour${suffix} !`, `Entry updated${suffix}!`],
+      err: ['Impossible de modifier l’entrée.', 'Failed to update entry.'],
+      variant: 'update',
+    },
+    'caisse.delete': {
+      loading: [`Suppression caisse${suffix}...`, `Deleting caisse entry${suffix}...`],
+      ok: [`Entrée supprimée${suffix}.`, `Entry deleted${suffix}.`],
+      err: ['Impossible de supprimer l’entrée.', 'Failed to delete entry.'],
+      variant: 'delete',
+    },
+    'caisse.goal': {
+      loading: [`Enregistrement de l’objectif...`, `Saving monthly goal...`],
+      ok: [`Objectif mensuel mis à jour !`, `Monthly goal updated!`],
+      err: ['Impossible d’enregistrer l’objectif.', 'Failed to save goal.'],
+      variant: 'save',
     },
     'maintenance.create': {
       loading: [`Création du ticket${suffix}...`, `Creating ticket${suffix}...`],
@@ -1133,6 +1176,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
+  // Exchange-office daily caisse extras (kept separate from Mon Argent balances)
+  const addCaisseEntry: AppContextValue['addCaisseEntry'] = (payload) =>
+    mutateEntity('caisse.create', {
+      data: payload as unknown as Record<string, unknown>,
+      itemLabel: `${payload.amount} ${payload.currency}`,
+    });
+
+  const updateCaisseEntry: AppContextValue['updateCaisseEntry'] = (id, patch) => {
+    const label = patch.amount !== undefined
+      ? `${patch.amount} ${patch.currency ?? (state.caisseEntries ?? []).find((e) => e.id === id)?.currency ?? 'MAD'}`
+      : undefined;
+    return mutateEntity('caisse.update', {
+      id,
+      data: patch as unknown as Record<string, unknown>,
+      itemLabel: label,
+    });
+  };
+
+  const deleteCaisseEntry: AppContextValue['deleteCaisseEntry'] = (id) =>
+    mutateEntity('caisse.delete', { id });
+
+  const setCaisseMonthlyGoal: AppContextValue['setCaisseMonthlyGoal'] = (monthlyGoalMad) =>
+    mutateEntity('caisse.goal', { data: { monthlyGoalMad } });
+
   // Maintenance (auto-synced with expenses server-side in PostgreSQL)
   const addMaintenanceTicket = (ticket: Omit<MaintenanceTicket, 'id'>) => {
     void mutateEntity('maintenance.create', { data: ticket as unknown as Record<string, unknown>, itemLabel: ticket.title });
@@ -1247,6 +1314,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         contributeMoneyGoal,
         withdrawMoneyGoal,
         deleteMoneyGoal,
+        addCaisseEntry,
+        updateCaisseEntry,
+        deleteCaisseEntry,
+        setCaisseMonthlyGoal,
         addMaintenanceTicket,
         updateMaintenanceTicket,
         deleteMaintenanceTicket,

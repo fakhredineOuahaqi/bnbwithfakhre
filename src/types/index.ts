@@ -274,6 +274,7 @@ export type NavTab =
   | 'financials'
   | 'wallet'
   | 'pockets'
+  | 'caisse'
   | 'maintenance'
   | 'assistant'
   | 'admin';
@@ -510,6 +511,17 @@ export interface OwnerTransfer {
   createdAt?: string;
 }
 
+export interface CaisseEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  month: string; // YYYY-MM
+  amountMad: number;
+  originalAmount: number;
+  currency: Currency;
+  notes?: string;
+  createdAt?: string;
+}
+
 export interface AppState {
   language: Language;
   currency: Currency;
@@ -523,6 +535,8 @@ export interface AppState {
   expenses: Expense[];
   extraIncomes?: ExtraIncome[];
   ownerTransfers?: OwnerTransfer[];
+  caisseEntries?: CaisseEntry[];
+  caisseMonthlyGoalMad?: number;
   moneyAccounts?: MoneyAccount[];
   moneyTransactions?: MoneyTransaction[];
   moneyBudgets?: MoneyBudget[];

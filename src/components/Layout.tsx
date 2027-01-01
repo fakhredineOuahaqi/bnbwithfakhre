@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Banknote,
   Bell,
   Building2,
   CalendarCheck2,
@@ -174,6 +175,13 @@ export const Layout: React.FC<LayoutProps> = ({
           label: 'Pockets',
           icon: <PiggyBank size={17} />,
           badge: (state.moneyGoals?.length ?? 0) > 0 ? state.moneyGoals?.length : undefined,
+          badgeNeutral: true,
+        },
+        {
+          id: 'caisse',
+          label: 'Caisse',
+          icon: <Banknote size={17} />,
+          badge: (state.caisseEntries?.length ?? 0) > 0 ? state.caisseEntries?.length : undefined,
           badgeNeutral: true,
         },
         {
@@ -610,6 +618,8 @@ export const Layout: React.FC<LayoutProps> = ({
             activeTab === 'admin' ||
             activeTab === 'calendar' ||
             activeTab === 'wallet' ||
+            activeTab === 'pockets' ||
+            activeTab === 'caisse' ||
             activeTab === 'tenants' ||
             activeTab === 'clients' ||
             activeTab === 'maintenance' ||

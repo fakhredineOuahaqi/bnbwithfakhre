@@ -447,6 +447,24 @@ function mapOwnerTransfer(r: Record<string, unknown>) {
   };
 }
 
+function mapCaisseEntry(r: Record<string, unknown>) {
+  const date = String(r.entry_date ?? '');
+  return {
+    id: String(r.id),
+    date,
+    month: String(r.month ?? date.slice(0, 7)),
+    amountMad: Number(r.amount_mad ?? 0),
+    originalAmount: Number(r.original_amount ?? r.amount_mad ?? 0),
+    currency: enumOr(r.currency, MONEY_CURRENCIES, 'MAD'),
+    notes: r.notes ? String(r.notes) : undefined,
+    createdAt: r.created_at
+      ? r.created_at instanceof Date
+        ? r.created_at.toISOString()
+        : String(r.created_at)
+      : undefined,
+  };
+}
+
 async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail: string) {
   await seedOwnerPortfolio(ownerId, ownerName, ownerEmail, false);
   const sql = getSql();
@@ -460,6 +478,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     exps,
     extraIncs,
     ownerTrans,
+    caisseRows,
     moneyAccs,
     moneyTxs,
     moneyBuds,
@@ -477,6 +496,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     sql`SELECT * FROM expenses WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
     sql`SELECT * FROM extra_incomes WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC`,
     sql`SELECT * FROM owner_transfers WHERE owner_id = ${ownerId} ORDER BY transfer_date DESC, created_at DESC`.catch(() => []),
+    sql`SELECT * FROM caisse_entries WHERE owner_id = ${ownerId} ORDER BY entry_date DESC, created_at DESC LIMIT 2000`.catch(() => []),
     sql`SELECT * FROM money_accounts WHERE owner_id = ${ownerId} ORDER BY is_archived ASC, created_at ASC`,
     sql`SELECT * FROM money_transactions WHERE owner_id = ${ownerId} ORDER BY date DESC, created_at DESC LIMIT 1000`,
     sql`SELECT * FROM money_budgets WHERE owner_id = ${ownerId} ORDER BY category ASC`,
@@ -531,6 +551,8 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     expenses: exps.map(mapExpense),
     extraIncomes: extraIncs.map(mapExtraIncome),
     ownerTransfers: (ownerTrans as Array<Record<string, unknown>>).map(mapOwnerTransfer),
+    caisseEntries: (caisseRows as Array<Record<string, unknown>>).map(mapCaisseEntry),
+    caisseMonthlyGoalMad: Math.max(0, Number(s.caisse_monthly_goal_mad ?? 0)),
     moneyAccounts: moneyAccs.map(mapMoneyAccount),
     moneyTransactions: moneyTxs.map(mapMoneyTransaction),
     moneyBudgets: moneyBuds.map(mapMoneyBudget),
@@ -3025,6 +3047,105 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (action === 'invite.delete' && SAFE_ID_REGEX.test(id)) {
         await sql`DELETE FROM onboarding_invites WHERE token = ${id} AND owner_id = ${ownerId}`;
         await logAudit({ id: admin.id, email: admin.email }, 'onboarding.delete', 'invite', id.slice(0, 10), 'Revoked onboarding invite');
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'caisse.create') {
+        const rawAmount = Number(data.amount);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+        }
+        const originalAmount = Math.round(rawAmount * 100) / 100;
+        const currency = enumOr(data.currency, MONEY_CURRENCIES, 'MAD');
+        const date = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
+        const month = date.slice(0, 7);
+        const notes = sanitizeText(data.notes, 300);
+
+        const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+        const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
+          ? (settingsRow.exchange_rates as Record<string, unknown>)
+          : {};
+        const amountMad = toMadAmount(originalAmount, currency, ratesObj, data.amountMad);
+        const newId = makeId('cse', ownerId);
+
+        await sql`
+          INSERT INTO caisse_entries (
+            id, owner_id, entry_date, month, amount_mad, original_amount, currency, notes
+          )
+          VALUES (
+            ${newId}, ${ownerId}, ${date}, ${month}, ${amountMad}, ${originalAmount}, ${currency}, ${notes}
+          )
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'caisse.create', 'caisse_entry', newId, `Logged caisse extra ${originalAmount} ${currency} (${amountMad} MAD) on ${date}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 201, { state, id: newId });
+      }
+
+      if (action === 'caisse.update' && SAFE_ID_REGEX.test(id)) {
+        const curRows = await sql`SELECT * FROM caisse_entries WHERE id = ${id} AND owner_id = ${ownerId} LIMIT 1`;
+        const cur = curRows[0];
+        if (!cur) return sendJson(res, 404, { error: 'not_found' });
+
+        const date = data.date !== undefined && isValidIsoDate(data.date) ? data.date : String(cur.entry_date);
+        const month = date.slice(0, 7);
+        const currency = data.currency !== undefined
+          ? enumOr(data.currency, MONEY_CURRENCIES, 'MAD')
+          : enumOr(cur.currency, MONEY_CURRENCIES, 'MAD');
+        let originalAmount = Number(cur.original_amount ?? cur.amount_mad ?? 0);
+        if (data.amount !== undefined) {
+          const rawAmount = Number(data.amount);
+          if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > 500_000_000) {
+            return sendJson(res, 400, { error: 'invalid_amount', message: 'Amount must be greater than 0.' });
+          }
+          originalAmount = Math.round(rawAmount * 100) / 100;
+        }
+        const notes = data.notes !== undefined ? sanitizeText(data.notes, 300) : String(cur.notes ?? '');
+
+        let amountMad = Number(cur.amount_mad ?? 0);
+        if (data.amount !== undefined || data.currency !== undefined || data.amountMad !== undefined) {
+          const settingsRow = (await sql`SELECT exchange_rates FROM landlord_settings WHERE owner_id = ${ownerId} LIMIT 1`)[0];
+          const ratesObj = (settingsRow?.exchange_rates && typeof settingsRow.exchange_rates === 'object')
+            ? (settingsRow.exchange_rates as Record<string, unknown>)
+            : {};
+          amountMad = toMadAmount(originalAmount, currency, ratesObj, data.amountMad);
+        }
+
+        await sql`
+          UPDATE caisse_entries
+          SET entry_date = ${date},
+              month = ${month},
+              amount_mad = ${amountMad},
+              original_amount = ${originalAmount},
+              currency = ${currency},
+              notes = ${notes}
+          WHERE id = ${id} AND owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'caisse.update', 'caisse_entry', id, `Updated caisse entry ${originalAmount} ${currency} (${amountMad} MAD) on ${date}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'caisse.delete' && SAFE_ID_REGEX.test(id)) {
+        await sql`DELETE FROM caisse_entries WHERE id = ${id} AND owner_id = ${ownerId}`;
+        await logAudit({ id: admin.id, email: admin.email }, 'caisse.delete', 'caisse_entry', id, `Deleted caisse entry ${id}`);
+        const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
+        return sendJson(res, 200, { state });
+      }
+
+      if (action === 'caisse.goal') {
+        const rawGoal = Number(data.monthlyGoalMad);
+        if (!Number.isFinite(rawGoal) || rawGoal < 0 || rawGoal > 500_000_000) {
+          return sendJson(res, 400, { error: 'invalid_amount', message: 'Goal must be 0 or greater.' });
+        }
+        const monthlyGoalMad = Math.round(rawGoal * 100) / 100;
+        await sql`
+          UPDATE landlord_settings
+          SET caisse_monthly_goal_mad = ${monthlyGoalMad},
+              updated_at = NOW()
+          WHERE owner_id = ${ownerId}
+        `;
+        await logAudit({ id: admin.id, email: admin.email }, 'caisse.goal', 'settings', ownerId, `Updated caisse monthly goal to ${monthlyGoalMad} MAD`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }
