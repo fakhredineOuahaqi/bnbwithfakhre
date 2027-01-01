@@ -13404,6 +13404,27 @@ a {
   gap: 7px;
 }
 
+.mw-cs-deal-grid > *,
+.mw-cs-field,
+.mw-cs-field-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+input[type='date'].mw-cs-input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  display: block;
+}
+
+.mw-cs-card {
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
 @media (max-width: 960px) {
   .mw-cs-deal-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -13418,7 +13439,11 @@ a {
     grid-template-columns: 1fr;
   }
   .mw-cs-deal-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  input[type='date'].mw-cs-input {
+    padding: 0 8px;
+    font-size: 12.5px;
   }
   .mw-cs-deal-submit-row .mw-cs-submit {
     width: 100%;

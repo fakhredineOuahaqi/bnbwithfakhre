@@ -29,6 +29,7 @@ import {
   formatShortMonth,
 } from '../utils/currency';
 import { getTodayIso } from '../utils/contractMath';
+import { parseDecimalInput, sanitizeDecimalInput } from '../utils/numberInput';
 import { CaisseDealsTab } from './CaisseDealsTab';
 
 type CaisseView = 'progression' | 'deals' | 'calendar' | 'history';
@@ -401,9 +402,9 @@ export const CaissePage: React.FC = () => {
   const fmtCompact = (mad: number) =>
     hideBalances ? '•••' : formatCompactMoney(mad, displayCur, lang);
 
-  const quickAmountNum = Number(quickAmount);
+  const quickAmountNum = parseDecimalInput(quickAmount);
   const quickPreviewMad = convertToMadPreview(quickAmountNum, quickCurrency, rates);
-  const editAmountNum = Number(editAmount);
+  const editAmountNum = parseDecimalInput(editAmount);
   const editPreviewMad = convertToMadPreview(editAmountNum, editCurrency, rates);
 
   const handleSelectMonth = (m: string) => {
@@ -421,7 +422,7 @@ export const CaissePage: React.FC = () => {
   };
 
   const handleQuickChip = (delta: number) => {
-    const curVal = Number(quickAmount);
+    const curVal = parseDecimalInput(quickAmount);
     const nextVal = Number.isFinite(curVal) && curVal > 0 ? curVal + delta : delta;
     setQuickAmount(String(Math.round(nextVal * 100) / 100));
     amountInputRef.current?.focus();
@@ -500,7 +501,7 @@ export const CaissePage: React.FC = () => {
 
   const handleSaveGoal = async (ev: React.FormEvent) => {
     ev.preventDefault();
-    const cleaned = goalInput.trim() === '' ? 0 : Number(goalInput);
+    const cleaned = goalInput.trim() === '' ? 0 : parseDecimalInput(goalInput);
     if (!Number.isFinite(cleaned) || cleaned < 0) return;
     setSavingGoal(true);
     const ok = await setCaisseMonthlyGoal(cleaned);
@@ -864,14 +865,13 @@ export const CaissePage: React.FC = () => {
             />
             <input
               ref={amountInputRef}
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="0.01"
-              min="0.01"
+              autoComplete="off"
               className="mw-cs-input amount num"
               placeholder={fr ? 'Montant' : 'Amount'}
               value={quickAmount}
-              onChange={(e) => setQuickAmount(e.target.value)}
+              onChange={(e) => setQuickAmount(sanitizeDecimalInput(e.target.value, 2))}
               aria-label={fr ? 'Montant' : 'Amount'}
               required
             />
@@ -1405,13 +1405,12 @@ export const CaissePage: React.FC = () => {
                   <label className="mw-cs-field">
                     <span>{fr ? 'Montant' : 'Amount'}</span>
                     <input
-                      type="number"
+                      type="text"
                       inputMode="decimal"
-                      step="0.01"
-                      min="0.01"
+                      autoComplete="off"
                       className="mw-cs-input num"
                       value={editAmount}
-                      onChange={(e) => setEditAmount(e.target.value)}
+                      onChange={(e) => setEditAmount(sanitizeDecimalInput(e.target.value, 2))}
                       required
                     />
                   </label>
@@ -1488,14 +1487,13 @@ export const CaissePage: React.FC = () => {
                       : 'Monthly target amount (0 to disable)'}
                   </span>
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    step="1"
-                    min="0"
+                    autoComplete="off"
                     className="mw-cs-input num"
                     placeholder="5000"
                     value={goalInput}
-                    onChange={(e) => setGoalInput(e.target.value)}
+                    onChange={(e) => setGoalInput(sanitizeDecimalInput(e.target.value, 2))}
                   />
                 </label>
                 <div className="mw-cs-chips">
@@ -1510,11 +1508,11 @@ export const CaissePage: React.FC = () => {
                     </button>
                   ))}
                 </div>
-                {Number(goalInput) > 0 && (
+                {parseDecimalInput(goalInput) > 0 && (
                   <div className="mw-cs-conv-note num">
                     {fr ? 'Rythme conseillé' : 'Daily pace'}: ≈{' '}
                     {formatMoney(
-                      Number(goalInput) / getDaysInMonth(focusMonth),
+                      parseDecimalInput(goalInput) / getDaysInMonth(focusMonth),
                       'MAD',
                       lang
                     )}{' '}

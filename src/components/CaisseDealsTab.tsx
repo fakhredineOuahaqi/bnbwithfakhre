@@ -17,6 +17,7 @@ import type { CaisseDeal, CaisseDealCurrency, CaisseDealStatus } from '../types'
 import { useApp } from '../context/AppContext';
 import { useConfirm } from '../context/confirmContext';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
+import { parseDecimalInput, sanitizeDecimalInput } from '../utils/numberInput';
 
 const DEAL_CURRENCIES: CaisseDealCurrency[] = ['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'AED', 'SAR', 'OTHER'];
 const QUICK_AMOUNTS = [500, 1000, 2000, 3000, 5000];
@@ -51,9 +52,9 @@ function toCsvCell(val: string | number): string {
 }
 
 function computePreview(amountStr: string, buyStr: string, sellStr: string, sold: boolean) {
-  const amount = Number(amountStr);
-  const buyRate = Number(buyStr);
-  const sellRate = sold ? Number(sellStr) : 0;
+  const amount = parseDecimalInput(amountStr);
+  const buyRate = parseDecimalInput(buyStr);
+  const sellRate = sold ? parseDecimalInput(sellStr) : 0;
   const validBuy = Number.isFinite(amount) && amount > 0 && Number.isFinite(buyRate) && buyRate > 0;
   const validSell = sold && validBuy && Number.isFinite(sellRate) && sellRate > 0;
   const costMad = validBuy ? Math.round(amount * buyRate * 100) / 100 : 0;
@@ -485,7 +486,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
               <button
                 key={n}
                 type="button"
-                className={`mw-cs-chip num ${Number(amount) === n ? 'selected' : ''}`}
+                className={`mw-cs-chip num ${parseDecimalInput(amount) === n ? 'selected' : ''}`}
                 onClick={() => setAmount(String(n))}
               >
                 {fmtNum(n, 0, fr)}
@@ -513,14 +514,13 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           <label className="mw-cs-field">
             <span>{fr ? 'Montant acheté' : 'Amount bought'}</span>
             <input
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="0.01"
-              min="0.01"
+              autoComplete="off"
               className="mw-cs-input num amount"
               placeholder="3000"
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => setAmount(sanitizeDecimalInput(e.target.value, 2))}
               required
             />
           </label>
@@ -528,14 +528,13 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           <label className="mw-cs-field">
             <span>{fr ? 'Taux d’achat (MAD)' : 'Buy rate (MAD)'}</span>
             <input
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="0.0001"
-              min="0.0001"
+              autoComplete="off"
               className="mw-cs-input num"
               placeholder="10.50"
               value={buyRate}
-              onChange={(e) => setBuyRate(e.target.value)}
+              onChange={(e) => setBuyRate(sanitizeDecimalInput(e.target.value, 4))}
               required
             />
           </label>
@@ -544,14 +543,13 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
             <label className="mw-cs-field">
               <span>{fr ? 'Taux de vente (MAD)' : 'Sell rate (MAD)'}</span>
               <input
-                type="number"
+                type="text"
                 inputMode="decimal"
-                step="0.0001"
-                min="0.0001"
+                autoComplete="off"
                 className="mw-cs-input num"
                 placeholder="10.72"
                 value={sellRate}
-                onChange={(e) => setSellRate(e.target.value)}
+                onChange={(e) => setSellRate(sanitizeDecimalInput(e.target.value, 4))}
                 required
               />
             </label>
@@ -941,14 +939,13 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   <label className="mw-cs-field">
                     <span>{fr ? 'Taux de vente (MAD)' : 'Sell rate (MAD)'}</span>
                     <input
-                      type="number"
+                      type="text"
                       inputMode="decimal"
-                      step="0.0001"
-                      min="0.0001"
+                      autoComplete="off"
                       className="mw-cs-input num"
                       placeholder="10.72"
                       value={closeSellRate}
-                      onChange={(e) => setCloseSellRate(e.target.value)}
+                      onChange={(e) => setCloseSellRate(sanitizeDecimalInput(e.target.value, 4))}
                       required
                       autoFocus
                     />
@@ -1076,13 +1073,12 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   <label className="mw-cs-field">
                     <span>{fr ? 'Montant' : 'Amount'}</span>
                     <input
-                      type="number"
+                      type="text"
                       inputMode="decimal"
-                      step="0.01"
-                      min="0.01"
+                      autoComplete="off"
                       className="mw-cs-input num"
                       value={editAmount}
-                      onChange={(e) => setEditAmount(e.target.value)}
+                      onChange={(e) => setEditAmount(sanitizeDecimalInput(e.target.value, 2))}
                       required
                     />
                   </label>
@@ -1105,13 +1101,12 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   <label className="mw-cs-field">
                     <span>{fr ? 'Taux achat' : 'Buy rate'}</span>
                     <input
-                      type="number"
+                      type="text"
                       inputMode="decimal"
-                      step="0.0001"
-                      min="0.0001"
+                      autoComplete="off"
                       className="mw-cs-input num"
                       value={editBuyRate}
-                      onChange={(e) => setEditBuyRate(e.target.value)}
+                      onChange={(e) => setEditBuyRate(sanitizeDecimalInput(e.target.value, 4))}
                       required
                     />
                   </label>
@@ -1119,13 +1114,12 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                     <label className="mw-cs-field">
                       <span>{fr ? 'Taux vente' : 'Sell rate'}</span>
                       <input
-                        type="number"
+                        type="text"
                         inputMode="decimal"
-                        step="0.0001"
-                        min="0.0001"
+                        autoComplete="off"
                         className="mw-cs-input num"
                         value={editSellRate}
-                        onChange={(e) => setEditSellRate(e.target.value)}
+                        onChange={(e) => setEditSellRate(sanitizeDecimalInput(e.target.value, 4))}
                         required
                       />
                     </label>
