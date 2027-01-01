@@ -62,8 +62,10 @@ import { getContractNetPayout } from '../utils/contractMath';
 import {
   computeAccountBalancesMad,
   computeAccountStats,
+  computeInvestedCapitalMad,
   computeVirtualPocketsTotalMad,
 } from '../utils/walletAccounts';
+import { parseDecimalInput, sanitizeDecimalInput } from '../utils/numberInput';
 import { WalletBillsSection } from './WalletBillsSection';
 import { WalletGoalsSection } from './WalletGoalsSection';
 import { CfoBriefCard } from './CfoBriefCard';
@@ -363,6 +365,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     accountId: '',
     toAccountId: '',
     category: 'groceries' as MoneyCategory,
+    sourceType: '' as '' | 'investment_out' | 'investment_in',
     title: '',
     amount: '',
     status: 'completed' as MoneyTxStatus,
@@ -428,6 +431,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
   const goals = useMemo(() => (Array.isArray(state.moneyGoals) ? state.moneyGoals : []), [state.moneyGoals]);
   const virtualPocketsMad = useMemo(() => computeVirtualPocketsTotalMad(goals), [goals]);
+  const investedCapitalMad = useMemo(() => computeInvestedCapitalMad(transactions), [transactions]);
 
   const includedAccounts = useMemo(
     () => activeAccounts.filter((a) => a.includeInTotal !== false),
@@ -435,7 +439,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   );
   const excludedCount = activeAccounts.length - includedAccounts.length;
 
-  // Net worth across active included accounts + virtual Revolut-style pockets (MAD)
+  // Net worth across active included accounts + virtual Revolut-style pockets + deployed capital (MAD)
   const netWorthMad = useMemo(() => {
     let total = 0;
     for (const a of includedAccounts) {
@@ -443,8 +447,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       const bal = st ? st.completedBalance : a.initialBalance;
       total += convertBetweenCurrencies(bal, a.currency, 'MAD', rates);
     }
-    return Math.round((total + virtualPocketsMad) * 100) / 100;
-  }, [includedAccounts, accountStats, rates, virtualPocketsMad]);
+    return Math.round((total + virtualPocketsMad + investedCapitalMad) * 100) / 100;
+  }, [includedAccounts, accountStats, rates, virtualPocketsMad, investedCapitalMad]);
 
   const totalPendingDeltaMad = useMemo(() => {
     let total = 0;
@@ -893,7 +897,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
   const openCreateTx = (
     txType: MoneyTxType,
-    opts?: { accountId?: string; category?: MoneyCategory; title?: string; amount?: string; merchant?: string }
+    opts?: { accountId?: string; category?: MoneyCategory; sourceType?: '' | 'investment_out' | 'investment_in'; title?: string; amount?: string; merchant?: string }
   ) => {
     if (activeAccounts.length === 0) {
       openCreateAccount();
@@ -903,14 +907,18 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       opts?.accountId ||
       (selectedAccountId !== 'all' ? selectedAccountId : activeAccounts[0]?.id || '');
     const otherAcc = activeAccounts.find((a) => a.id !== defaultAccId);
+    const isCapital = opts?.sourceType === 'investment_out' || opts?.sourceType === 'investment_in';
     setEditingTxId(null);
     setTxForm({
-      type: txType,
+      type: isCapital ? 'transfer' : txType,
       accountId: defaultAccId,
-      toAccountId: txType === 'transfer' ? otherAcc?.id || '' : '',
+      toAccountId: !isCapital && txType === 'transfer' ? otherAcc?.id || '' : '',
       category:
-        opts?.category ||
-        (txType === 'income' ? 'marrakechhost' : txType === 'transfer' ? 'transfer' : 'groceries'),
+        isCapital
+          ? 'investment'
+          : opts?.category ||
+            (txType === 'income' ? 'marrakechhost' : txType === 'transfer' ? 'transfer' : 'groceries'),
+      sourceType: opts?.sourceType || '',
       title: opts?.title || '',
       amount: opts?.amount || '',
       status: 'completed',
@@ -923,11 +931,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
   const openEditTx = (tx: MoneyTransaction) => {
     setEditingTxId(tx.id);
+    const capSrc =
+      tx.sourceType === 'investment_out' || tx.sourceType === 'investment_in'
+        ? tx.sourceType
+        : '';
     setTxForm({
       type: tx.type,
       accountId: tx.accountId,
       toAccountId: tx.toAccountId || '',
       category: tx.category,
+      sourceType: capSrc,
       title: tx.title,
       amount: String(tx.amount),
       status: tx.status,
@@ -997,28 +1010,48 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
   const handleSaveTx = async (e: React.FormEvent) => {
     e.preventDefault();
-    const rawAmt = Number(txForm.amount);
+    const rawAmt = parseDecimalInput(txForm.amount);
     if (!txForm.accountId || !Number.isFinite(rawAmt) || rawAmt <= 0) return;
-    if (txForm.type === 'transfer' && (!txForm.toAccountId || txForm.toAccountId === txForm.accountId)) {
+    const isCapital =
+      txForm.type === 'transfer' &&
+      (txForm.sourceType === 'investment_out' || txForm.sourceType === 'investment_in');
+    if (
+      txForm.type === 'transfer' &&
+      !isCapital &&
+      (!txForm.toAccountId || txForm.toAccountId === txForm.accountId)
+    ) {
       return;
     }
     const finalTitle =
       txForm.title.trim() ||
-      (txForm.type === 'transfer'
-        ? fr
-          ? 'Virement interne'
-          : 'Internal transfer'
-        : fr
-          ? CATEGORY_META[txForm.category].fr
-          : CATEGORY_META[txForm.category].en);
+      (isCapital
+        ? txForm.sourceType === 'investment_in'
+          ? fr
+            ? 'Retour capital Change'
+            : 'Exchange capital return'
+          : fr
+            ? 'Capital Change'
+            : 'Exchange capital'
+        : txForm.type === 'transfer'
+          ? fr
+            ? 'Virement interne'
+            : 'Internal transfer'
+          : fr
+            ? CATEGORY_META[txForm.category].fr
+            : CATEGORY_META[txForm.category].en);
 
     setSavingTx(true);
     try {
       const payload = {
         type: txForm.type,
         accountId: txForm.accountId,
-        toAccountId: txForm.type === 'transfer' ? txForm.toAccountId : null,
-        category: txForm.type === 'transfer' ? ('transfer' as MoneyCategory) : txForm.category,
+        toAccountId: txForm.type === 'transfer' && !isCapital ? txForm.toAccountId : null,
+        category: isCapital
+          ? ('investment' as MoneyCategory)
+          : txForm.type === 'transfer'
+            ? ('transfer' as MoneyCategory)
+            : txForm.category,
+        sourceType: isCapital ? txForm.sourceType : '',
         title: finalTitle,
         amount: Math.round(rawAmt * 100) / 100,
         status: txForm.status,
@@ -1348,7 +1381,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   const txModalAccount = accountById.get(txForm.accountId);
   const txModalCurrency: Currency = txModalAccount?.currency || 'MAD';
   const txModalMadPreview = useMemo(() => {
-    const amt = Number(txForm.amount);
+    const amt = parseDecimalInput(txForm.amount);
     if (!Number.isFinite(amt) || amt <= 0 || txModalCurrency === 'MAD') return null;
     return Math.round(convertBetweenCurrencies(amt, txModalCurrency, 'MAD', rates) * 100) / 100;
   }, [txForm.amount, txModalCurrency, rates]);
@@ -1443,6 +1476,20 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               >
                 <Target size={11} />
                 {fr ? `dont ${fmtMoney(virtualPocketsMad)} pockets` : `incl. ${fmtMoney(virtualPocketsMad)} pockets`}
+              </button>
+            )}
+            {investedCapitalMad > 0 && (
+              <button
+                type="button"
+                className="mh-fin-pill neutral mh-res-chip-btn"
+                onClick={() => {
+                  setCategoryFilter('investment');
+                  setTypeFilter('all');
+                  setSubTab('transactions');
+                }}
+              >
+                <Briefcase size={11} />
+                {fr ? `dont ${fmtMoney(investedCapitalMad)} capital` : `incl. ${fmtMoney(investedCapitalMad)} capital`}
               </button>
             )}
           </div>
@@ -2447,15 +2494,27 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                                   tx.sourceType === 'extra_income_payout' ||
                                   tx.sourceType === 'owner_settlement_contract' ||
                                   tx.sourceType === 'owner_settlement_income' ||
-                                  tx.sourceType === 'owner_transfer') && (
+                                  tx.sourceType === 'owner_transfer' ||
+                                  tx.sourceType === 'investment_out' ||
+                                  tx.sourceType === 'investment_in') && (
                                   <span
-                                    className={`mw-auto-pill${tx.sourceType.startsWith('owner_') ? ' owner' : ''}`}
+                                    className={`mw-auto-pill${
+                                      tx.sourceType.startsWith('owner_')
+                                        ? ' owner'
+                                        : tx.sourceType.startsWith('investment_')
+                                          ? ' capital'
+                                          : ''
+                                    }`}
                                   >
                                     {tx.sourceType === 'contract_payout'
                                       ? fr ? 'Auto · Séjour' : 'Auto · Stay'
                                       : tx.sourceType === 'extra_income_payout'
                                         ? fr ? 'Auto · Remb.' : 'Auto · Refund'
-                                        : fr ? 'Auto · Reversement' : 'Auto · Transfer'}
+                                        : tx.sourceType === 'investment_out'
+                                          ? fr ? 'Capital · Invest.' : 'Capital · Out'
+                                          : tx.sourceType === 'investment_in'
+                                            ? fr ? 'Retour Capital' : 'Capital · Return'
+                                            : fr ? 'Auto · Reversement' : 'Auto · Transfer'}
                                   </span>
                                 )}
                               </div>
@@ -2482,6 +2541,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           )}
                           {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_withdraw' && (
                             <span style={{ color: '#059669' }}> ← {tx.merchant || 'Pocket'}</span>
+                          )}
+                          {tx.type === 'transfer' && !dst && tx.sourceType === 'investment_out' && (
+                            <span style={{ color: '#7C3AED' }}> → {tx.merchant || (fr ? 'Capital investi' : 'Capital')}</span>
+                          )}
+                          {tx.type === 'transfer' && !dst && tx.sourceType === 'investment_in' && (
+                            <span style={{ color: '#059669' }}> ← {tx.merchant || (fr ? 'Capital investi' : 'Capital')}</span>
                           )}
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
@@ -2585,15 +2650,27 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               tx.sourceType === 'extra_income_payout' ||
                               tx.sourceType === 'owner_settlement_contract' ||
                               tx.sourceType === 'owner_settlement_income' ||
-                              tx.sourceType === 'owner_transfer') && (
+                              tx.sourceType === 'owner_transfer' ||
+                              tx.sourceType === 'investment_out' ||
+                              tx.sourceType === 'investment_in') && (
                               <span
-                                className={`mw-auto-pill${tx.sourceType.startsWith('owner_') ? ' owner' : ''}`}
+                                className={`mw-auto-pill${
+                                  tx.sourceType.startsWith('owner_')
+                                    ? ' owner'
+                                    : tx.sourceType.startsWith('investment_')
+                                      ? ' capital'
+                                      : ''
+                                }`}
                               >
                                 {tx.sourceType === 'contract_payout'
                                   ? fr ? 'Auto · Séjour' : 'Auto · Stay'
                                   : tx.sourceType === 'extra_income_payout'
                                     ? fr ? 'Auto · Remb.' : 'Auto · Refund'
-                                    : fr ? 'Auto · Reversement' : 'Auto · Transfer'}
+                                    : tx.sourceType === 'investment_out'
+                                      ? fr ? 'Capital · Invest.' : 'Capital · Out'
+                                      : tx.sourceType === 'investment_in'
+                                        ? fr ? 'Retour Capital' : 'Capital · Return'
+                                        : fr ? 'Auto · Reversement' : 'Auto · Transfer'}
                               </span>
                             )}
                           </div>
@@ -2602,7 +2679,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                             {tx.type === 'transfer' && dst ? ` → ${dst.name}` : ''}
                             {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_deposit' ? ` → ${tx.merchant || 'Pocket'}` : ''}
                             {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_withdraw' ? ` ← ${tx.merchant || 'Pocket'}` : ''}
-                            {tx.merchant && tx.sourceType !== 'pocket_deposit' && tx.sourceType !== 'pocket_withdraw' ? ` · ${tx.merchant}` : ''}
+                            {tx.type === 'transfer' && !dst && tx.sourceType === 'investment_out' ? ` → ${tx.merchant || (fr ? 'Capital investi' : 'Capital')}` : ''}
+                            {tx.type === 'transfer' && !dst && tx.sourceType === 'investment_in' ? ` ← ${tx.merchant || (fr ? 'Capital investi' : 'Capital')}` : ''}
+                            {tx.merchant && tx.sourceType !== 'pocket_deposit' && tx.sourceType !== 'pocket_withdraw' && tx.sourceType !== 'investment_out' && tx.sourceType !== 'investment_in' ? ` · ${tx.merchant}` : ''}
                           </div>
                           <div className="mw-mtx-actions">
                             <button
@@ -3182,17 +3261,21 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     ? fr
                       ? 'Modifier l’opération'
                       : 'Edit Transaction'
-                    : txForm.type === 'income'
+                    : txForm.sourceType === 'investment_out' || txForm.sourceType === 'investment_in'
                       ? fr
-                        ? 'Nouveau revenu'
-                        : 'New Income'
-                      : txForm.type === 'transfer'
+                        ? 'Capital / Investissement'
+                        : 'Capital / Investment'
+                      : txForm.type === 'income'
                         ? fr
-                          ? 'Transfert entre comptes'
-                          : 'Transfer Between Accounts'
-                        : fr
-                          ? 'Nouvelle dépense'
-                          : 'New Expense'}
+                          ? 'Nouveau revenu'
+                          : 'New Income'
+                        : txForm.type === 'transfer'
+                          ? fr
+                            ? 'Transfert entre comptes'
+                            : 'Transfer Between Accounts'
+                          : fr
+                            ? 'Nouvelle dépense'
+                            : 'New Expense'}
                 </h2>
               </div>
               <button type="button" className="icon-btn" onClick={() => setTxModalOpen(false)}>
@@ -3201,128 +3284,260 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             </div>
             <form onSubmit={(e) => void handleSaveTx(e)}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="mw-type-switch">
-                  {(['expense', 'income', 'transfer'] as MoneyTxType[]).map((tp) => (
-                    <button
-                      key={tp}
-                      type="button"
-                      className={`${tp} ${txForm.type === tp ? 'active' : ''}`}
-                      disabled={tp === 'transfer' && activeAccounts.length < 2}
-                      onClick={() => {
-                        const otherAcc = activeAccounts.find((a) => a.id !== txForm.accountId);
-                        setTxForm({
-                          ...txForm,
-                          type: tp,
-                          category:
-                            tp === 'income'
-                              ? INCOME_CATEGORIES.includes(txForm.category)
-                                ? txForm.category
-                                : 'marrakechhost'
-                              : tp === 'transfer'
-                                ? 'transfer'
-                                : EXPENSE_CATEGORIES.includes(txForm.category)
-                                  ? txForm.category
-                                  : 'groceries',
-                          toAccountId: tp === 'transfer' ? txForm.toAccountId || otherAcc?.id || '' : '',
-                        });
-                      }}
-                    >
-                      {tp === 'expense'
-                        ? fr
-                          ? 'Dépense'
-                          : 'Expense'
-                        : tp === 'income'
-                          ? fr
-                            ? 'Revenu'
-                            : 'Income'
-                          : fr
-                            ? 'Transfert'
-                            : 'Transfer'}
-                    </button>
-                  ))}
-                </div>
+                {(() => {
+                  const isCapMode =
+                    txForm.type === 'transfer' &&
+                    (txForm.sourceType === 'investment_out' || txForm.sourceType === 'investment_in');
+                  return (
+                    <>
+                      <div className="mw-type-switch">
+                        {(['expense', 'income', 'transfer'] as MoneyTxType[]).map((tp) => (
+                          <button
+                            key={tp}
+                            type="button"
+                            className={`${tp} ${!isCapMode && txForm.type === tp ? 'active' : ''}`}
+                            disabled={tp === 'transfer' && activeAccounts.length < 2}
+                            onClick={() => {
+                              const otherAcc = activeAccounts.find((a) => a.id !== txForm.accountId);
+                              setTxForm({
+                                ...txForm,
+                                type: tp,
+                                sourceType: '',
+                                category:
+                                  tp === 'income'
+                                    ? INCOME_CATEGORIES.includes(txForm.category)
+                                      ? txForm.category
+                                      : 'marrakechhost'
+                                    : tp === 'transfer'
+                                      ? 'transfer'
+                                      : EXPENSE_CATEGORIES.includes(txForm.category)
+                                        ? txForm.category
+                                        : 'groceries',
+                                toAccountId: tp === 'transfer' ? txForm.toAccountId || otherAcc?.id || '' : '',
+                              });
+                            }}
+                          >
+                            {tp === 'expense'
+                              ? fr
+                                ? 'Dépense'
+                                : 'Expense'
+                              : tp === 'income'
+                                ? fr
+                                  ? 'Revenu'
+                                  : 'Income'
+                                : fr
+                                  ? 'Transfert'
+                                  : 'Transfer'}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className={`capital ${isCapMode ? 'active' : ''}`}
+                          onClick={() => {
+                            const savingsAcc = activeAccounts.find((a) => a.type === 'savings');
+                            setTxForm({
+                              ...txForm,
+                              type: 'transfer',
+                              sourceType:
+                                txForm.sourceType === 'investment_in'
+                                  ? 'investment_in'
+                                  : 'investment_out',
+                              category: 'investment',
+                              toAccountId: '',
+                              accountId: txForm.accountId || savingsAcc?.id || activeAccounts[0]?.id || '',
+                              merchant: txForm.merchant || 'Capital Change',
+                            });
+                          }}
+                        >
+                          {fr ? 'Capital' : 'Capital'}
+                        </button>
+                      </div>
 
-                {/* Big Amount Input */}
-                <div className="mw-amount-box">
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    placeholder="0.00"
-                    value={txForm.amount}
-                    onChange={(e) => setTxForm({ ...txForm, amount: e.target.value })}
-                  />
-                  <span className="mw-amount-cur">{txModalCurrency}</span>
-                </div>
-                {txModalMadPreview !== null && (
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', marginTop: -8 }}>
-                    ≈ {formatMoney(txModalMadPreview, 'MAD', lang)} ({fr ? 'converti automatiquement' : 'auto-converted'})
-                  </div>
-                )}
+                      {isCapMode && (
+                        <>
+                          <div className="mw-cap-dir-switch" role="group">
+                            <button
+                              type="button"
+                              className={`mw-cap-dir-btn out ${txForm.sourceType === 'investment_out' ? 'active' : ''}`}
+                              onClick={() => setTxForm({ ...txForm, sourceType: 'investment_out' })}
+                            >
+                              <ArrowUpRight size={14} />
+                              <span>{fr ? 'Sortie → Invest.' : 'Out → Invest.'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className={`mw-cap-dir-btn in ${txForm.sourceType === 'investment_in' ? 'active' : ''}`}
+                              onClick={() => setTxForm({ ...txForm, sourceType: 'investment_in' })}
+                            >
+                              <ArrowDownLeft size={14} />
+                              <span>{fr ? '← Retour compte' : '← Return cash'}</span>
+                            </button>
+                          </div>
+                          <div className="mw-cap-info-box">
+                            {txForm.sourceType === 'investment_in' ? (
+                              <span>
+                                {fr ? (
+                                  <>
+                                    <strong>Non compté comme revenu :</strong> votre capital revient simplement sur le compte sélectionné.
+                                  </>
+                                ) : (
+                                  <>
+                                    <strong>Not counted as income:</strong> your deployed capital simply returns to the selected account.
+                                  </>
+                                )}
+                              </span>
+                            ) : (
+                              <span>
+                                {fr ? (
+                                  <>
+                                    <strong>Non compté comme dépense :</strong> déduit du compte mais conservé dans votre <strong>Capital investi</strong> (patrimoine inchangé).
+                                  </>
+                                ) : (
+                                  <>
+                                    <strong>Not counted as an expense:</strong> deducted from the account but tracked in <strong>Deployed capital</strong> (net worth unchanged).
+                                  </>
+                                )}
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      )}
+
+                      {/* Big Amount Input */}
+                      <div className="mw-amount-box">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          required
+                          placeholder="0.00"
+                          value={txForm.amount}
+                          onChange={(e) => setTxForm({ ...txForm, amount: sanitizeDecimalInput(e.target.value, 2) })}
+                        />
+                        <span className="mw-amount-cur">{txModalCurrency}</span>
+                      </div>
+                      {txModalMadPreview !== null && (
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', marginTop: -8 }}>
+                          ≈ {formatMoney(txModalMadPreview, 'MAD', lang)} ({fr ? 'converti automatiquement' : 'auto-converted'})
+                        </div>
+                      )}
+
+                      {isCapMode && (
+                        <div className="mw-cs-chips" style={{ justifyContent: 'center' }}>
+                          {(fr
+                            ? ['Capital Change', 'Stock Devises', 'Autre invest.']
+                            : ['Exchange Capital', 'FX Stock', 'Other invest.']
+                          ).map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              className={`mw-cs-chip ${txForm.merchant === tag ? 'selected' : ''}`}
+                              onClick={() =>
+                                setTxForm({
+                                  ...txForm,
+                                  merchant: tag,
+                                  title:
+                                    txForm.title ||
+                                    (txForm.sourceType === 'investment_in'
+                                      ? fr
+                                        ? `Retour ${tag}`
+                                        : `${tag} return`
+                                      : tag),
+                                })
+                              }
+                            >
+                              {tag}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
 
                 <div className="form-grid">
-                  <div className="form-field">
-                    <label>
-                      {txForm.type === 'transfer'
-                        ? fr
-                          ? 'Compte source *'
-                          : 'From account *'
-                        : fr
-                          ? 'Compte *'
-                          : 'Account *'}
-                    </label>
-                    <select
-                      className="select"
-                      required
-                      value={txForm.accountId}
-                      onChange={(e) => setTxForm({ ...txForm, accountId: e.target.value })}
-                    >
-                      {accounts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name} ({a.currency})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {(() => {
+                    const isCapMode =
+                      txForm.type === 'transfer' &&
+                      (txForm.sourceType === 'investment_out' || txForm.sourceType === 'investment_in');
+                    return (
+                      <>
+                        <div className="form-field">
+                          <label>
+                            {isCapMode
+                              ? txForm.sourceType === 'investment_in'
+                                ? fr
+                                  ? 'Compte crédité *'
+                                  : 'Account credited *'
+                                : fr
+                                  ? 'Compte débité (ex : Épargne) *'
+                                  : 'From account (e.g. Savings) *'
+                              : txForm.type === 'transfer'
+                                ? fr
+                                  ? 'Compte source *'
+                                  : 'From account *'
+                                : fr
+                                  ? 'Compte *'
+                                  : 'Account *'}
+                          </label>
+                          <select
+                            className="select"
+                            required
+                            value={txForm.accountId}
+                            onChange={(e) => setTxForm({ ...txForm, accountId: e.target.value })}
+                          >
+                            {accounts.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name} ({a.currency})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-                  {txForm.type === 'transfer' ? (
-                    <div className="form-field">
-                      <label>{fr ? 'Compte destination *' : 'To account *'}</label>
-                      <select
-                        className="select"
-                        required
-                        value={txForm.toAccountId}
-                        onChange={(e) => setTxForm({ ...txForm, toAccountId: e.target.value })}
-                      >
-                        {accounts
-                          .filter((a) => a.id !== txForm.accountId)
-                          .map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name} ({a.currency})
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                  ) : (
-                    <div className="form-field">
-                      <label>{fr ? 'Titre / Libellé' : 'Title'}</label>
-                      <input
-                        className="input"
-                        placeholder={
-                          txForm.type === 'income'
-                            ? fr
-                              ? 'Ex : Virement Airbnb'
-                              : 'e.g. Airbnb payout'
-                            : fr
-                              ? 'Ex : Courses Marjane'
-                              : 'e.g. Marjane groceries'
-                        }
-                        value={txForm.title}
-                        onChange={(e) => setTxForm({ ...txForm, title: e.target.value })}
-                      />
-                    </div>
-                  )}
+                        {txForm.type === 'transfer' && !isCapMode ? (
+                          <div className="form-field">
+                            <label>{fr ? 'Compte destination *' : 'To account *'}</label>
+                            <select
+                              className="select"
+                              required
+                              value={txForm.toAccountId}
+                              onChange={(e) => setTxForm({ ...txForm, toAccountId: e.target.value })}
+                            >
+                              {accounts
+                                .filter((a) => a.id !== txForm.accountId)
+                                .map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.name} ({a.currency})
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                        ) : (
+                          <div className="form-field">
+                            <label>{fr ? 'Titre / Libellé' : 'Title'}</label>
+                            <input
+                              className="input"
+                              placeholder={
+                                isCapMode
+                                  ? fr
+                                    ? 'Ex : Capital Change (3 000 €)'
+                                    : 'e.g. Exchange capital (€3,000)'
+                                  : txForm.type === 'income'
+                                    ? fr
+                                      ? 'Ex : Virement Airbnb'
+                                      : 'e.g. Airbnb payout'
+                                    : fr
+                                      ? 'Ex : Courses Marjane'
+                                      : 'e.g. Marjane groceries'
+                              }
+                              value={txForm.title}
+                              onChange={(e) => setTxForm({ ...txForm, title: e.target.value })}
+                            />
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
 
                   {txForm.type !== 'transfer' && (
                     <div className="form-field full">

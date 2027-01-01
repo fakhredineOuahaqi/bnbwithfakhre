@@ -2137,8 +2137,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const srcAcc = accRows[0];
         if (!srcAcc) return sendJson(res, 400, { error: 'invalid_account', message: 'Please choose a valid account.' });
 
+        const reqSourceType = sanitizeText(data.sourceType, 40);
+        const isCapitalTransfer =
+          txType === 'transfer' && (reqSourceType === 'investment_out' || reqSourceType === 'investment_in');
+
         let toAccountId: string | null = null;
-        if (txType === 'transfer') {
+        if (txType === 'transfer' && !isCapitalTransfer) {
           const rawTo = sanitizeText(data.toAccountId, 120);
           if (!rawTo || rawTo === accountId) {
             return sendJson(res, 400, { error: 'invalid_destination', message: 'Choose a different destination account.' });
@@ -2160,8 +2164,21 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           : {};
         const amountMad = toMadAmount(amount, currency, ratesObj, data.amountMad);
 
-        const category = txType === 'transfer' ? 'transfer' : enumOr(data.category, MONEY_CATEGORIES, 'other');
-        const title = sanitizeText(data.title, 160) || (txType === 'transfer' ? 'Virement interne' : category);
+        const category = isCapitalTransfer
+          ? 'investment'
+          : txType === 'transfer'
+            ? 'transfer'
+            : enumOr(data.category, MONEY_CATEGORIES, 'other');
+        const sourceType = isCapitalTransfer ? reqSourceType : '';
+        const title =
+          sanitizeText(data.title, 160) ||
+          (isCapitalTransfer
+            ? reqSourceType === 'investment_in'
+              ? 'Retour capital Change'
+              : 'Capital Change'
+            : txType === 'transfer'
+              ? 'Virement interne'
+              : category);
         const status = enumOr(data.status, MONEY_TX_STATUSES, 'completed');
         const date = isValidIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
         const month = isValidMonth(data.month) ? data.month : date.slice(0, 7);
@@ -2172,14 +2189,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         await sql`
           INSERT INTO money_transactions (
             id, owner_id, type, account_id, to_account_id, category, title,
-            amount, currency, amount_mad, status, date, month, merchant, notes
+            amount, currency, amount_mad, status, date, month, merchant, notes, source_type
           )
           VALUES (
             ${newId}, ${ownerId}, ${txType}, ${accountId}, ${toAccountId}, ${category}, ${title},
-            ${amount}, ${currency}, ${amountMad}, ${status}, ${date}, ${month}, ${merchant}, ${notes}
+            ${amount}, ${currency}, ${amountMad}, ${status}, ${date}, ${month}, ${merchant}, ${notes}, ${sourceType}
           )
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.create', 'money_tx', newId, `Logged ${txType} ${amount} ${currency} (${category}) "${title}"`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.create', 'money_tx', newId, `Logged ${isCapitalTransfer ? reqSourceType : txType} ${amount} ${currency} (${category}) "${title}"`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 201, { state, id: newId });
       }
@@ -2195,8 +2212,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const srcAcc = accRows[0];
         if (!srcAcc) return sendJson(res, 400, { error: 'invalid_account', message: 'Invalid account.' });
 
+        const curSourceType = String(cur.source_type ?? '');
+        const hasSourcePatch = data.sourceType !== undefined;
+        const reqSourceType = hasSourcePatch ? sanitizeText(data.sourceType, 40) : curSourceType;
+        const isCapitalTransfer =
+          txType === 'transfer' && (reqSourceType === 'investment_out' || reqSourceType === 'investment_in');
+        const nextSourceType = isCapitalTransfer
+          ? reqSourceType
+          : curSourceType === 'investment_out' || curSourceType === 'investment_in'
+            ? ''
+            : curSourceType;
+        const nextSourceId =
+          isCapitalTransfer ||
+          (curSourceType === 'investment_out' || curSourceType === 'investment_in')
+            ? null
+            : cur.source_id
+              ? String(cur.source_id)
+              : null;
+
         let toAccountId: string | null = null;
-        if (txType === 'transfer') {
+        if (txType === 'transfer' && !isCapitalTransfer) {
           const rawTo = data.toAccountId !== undefined ? sanitizeText(data.toAccountId, 120) : String(cur.to_account_id ?? '');
           if (!rawTo || rawTo === accountId) {
             return sendJson(res, 400, { error: 'invalid_destination', message: 'Choose a different destination account.' });
@@ -2227,7 +2262,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               : undefined
         );
 
-        const category = txType === 'transfer' ? 'transfer' : enumOr(data.category ?? cur.category, MONEY_CATEGORIES, 'other');
+        const category = isCapitalTransfer
+          ? 'investment'
+          : txType === 'transfer'
+            ? 'transfer'
+            : enumOr(data.category ?? cur.category, MONEY_CATEGORIES, 'other');
         const title = data.title !== undefined ? sanitizeText(data.title, 160) : String(cur.title ?? '');
         if (!title) return sendJson(res, 400, { error: 'invalid_title', message: 'Title is required.' });
         const status = enumOr(data.status ?? cur.status, MONEY_TX_STATUSES, 'completed');
@@ -2250,10 +2289,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
               date = ${date},
               month = ${month},
               merchant = ${merchant},
-              notes = ${notes}
+              notes = ${notes},
+              source_type = ${nextSourceType},
+              source_id = ${nextSourceId}
           WHERE id = ${id} AND owner_id = ${ownerId}
         `;
-        await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.update', 'money_tx', id, `Updated ${txType} ${amount} ${currency} "${title}"`);
+        await logAudit({ id: admin.id, email: admin.email }, 'wallet.tx.update', 'money_tx', id, `Updated ${isCapitalTransfer ? nextSourceType : txType} ${amount} ${currency} "${title}"`);
         const state = await fetchFullSnapshot(ownerId, admin.fullName, admin.email);
         return sendJson(res, 200, { state });
       }

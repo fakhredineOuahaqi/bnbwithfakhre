@@ -6891,8 +6891,8 @@
 /* Modal Controls */
 .mw-type-switch {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
   padding: 4px;
   border-radius: 12px;
   background: var(--bg-subtle);
@@ -6901,13 +6901,17 @@
 
 .mw-type-switch button {
   height: 36px;
+  padding: 0 4px;
   border-radius: 9px;
   border: 0;
   background: transparent;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-secondary);
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: all 0.14s ease;
 }
 
@@ -6926,9 +6930,111 @@
   color: #ffffff;
 }
 
+.mw-type-switch button.capital.active {
+  background: #7c3aed;
+  color: #ffffff;
+}
+
 .mw-type-switch button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.mw-cap-dir-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mw-cap-dir-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mw-cap-dir-btn.active.out {
+  background: rgba(124, 58, 237, 0.12);
+  border-color: #7c3aed;
+  color: #6d28d9;
+}
+
+.mw-cap-dir-btn.active.in {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: #059669;
+  color: #047857;
+}
+
+[data-theme='dark'] .mw-cap-dir-btn.active.out {
+  color: #c4b5fd;
+  background: rgba(124, 58, 237, 0.22);
+}
+
+[data-theme='dark'] .mw-cap-dir-btn.active.in {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.2);
+}
+
+.mw-cap-info-box {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(124, 58, 237, 0.28);
+  background: rgba(124, 58, 237, 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mw-cap-info-box strong {
+  color: #6d28d9;
+}
+
+[data-theme='dark'] .mw-cap-info-box strong {
+  color: #c4b5fd;
+}
+
+.mw-auto-pill.capital {
+  background: rgba(124, 58, 237, 0.14);
+  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.3);
+}
+
+[data-theme='dark'] .mw-auto-pill.capital {
+  background: rgba(124, 58, 237, 0.22);
+  color: #c4b5fd;
+}
+
+.mw-cs-cap-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(124, 58, 237, 0.32);
+  background: rgba(124, 58, 237, 0.08);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.mw-cs-cap-banner strong {
+  color: #6d28d9;
+  font-weight: 800;
+}
+
+[data-theme='dark'] .mw-cs-cap-banner strong {
+  color: #c4b5fd;
 }
 
 .mw-amount-box {

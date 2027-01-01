@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
+  Briefcase,
   CheckCircle2,
   Clock,
   Download,
@@ -18,6 +19,7 @@ import { useApp } from '../context/AppContext';
 import { useConfirm } from '../context/confirmContext';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
 import { parseDecimalInput, sanitizeDecimalInput } from '../utils/numberInput';
+import { computeInvestedCapitalMad } from '../utils/walletAccounts';
 
 const DEAL_CURRENCIES: CaisseDealCurrency[] = ['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'AED', 'SAR', 'OTHER'];
 const QUICK_AMOUNTS = [500, 1000, 2000, 3000, 5000];
@@ -215,6 +217,11 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
       soldByCur: [...soldByCur.entries()].sort((a, b) => b[1].profitMad - a[1].profitMad),
     };
   }, [soldDealsScoped, openDeals, fr]);
+
+  const investedCapitalMad = useMemo(
+    () => computeInvestedCapitalMad(Array.isArray(state.moneyTransactions) ? state.moneyTransactions : []),
+    [state.moneyTransactions]
+  );
 
   const formPreview = computePreview(amount, buyRate, sellRate, mode === 'sold');
   const closePreview = sellingDeal
@@ -448,6 +455,23 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           </small>
         </div>
       </div>
+
+      {investedCapitalMad > 0 && (
+        <div className="mw-cs-cap-banner">
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            <Briefcase size={14} style={{ color: '#7c3aed', flexShrink: 0 }} />
+            <span>
+              {fr ? 'Capital engagé depuis Mon Argent :' : 'Capital deployed from My Wallet:'}{' '}
+              <strong className="num">{fmt(investedCapitalMad)}</strong>
+            </span>
+          </div>
+          <small>
+            {fr
+              ? 'Exclu des dépenses dans Mon Argent'
+              : 'Excluded from expenses in My Wallet'}
+          </small>
+        </div>
+      )}
 
       {/* Buy & Resell Deal Calculator / Form */}
       <form className="mw-cs-card mw-cs-deal-form" onSubmit={handleSubmit}>

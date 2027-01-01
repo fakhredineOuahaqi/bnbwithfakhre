@@ -60,7 +60,8 @@ export function computeAccountStats(
     const srcStat = map.get(tx.accountId);
     const amt = Number(tx.amount) || 0;
     const amtMad = Number(tx.amountMad) || convertBetweenCurrencies(amt, tx.currency, 'MAD', rates);
-    const isVirtualPocketWithdraw = tx.sourceType === 'pocket_withdraw' && !tx.toAccountId;
+    const isVirtualInflow =
+      (tx.sourceType === 'pocket_withdraw' || tx.sourceType === 'investment_in') && !tx.toAccountId;
 
     if (srcStat) {
       srcStat.txCount += 1;
@@ -81,7 +82,7 @@ export function computeAccountStats(
         }
         srcStat.outMad += amtMad;
       } else if (tx.type === 'transfer') {
-        if (isVirtualPocketWithdraw) {
+        if (isVirtualInflow) {
           if (tx.status === 'completed') {
             srcStat.completedBalance += amt;
             srcStat.transferNetNative += amt;
@@ -141,6 +142,23 @@ export function computeVirtualPocketsTotalMad(goals: MoneyGoal[]): number {
     return acc + Math.max(0, Number(g.currentAmountMad) || 0);
   }, 0);
   return Math.round(sum * 100) / 100;
+}
+
+/**
+ * Net capital currently deployed into working-capital / exchange-office investments
+ * (tagged as virtual transfers `investment_out` minus `investment_in`), clamped at >= 0.
+ * Never counted as expenses or income in Mon Argent cashflow/budgets.
+ */
+export function computeInvestedCapitalMad(transactions: MoneyTransaction[]): number {
+  let outMad = 0;
+  let inMad = 0;
+  for (const tx of transactions) {
+    if (tx.type !== 'transfer' || tx.status !== 'completed') continue;
+    const amt = Number(tx.amountMad) || 0;
+    if (tx.sourceType === 'investment_out') outMad += amt;
+    else if (tx.sourceType === 'investment_in') inMad += amt;
+  }
+  return Math.round(Math.max(0, outMad - inMad) * 100) / 100;
 }
 
 export function isPocketTransactionForGoal(tx: MoneyTransaction, goalId: string): boolean {
