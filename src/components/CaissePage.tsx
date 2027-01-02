@@ -143,9 +143,18 @@ export const CaissePage: React.FC = () => {
     () => (Array.isArray(state.caisseEntries) ? state.caisseEntries : []),
     [state.caisseEntries]
   );
+  // Strictly separate daily "Extra du jour" from FX / Investment deals revenue
+  const extraEntries = useMemo(
+    () => entries.filter((e) => !e.dealId),
+    [entries]
+  );
   const deals = useMemo(
     () => (Array.isArray(state.caisseDeals) ? state.caisseDeals : []),
     [state.caisseDeals]
+  );
+  const soldDeals = useMemo(
+    () => deals.filter((d) => d.status === 'sold'),
+    [deals]
   );
   const openDealsCount = useMemo(
     () => deals.filter((d) => d.status === 'open').length,
@@ -155,32 +164,73 @@ export const CaissePage: React.FC = () => {
 
   const focusMonth = selectedMonth === 'all' ? currentMonthIso : selectedMonth;
 
-  // Map daily totals across all entries
+  // Map daily totals strictly for Extra du jour
   const dayTotalsAll = useMemo(() => {
     const map = new Map<string, number>();
-    for (const e of entries) {
+    for (const e of extraEntries) {
       map.set(e.date, Math.round(((map.get(e.date) ?? 0) + (Number(e.amountMad) || 0)) * 100) / 100);
     }
     return map;
-  }, [entries]);
+  }, [extraEntries]);
 
-  // Scoped entries by selectedMonth (or all)
+  // Scoped Extra du jour entries by selectedMonth (or all)
   const scopedEntries = useMemo(() => {
-    if (selectedMonth === 'all') return entries;
-    return entries.filter((e) => e.month === selectedMonth);
-  }, [entries, selectedMonth]);
+    if (selectedMonth === 'all') return extraEntries;
+    return extraEntries.filter((e) => e.month === selectedMonth);
+  }, [extraEntries, selectedMonth]);
 
-  const dealIncomeMad = useMemo(
-    () =>
-      Math.round(
-        scopedEntries
-          .filter((e) => Boolean(e.dealId))
-          .reduce((s, e) => s + (Number(e.amountMad) || 0), 0) * 100
-      ) / 100,
-    [scopedEntries]
+  // Separate Change / Investment deal revenue metrics (tracked independently from Extra du jour)
+  const scopedSoldDeals = useMemo(() => {
+    if (selectedMonth === 'all') return soldDeals;
+    return soldDeals.filter((d) => d.month === selectedMonth);
+  }, [soldDeals, selectedMonth]);
+
+  const dealMonthTotals = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const d of soldDeals) {
+      const m = d.month || (d.sellDate || d.dealDate).slice(0, 7);
+      map.set(m, Math.round(((map.get(m) ?? 0) + (Number(d.profitMad) || 0)) * 100) / 100);
+    }
+    return map;
+  }, [soldDeals]);
+
+  const dealScopedStats = useMemo(() => {
+    const profitMad = Math.round(scopedSoldDeals.reduce((s, d) => s + (Number(d.profitMad) || 0), 0) * 100) / 100;
+    const costMad = Math.round(scopedSoldDeals.reduce((s, d) => s + (Number(d.costMad) || 0), 0) * 100) / 100;
+    const count = scopedSoldDeals.length;
+    const avgProfitMad = count > 0 ? Math.round((profitMad / count) * 100) / 100 : 0;
+    let bestMad = 0;
+    let bestDate = '';
+    for (const d of scopedSoldDeals) {
+      const p = Number(d.profitMad) || 0;
+      if (bestDate === '' || p > bestMad) {
+        bestMad = p;
+        bestDate = d.sellDate || d.dealDate;
+      }
+    }
+    return { profitMad, costMad, count, avgProfitMad, bestMad, bestDate };
+  }, [scopedSoldDeals]);
+
+  const dealTodayStats = useMemo(() => {
+    let profitMad = 0;
+    let count = 0;
+    for (const d of soldDeals) {
+      if ((d.sellDate || d.dealDate) === todayIso) {
+        profitMad += Number(d.profitMad) || 0;
+        count += 1;
+      }
+    }
+    return { profitMad: Math.round(profitMad * 100) / 100, count };
+  }, [soldDeals, todayIso]);
+
+  const dealAllTimeMad = useMemo(
+    () => Math.round(soldDeals.reduce((s, d) => s + (Number(d.profitMad) || 0), 0) * 100) / 100,
+    [soldDeals]
   );
 
-  // Month stats (for all recorded months)
+  const dealMonthsCount = dealMonthTotals.size;
+
+  // Month stats (strictly Extra du jour across all recorded months)
   const monthlySummaries = useMemo(() => {
     const byMonth = new Map<
       string,
@@ -191,7 +241,7 @@ export const CaissePage: React.FC = () => {
         days: Map<string, number>;
       }
     >();
-    for (const e of entries) {
+    for (const e of extraEntries) {
       const m = e.month || e.date.slice(0, 7);
       let bucket = byMonth.get(m);
       if (!bucket) {
@@ -225,7 +275,7 @@ export const CaissePage: React.FC = () => {
         };
       })
       .sort((a, b) => b.month.localeCompare(a.month));
-  }, [entries]);
+  }, [extraEntries]);
 
   const monthTotalByKey = useMemo(() => {
     const m = new Map<string, number>();
@@ -233,7 +283,7 @@ export const CaissePage: React.FC = () => {
     return m;
   }, [monthlySummaries]);
 
-  // Scoped KPIs
+  // Scoped KPIs (Extra du jour ONLY)
   const scopedStats = useMemo(() => {
     let totalMad = 0;
     const byDay = new Map<string, number>();
@@ -276,23 +326,24 @@ export const CaissePage: React.FC = () => {
   const todayStats = useMemo(() => {
     let total = 0;
     let count = 0;
-    for (const e of entries) {
+    for (const e of extraEntries) {
       if (e.date === todayIso) {
         total += Number(e.amountMad) || 0;
         count += 1;
       }
     }
     return { totalMad: Math.round(total * 100) / 100, count };
-  }, [entries, todayIso]);
+  }, [extraEntries, todayIso]);
 
   const allTimeTotalMad = useMemo(
-    () => Math.round(entries.reduce((s, e) => s + (Number(e.amountMad) || 0), 0) * 100) / 100,
-    [entries]
+    () => Math.round(extraEntries.reduce((s, e) => s + (Number(e.amountMad) || 0), 0) * 100) / 100,
+    [extraEntries]
   );
 
-  // Month-over-month delta
+  // Month-over-month delta (Extra du jour vs Change separately)
   const prevMonthKey = selectedMonth === 'all' ? null : shiftMonth(selectedMonth, -1);
   const prevMonthTotalMad = prevMonthKey ? (monthTotalByKey.get(prevMonthKey) ?? 0) : 0;
+  const prevDealMonthMad = prevMonthKey ? (dealMonthTotals.get(prevMonthKey) ?? 0) : 0;
   const momDeltaPct =
     prevMonthKey && prevMonthTotalMad > 0
       ? Math.round(((scopedStats.totalMad - prevMonthTotalMad) / prevMonthTotalMad) * 100)
@@ -365,12 +416,19 @@ export const CaissePage: React.FC = () => {
     return cells;
   }, [focusMonth, dayTotalsAll]);
 
+  const dealMomDeltaPct =
+    prevMonthKey && prevDealMonthMad > 0
+      ? Math.round(((dealScopedStats.profitMad - prevDealMonthMad) / prevDealMonthMad) * 100)
+      : null;
+
+  const isDealsView = view === 'deals';
+
   const focusedDayEntries = useMemo(
     () =>
-      entries
+      extraEntries
         .filter((e) => e.date === focusedDay)
         .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
-    [entries, focusedDay]
+    [extraEntries, focusedDay]
   );
 
   // History filtered & grouped by day
@@ -485,7 +543,7 @@ export const CaissePage: React.FC = () => {
   const handleDelete = async (entry: CaisseEntry) => {
     const ok = await confirm({
       tone: 'danger',
-      badge: tx('Caisse', 'Register', 'الصندوق'),
+      badge: tx('Extra du jour', 'Daily Extra', 'إضافي اليوم'),
       title: tx('Supprimer cette entrée ?', 'Delete this entry?', 'حذف هذا الإدخال؟'),
       description: `${formatDate(entry.date, lang)} — ${formatMoney(entry.amountMad, displayCur, lang)}${
         entry.notes ? ` · ${entry.notes}` : ''
@@ -514,18 +572,18 @@ export const CaissePage: React.FC = () => {
 
   const handleExportCsv = () => {
     const rows = [
-      ['Date', 'Month', 'Original Amount', 'Currency', 'Amount MAD', 'Notes'],
+      ['Type', 'Date', 'Month', 'Original Amount', 'Currency', 'Amount MAD', 'Notes'],
       ...scopedEntries
         .slice()
         .sort((a, b) => b.date.localeCompare(a.date))
-        .map((e) => [e.date, e.month, e.originalAmount, e.currency, e.amountMad, e.notes ?? '']),
+        .map((e) => ['Extra du jour', e.date, e.month, e.originalAmount, e.currency, e.amountMad, e.notes ?? '']),
     ];
     const csv = rows.map((r) => r.map(toCsvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `caisse-${selectedMonth}.csv`;
+    a.download = `caisse-extra-${selectedMonth}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -544,14 +602,24 @@ export const CaissePage: React.FC = () => {
       ? ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
       : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  const heroTitleLabel =
-    selectedMonth === 'all'
-      ? tx('Cumul total · Tous les mois', 'All-time total · All months', 'الإجمالي التراكمي · جميع الأشهر')
+  const heroTitleLabel = isDealsView
+    ? selectedMonth === 'all'
+      ? tx('Revenu Change / Invest. · Tous les mois', 'FX / Investment revenue · All months', 'ربح الصرف والاستثمار · جميع الأشهر')
       : tx(
-          `Encaissé · ${formatMonthLabel(selectedMonth, lang)}`,
-          `Collected · ${formatMonthLabel(selectedMonth, lang)}`,
-          `المُحصَّل · ${formatMonthLabel(selectedMonth, lang)}`
+          `Revenu Change / Invest. · ${formatMonthLabel(selectedMonth, lang)}`,
+          `FX / Investment revenue · ${formatMonthLabel(selectedMonth, lang)}`,
+          `ربح الصرف والاستثمار · ${formatMonthLabel(selectedMonth, lang)}`
+        )
+    : selectedMonth === 'all'
+      ? tx('Extra du jour · Tous les mois', 'Daily extra · All months', 'المدخول الإضافي اليومي · جميع الأشهر')
+      : tx(
+          `Extra du jour · ${formatMonthLabel(selectedMonth, lang)}`,
+          `Daily extra · ${formatMonthLabel(selectedMonth, lang)}`,
+          `المدخول الإضافي اليومي · ${formatMonthLabel(selectedMonth, lang)}`
         );
+
+  const activeHeroAmountMad = isDealsView ? dealScopedStats.profitMad : scopedStats.totalMad;
+  const activeHeroDeltaPct = isDealsView ? dealMomDeltaPct : momDeltaPct;
 
   const renderEntryRow = (e: CaisseEntry, compact = false) => (
     <div key={e.id} className={`mw-cs-entry-row ${compact ? 'compact' : ''}`}>
@@ -559,12 +627,6 @@ export const CaissePage: React.FC = () => {
         <span className={`mw-cs-cur-badge cur-${e.currency.toLowerCase()}`}>{e.currency}</span>
         <div className="mw-cs-entry-meta">
           <div className="mw-cs-entry-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {e.dealId && (
-              <span className="mw-cs-deal-badge">
-                <ArrowLeftRight size={10} />
-                {tx('Change', 'FX', 'الصرف')}
-              </span>
-            )}
             {e.notes ? (
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.notes}</span>
             ) : (
@@ -584,41 +646,24 @@ export const CaissePage: React.FC = () => {
       <div className="mw-cs-entry-right">
         <strong className="num mw-cs-entry-amt">+{fmt(e.amountMad)}</strong>
         <div className="mw-cs-entry-actions">
-          {e.dealId ? (
-            <button
-              type="button"
-              className="mw-cs-ico-btn"
-              onClick={() => {
-                setFocusDealId(e.dealId ?? null);
-                setView('deals');
-              }}
-              title={tx('Ouvrir dans Change', 'Open in Exchange tab', 'فتح في تبويب الصرف')}
-              aria-label={tx('Ouvrir dans Change', 'Open in Exchange tab', 'فتح في تبويب الصرف')}
-            >
-              <ArrowLeftRight size={13} />
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="mw-cs-ico-btn"
-                onClick={() => openEdit(e)}
-                title={tx('Modifier', 'Edit', 'تعديل')}
-                aria-label={tx('Modifier', 'Edit', 'تعديل')}
-              >
-                <Pencil size={13} />
-              </button>
-              <button
-                type="button"
-                className="mw-cs-ico-btn danger"
-                onClick={() => void handleDelete(e)}
-                title={tx('Supprimer', 'Delete', 'حذف')}
-                aria-label={tx('Supprimer', 'Delete', 'حذف')}
-              >
-                <Trash2 size={13} />
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            className="mw-cs-ico-btn"
+            onClick={() => openEdit(e)}
+            title={tx('Modifier', 'Edit', 'تعديل')}
+            aria-label={tx('Modifier', 'Edit', 'تعديل')}
+          >
+            <Pencil size={13} />
+          </button>
+          <button
+            type="button"
+            className="mw-cs-ico-btn danger"
+            onClick={() => void handleDelete(e)}
+            title={tx('Supprimer', 'Delete', 'حذف')}
+            aria-label={tx('Supprimer', 'Delete', 'حذف')}
+          >
+            <Trash2 size={13} />
+          </button>
         </div>
       </div>
     </div>
@@ -626,15 +671,19 @@ export const CaissePage: React.FC = () => {
 
   return (
     <div className="mw-cs-page">
-      {/* Luxury Obsidian-Emerald Hero */}
-      <section className="mw-hero mw-cs-hero">
+      {/* Luxury Obsidian-Emerald (Extra du jour) / Sky (Change & Investment) Hero */}
+      <section className={`mw-hero mw-cs-hero ${isDealsView ? 'is-deals' : ''}`}>
         <div className="mw-hero-glow" aria-hidden="true" />
         <div className="mw-hero-grid-tex" aria-hidden="true" />
 
         <div className="mw-hero-top">
           <div className="mw-hero-eyebrow">
             <span className="mw-hero-live-dot mw-cs-dot" aria-hidden="true" />
-            <span>{tx('CAISSE · BUREAU DE CHANGE', 'CAISSE · EXCHANGE OFFICE', 'الصندوق · مكتب الصرف')}</span>
+            <span>
+              {isDealsView
+                ? tx('CAISSE · CHANGE & INVESTISSEMENT', 'CAISSE · FX & INVESTMENT', 'الصندوق · الصرف والاستثمار')
+                : tx('CAISSE · EXTRA DU JOUR', 'CAISSE · DAILY EXTRA', 'الصندوق · الإضافي اليومي')}
+            </span>
           </div>
           <div className="mw-hero-controls">
             <div className="mw-cs-month-nav" role="group" aria-label={tx('Mois', 'Month', 'الشهر')}>
@@ -686,11 +735,11 @@ export const CaissePage: React.FC = () => {
         <div className="mw-hero-stage">
           <div className="mh-fin-stage-lbl">
             <span>{heroTitleLabel}</span>
-            {momDeltaPct !== null && (
-              <span className={`mw-rate-pill ${momDeltaPct >= 0 ? 'pos' : 'neg'}`}>
+            {activeHeroDeltaPct !== null && (
+              <span className={`mw-rate-pill ${activeHeroDeltaPct >= 0 ? 'pos' : 'neg'}`}>
                 <span className="num">
-                  {momDeltaPct >= 0 ? '+' : ''}
-                  {momDeltaPct}%
+                  {activeHeroDeltaPct >= 0 ? '+' : ''}
+                  {activeHeroDeltaPct}%
                 </span>{' '}
                 {tx('vs préc.', 'vs prev', 'مقارنة بالسابق')}
               </span>
@@ -700,7 +749,7 @@ export const CaissePage: React.FC = () => {
           {hideBalances ? (
             <h1 className="mw-hero-balance num">••••••</h1>
           ) : (() => {
-            const full = formatMoney(scopedStats.totalMad, displayCur, lang);
+            const full = formatMoney(activeHeroAmountMad, displayCur, lang);
             const m = /^(.+?)\s+(د\.م\.|[A-Z€$£]+)$/.exec(full.trim());
             if (!m) return <h1 className="mw-hero-balance num">{full}</h1>;
             return (
@@ -712,60 +761,90 @@ export const CaissePage: React.FC = () => {
           })()}
 
           <div className="mw-hero-sub">
-            <span className="mh-fin-pill ok">
-              <Banknote size={11} />
-              <span className="num">{scopedStats.activeDays}</span>{' '}
-              {ar
-                ? scopedStats.activeDays === 1
-                  ? 'يوم نشط'
-                  : 'أيام نشطة'
-                : fr
-                  ? scopedStats.activeDays > 1
-                    ? 'jours actifs'
-                    : 'jour actif'
-                  : scopedStats.activeDays > 1
-                    ? 'active days'
-                    : 'active day'}
-            </span>
-            <span className="mw-hero-meta-chip">
-              <span className="num">{scopedStats.count}</span>{' '}
-              {ar
-                ? scopedStats.count === 1
-                  ? 'إدخال'
-                  : 'إدخالات'
-                : fr
-                  ? scopedStats.count > 1
-                    ? 'entrées'
-                    : 'entrée'
-                  : scopedStats.count > 1
-                    ? 'entries'
-                    : 'entry'}
-            </span>
-            {dealIncomeMad > 0 && (
-              <button
-                type="button"
-                className="mw-cs-deal-chip-hero"
-                onClick={() => setView('deals')}
-              >
-                <ArrowLeftRight size={11} />
-                <span>
-                  {ar ? (
-                    <>منها <span className="num">+{fmt(dealIncomeMad)}</span> صرف</>
-                  ) : fr ? (
-                    `dont +${fmt(dealIncomeMad)} change`
-                  ) : (
-                    `incl. +${fmt(dealIncomeMad)} FX`
-                  )}
+            {isDealsView ? (
+              <>
+                <span className="mh-fin-pill ok">
+                  <ArrowLeftRight size={11} />
+                  <span className="num">{dealScopedStats.count}</span>{' '}
+                  {tx('vendue(s)', 'sold', 'مُباعة')}
                 </span>
-              </button>
+                {openDealsCount > 0 && (
+                  <span className="mw-hero-meta-chip">
+                    <span className="num">{openDealsCount}</span>{' '}
+                    {tx('en stock', 'open', 'في المخزون')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="mw-cs-extra-chip-hero"
+                  onClick={() => setView('progression')}
+                >
+                  <Banknote size={11} />
+                  <span>
+                    {tx('Extra du jour', 'Daily extra', 'إضافي اليوم')}:{' '}
+                    <span className="num">{fmt(scopedStats.totalMad)}</span>
+                  </span>
+                </button>
+                <span className="mw-hero-meta-chip mw-cs-sep-chip">
+                  {tx("Séparé d'Extra du jour & Mon Argent", 'Separate from Daily extra & My Wallet', 'منفصل عن الإضافي اليومي وأموالي')}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="mh-fin-pill ok">
+                  <Banknote size={11} />
+                  <span className="num">{scopedStats.activeDays}</span>{' '}
+                  {ar
+                    ? scopedStats.activeDays === 1
+                      ? 'يوم نشط'
+                      : 'أيام نشطة'
+                    : fr
+                      ? scopedStats.activeDays > 1
+                        ? 'jours actifs'
+                        : 'jour actif'
+                      : scopedStats.activeDays > 1
+                        ? 'active days'
+                        : 'active day'}
+                </span>
+                <span className="mw-hero-meta-chip">
+                  <span className="num">{scopedStats.count}</span>{' '}
+                  {ar
+                    ? scopedStats.count === 1
+                      ? 'إدخال'
+                      : 'إدخالات'
+                    : fr
+                      ? scopedStats.count > 1
+                        ? 'entrées'
+                        : 'entrée'
+                      : scopedStats.count > 1
+                        ? 'entries'
+                        : 'entry'}
+                </span>
+                {(dealScopedStats.profitMad !== 0 || dealScopedStats.count > 0 || openDealsCount > 0) && (
+                  <button
+                    type="button"
+                    className="mw-cs-deal-chip-hero"
+                    onClick={() => setView('deals')}
+                  >
+                    <ArrowLeftRight size={11} />
+                    <span>
+                      {tx('Change / Invest.', 'FX / Invest.', 'الصرف / الاستثمار')}:{' '}
+                      <span className="num">
+                        {dealScopedStats.profitMad > 0 ? '+' : ''}
+                        {fmt(dealScopedStats.profitMad)}
+                      </span>
+                    </span>
+                  </button>
+                )}
+                <span className="mw-hero-meta-chip mw-cs-sep-chip">
+                  {tx('Séparé du Change & Mon Argent', 'Separate from FX & My Wallet', 'منفصل عن الصرف وأموالي')}
+                </span>
+              </>
             )}
-            <span className="mw-hero-meta-chip mw-cs-sep-chip">
-              {tx('Séparé de Mon Argent', 'Separate from My Wallet', 'منفصل عن أموالي')}
-            </span>
           </div>
 
-          {/* Clickable Monthly Goal Progress Bar */}
-          {selectedMonth !== 'all' && (
+          {/* Clickable Monthly Goal Progress Bar (Extra du jour only) */}
+          {!isDealsView && selectedMonth !== 'all' && (
             <button
               type="button"
               className={`mw-cs-goal-bar ${goalProgress ? '' : 'empty'}`}
@@ -776,7 +855,7 @@ export const CaissePage: React.FC = () => {
                   <div className="mw-cs-goal-head">
                     <span>
                       <Target size={12} />{' '}
-                      {tx('Objectif mensuel', 'Monthly goal', 'الهدف الشهري')}:{' '}
+                      {tx('Objectif Extra du jour', 'Daily extra goal', 'هدف الإضافي اليومي')}:{' '}
                       <strong className="num">{fmt(goalMad)}</strong>
                     </span>
                     <span>
@@ -813,38 +892,76 @@ export const CaissePage: React.FC = () => {
         </div>
 
         {/* 4-Col Desktop / 2×2 Mobile Telemetry Strip */}
-        <div className="mh-fin-kpis">
-          <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{tx("Aujourd'hui", 'Today', 'اليوم')}</span>
-            <strong className="num" style={{ color: '#6ee7b7' }}>
-              {fmt(todayStats.totalMad)}
-            </strong>
-            <small>
-              {todayStats.count > 0
-                ? `${todayStats.count} ${tx('entrée(s)', 'entry(s)', 'إدخال(ات)')}`
-                : tx('Aucune entrée', 'No entries yet', 'لا توجد إدخالات بعد')}
-            </small>
+        {isDealsView ? (
+          <div className="mh-fin-kpis">
+            <div className="mh-fin-kpi">
+              <span className="mw-hero-kpi-lbl">{tx("Aujourd'hui", 'Today', 'اليوم')}</span>
+              <strong className="num" style={{ color: '#7dd3fc' }}>
+                {dealTodayStats.profitMad > 0 ? '+' : ''}
+                {fmt(dealTodayStats.profitMad)}
+              </strong>
+              <small>
+                {dealTodayStats.count > 0
+                  ? `${dealTodayStats.count} ${tx('opér.', 'deal(s)', 'عملية')}`
+                  : tx('Aucune vente', 'No sales today', 'لا توجد مبيعات اليوم')}
+              </small>
+            </div>
+            <div className="mh-fin-kpi">
+              <span className="mw-hero-kpi-lbl">{tx('Moy. / opération', 'Avg / deal', 'المتوسط / عملية')}</span>
+              <strong className="num">{dealScopedStats.count > 0 ? fmt(dealScopedStats.avgProfitMad) : '—'}</strong>
+              <small>
+                {dealScopedStats.count} {tx('vendue(s)', 'sold', 'مُباعة')}
+              </small>
+            </div>
+            <div className="mh-fin-kpi">
+              <span className="mw-hero-kpi-lbl">{tx('Meilleure opér.', 'Best deal', 'أفضل عملية')}</span>
+              <strong className="num">{dealScopedStats.bestDate ? fmt(dealScopedStats.bestMad) : '—'}</strong>
+              <small className={dealScopedStats.bestDate ? 'num' : undefined}>
+                {dealScopedStats.bestDate ? formatDate(dealScopedStats.bestDate, lang) : '—'}
+              </small>
+            </div>
+            <div className="mh-fin-kpi">
+              <span className="mw-hero-kpi-lbl">{tx('Cumul Change', 'All-time FX', 'إجمالي الصرف')}</span>
+              <strong className="num">{fmt(dealAllTimeMad)}</strong>
+              <small>
+                {dealMonthsCount} {tx('mois', 'month(s)', 'شهر')}
+              </small>
+            </div>
           </div>
-          <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{tx('Moyenne / jour', 'Avg / day', 'المتوسط / يوم')}</span>
-            <strong className="num">{fmt(scopedStats.avgPerDayMad)}</strong>
-            <small>
-              {scopedStats.activeDays} {tx('j travaillé(s)', 'active day(s)', 'يوم نشط')}
-            </small>
+        ) : (
+          <div className="mh-fin-kpis">
+            <div className="mh-fin-kpi">
+              <span className="mw-hero-kpi-lbl">{tx("Aujourd'hui", 'Today', 'اليوم')}</span>
+              <strong className="num" style={{ color: '#6ee7b7' }}>
+                {fmt(todayStats.totalMad)}
+              </strong>
+              <small>
+                {todayStats.count > 0
+                  ? `${todayStats.count} ${tx('entrée(s)', 'entry(s)', 'إدخال(ات)')}`
+                  : tx('Aucune entrée', 'No entries yet', 'لا توجد إدخالات بعد')}
+              </small>
+            </div>
+            <div className="mh-fin-kpi">
+              <span className="mw-hero-kpi-lbl">{tx('Moyenne / jour', 'Avg / day', 'المتوسط / يوم')}</span>
+              <strong className="num">{fmt(scopedStats.avgPerDayMad)}</strong>
+              <small>
+                {scopedStats.activeDays} {tx('j travaillé(s)', 'active day(s)', 'يوم نشط')}
+              </small>
+            </div>
+            <div className="mh-fin-kpi">
+              <span className="mw-hero-kpi-lbl">{tx('Meilleur jour', 'Best day', 'أفضل يوم')}</span>
+              <strong className="num">{scopedStats.bestMad > 0 ? fmt(scopedStats.bestMad) : '—'}</strong>
+              <small className={scopedStats.bestDay ? 'num' : undefined}>{scopedStats.bestDay ? formatDate(scopedStats.bestDay, lang) : '—'}</small>
+            </div>
+            <div className="mh-fin-kpi">
+              <span className="mw-hero-kpi-lbl">{tx('Cumul Extra', 'All-time Extra', 'إجمالي الإضافي')}</span>
+              <strong className="num">{fmt(allTimeTotalMad)}</strong>
+              <small>
+                {monthlySummaries.length} {tx('mois', 'month(s)', 'شهر')}
+              </small>
+            </div>
           </div>
-          <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{tx('Meilleur jour', 'Best day', 'أفضل يوم')}</span>
-            <strong className="num">{scopedStats.bestMad > 0 ? fmt(scopedStats.bestMad) : '—'}</strong>
-            <small className={scopedStats.bestDay ? 'num' : undefined}>{scopedStats.bestDay ? formatDate(scopedStats.bestDay, lang) : '—'}</small>
-          </div>
-          <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{tx('Cumul total', 'All-time', 'الإجمالي الكلّي')}</span>
-            <strong className="num">{fmt(allTimeTotalMad)}</strong>
-            <small>
-              {monthlySummaries.length} {tx('mois', 'month(s)', 'شهر')}
-            </small>
-          </div>
-        </div>
+        )}
       </section>
 
       {/* Ultra-Fast 1-Line Quick-Add Card (shown outside Change tab to stay focused) */}
@@ -990,9 +1107,82 @@ export const CaissePage: React.FC = () => {
         />
       )}
 
-      {/* VIEW 1: PROGRESSION */}
+      {/* VIEW 1: PROGRESSION (Extra du jour only) */}
       {view === 'progression' && (
         <div className="mw-cs-prog-stack">
+          {/* Separate Tracker Comparison Cards */}
+          <div className="mw-cs-split-grid">
+            <button
+              type="button"
+              className="mw-cs-split-card extra active"
+              onClick={() => amountInputRef.current?.focus()}
+            >
+              <div className="mw-cs-split-top">
+                <span className="mw-cs-split-lbl">
+                  <span className="mw-cs-split-dot" aria-hidden="true" />
+                  {tx('Extra du jour', 'Daily extra', 'الإضافي اليومي')}
+                </span>
+                <span className="mw-cs-cur-badge cur-mad">
+                  {tx('Actif', 'Active', 'النشط')}
+                </span>
+              </div>
+              <strong className="mw-cs-split-val pos num">
+                {fmt(scopedStats.totalMad)}
+              </strong>
+              <div className="mw-cs-split-sub">
+                <span>
+                  <span className="num">{scopedStats.activeDays}</span>{' '}
+                  {tx('j actif(s)', 'active d', 'يوم نشط')} ·{' '}
+                  <span className="num">{scopedStats.count}</span>{' '}
+                  {tx('entrée(s)', 'entry(s)', 'إدخال')}
+                </span>
+                <span className="num">
+                  {tx('Cumul', 'All-time', 'الكل')}: {fmtCompact(allTimeTotalMad)}
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="mw-cs-split-card deals"
+              onClick={() => setView('deals')}
+            >
+              <div className="mw-cs-split-top">
+                <span className="mw-cs-split-lbl">
+                  <span className="mw-cs-split-dot deals" aria-hidden="true" />
+                  {tx('Revenu Change / Invest.', 'FX / Investment revenue', 'ربح الصرف والاستثمار')}
+                </span>
+                <span className="mw-cs-cur-badge cur-eur">
+                  {tx('Ouvrir', 'Open', 'فتح')}
+                </span>
+              </div>
+              <strong
+                className={`mw-cs-split-val num ${
+                  dealScopedStats.profitMad < 0 ? 'neg' : 'deals'
+                }`}
+              >
+                {dealScopedStats.profitMad > 0 ? '+' : ''}
+                {fmt(dealScopedStats.profitMad)}
+              </strong>
+              <div className="mw-cs-split-sub">
+                <span>
+                  <span className="num">{dealScopedStats.count}</span>{' '}
+                  {tx('vendue(s)', 'sold', 'مُباعة')}
+                  {openDealsCount > 0 ? (
+                    <>
+                      {' · '}
+                      <span className="num">{openDealsCount}</span>{' '}
+                      {tx('en stock', 'open', 'في المخزون')}
+                    </>
+                  ) : null}
+                </span>
+                <span className="num">
+                  {tx('Cumul', 'All-time', 'الكل')}: {fmtCompact(dealAllTimeMad)}
+                </span>
+              </div>
+            </button>
+          </div>
+
           <div className="mw-cs-grid-2">
             {/* Daily Bar Chart */}
             <section className="mw-cs-card">
@@ -1279,9 +1469,38 @@ export const CaissePage: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW 3: HISTORIQUE */}
+      {/* VIEW 3: HISTORIQUE (Extra du jour only) */}
       {view === 'history' && (
         <div className="mw-cs-prog-stack">
+          {(dealScopedStats.count > 0 || openDealsCount > 0) && (
+            <div className="mw-cs-sep-banner">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <ArrowLeftRight size={14} style={{ color: '#0284c7', flexShrink: 0 }} />
+                <span>
+                  {tx(
+                    'Cet historique affiche uniquement l’Extra du jour. Les revenus Change / Investissement sont suivis séparément.',
+                    'This history shows Daily extra only. FX / Investment revenue is tracked separately.',
+                    'يعرض هذا السجل الإضافي اليومي فقط. تُتابَع أرباح الصرف والاستثمار بشكل منفصل.'
+                  )}
+                </span>
+              </span>
+              <button
+                type="button"
+                className="mw-cs-ghost-btn"
+                onClick={() => setView('deals')}
+              >
+                <ArrowLeftRight size={12} />
+                <span>
+                  {tx('Voir Change', 'Open FX tab', 'فتح الصرف')}{' '}
+                  <span className="num">
+                    ({dealScopedStats.profitMad > 0 ? '+' : ''}
+                    {fmt(dealScopedStats.profitMad)})
+                  </span>
+                </span>
+              </button>
+            </div>
+          )}
+
           <section className="mw-cs-card">
             <div className="mw-cs-hist-toolbar">
               <div className="mw-cs-search-wrap">

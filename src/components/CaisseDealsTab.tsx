@@ -319,9 +319,9 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
         d.status === 'sold' ? ` → ${fmtRate(d.sellRate)}` : ''
       })${d.status === 'sold' && d.profitMad > 0
         ? tx(
-            ' — le revenu lié en Caisse sera aussi supprimé.',
-            ' — its linked Caisse income will also be removed.',
-            ' — سيُحذف المدخول المرتبط بها في الصندوق أيضًا.'
+            ' — le revenu lié dans Change sera aussi supprimé.',
+            ' — its linked FX profit entry will also be removed.',
+            ' — سيُحذف ربح الصرف المرتبط بها أيضًا.'
           )
         : ''}`,
       confirmLabel: tx('Supprimer', 'Delete', 'حذف'),
