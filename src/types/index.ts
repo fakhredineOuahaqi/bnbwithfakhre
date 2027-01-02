@@ -280,6 +280,7 @@ export type NavTab =
   | 'pockets'
   | 'caisse'
   | 'maintenance'
+  | 'brother'
   | 'assistant'
   | 'admin';
 

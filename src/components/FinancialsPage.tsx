@@ -143,6 +143,7 @@ function splitOwnerShare(
 
 interface FinancialsPageProps {
   contracts?: ClientContract[];
+  propertyScope?: 'all' | 'own' | 'managed';
   onOpenReservations?: () => void;
   onRefreshWallet?: () => void;
   onPatchContract?: (updated: ClientContract) => void;
@@ -161,6 +162,7 @@ function getRefCode(id: string): string {
 
 export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   contracts = [],
+  propertyScope = 'all',
   onOpenReservations,
   onRefreshWallet,
   onPatchContract,
@@ -187,6 +189,32 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const fr = lang === 'fr';
   const tx = (f: string, e: string, a: string) => (ar ? a : fr ? f : e);
   const cur = state.currency;
+  const scopedProperties = useMemo(() => {
+    if (propertyScope === 'own') return state.properties.filter((p) => !p.isManagedForOther);
+    if (propertyScope === 'managed') return state.properties.filter((p) => p.isManagedForOther);
+    return state.properties;
+  }, [state.properties, propertyScope]);
+  const scopedPropIds = useMemo(
+    () => new Set(scopedProperties.map((p) => p.id)),
+    [scopedProperties]
+  );
+  const managedPropIds = useMemo(
+    () => new Set(state.properties.filter((p) => p.isManagedForOther).map((p) => p.id)),
+    [state.properties]
+  );
+  const scopedContracts = useMemo(() => {
+    if (propertyScope === 'own') return contracts.filter((c) => !managedPropIds.has(c.propertyId || ''));
+    if (propertyScope === 'managed') return contracts.filter((c) => managedPropIds.has(c.propertyId || ''));
+    return contracts;
+  }, [contracts, propertyScope, managedPropIds]);
+  const scopedExpenses = useMemo(() => {
+    if (propertyScope === 'all') return state.expenses;
+    return state.expenses.filter((e) => scopedPropIds.has(e.propertyId));
+  }, [state.expenses, propertyScope, scopedPropIds]);
+  const scopedPayments = useMemo(() => {
+    if (propertyScope === 'all') return state.payments;
+    return state.payments.filter((p) => scopedPropIds.has(p.propertyId));
+  }, [state.payments, propertyScope, scopedPropIds]);
   const activeWalletAccounts = useMemo(
     () => (state.moneyAccounts ?? []).filter((a) => !a.isArchived),
     [state.moneyAccounts]
@@ -200,10 +228,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       null
     );
   }, [activeWalletAccounts]);
-  const propById = useMemo(() => new Map(state.properties.map((p) => [p.id, p])), [state.properties]);
+  const propById = useMemo(() => new Map(scopedProperties.map((p) => [p.id, p])), [scopedProperties]);
   const allOwnerTransfers = useMemo(
-    () => (Array.isArray(state.ownerTransfers) ? state.ownerTransfers : []),
-    [state.ownerTransfers]
+    () => (propertyScope === 'own' ? [] : Array.isArray(state.ownerTransfers) ? state.ownerTransfers : []),
+    [state.ownerTransfers, propertyScope]
   );
   const [ownerHistoryOpen, setOwnerHistoryOpen] = useState<Record<string, boolean>>({});
   const [transferModal, setTransferModal] = useState<{
@@ -309,7 +337,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [savingExpense, setSavingExpense] = useState(false);
   const [expenseForm, setExpenseForm] = useState({
-    propertyId: state.properties[0]?.id || '',
+    propertyId: scopedProperties[0]?.id || '',
     category: 'cleaning' as ExpenseCategory,
     title: '',
     amountMad: 250,
@@ -322,7 +350,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const [savingIncome, setSavingIncome] = useState(false);
   const [selectedCancelledId, setSelectedCancelledId] = useState('');
   const [incomeForm, setIncomeForm] = useState(() => ({
-    propertyId: state.properties[0]?.id || '',
+    propertyId: scopedProperties[0]?.id || '',
     guestName: '',
     source: 'airbnb_cancellation' as ExtraIncomeSource,
     payoutStatus: 'pending' as PayoutStatus,
@@ -332,23 +360,24 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     notes: '',
   }));
 
-  const allExtraIncomes: ExtraIncome[] = useMemo(
-    () => (Array.isArray(state.extraIncomes) ? state.extraIncomes : []),
-    [state.extraIncomes]
-  );
+  const allExtraIncomes: ExtraIncome[] = useMemo(() => {
+    const base = Array.isArray(state.extraIncomes) ? state.extraIncomes : [];
+    if (propertyScope === 'all') return base;
+    return base.filter((x) => scopedPropIds.has(x.propertyId));
+  }, [state.extraIncomes, propertyScope, scopedPropIds]);
 
   const cancelledContracts = useMemo(
     () =>
-      contracts
+      scopedContracts
         .filter((c) => c.status === 'cancelled' || c.status === 'declined')
         .sort((a, b) => (b.startDate || b.sentAt).localeCompare(a.startDate || a.sentAt)),
-    [contracts]
+    [scopedContracts]
   );
 
   // Union of all relevant months across signed contracts, extra incomes, expenses & configured months
   const periodOptions = useMemo(() => {
     const set = new Set<string>(availableMonths);
-    for (const c of contracts) {
+    for (const c of scopedContracts) {
       if (c.status === 'signed') {
         const m = getContractMonth(c);
         if (m) set.add(m);
@@ -357,14 +386,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     for (const inc of allExtraIncomes) {
       if (inc.month) set.add(inc.month);
     }
-    for (const e of state.expenses) {
+    for (const e of scopedExpenses) {
       if (e.month) set.add(e.month);
     }
     return [...set].filter(Boolean).sort((a, b) => b.localeCompare(a));
-  }, [availableMonths, contracts, allExtraIncomes, state.expenses]);
+  }, [availableMonths, scopedContracts, allExtraIncomes, scopedExpenses]);
 
   const signedContracts = useMemo(() => {
-    return contracts
+    return scopedContracts
       .filter((c) => c.status === 'signed')
       .filter((c) => (periodFilter === 'all' ? true : getContractMonth(c) === periodFilter))
       .filter((c) => (propertyFilter === 'all' ? true : c.propertyId === propertyFilter))
@@ -378,7 +407,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         if (diff !== 0) return diff;
         return (b.startDate || b.sentAt || '').localeCompare(a.startDate || a.sentAt || '');
       });
-  }, [contracts, periodFilter, propertyFilter]);
+  }, [scopedContracts, periodFilter, propertyFilter]);
 
   const filteredExtraIncomes = useMemo(() => {
     return allExtraIncomes
@@ -388,11 +417,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   }, [allExtraIncomes, periodFilter, propertyFilter]);
 
   const filteredExpenses = useMemo(() => {
-    return state.expenses
+    return scopedExpenses
       .filter((e) => (periodFilter === 'all' ? true : e.month === periodFilter))
       .filter((e) => (propertyFilter === 'all' ? true : e.propertyId === propertyFilter))
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [state.expenses, periodFilter, propertyFilter]);
+  }, [scopedExpenses, periodFilter, propertyFilter]);
 
   const transferSumByContractId = useMemo(() => {
     const map = new Map<string, number>();
@@ -404,12 +433,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   }, [allOwnerTransfers]);
 
   const allSignedContracts = useMemo(
-    () => contracts.filter((c) => c.status === 'signed'),
-    [contracts]
+    () => scopedContracts.filter((c) => c.status === 'signed'),
+    [scopedContracts]
   );
 
   const ownerSummaries = useMemo(() => {
-    const managedProps = state.properties.filter(
+    if (propertyScope === 'own') return [];
+    const managedProps = scopedProperties.filter(
       (p) => p.isManagedForOther && (propertyFilter === 'all' || p.id === propertyFilter)
     );
     return managedProps.map((p) => {
@@ -461,7 +491,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         propExpensesMad: Math.round(propExpensesMad * 100) / 100,
       };
     });
-  }, [state.properties, propertyFilter, allSignedContracts, allOwnerTransfers, filteredExpenses, lang, ar, fr]);
+  }, [propertyScope, scopedProperties, propertyFilter, allSignedContracts, allOwnerTransfers, filteredExpenses, lang, ar, fr]);
 
   const totals = useMemo(() => {
     const grossMad = signedContracts.reduce((acc, c) => acc + (c.rentMad || 0), 0);
@@ -554,25 +584,25 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       .filter((x) => (payoutFilter === 'all' ? true : getExtraIncomePayoutStatus(x) === payoutFilter))
       .filter((x) => {
         if (!searchQuery) return true;
-        const propName = state.properties.find((p) => p.id === x.propertyId)?.name || '';
+        const propName = scopedProperties.find((p) => p.id === x.propertyId)?.name || '';
         return [x.guestName || '', x.reference || '', x.notes || '', propName]
           .join(' ')
           .toLowerCase()
           .includes(searchQuery);
       });
-  }, [filteredExtraIncomes, payoutFilter, searchQuery, state.properties]);
+  }, [filteredExtraIncomes, payoutFilter, searchQuery, scopedProperties]);
 
   const visibleExpenses = useMemo(() => {
     if (!searchQuery) return filteredExpenses;
     return filteredExpenses.filter((e) => {
-      const propName = state.properties.find((p) => p.id === e.propertyId)?.name || '';
+      const propName = scopedProperties.find((p) => p.id === e.propertyId)?.name || '';
       const catLabel = t.expenseCategories[e.category] || '';
       return [e.title || '', e.vendor || '', e.notes || '', propName, catLabel]
         .join(' ')
         .toLowerCase()
         .includes(searchQuery);
     });
-  }, [filteredExpenses, searchQuery, state.properties, t.expenseCategories]);
+  }, [filteredExpenses, searchQuery, scopedProperties, t.expenseCategories]);
 
   const finFilterKey = `${periodFilter}|${propertyFilter}|${payoutFilter}|${searchQuery}`;
   const incLimit = finLimits.key === finFilterKey ? finLimits.inc : FIN_PAGE_SIZE;
@@ -630,7 +660,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       }
     >();
 
-    for (const p of state.properties) {
+    for (const p of scopedProperties) {
       if (propertyFilter !== 'all' && p.id !== propertyFilter) continue;
       rowsMap.set(p.id, {
         propertyId: p.id,
@@ -722,7 +752,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     }));
 
     return rows.sort((a, b) => Number(a.isManagedForOther) - Number(b.isManagedForOther) || b.profitMad - a.profitMad || b.netMad - a.netMad);
-  }, [state.properties, signedContracts, filteredExtraIncomes, filteredExpenses, propertyFilter, propById, ownerSummaries, lang, ar, fr]);
+  }, [scopedProperties, signedContracts, filteredExtraIncomes, filteredExpenses, propertyFilter, propById, ownerSummaries, lang, ar, fr]);
 
   const maxAbsBar = useMemo(() => {
     return Math.max(
@@ -740,11 +770,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   }, [filteredExpenses]);
 
   const monthPayments = useMemo(() => {
-    return state.payments
+    return scopedPayments
       .filter((p) => (periodFilter === 'all' ? p.month === state.selectedMonth : p.month === periodFilter))
       .filter((p) => (statusFilter === 'all' ? true : p.status === statusFilter))
       .filter((p) => (propertyFilter === 'all' ? true : p.propertyId === propertyFilter));
-  }, [state.payments, state.selectedMonth, periodFilter, statusFilter, propertyFilter]);
+  }, [scopedPayments, state.selectedMonth, periodFilter, statusFilter, propertyFilter]);
 
   const openAddExpense = (preselectPropertyId?: string) => {
     const defaultDate =
@@ -754,7 +784,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     setExpenseForm({
       propertyId:
         preselectPropertyId ||
-        (propertyFilter !== 'all' ? propertyFilter : state.properties[0]?.id || ''),
+        (propertyFilter !== 'all' ? propertyFilter : scopedProperties[0]?.id || ''),
       category: 'cleaning',
       title: '',
       amountMad: 250,
@@ -819,7 +849,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     setIncomeForm({
       propertyId:
         preselectPropertyId ||
-        (propertyFilter !== 'all' ? propertyFilter : state.properties[0]?.id || ''),
+        (propertyFilter !== 'all' ? propertyFilter : scopedProperties[0]?.id || ''),
       guestName: '',
       source: 'airbnb_cancellation',
       payoutStatus: 'pending',
@@ -835,7 +865,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     setEditingIncomeId(inc.id);
     setSelectedCancelledId('');
     setIncomeForm({
-      propertyId: inc.propertyId || state.properties[0]?.id || '',
+      propertyId: inc.propertyId || scopedProperties[0]?.id || '',
       guestName: inc.guestName || '',
       source: inc.source,
       payoutStatus: getExtraIncomePayoutStatus(inc),
@@ -1526,7 +1556,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             aria-label={tx('Logement', 'Property', 'العقار')}
           >
             <option value="all">{tx('Tous les logements', 'All properties', 'جميع العقارات')}</option>
-            {state.properties.map((p) => (
+            {scopedProperties.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
@@ -2813,7 +2843,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   </tr>
                 ) : (
                   shownExpenses.map((exp) => {
-                    const prop = state.properties.find((p) => p.id === exp.propertyId);
+                    const prop = scopedProperties.find((p) => p.id === exp.propertyId);
                     const deleting = isBusy(`expense.delete:${exp.id}`);
                     return (
                       <tr key={exp.id} className={deleting ? 'mh-item-deleting' : undefined}>
@@ -2904,7 +2934,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               </div>
             ) : (
               shownExpenses.map((exp) => {
-                const prop = state.properties.find((p) => p.id === exp.propertyId);
+                const prop = scopedProperties.find((p) => p.id === exp.propertyId);
                 const deleting = isBusy(`expense.delete:${exp.id}`);
                 const accKey = `exp:${exp.id}`;
                 const isOpen = expandedAccIds.has(accKey);
@@ -3020,7 +3050,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   </tr>
                 ) : (
                   monthPayments.map((pay) => {
-                    const property = state.properties.find((p) => p.id === pay.propertyId);
+                    const property = scopedProperties.find((p) => p.id === pay.propertyId);
                     const tenant = state.tenants.find((x) => x.id === pay.tenantId);
                     if (!property || !tenant) return null;
                     const total = pay.expectedBaseMad + pay.expectedSyndicMad;
@@ -3122,7 +3152,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
 
       {/* Record Legacy Payment Modal */}
       {payModalTarget && (() => {
-        const prop = state.properties.find((p) => p.id === payModalTarget.propertyId);
+        const prop = scopedProperties.find((p) => p.id === payModalTarget.propertyId);
         const ten = state.tenants.find((x) => x.id === payModalTarget.tenantId);
         const expected = payModalTarget.expectedBaseMad + payModalTarget.expectedSyndicMad;
         return (
@@ -3240,7 +3270,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       value={expenseForm.propertyId}
                       onChange={(e) => setExpenseForm({ ...expenseForm, propertyId: e.target.value })}
                     >
-                      {state.properties.map((p) => (
+                      {scopedProperties.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name} ({p.city})
                         </option>
@@ -3436,7 +3466,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       value={incomeForm.propertyId}
                       onChange={(e) => setIncomeForm({ ...incomeForm, propertyId: e.target.value })}
                     >
-                      {state.properties.map((p) => (
+                      {scopedProperties.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name} ({p.city})
                         </option>

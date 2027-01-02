@@ -9,6 +9,7 @@ import {
   CreditCard,
   Download,
   FileSignature,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -41,6 +42,9 @@ interface LayoutProps {
   authUser: AuthUser;
   onLogout: () => void;
   onOpenCommandPalette: () => void;
+  ownPropertiesCount?: number;
+  ownPaymentsBadge?: number;
+  ownMaintenanceBadge?: number;
   reservationsBadge?: number;
   contractsBadge?: number;
   guestsBadge?: number;
@@ -50,6 +54,10 @@ interface LayoutProps {
   onOpenDueBills?: () => void;
   tomorrowCheckoutsBadge?: number;
   onOpenTomorrowCheckouts?: () => void;
+  brotherPropsCount?: number;
+  brotherLabel?: string;
+  brotherBadge?: number;
+  brotherKycUrgent?: boolean;
   children: React.ReactNode;
 }
 
@@ -59,6 +67,9 @@ export const Layout: React.FC<LayoutProps> = ({
   authUser,
   onLogout,
   onOpenCommandPalette,
+  ownPropertiesCount,
+  ownPaymentsBadge,
+  ownMaintenanceBadge,
   reservationsBadge,
   contractsBadge,
   guestsBadge,
@@ -68,6 +79,10 @@ export const Layout: React.FC<LayoutProps> = ({
   onOpenDueBills,
   tomorrowCheckoutsBadge = 0,
   onOpenTomorrowCheckouts,
+  brotherPropsCount = 0,
+  brotherLabel,
+  brotherBadge,
+  brotherKycUrgent = false,
   children,
 }) => {
   const {
@@ -86,13 +101,19 @@ export const Layout: React.FC<LayoutProps> = ({
 
   const t = getTranslations(state.language);
 
-  const overdueOrPendingCount = state.payments.filter(
-    (p) => p.month === state.selectedMonth && (p.status === 'overdue' || p.status === 'partial')
-  ).length;
+  const overdueOrPendingCount =
+    ownPaymentsBadge !== undefined
+      ? ownPaymentsBadge
+      : state.payments.filter(
+          (p) => p.month === state.selectedMonth && (p.status === 'overdue' || p.status === 'partial')
+        ).length;
 
-  const openMaintenanceCount = state.maintenance.filter(
-    (m) => m.status !== 'resolved'
-  ).length;
+  const openMaintenanceCount =
+    ownMaintenanceBadge !== undefined
+      ? ownMaintenanceBadge
+      : state.maintenance.filter((m) => m.status !== 'resolved').length;
+
+  const displayedPropertiesCount = ownPropertiesCount ?? state.properties.length;
 
   const isAdmin = authUser.role === 'admin';
   const tx = (f: string, e: string, a: string) => tr(state.language, f, e, a);
@@ -110,14 +131,14 @@ export const Layout: React.FC<LayoutProps> = ({
     }[];
   }[] = [
     {
-      label: tx('MARRAKECH', 'MARRAKECH', 'مراكش'),
+      label: tx('MES APPARTEMENTS', 'MY PROPERTIES', 'شققي الخاصة'),
       items: [
         { id: 'overview', label: tx('Tableau de bord', 'Dashboard', 'لوحة التحكم'), icon: <LayoutDashboard size={17} /> },
         {
           id: 'properties',
           label: tx('Villas & Apparts', 'Stays & Villas', 'الفيلات والشقق'),
           icon: <Building2 size={17} />,
-          badge: state.properties.length,
+          badge: displayedPropertiesCount,
           badgeNeutral: true,
         },
         {
@@ -193,6 +214,23 @@ export const Layout: React.FC<LayoutProps> = ({
         },
       ],
     },
+    ...(brotherPropsCount > 0
+      ? [
+          {
+            label: tx('ESPACE SÉPARÉ', 'SEPARATE SPACE', 'مساحة منفصلة'),
+            items: [
+              {
+                id: 'brother' as NavTab,
+                label: brotherLabel || tx('Appart. frère', "Brother's Apt", 'شقة أخي'),
+                icon: <KeyRound size={17} />,
+                badge: brotherBadge && brotherBadge > 0 ? brotherBadge : undefined,
+                badgeUrgent: brotherKycUrgent,
+                badgeNeutral: !brotherKycUrgent,
+              },
+            ],
+          },
+        ]
+      : []),
     {
       label: tx('MON COMPTE', 'ACCOUNT', 'حسابي'),
       items: [

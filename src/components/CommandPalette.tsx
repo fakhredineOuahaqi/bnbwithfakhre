@@ -186,10 +186,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: tx('Patrimoine immobilier', 'Property Portfolio', 'المحفظة العقارية'),
         group: navGroup,
         keywords: 'properties stays patrimoine عقارات شقق فيلات',
-        hint: `${state.properties.length}`,
+        hint: `${state.properties.filter((p) => !p.isManagedForOther).length}`,
         icon: <Building2 size={16} />,
         run: () => go('properties'),
       },
+      ...(state.properties.some((p) => p.isManagedForOther)
+        ? [
+            {
+              id: 'go-brother',
+              label: tx(
+                'Appartement Frère (espace séparé)',
+                "Brother's Apartment (separate space)",
+                'شقة أخي (مساحة منفصلة)'
+              ),
+              group: navGroup,
+              keywords: 'brother frere cosy transfer virement شقة أخي تحويل',
+              hint: `${state.properties.filter((p) => p.isManagedForOther).length}`,
+              icon: <Building2 size={16} />,
+              run: () => go('brother'),
+            },
+          ]
+        : []),
       {
         id: 'go-contracts',
         label: tx('Contrats Clients', 'Guest Contracts', 'عقود الضيوف'),

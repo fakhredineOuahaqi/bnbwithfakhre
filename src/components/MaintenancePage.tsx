@@ -22,6 +22,8 @@ import { getTranslations, tr } from '../utils/i18n';
 import { formatDate, formatMoney } from '../utils/currency';
 
 interface MaintenancePageProps {
+  propertyScope?: 'all' | 'own' | 'managed';
+  embedded?: boolean;
   preselectedPropertyId?: string | null;
   onClearPreselectedProperty?: () => void;
 }
@@ -41,6 +43,8 @@ const PRIORITIES: MaintenancePriority[] = ['urgent', 'high', 'medium', 'low'];
 const STATUSES: MaintenanceStatus[] = ['open', 'in_progress', 'resolved'];
 
 export const MaintenancePage: React.FC<MaintenancePageProps> = ({
+  propertyScope = 'all',
+  embedded = false,
   preselectedPropertyId,
   onClearPreselectedProperty,
 }) => {
@@ -55,13 +59,29 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
   const lang = state.language;
   const cur = state.currency;
 
+  const scopedProperties = useMemo(() => {
+    if (propertyScope === 'own') return state.properties.filter((p) => !p.isManagedForOther);
+    if (propertyScope === 'managed') return state.properties.filter((p) => p.isManagedForOther);
+    return state.properties;
+  }, [state.properties, propertyScope]);
+
+  const scopedPropIds = useMemo(
+    () => new Set(scopedProperties.map((p) => p.id)),
+    [scopedProperties]
+  );
+
+  const scopedMaintenance = useMemo(() => {
+    if (propertyScope === 'all') return state.maintenance;
+    return state.maintenance.filter((m) => scopedPropIds.has(m.propertyId));
+  }, [state.maintenance, propertyScope, scopedPropIds]);
+
   const [statusFilter, setStatusFilter] = useState<'all' | MaintenanceStatus>('all');
   const [propertyFilter, setPropertyFilter] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<MaintenanceTicket | null>(null);
 
   const [form, setForm] = useState({
-    propertyId: state.properties[0]?.id || '',
+    propertyId: scopedProperties[0]?.id || '',
     title: '',
     description: '',
     category: 'plumbing' as MaintenanceCategory,
@@ -89,23 +109,23 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
   }, [preselectedPropertyId, onClearPreselectedProperty]);
 
   const filtered = useMemo(() => {
-    return state.maintenance.filter((m) => {
+    return scopedMaintenance.filter((m) => {
       if (statusFilter !== 'all' && m.status !== statusFilter) return false;
       if (propertyFilter !== 'all' && m.propertyId !== propertyFilter) return false;
       return true;
     });
-  }, [state.maintenance, statusFilter, propertyFilter]);
+  }, [scopedMaintenance, statusFilter, propertyFilter]);
 
-  const totalCostMad = state.maintenance.reduce((s, m) => s + m.costMad, 0);
-  const openCount = state.maintenance.filter((m) => m.status !== 'resolved').length;
-  const urgentCount = state.maintenance.filter(
+  const totalCostMad = scopedMaintenance.reduce((s, m) => s + m.costMad, 0);
+  const openCount = scopedMaintenance.filter((m) => m.status !== 'resolved').length;
+  const urgentCount = scopedMaintenance.filter(
     (m) => m.status !== 'resolved' && m.priority === 'urgent'
   ).length;
 
   const openNewModal = () => {
     setEditing(null);
     setForm({
-      propertyId: state.properties[0]?.id || '',
+      propertyId: scopedProperties[0]?.id || '',
       title: '',
       description: '',
       category: 'plumbing',
@@ -191,11 +211,22 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h1>{t.maintenance.title}</h1>
-          <p>{t.maintenance.subtitle}</p>
-        </div>
+      <div className="page-header" style={embedded ? { marginBottom: 14 } : undefined}>
+        {embedded ? (
+          <div>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+              {t.maintenance.title}
+            </h2>
+            <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
+              {t.maintenance.subtitle}
+            </p>
+          </div>
+        ) : (
+          <div>
+            <h1>{t.maintenance.title}</h1>
+            <p>{t.maintenance.subtitle}</p>
+          </div>
+        )}
         <div className="header-actions">
           <button
             id="btn-new-maintenance"
@@ -221,7 +252,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
           <div className="kpi-value num">{openCount}</div>
           <div className="kpi-meta">
             <span>
-              {state.maintenance.length}{' '}
+              {scopedMaintenance.length}{' '}
               {tr(lang, 'au total', 'total logged', 'إجمالي الطلبات')}
             </span>
           </div>
@@ -271,7 +302,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
             className={statusFilter === 'all' ? 'active' : ''}
             onClick={() => setStatusFilter('all')}
           >
-            {t.common.all} ({state.maintenance.length})
+            {t.common.all} ({scopedMaintenance.length})
           </button>
           {STATUSES.map((st) => (
             <button
@@ -291,7 +322,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
           onChange={(e) => setPropertyFilter(e.target.value)}
         >
           <option value="all">{t.common.all} ({t.common.units})</option>
-          {state.properties.map((p) => (
+          {scopedProperties.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
@@ -307,7 +338,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
           </div>
         ) : (
           filtered.map((ticket) => {
-            const prop = state.properties.find((p) => p.id === ticket.propertyId);
+            const prop = scopedProperties.find((p) => p.id === ticket.propertyId);
             const deleting = isBusy(`maintenance.delete:${ticket.id}`);
             const updating = isBusy(`maintenance.update:${ticket.id}`);
             return (
@@ -461,7 +492,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                         setForm({ ...form, propertyId: e.target.value })
                       }
                     >
-                      {state.properties.map((p) => (
+                      {scopedProperties.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name} ({p.city})
                         </option>

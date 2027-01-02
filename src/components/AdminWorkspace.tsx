@@ -32,6 +32,7 @@ import { AdminMarrakechPanel } from './AdminMarrakechPanel';
 import { AdminContractsPanel } from './AdminContractsPanel';
 import { AdminReservationsPage } from './AdminReservationsPage';
 import { AdminGuestsPage, type GuestClientRef } from './AdminGuestsPage';
+import { BrotherPropertyTab, type BrotherSubTab } from './BrotherPropertyTab';
 import { CommandPalette } from './CommandPalette';
 import { ContractPortal } from './ContractPortal';
 import { BrandLoader } from './BrandLoader';
@@ -99,6 +100,7 @@ const ADMIN_VALID_TABS: ReadonlySet<NavTab> = new Set<NavTab>([
   'pockets',
   'caisse',
   'maintenance',
+  'brother',
   'assistant',
   'admin',
 ]);
@@ -146,6 +148,14 @@ function buildAdminRoute(tab: NavTab, preserveSub = false): string {
       // ignore
     }
   }
+  if (preserveSub && tab === 'brother') {
+    try {
+      const btab = new URLSearchParams(window.location.search).get('btab');
+      if (btab) params.set('btab', btab);
+    } catch {
+      // ignore
+    }
+  }
   const qs = params.toString();
   return qs ? `/?${qs}` : '/';
 }
@@ -176,6 +186,14 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     filter: 'all',
     seq: 0,
     draft: null,
+  });
+  const [brotherPreset, setBrotherPreset] = useState<{
+    tab: BrotherSubTab;
+    filter?: 'all' | 'kyc_review';
+    seq: number;
+  }>({
+    tab: 'overview',
+    seq: 0,
   });
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
   const tomorrowIso = useMemo(() => addDaysIso(todayIso, 1), [todayIso]);
@@ -325,6 +343,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
       sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'contracts');
       sessionStorage.removeItem('mh_fin_subtab');
       sessionStorage.removeItem('mh_wallet_subtab');
+      sessionStorage.removeItem('mh_brother_subtab');
     } catch {
       // ignore storage errors
     }
@@ -340,6 +359,9 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     if (tab === 'contracts' && activeTab !== 'contracts') {
       setContractsPreset((prev) => ({ filter: 'all', seq: prev.seq + 1, draft: null }));
     }
+    if (tab === 'brother' && activeTab !== 'brother') {
+      setBrotherPreset({ tab: 'overview', seq: 0 });
+    }
     try {
       sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, tab);
       if (tab !== 'financials') {
@@ -348,16 +370,40 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
       if (tab !== 'wallet') {
         sessionStorage.removeItem('mh_wallet_subtab');
       }
+      if (tab !== 'brother') {
+        sessionStorage.removeItem('mh_brother_subtab');
+      }
     } catch {
       // ignore storage errors
     }
     setActiveTab(tab);
-    onRouteChange(buildAdminRoute(tab, tab === 'financials' || tab === 'wallet'));
+    onRouteChange(buildAdminRoute(tab, tab === 'financials' || tab === 'wallet' || tab === 'brother'));
   };
 
   const navigateWithSub = (tab: NavTab, subTab?: string) => {
     if (tab === 'contracts') {
       navigateToContracts(subTab === 'kyc_review' ? 'kyc_review' : 'all', null);
+      return;
+    }
+    if (tab === 'brother' && subTab) {
+      const targetSub = subTab === 'kyc_review' ? 'contracts' : (subTab as BrotherSubTab);
+      try {
+        sessionStorage.setItem('mh_brother_subtab', targetSub);
+        sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, 'brother');
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', 'brother');
+        url.searchParams.set('btab', targetSub);
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        // ignore
+      }
+      setBrotherPreset((prev) => ({
+        tab: targetSub,
+        filter: subTab === 'kyc_review' ? 'kyc_review' : 'all',
+        seq: prev.seq + 1,
+      }));
+      setActiveTab('brother');
+      onRouteChange(`/?tab=brother&btab=${encodeURIComponent(targetSub)}`);
       return;
     }
     if (tab === 'financials' && subTab) {
@@ -408,6 +454,10 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
   const openKycReview = () => {
     navigateToContracts('kyc_review', null);
+  };
+
+  const openBrotherKycReview = () => {
+    navigateWithSub('brother', 'kyc_review');
   };
 
   const statusLabel = (s: string) => {
@@ -503,9 +553,32 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     );
   }
 
+  const managedProps = state.properties.filter((p) => p.isManagedForOther);
+  const managedPropIds = new Set(managedProps.map((p) => p.id));
+  const ownProps = state.properties.filter((p) => !p.isManagedForOther);
+  const brotherOwnerLabel =
+    managedProps[0]?.ownerLabel?.trim() || tx('Mon frère', 'My brother', 'أخي');
+
+  const ownContracts = hub.contracts.filter((c) => !managedPropIds.has(c.propertyId || ''));
+  const brotherContracts = hub.contracts.filter((c) => managedPropIds.has(c.propertyId || ''));
+  const ownReservations = hub.reservations.filter((r) => !managedPropIds.has(r.propertyId || ''));
+  const brotherReservations = hub.reservations.filter((r) => managedPropIds.has(r.propertyId || ''));
+  const ownPropertiesList = hub.propertiesList.filter((p) => !managedPropIds.has(p.id));
+  const brotherPropertiesList = hub.propertiesList.filter((p) => managedPropIds.has(p.id));
+
+  const ownPaymentsBadge = state.payments.filter(
+    (p) =>
+      !managedPropIds.has(p.propertyId) &&
+      p.month === state.selectedMonth &&
+      (p.status === 'overdue' || p.status === 'partial')
+  ).length;
+  const ownMaintenanceBadge = state.maintenance.filter(
+    (m) => !managedPropIds.has(m.propertyId) && m.status !== 'resolved'
+  ).length;
+
   const stayedGuestsCount = (() => {
     const keys = new Set<string>();
-    for (const c of hub.contracts) {
+    for (const c of ownContracts) {
       if (c.status !== 'signed') continue;
       const k = (c.userEmail || c.userPhone || c.userName || c.id).trim().toLowerCase();
       if (k) keys.add(k);
@@ -513,11 +586,24 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     return keys.size;
   })();
 
-  const kycReviewContracts = hub.contracts.filter(
+  const ownKycReviewContracts = ownContracts.filter(
     (c) => c.kycStatus === 'review' && (c.status === 'sent' || c.status === 'viewed')
   );
+  const brotherKycReviewContracts = brotherContracts.filter(
+    (c) => c.kycStatus === 'review' && (c.status === 'sent' || c.status === 'viewed')
+  );
+  const brotherActiveStaysCount = brotherContracts.filter(
+    (c) => c.status === 'signed' && !isContractPast(c, todayIso)
+  ).length;
 
-  const kycPreviewNames = kycReviewContracts
+  const activeKycContracts =
+    activeTab === 'brother' ? brotherKycReviewContracts : ownKycReviewContracts;
+  const fallbackBrotherKyc =
+    activeTab !== 'brother' && ownKycReviewContracts.length === 0 && brotherKycReviewContracts.length > 0;
+  const bannerKycContracts = fallbackBrotherKyc ? brotherKycReviewContracts : activeKycContracts;
+  const bannerIsBrother = activeTab === 'brother' || fallbackBrotherKyc;
+
+  const kycPreviewNames = bannerKycContracts
     .slice(0, 3)
     .map((c) => `${c.userName || tx('Client', 'Guest', 'ضيف')}${c.propertyName ? ` (${c.propertyName})` : ''}`)
     .join(' · ');
@@ -530,17 +616,30 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         authUser={authUser}
         onLogout={onLogout}
         onOpenCommandPalette={() => setCommandOpen(true)}
-        reservationsBadge={hub.contracts.filter((c) => c.status === 'signed' && !isContractPast(c, todayIso)).length}
-        contractsBadge={hub.contracts.filter((c) => (c.status === 'sent' || c.status === 'viewed') && !isContractPast(c, todayIso)).length}
+        ownPropertiesCount={ownProps.length}
+        ownPaymentsBadge={ownPaymentsBadge}
+        ownMaintenanceBadge={ownMaintenanceBadge}
+        reservationsBadge={ownContracts.filter((c) => c.status === 'signed' && !isContractPast(c, todayIso)).length}
+        contractsBadge={ownContracts.filter((c) => (c.status === 'sent' || c.status === 'viewed') && !isContractPast(c, todayIso)).length}
         guestsBadge={stayedGuestsCount}
-        kycReviewBadge={kycReviewContracts.length}
+        kycReviewBadge={ownKycReviewContracts.length}
         onOpenKycReview={openKycReview}
         dueBillsBadge={dueBills.length}
         onOpenDueBills={() => setManualDueOpen(true)}
         tomorrowCheckoutsBadge={tomorrowCheckouts.length}
         onOpenTomorrowCheckouts={() => setManualCheckoutOpen(true)}
+        brotherPropsCount={managedProps.length}
+        brotherLabel={tx(`Appart. ${brotherOwnerLabel}`, `${brotherOwnerLabel}'s Apt`, `شقة ${brotherOwnerLabel}`)}
+        brotherBadge={
+          brotherKycReviewContracts.length > 0
+            ? brotherKycReviewContracts.length
+            : brotherActiveStaysCount > 0
+              ? brotherActiveStaysCount
+              : undefined
+        }
+        brotherKycUrgent={brotherKycReviewContracts.length > 0}
       >
-        {kycReviewContracts.length > 0 && activeTab !== 'overview' && (
+        {bannerKycContracts.length > 0 && activeTab !== 'overview' && (
           <div className="mh-kyc-alert-strip" role="alert">
             <div className="mh-kyc-alert-strip-left">
               <span className="mh-kyc-alert-icon" aria-hidden="true">
@@ -548,15 +647,21 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               </span>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 13.5 }}>
-                  {tx(
-                    `${kycReviewContracts.length} document(s) KYC reçu(s) — validation requise`,
-                    `${kycReviewContracts.length} KYC document(s) received — review required`,
-                    `تم استلام ${kycReviewContracts.length} وثيقة KYC — مراجعة مطلوبة`
-                  )}
+                  {bannerIsBrother
+                    ? tx(
+                        `${bannerKycContracts.length} document(s) KYC (${brotherOwnerLabel}) — validation requise`,
+                        `${bannerKycContracts.length} KYC document(s) (${brotherOwnerLabel}) — review required`,
+                        `تم استلام ${bannerKycContracts.length} وثيقة KYC (${brotherOwnerLabel}) — مراجعة مطلوبة`
+                      )
+                    : tx(
+                        `${bannerKycContracts.length} document(s) KYC reçu(s) — validation requise`,
+                        `${bannerKycContracts.length} KYC document(s) received — review required`,
+                        `تم استلام ${bannerKycContracts.length} وثيقة KYC — مراجعة مطلوبة`
+                      )}
                 </div>
                 <div style={{ fontSize: 12, opacity: 0.9, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {kycPreviewNames}
-                  {kycReviewContracts.length > 3 ? ` +${kycReviewContracts.length - 3}` : ''}
+                  {bannerKycContracts.length > 3 ? ` +${bannerKycContracts.length - 3}` : ''}
                 </div>
               </div>
             </div>
@@ -574,7 +679,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={openKycReview}
+                onClick={bannerIsBrother ? openBrotherKycReview : openKycReview}
               >
                 <span>{tx('Vérifier maintenant', 'Review now', 'مراجعة الآن')}</span>
               </button>
@@ -624,12 +729,13 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
             {activeTab === 'overview' && (
               <AdminOverviewHub
                 language={state.language}
-                reservations={hub.reservations}
+                reservations={ownReservations}
                 expBookings={hub.experienceBookings}
                 experiences={hub.experiences}
                 restaurants={hub.restaurants}
-                contracts={hub.contracts}
+                contracts={ownContracts}
                 messages={hub.messages}
+                propertyScope="own"
                 onNavigate={handleSelectTab}
                 onOpenKycReview={openKycReview}
                 onUpdateReservation={updateReservationStatus}
@@ -639,6 +745,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'properties' && (
               <PropertiesPage
+                propertyScope="own"
                 onStartOnboarding={() => {
                   handleSelectTab('contracts');
                 }}
@@ -651,8 +758,9 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'calendar' && (
               <CalendarHeatmapPage
-                contracts={hub.contracts}
-                reservations={hub.reservations}
+                contracts={ownContracts}
+                reservations={ownReservations}
+                propertyScope="own"
                 onOpenContracts={() => navigateToContracts('all', null)}
                 onCreateContractForRange={(draft) => navigateToContracts('all', draft)}
                 onOpenProperties={() => handleSelectTab('properties')}
@@ -662,9 +770,9 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
             {activeTab === 'reservations' && (
               <AdminReservationsPage
                 language={state.language}
-                contracts={hub.contracts}
-                reservations={hub.reservations}
-                properties={hub.propertiesList}
+                contracts={ownContracts}
+                reservations={ownReservations}
+                properties={ownPropertiesList}
                 onReload={refreshHub}
                 onUpdateReservation={updateReservationStatus}
                 onOpenContracts={() => handleSelectTab('contracts')}
@@ -739,9 +847,9 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                 initialFilter={contractsPreset.filter}
                 initialDraft={contractsPreset.draft ?? null}
                 language={state.language}
-                contracts={hub.contracts}
+                contracts={ownContracts}
                 clients={hub.clients}
-                properties={hub.propertiesList.map((p) => {
+                properties={ownPropertiesList.map((p) => {
                   const full = state.properties.find((sp) => sp.id === p.id);
                   return {
                     ...p,
@@ -760,10 +868,10 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <AdminGuestsPage
                 language={state.language}
                 currency={state.currency}
-                contracts={hub.contracts}
-                reservations={hub.reservations}
+                contracts={ownContracts}
+                reservations={ownReservations}
                 clients={hub.clients}
-                properties={hub.propertiesList}
+                properties={ownPropertiesList}
                 onOpenContracts={() => handleSelectTab('contracts')}
                 onOpenReservations={() => handleSelectTab('reservations')}
               />
@@ -774,7 +882,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
             {activeTab === 'financials' && (
               <FinancialsPage
                 key={subNavSeq}
-                contracts={hub.contracts}
+                contracts={ownContracts}
+                propertyScope="own"
                 onOpenReservations={() => handleSelectTab('reservations')}
                 onRefreshWallet={() => void refreshPortfolioSilent()}
                 onPatchContract={(updated) =>
@@ -805,8 +914,31 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
             {activeTab === 'maintenance' && (
               <MaintenancePage
+                propertyScope="own"
                 preselectedPropertyId={maintenancePropertyId}
                 onClearPreselectedProperty={() => setMaintenancePropertyId(null)}
+              />
+            )}
+
+            {activeTab === 'brother' && (
+              <BrotherPropertyTab
+                key={brotherPreset.seq}
+                contracts={brotherContracts}
+                reservations={brotherReservations}
+                propertiesList={brotherPropertiesList}
+                clients={hub.clients}
+                subTabPreset={brotherPreset}
+                onReload={refreshHub}
+                onRefreshWallet={() => void refreshPortfolioSilent()}
+                onPatchContract={(updated) =>
+                  setHub((prev) => ({
+                    ...prev,
+                    contracts: prev.contracts.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)),
+                  }))
+                }
+                onUpdateReservation={updateReservationStatus}
+                onPreviewContract={(tok) => setPreviewContractToken(tok)}
+                onNotify={notify}
               />
             )}
 
@@ -914,6 +1046,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         checkouts={tomorrowCheckouts}
         allContracts={hub.contracts}
         tomorrowIso={tomorrowIso}
+        managedPropIds={managedPropIds}
+        ownerLabel={brotherOwnerLabel}
         onClose={handleCloseCheckoutModal}
         onViewReservations={() => {
           handleCloseCheckoutModal();

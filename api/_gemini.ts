@@ -154,7 +154,7 @@ const VALID_CONTRACT_TYPES = [
 ] as const;
 const VALID_NAV_TABS = [
   'overview', 'properties', 'calendar', 'reservations', 'contracts',
-  'tenants', 'clients', 'financials', 'wallet', 'maintenance', 'admin',
+  'tenants', 'clients', 'financials', 'wallet', 'maintenance', 'brother', 'admin',
 ] as const;
 const NAV_LABELS_FR: Record<string, string> = {
   overview: 'Tableau de bord',
@@ -167,6 +167,7 @@ const NAV_LABELS_FR: Record<string, string> = {
   financials: 'Finances & Revenus',
   wallet: 'Mon Argent',
   maintenance: 'Maintenance',
+  brother: 'Appartement Frère',
   admin: 'Mon profil',
 };
 const NAV_LABELS_EN: Record<string, string> = {
@@ -181,6 +182,7 @@ const NAV_LABELS_EN: Record<string, string> = {
   wallet: 'My Wallet',
   caisse: 'Caisse & Exchange',
   maintenance: 'Maintenance',
+  brother: "Brother's Apartment",
   admin: 'My Profile',
 };
 const NAV_LABELS_AR: Record<string, string> = {
@@ -195,6 +197,7 @@ const NAV_LABELS_AR: Record<string, string> = {
   wallet: 'أموالي',
   caisse: 'الصندوق والصرف',
   maintenance: 'الصيانة',
+  brother: 'شقة أخي',
   admin: 'ملفي الشخصي',
 };
 

@@ -25,6 +25,8 @@ interface CheckoutReminderModalProps {
   checkouts: ClientContract[];
   allContracts: ClientContract[];
   tomorrowIso: string;
+  managedPropIds?: Set<string>;
+  ownerLabel?: string;
   onClose: () => void;
   onViewReservations: () => void;
 }
@@ -106,6 +108,8 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
   checkouts,
   allContracts,
   tomorrowIso,
+  managedPropIds,
+  ownerLabel,
   onClose,
   onViewReservations,
 }) => {
@@ -284,6 +288,13 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                         <span className={`mh-source-badge ${isAirbnb ? 'airbnb' : 'direct'}`}>
                           {isAirbnb ? 'Airbnb' : t('Direct', 'Direct', 'مباشر')}
                         </span>
+                        {managedPropIds?.has(c.propertyId) && (
+                          <span className="mh-br-inline-pill">
+                            {ownerLabel
+                              ? t(`Pour ${ownerLabel}`, `For ${ownerLabel}`, `لـ ${ownerLabel}`)
+                              : t('Appart. frère', "Brother's apt", 'شقة أخي')}
+                          </span>
+                        )}
                       </div>
                       <div className="mh-due-item-meta">
                         <span className="mh-co-prop">

@@ -23,6 +23,7 @@ import { tr } from '../utils/i18n';
 interface CalendarHeatmapPageProps {
   contracts?: ClientContract[];
   reservations?: ClientReservation[];
+  propertyScope?: 'all' | 'own' | 'managed';
   onOpenContracts?: () => void;
   onOpenProperties?: () => void;
   onCreateContractForRange?: (draft: {
@@ -107,6 +108,7 @@ interface NightCellInfo {
 export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
   contracts = [],
   reservations = [],
+  propertyScope = 'all',
   onOpenContracts,
   onOpenProperties,
   onCreateContractForRange,
@@ -178,7 +180,12 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
   };
 
   const days = useMemo(() => getMonthDays(activeMonth), [activeMonth]);
-  const properties = useMemo(() => state.properties ?? [], [state.properties]);
+  const properties = useMemo(() => {
+    const all = state.properties ?? [];
+    if (propertyScope === 'own') return all.filter((p) => !p.isManagedForOther);
+    if (propertyScope === 'managed') return all.filter((p) => p.isManagedForOther);
+    return all;
+  }, [state.properties, propertyScope]);
 
   const activeContracts = useMemo(
     () =>

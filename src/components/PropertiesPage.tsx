@@ -38,6 +38,8 @@ import { computeUnitMonthMetrics } from '../utils/metrics';
 import { parsePastedAirbnbText } from '../utils/airbnbParser';
 
 interface PropertiesPageProps {
+  propertyScope?: 'all' | 'own' | 'managed';
+  embedded?: boolean;
   onStartOnboarding: (propertyId: string) => void;
   onLogMaintenance: (propertyId: string) => void;
 }
@@ -103,6 +105,8 @@ function getPropertyPhotos(prop: Property): string[] {
 }
 
 export const PropertiesPage: React.FC<PropertiesPageProps> = ({
+  propertyScope = 'all',
+  embedded = false,
   onStartOnboarding,
   onLogMaintenance,
 }) => {
@@ -112,6 +116,12 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const ar = lang === 'ar';
   const tx = (f: string, e: string, a: string) => tr(lang, f, e, a);
   const cur = state.currency;
+
+  const scopedProperties = useMemo(() => {
+    if (propertyScope === 'own') return state.properties.filter((p) => !p.isManagedForOther);
+    if (propertyScope === 'managed') return state.properties.filter((p) => p.isManagedForOther);
+    return state.properties;
+  }, [state.properties, propertyScope]);
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [search, setSearch] = useState('');
@@ -144,13 +154,13 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const [copiedMapsId, setCopiedMapsId] = useState<string | null>(null);
 
   const cities = useMemo(
-    () => Array.from(new Set(state.properties.map((p) => p.city))).sort(),
-    [state.properties]
+    () => Array.from(new Set(scopedProperties.map((p) => p.city))).sort(),
+    [scopedProperties]
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return state.properties.filter((p) => {
+    return scopedProperties.filter((p) => {
       if (cityFilter !== 'all' && p.city !== cityFilter) return false;
       if (typeFilter !== 'all' && p.type !== typeFilter) return false;
       if (statusFilter !== 'all' && p.status !== statusFilter) return false;
@@ -162,11 +172,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       }
       return true;
     });
-  }, [state.properties, search, cityFilter, typeFilter, statusFilter]);
+  }, [scopedProperties, search, cityFilter, typeFilter, statusFilter]);
 
   const selectedProperty = useMemo(
-    () => state.properties.find((p) => p.id === selectedPropertyId) ?? null,
-    [state.properties, selectedPropertyId]
+    () => scopedProperties.find((p) => p.id === selectedPropertyId) ?? null,
+    [scopedProperties, selectedPropertyId]
   );
 
   // Streamlined Airbnb-inspired form state
@@ -634,8 +644,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   };
 
   const airbnbLinkedCount = useMemo(
-    () => state.properties.filter((p) => Boolean(p.airbnbUrl && /^https?:\/\//i.test(p.airbnbUrl))).length,
-    [state.properties]
+    () => scopedProperties.filter((p) => Boolean(p.airbnbUrl && /^https?:\/\//i.test(p.airbnbUrl))).length,
+    [scopedProperties]
   );
 
   // Merge standard Airbnb pills + any custom imported amenities
@@ -651,11 +661,22 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
 
   return (
     <div>
-      <div className="page-header">
-        <div>
-          <h1>{t.properties.title}</h1>
-          <p>{t.properties.subtitle}</p>
-        </div>
+      <div className="page-header" style={embedded ? { marginBottom: 14 } : undefined}>
+        {embedded ? (
+          <div>
+            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+              {tx('Fiche du bien', 'Property details', 'تفاصيل الشقة')}
+            </h2>
+            <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--text-muted)' }}>
+              {tx('Photos, règles, lien Airbnb et tarifs.', 'Photos, house rules, Airbnb link & rates.', 'الصور وقواعد المنزل ورابط Airbnb والأسعار.')}
+            </p>
+          </div>
+        ) : (
+          <div>
+            <h1>{t.properties.title}</h1>
+            <p>{t.properties.subtitle}</p>
+          </div>
+        )}
         <div className="header-actions">
           {airbnbLinkedCount > 0 && (
             <button
@@ -799,7 +820,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
             className={statusFilter === 'all' ? 'active' : ''}
             onClick={() => setStatusFilter('all')}
           >
-            {t.common.all} ({state.properties.length})
+            {t.common.all} ({scopedProperties.length})
           </button>
           {PROPERTY_STATUSES.map((st) => (
             <button

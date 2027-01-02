@@ -39,6 +39,7 @@ interface AdminOverviewHubProps {
   restaurants: MarrakechRestaurant[];
   contracts: ClientContract[];
   messages: ClientMessage[];
+  propertyScope?: 'all' | 'own';
   onNavigate: (tab: NavTab) => void;
   onOpenKycReview?: () => void;
   onUpdateReservation: (id: string, status: ClientReservation['status']) => Promise<void>;
@@ -50,6 +51,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
   reservations,
   contracts,
   messages,
+  propertyScope = 'all',
   onNavigate,
   onOpenKycReview,
   onUpdateReservation,
@@ -58,7 +60,21 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
   const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const DirArrow = ar ? ArrowLeft : ArrowRight;
   const { state } = useApp();
-  const summary = computeMonthSummary(state, state.selectedMonth);
+  const managedPropIds = new Set(state.properties.filter((p) => p.isManagedForOther).map((p) => p.id));
+  const scopedProperties =
+    propertyScope === 'own'
+      ? state.properties.filter((p) => !p.isManagedForOther)
+      : state.properties;
+  const scopedState =
+    propertyScope === 'own'
+      ? {
+          ...state,
+          properties: scopedProperties,
+          expenses: state.expenses.filter((e) => !managedPropIds.has(e.propertyId)),
+          payments: state.payments.filter((p) => !managedPropIds.has(p.propertyId)),
+        }
+      : state;
+  const summary = computeMonthSummary(scopedState, state.selectedMonth);
 
   const pendingStays = reservations.filter((r) => r.status === 'pending');
   const awaitingContracts = contracts.filter((c) => c.status === 'sent' || c.status === 'viewed');
@@ -67,7 +83,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
   );
   const declinedContracts = contracts.filter((c) => c.status === 'declined');
   const signedContracts = contracts.filter((c) => c.status === 'signed');
-  const publicStaysCount = state.properties.filter((p) => p.isPublic !== false).length;
+  const publicStaysCount = scopedProperties.filter((p) => p.isPublic !== false).length;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -228,7 +244,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
             <span className="pro-kpi-label">{tx('Villas, Apparts & Chambres', 'Active Properties', 'الفيلات والشقق والغرف')}</span>
             <span className="pro-kpi-icon amber"><Building2 size={17} /></span>
           </div>
-          <div className="pro-kpi-value num">{state.properties.length}</div>
+          <div className="pro-kpi-value num">{scopedProperties.length}</div>
           <div className="pro-kpi-foot">
             {publicStaysCount} {tx('visibles en ligne', 'published live', 'منشورة على الموقع')}
           </div>
