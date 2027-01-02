@@ -27,6 +27,7 @@ import type {
   ExpenseCategory,
   ExtraIncome,
   ExtraIncomeSource,
+  Language,
   PaymentMethod,
   PaymentStatus,
   PayoutStatus,
@@ -63,29 +64,45 @@ const EXTRA_INCOME_SOURCES: ExtraIncomeSource[] = [
   'other',
 ];
 
-function getIncomeSourceLabel(src: ExtraIncomeSource, fr: boolean): string {
+function getIncomeSourceLabel(src: ExtraIncomeSource, lang: Language): string {
   switch (src) {
     case 'airbnb_cancellation':
-      return fr ? 'Remb. annulation Airbnb' : 'Airbnb cancellation payout';
+      return lang === 'ar'
+        ? 'استرداد إلغاء Airbnb'
+        : lang === 'fr'
+          ? 'Remb. annulation Airbnb'
+          : 'Airbnb cancellation payout';
     case 'airbnb_adjustment':
-      return fr ? 'Ajustement Airbnb' : 'Airbnb adjustment';
+      return lang === 'ar'
+        ? 'تعديل / تسوية Airbnb'
+        : lang === 'fr'
+          ? 'Ajustement Airbnb'
+          : 'Airbnb adjustment';
     case 'direct_cancellation':
-      return fr ? 'Acompte conservé (Direct)' : 'Retained deposit (Direct)';
+      return lang === 'ar'
+        ? 'عربون محتفظ به (حجز مباشر)'
+        : lang === 'fr'
+          ? 'Acompte conservé (Direct)'
+          : 'Retained deposit (Direct)';
     default:
-      return fr ? 'Autre revenu' : 'Other income';
+      return lang === 'ar'
+        ? 'مدخول إضافي آخر'
+        : lang === 'fr'
+          ? 'Autre revenu'
+          : 'Other income';
   }
 }
 
-function getIncomeSourceShortLabel(src: ExtraIncomeSource, fr: boolean): string {
+function getIncomeSourceShortLabel(src: ExtraIncomeSource, lang: Language): string {
   switch (src) {
     case 'airbnb_cancellation':
-      return fr ? 'Remb. Airbnb' : 'Airbnb payout';
+      return lang === 'ar' ? 'استرداد Airbnb' : lang === 'fr' ? 'Remb. Airbnb' : 'Airbnb payout';
     case 'airbnb_adjustment':
-      return fr ? 'Ajust. Airbnb' : 'Airbnb adj.';
+      return lang === 'ar' ? 'تعديل Airbnb' : lang === 'fr' ? 'Ajust. Airbnb' : 'Airbnb adj.';
     case 'direct_cancellation':
-      return fr ? 'Acompte Direct' : 'Direct deposit';
+      return lang === 'ar' ? 'عربون مباشر' : lang === 'fr' ? 'Acompte Direct' : 'Direct deposit';
     default:
-      return fr ? 'Autre' : 'Other';
+      return lang === 'ar' ? 'أخرى' : lang === 'fr' ? 'Autre' : 'Other';
   }
 }
 
@@ -106,7 +123,7 @@ function getExtraIncomePayoutStatus(inc: ExtraIncome): PayoutStatus {
 function splitOwnerShare(
   amountMad: number,
   prop: Property | undefined,
-  fr: boolean
+  lang: Language
 ): { isManaged: boolean; ownerShareMad: number; hostShareMad: number; ownerLabel: string; commissionPct: number } {
   const amt = Math.max(0, Number(amountMad) || 0);
   if (!prop?.isManagedForOther) {
@@ -119,7 +136,7 @@ function splitOwnerShare(
     isManaged: true,
     ownerShareMad,
     hostShareMad,
-    ownerLabel: prop.ownerLabel?.trim() || (fr ? 'Propriétaire' : 'Owner'),
+    ownerLabel: prop.ownerLabel?.trim() || (lang === 'ar' ? 'المالك' : lang === 'fr' ? 'Propriétaire' : 'Owner'),
     commissionPct: pct,
   };
 }
@@ -166,7 +183,9 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const confirm = useConfirm();
   const t = getTranslations(state.language);
   const lang = state.language;
+  const ar = lang === 'ar';
   const fr = lang === 'fr';
+  const tx = (f: string, e: string, a: string) => (ar ? a : fr ? f : e);
   const cur = state.currency;
   const activeWalletAccounts = useMemo(
     () => (state.moneyAccounts ?? []).filter((a) => !a.isArchived),
@@ -394,7 +413,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       (p) => p.isManagedForOther && (propertyFilter === 'all' || p.id === propertyFilter)
     );
     return managedProps.map((p) => {
-      const label = p.ownerLabel?.trim() || (fr ? 'Propriétaire' : 'Owner');
+      const label = p.ownerLabel?.trim() || (ar ? 'المالك' : fr ? 'Propriétaire' : 'Owner');
       const pct = Math.max(0, Math.min(100, Number(p.ownerCommissionPct ?? 0)));
       const propContracts = allSignedContracts.filter((c) => c.propertyId === p.id);
       const transfers = allOwnerTransfers
@@ -411,7 +430,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       let hostCommissionMad = 0;
 
       for (const c of propContracts) {
-        const split = splitOwnerShare(getContractNetPayout(c), p, fr);
+        const split = splitOwnerShare(getContractNetPayout(c), p, lang);
         const isPaid = getContractPayoutStatus(c) === 'paid';
         hostCommissionMad += split.hostShareMad;
         if (split.ownerShareMad <= 0) continue;
@@ -442,7 +461,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         propExpensesMad: Math.round(propExpensesMad * 100) / 100,
       };
     });
-  }, [state.properties, propertyFilter, allSignedContracts, allOwnerTransfers, filteredExpenses, fr]);
+  }, [state.properties, propertyFilter, allSignedContracts, allOwnerTransfers, filteredExpenses, lang, ar, fr]);
 
   const totals = useMemo(() => {
     const grossMad = signedContracts.reduce((acc, c) => acc + (c.rentMad || 0), 0);
@@ -453,7 +472,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     let signedNetMad = 0;
     let signedPendingMad = 0;
     for (const c of signedContracts) {
-      const split = splitOwnerShare(getContractNetPayout(c), propById.get(c.propertyId), fr);
+      const split = splitOwnerShare(getContractNetPayout(c), propById.get(c.propertyId), lang);
       const isPaid = getContractPayoutStatus(c) === 'paid';
       signedNetMad += split.hostShareMad;
       if (!isPaid) signedPendingMad += split.hostShareMad;
@@ -485,7 +504,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     const ownerPendingMad = ownerSummaries.reduce((acc, s) => acc + s.pendingAirbnbMad, 0);
     const ownerSettledMad = ownerSummaries.reduce((acc, s) => acc + s.settledMad, 0);
     const ownerLabelsText =
-      [...new Set(ownerSummaries.map((s) => s.ownerLabel))].join(' / ') || (fr ? 'Propriétaire' : 'Owner');
+      [...new Set(ownerSummaries.map((s) => s.ownerLabel))].join(' / ') || (ar ? 'المالك' : fr ? 'Propriétaire' : 'Owner');
     return {
       staysCount: signedContracts.length,
       extraCount: filteredExtraIncomes.length,
@@ -508,7 +527,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       ownerSettledMad: Math.round(ownerSettledMad * 100) / 100,
       ownerLabelsText,
     };
-  }, [signedContracts, filteredExtraIncomes, filteredExpenses, propById, ownerSummaries, fr]);
+  }, [signedContracts, filteredExtraIncomes, filteredExpenses, propById, ownerSummaries, lang, ar, fr]);
 
   const searchQuery = search.trim().toLowerCase();
 
@@ -618,7 +637,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         name: p.name,
         subtitle: [p.neighborhood, p.city].filter(Boolean).join(' · '),
         isManagedForOther: Boolean(p.isManagedForOther),
-        ownerLabel: p.ownerLabel?.trim() || (fr ? 'Propriétaire' : 'Owner'),
+        ownerLabel: p.ownerLabel?.trim() || (ar ? 'المالك' : fr ? 'Propriétaire' : 'Owner'),
         ownerOwedMad: 0,
         ownerTotalMad: 0,
         stays: 0,
@@ -640,7 +659,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       if (!rowsMap.has(key)) {
         rowsMap.set(key, {
           propertyId: c.propertyId || '',
-          name: c.propertyName || (fr ? 'Logement' : 'Property'),
+          name: c.propertyName || (ar ? 'العقار' : fr ? 'Logement' : 'Property'),
           subtitle: '',
           isManagedForOther: false,
           ownerLabel: '',
@@ -661,7 +680,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       }
       const row = rowsMap.get(key)!;
       const net = getContractNetPayout(c);
-      const split = splitOwnerShare(net, propById.get(c.propertyId), fr);
+      const split = splitOwnerShare(net, propById.get(c.propertyId), lang);
       const isPaid = getContractPayoutStatus(c) === 'paid';
       row.stays += 1;
       row.nights += computeNightsCount(c.startDate, c.endDate);
@@ -703,7 +722,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     }));
 
     return rows.sort((a, b) => Number(a.isManagedForOther) - Number(b.isManagedForOther) || b.profitMad - a.profitMad || b.netMad - a.netMad);
-  }, [state.properties, signedContracts, filteredExtraIncomes, filteredExpenses, propertyFilter, propById, ownerSummaries, fr]);
+  }, [state.properties, signedContracts, filteredExtraIncomes, filteredExpenses, propertyFilter, propById, ownerSummaries, lang, ar, fr]);
 
   const maxAbsBar = useMemo(() => {
     return Math.max(
@@ -844,9 +863,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       reference: getRefCode(found.id),
       notes:
         prev.notes ||
-        (fr
-          ? `Annulation séjour (${found.startDate || '—'} → ${found.endDate || '—'})`
-          : `Cancelled stay (${found.startDate || '—'} → ${found.endDate || '—'})`),
+        tx(
+          `Annulation séjour (${found.startDate || '—'} → ${found.endDate || '—'})`,
+          `Cancelled stay (${found.startDate || '—'} → ${found.endDate || '—'})`,
+          `إلغاء إقامة (${found.startDate || '—'} ← ${found.endDate || '—'})`
+        ),
     }));
   };
 
@@ -899,7 +920,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.contract) {
-        onNotify?.('err', fr ? 'Impossible de mettre à jour le versement.' : 'Failed to update payout status.');
+        onNotify?.('err', tx('Impossible de mettre à jour le versement.', 'Failed to update payout status.', 'تعذّر تحديث حالة التحويل.'));
         return;
       }
       onPatchContract?.(data.contract as ClientContract);
@@ -913,18 +934,24 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         'ok',
         nextStatus === 'paid'
           ? ws?.reason === 'managed_for_other'
-            ? fr
-              ? `Versement marqué reçu (${c.userName || c.propertyName}) · exclu de Mon Argent.`
-              : `Marked as received (${c.userName || c.propertyName}) · excluded from My Wallet.`
-            : fr
-              ? `Versement marqué reçu (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
-              : `Marked as received (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`
-          : fr
-            ? `Versement remis en attente (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · retiré de ${targetName}` : ''}.`
-            : `Marked as pending (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · removed from ${targetName}` : ''}.`
+            ? tx(
+                `Versement marqué reçu (${c.userName || c.propertyName}) · exclu de Mon Argent.`,
+                `Marked as received (${c.userName || c.propertyName}) · excluded from My Wallet.`,
+                `تم تحديد التحويل كمُستلم (${c.userName || c.propertyName}) · مستثنى من أموالي.`
+              )
+            : tx(
+                `Versement marqué reçu (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`,
+                `Marked as received (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} → ${targetName}` : ''}.`,
+                `تم تحديد التحويل كمُستلم (${c.userName || c.propertyName})${ws?.synced && targetName ? ` · +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} ← ${targetName}` : ''}.`
+              )
+          : tx(
+              `Versement remis en attente (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · retiré de ${targetName}` : ''}.`,
+              `Marked as pending (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · removed from ${targetName}` : ''}.`,
+              `أُعيد التحويل إلى قيد الانتظار (${c.userName || c.propertyName})${ws?.removed && targetName ? ` · سُحب من ${targetName}` : ''}.`
+            )
       );
     } catch {
-      onNotify?.('err', fr ? 'Erreur réseau lors de la mise à jour.' : 'Network error while updating payout.');
+      onNotify?.('err', tx('Erreur réseau lors de la mise à jour.', 'Network error while updating payout.', 'خطأ في الشبكة أثناء تحديث حالة التحويل.'));
     } finally {
       setUpdatingContractId(null);
     }
@@ -944,7 +971,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
       isExternal: activeWalletAccounts.length === 0,
       accountId: payoutAccount?.id || activeWalletAccounts[0]?.id || '',
       date: new Date().toISOString().slice(0, 10),
-      notes: opts.guestName ? (fr ? `Contrat ${opts.guestName}` : `Contract ${opts.guestName}`) : '',
+      notes: opts.guestName ? tx(`Contrat ${opts.guestName}`, `Contract ${opts.guestName}`, `عقد ${opts.guestName}`) : '',
     });
   };
 
@@ -953,7 +980,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
     if (!transferModal || savingTransfer) return;
     const parsedAmount = Number(String(transferForm.amountMad).replace(',', '.'));
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      onNotify?.('err', fr ? 'Entrez un montant supérieur à 0.' : 'Enter an amount greater than 0.');
+      onNotify?.('err', tx('Entrez un montant supérieur à 0.', 'Enter an amount greater than 0.', 'أدخل مبلغًا أكبر من 0.'));
       return;
     }
     setSavingTransfer(true);
@@ -973,7 +1000,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           const totalAfter = prevPaid + parsedAmount;
           const cTarget = allSignedContracts.find((c) => c.id === transferModal.contractId);
           if (cTarget) {
-            const share = splitOwnerShare(getContractNetPayout(cTarget), transferModal.property, fr).ownerShareMad;
+            const share = splitOwnerShare(getContractNetPayout(cTarget), transferModal.property, lang).ownerShareMad;
             if (totalAfter + 0.01 >= share) {
               onPatchContract?.({
                 ...cTarget,
@@ -997,19 +1024,25 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   ) => {
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Suppression virement' : 'Delete transfer',
-      title: fr
-        ? `Supprimer ce virement de ${formatMoney(tr.amountMad, cur, lang)} ?`
-        : `Delete this ${formatMoney(tr.amountMad, cur, lang)} transfer?`,
+      badge: tx('Suppression virement', 'Delete transfer', 'حذف التحويل'),
+      title: tx(
+        `Supprimer ce virement de ${formatMoney(tr.amountMad, cur, lang)} ?`,
+        `Delete this ${formatMoney(tr.amountMad, cur, lang)} transfer?`,
+        `حذف هذا التحويل بمبلغ ${formatMoney(tr.amountMad, cur, lang)}؟`
+      ),
       description: tr.isExternal
-        ? fr
-          ? `Le solde restant à reverser à ${ownerLabel} sera augmenté de ${formatMoney(tr.amountMad, cur, lang)}. Aucun compte bancaire n'est affecté.`
-          : `The remaining balance owed to ${ownerLabel} will increase by ${formatMoney(tr.amountMad, cur, lang)}. No bank account is affected.`
-        : fr
-          ? `Le solde à reverser à ${ownerLabel} sera réajusté et la transaction débitée sur ${tr.accountName || 'votre compte'} sera retirée.`
-          : `The balance owed to ${ownerLabel} will be restored and the debit on ${tr.accountName || 'your account'} will be removed.`,
-      confirmLabel: fr ? 'Supprimer' : 'Delete',
-      cancelLabel: fr ? 'Annuler' : 'Cancel',
+        ? tx(
+            `Le solde restant à reverser à ${ownerLabel} sera augmenté de ${formatMoney(tr.amountMad, cur, lang)}. Aucun compte bancaire n'est affecté.`,
+            `The remaining balance owed to ${ownerLabel} will increase by ${formatMoney(tr.amountMad, cur, lang)}. No bank account is affected.`,
+            `سيزيد الرصيد المتبقي المستحق لـ ${ownerLabel} بمبلغ ${formatMoney(tr.amountMad, cur, lang)}. لن يتأثر أي حساب بنكي.`
+          )
+        : tx(
+            `Le solde à reverser à ${ownerLabel} sera réajusté et la transaction débitée sur ${tr.accountName || 'votre compte'} sera retirée.`,
+            `The balance owed to ${ownerLabel} will be restored and the debit on ${tr.accountName || 'your account'} will be removed.`,
+            `ستتم استعادة الرصيد المستحق لـ ${ownerLabel} وإلغاء الخصم من ${tr.accountName || 'حسابك'}.`
+          ),
+      confirmLabel: tx('Supprimer', 'Delete', 'حذف'),
+      cancelLabel: tx('Annuler', 'Cancel', 'إلغاء'),
     });
     if (!ok) return;
     const done = await deleteOwnerTransfer(tr.id);
@@ -1027,13 +1060,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
   const handleDeleteIncome = async (inc: ExtraIncome) => {
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Suppression' : 'Delete',
-      title: fr ? 'Supprimer ce revenu ?' : 'Delete this income entry?',
-      description: fr
-        ? `Le versement de +${formatMoney(inc.amountMad, cur, lang)} (${inc.guestName}) sera retiré de vos revenus.`
-        : `The +${formatMoney(inc.amountMad, cur, lang)} payout (${inc.guestName}) will be removed from your income.`,
-      confirmLabel: fr ? 'Supprimer' : 'Delete',
-      cancelLabel: fr ? 'Annuler' : 'Cancel',
+      badge: tx('Suppression', 'Delete', 'حذف'),
+      title: tx('Supprimer ce revenu ?', 'Delete this income entry?', 'حذف هذا المدخول؟'),
+      description: tx(
+        `Le versement de +${formatMoney(inc.amountMad, cur, lang)} (${inc.guestName}) sera retiré de vos revenus.`,
+        `The +${formatMoney(inc.amountMad, cur, lang)} payout (${inc.guestName}) will be removed from your income.`,
+        `سيتم حذف مبلغ +${formatMoney(inc.amountMad, cur, lang)} (${inc.guestName}) من مداخيلك.`
+      ),
+      confirmLabel: tx('Supprimer', 'Delete', 'حذف'),
+      cancelLabel: tx('Annuler', 'Cancel', 'إلغاء'),
     });
     if (!ok) return;
     await deleteExtraIncome(inc.id);
@@ -1059,16 +1094,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         <div className="mw-hero-top">
           <div className="mw-hero-eyebrow">
             <span className="mw-hero-live-dot" aria-hidden="true" />
-            <span>{fr ? 'REVENUS & DÉPENSES' : 'INCOME & EXPENSES'}</span>
+            <span>{tx('REVENUS & DÉPENSES', 'INCOME & EXPENSES', 'المداخيل والمصاريف')}</span>
           </div>
           <div className="mw-hero-controls">
             <select
               className="mw-hero-select"
               value={periodFilter}
               onChange={(e) => setPeriodFilter(e.target.value)}
-              aria-label={fr ? 'Période' : 'Period'}
+              aria-label={tx('Période', 'Period', 'الفترة')}
             >
-              <option value="all">{fr ? 'Tous les mois' : 'All months'}</option>
+              <option value="all">{tx('Tous les mois', 'All months', 'جميع الأشهر')}</option>
               {periodOptions.map((m) => (
                 <option key={m} value={m}>
                   {formatMonthLabel(m, lang)}
@@ -1081,18 +1116,18 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         {/* Centerpiece Real Net Profit Stage */}
         <div className="mw-hero-stage">
           <div className="mh-fin-stage-lbl">
-            <span>{fr ? 'Bénéfice net réel' : 'Real net profit'}</span>
+            <span>{tx('Bénéfice net réel', 'Real net profit', 'صافي الربح الفعلي')}</span>
             {totals.netIncomeMad > 0 && (
               <span className={`mw-rate-pill ${totals.realProfitMad >= 0 ? 'pos' : 'neg'}`}>
                 <TrendingUp size={10} />
-                {fr ? 'Marge' : 'Margin'} {totals.marginPct}%
+                {tx('Marge', 'Margin', 'الهامش')} <span className="num">{totals.marginPct}%</span>
               </span>
             )}
           </div>
 
           {(() => {
             const full = formatMoney(totals.realProfitMad, cur, lang);
-            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
+            const m = /^(.+?)\s+(د\.م\.|[A-Z€$£]+)$/.exec(full.trim());
             const toneStyle = totals.realProfitMad < 0 ? { color: '#fda4af' } : undefined;
             if (!m) return <h1 className="mw-hero-balance num" style={toneStyle}>{full}</h1>;
             return (
@@ -1106,32 +1141,44 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           <div className="mw-hero-sub">
             <span className="mh-fin-pill ok">
               <CheckCircle2 size={11} />
-              {formatMoney(totals.receivedMad, cur, lang)} {fr ? 'reçu' : 'paid'}
+              <span className="num">{formatMoney(totals.receivedMad, cur, lang)}</span> {tx('reçu', 'paid', 'مُستلم')}
             </span>
             {totals.pendingMad > 0 && (
               <span className="mw-hero-pending">
                 <Clock size={11} />
-                {formatMoney(totals.pendingMad, cur, lang)} {fr ? 'en attente' : 'pending'}
+                <span className="num">{formatMoney(totals.pendingMad, cur, lang)}</span> {tx('en attente', 'pending', 'قيد الانتظار')}
               </span>
             )}
             {totals.extraIncomeMad > 0 && (
               <span className="mh-fin-pill neutral">
                 <Wallet size={11} />
-                {fr
-                  ? `dont +${formatMoney(totals.extraIncomeMad, cur, lang)} remb.`
-                  : `incl. +${formatMoney(totals.extraIncomeMad, cur, lang)} ref.`}
+                {ar ? (
+                  <>منها <span className="num">+{formatMoney(totals.extraIncomeMad, cur, lang)}</span> استرداد</>
+                ) : fr ? (
+                  `dont +${formatMoney(totals.extraIncomeMad, cur, lang)} remb.`
+                ) : (
+                  `incl. +${formatMoney(totals.extraIncomeMad, cur, lang)} ref.`
+                )}
               </span>
             )}
             {(totals.ownerOwedNowMad > 0 || totals.ownerPendingMad > 0) && (
               <span className="mh-fin-pill owner">
                 <Send size={11} />
-                {totals.ownerOwedNowMad > 0
-                  ? fr
-                    ? `À reverser ${totals.ownerLabelsText} : ${formatMoney(totals.ownerOwedNowMad, cur, lang)}`
-                    : `Owed to ${totals.ownerLabelsText}: ${formatMoney(totals.ownerOwedNowMad, cur, lang)}`
-                  : fr
-                    ? `En attente ${totals.ownerLabelsText} : ${formatMoney(totals.ownerPendingMad, cur, lang)}`
-                    : `Pending ${totals.ownerLabelsText}: ${formatMoney(totals.ownerPendingMad, cur, lang)}`}
+                {totals.ownerOwedNowMad > 0 ? (
+                  ar ? (
+                    <>المستحق لـ {totals.ownerLabelsText}: <span className="num">{formatMoney(totals.ownerOwedNowMad, cur, lang)}</span></>
+                  ) : fr ? (
+                    `À reverser ${totals.ownerLabelsText} : ${formatMoney(totals.ownerOwedNowMad, cur, lang)}`
+                  ) : (
+                    `Owed to ${totals.ownerLabelsText}: ${formatMoney(totals.ownerOwedNowMad, cur, lang)}`
+                  )
+                ) : ar ? (
+                  <>قيد الانتظار ({totals.ownerLabelsText}): <span className="num">{formatMoney(totals.ownerPendingMad, cur, lang)}</span></>
+                ) : fr ? (
+                  `En attente ${totals.ownerLabelsText} : ${formatMoney(totals.ownerPendingMad, cur, lang)}`
+                ) : (
+                  `Pending ${totals.ownerLabelsText}: ${formatMoney(totals.ownerPendingMad, cur, lang)}`
+                )}
               </span>
             )}
           </div>
@@ -1161,37 +1208,42 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         {/* Unified 4-Col (Desktop) / Symmetrical 2×2 (Mobile) Glass Telemetry Strip */}
         <div className="mh-fin-kpis">
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Brut clients' : 'Gross paid'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Brut clients', 'Gross paid', 'إجمالي الضيوف')}</span>
             <strong className="num">{formatMoney(totals.grossMad, cur, lang)}</strong>
             <small>
-              {totals.staysCount} {fr ? (totals.staysCount > 1 ? 'séjours' : 'séjour') : totals.staysCount > 1 ? 'stays' : 'stay'} · {totals.totalNights}n
+              <span className="num">{totals.staysCount}</span>{' '}
+              {ar ? (totals.staysCount === 1 ? 'إقامة' : 'إقامات') : fr ? (totals.staysCount > 1 ? 'séjours' : 'séjour') : totals.staysCount > 1 ? 'stays' : 'stay'} · <span className="num">{totals.totalNights}</span>{ar ? ' ل' : 'n'}
             </small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Frais Airbnb' : 'Airbnb fees'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Frais Airbnb', 'Airbnb fees', 'رسوم Airbnb')}</span>
             <strong className="num" style={{ color: totals.feeMad > 0 ? '#fda4af' : 'rgba(248,250,252,0.78)' }}>
               {totals.feeMad > 0 ? `-${formatMoney(totals.feeMad, cur, lang)}` : formatMoney(0, cur, lang)}
             </strong>
             <small>
-              {totals.airbnbCount} {fr ? 'résa(s)' : 'booking(s)'}
+              <span className="num">{totals.airbnbCount}</span> {tx('résa(s)', 'booking(s)', 'حجز/حجوزات')}
             </small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Revenu net' : 'Net payout'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Revenu net', 'Net payout', 'صافي الدخل')}</span>
             <strong className="num" style={{ color: totals.netIncomeMad > 0 ? '#6ee7b7' : 'rgba(248,250,252,0.78)' }}>
               {formatMoney(totals.netIncomeMad, cur, lang)}
             </strong>
             <small>
-              {totals.netIncomeMad > 0 ? `${totals.paidCount} ${fr ? 'reçu(s)' : 'paid'} · ${totals.pendingCount} ${fr ? 'att.' : 'pend.'}` : fr ? 'Après frais' : 'After fees'}
+              {totals.netIncomeMad > 0
+                ? ar
+                  ? <><span className="num">{totals.paidCount}</span> مُستلم · <span className="num">{totals.pendingCount}</span> منتظر</>
+                  : `${totals.paidCount} ${fr ? 'reçu(s)' : 'paid'} · ${totals.pendingCount} ${fr ? 'att.' : 'pend.'}`
+                : tx('Après frais', 'After fees', 'بعد الرسوم')}
             </small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Dépenses' : 'Expenses'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Dépenses', 'Expenses', 'المصاريف')}</span>
             <strong className="num" style={{ color: totals.expensesMad > 0 ? '#fcd34d' : 'rgba(248,250,252,0.78)' }}>
               {totals.expensesMad > 0 ? `-${formatMoney(totals.expensesMad, cur, lang)}` : formatMoney(0, cur, lang)}
             </strong>
             <small>
-              {filteredExpenses.length} {fr ? 'dépense(s)' : 'entry(s)'}
+              <span className="num">{filteredExpenses.length}</span> {tx('dépense(s)', 'entry(s)', 'مصروف/مصاريف')}
             </small>
           </div>
         </div>
@@ -1205,7 +1257,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             onClick={() => openAddExpense()}
           >
             <span className="mw-act-ico"><Plus size={16} /></span>
-            <span>{fr ? 'Dépense' : 'Expense'}</span>
+            <span>{tx('Dépense', 'Expense', 'مصروف')}</span>
           </button>
           <button
             id="btn-add-income"
@@ -1214,7 +1266,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             onClick={() => openAddIncome()}
           >
             <span className="mw-act-ico"><RotateCcw size={15} /></span>
-            <span>{fr ? 'Revenu / Remb.' : 'Refund / Inc.'}</span>
+            <span>{tx('Revenu / Remb.', 'Refund / Inc.', 'مدخول / استرداد')}</span>
           </button>
           {onOpenReservations && (
             <button
@@ -1223,7 +1275,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               onClick={onOpenReservations}
             >
               <span className="mw-act-ico"><CalendarCheck2 size={15} /></span>
-              <span>{fr ? 'Réservations' : 'Bookings'}</span>
+              <span>{tx('Réservations', 'Bookings', 'الحجوزات')}</span>
             </button>
           )}
         </div>
@@ -1242,10 +1294,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   </span>
                   <div style={{ minWidth: 0 }}>
                     <div className="mh-owner-card-eyebrow">
-                      {fr ? 'CONTRATS SIGNÉS · SOLDE CUMULÉ HORS BÉNÉFICE' : 'SIGNED CONTRACTS · CUMULATIVE PASS-THROUGH'}
+                      {tx(
+                        'CONTRATS SIGNÉS · SOLDE CUMULÉ HORS BÉNÉFICE',
+                        'SIGNED CONTRACTS · CUMULATIVE PASS-THROUGH',
+                        'عقود موقّعة · رصيد تراكمي مستحق للمالك (خارج الأرباح)'
+                      )}
                     </div>
                     <h2 className="mh-owner-card-title">
-                      {fr ? `Pour ${s.ownerLabel}` : `For ${s.ownerLabel}`} — <span>{s.property.name}</span>
+                      {tx(`Pour ${s.ownerLabel}`, `For ${s.ownerLabel}`, `لـ ${s.ownerLabel}`)} — <span>{s.property.name}</span>
                     </h2>
                   </div>
                 </div>
@@ -1258,7 +1314,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     }
                   >
                     <span>
-                      {fr ? `Historique (${s.transfers.length})` : `History (${s.transfers.length})`}
+                      {tx(`Historique (${s.transfers.length})`, `History (${s.transfers.length})`, `السجل (${s.transfers.length})`)}
                     </span>
                     <ChevronDown
                       size={13}
@@ -1273,31 +1329,31 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
 
               <div className="mh-owner-stats">
                 <div className={`mh-owner-stat ${s.owedNowMad > 0 ? 'due' : ''}`}>
-                  <span>{fr ? 'Reçu · À reverser' : 'Received · Owed now'}</span>
+                  <span>{tx('Reçu · À reverser', 'Received · Owed now', 'مُستلم · مستحق التحويل')}</span>
                   <strong className="num">{formatMoney(s.owedNowMad, cur, lang)}</strong>
                   <small>
                     {s.owedNowMad > 0
-                      ? fr
-                        ? `Sur ${formatMoney(s.totalReceivedOwnerMad, cur, lang)} reçus (partiel possible)`
-                        : `Of ${formatMoney(s.totalReceivedOwnerMad, cur, lang)} received (partial OK)`
-                      : fr
-                        ? 'Rien à virer pour le moment'
-                        : 'Nothing owed right now'}
+                      ? ar
+                        ? <>من أصل <span className="num">{formatMoney(s.totalReceivedOwnerMad, cur, lang)}</span> مُستلمة (يمكن الدفع جزئيًا)</>
+                        : fr
+                          ? `Sur ${formatMoney(s.totalReceivedOwnerMad, cur, lang)} reçus (partiel possible)`
+                          : `Of ${formatMoney(s.totalReceivedOwnerMad, cur, lang)} received (partial OK)`
+                      : tx('Rien à virer pour le moment', 'Nothing owed right now', 'لا يوجد مبلغ مستحق حاليًا')}
                   </small>
                 </div>
                 <div className="mh-owner-stat pending">
-                  <span>{fr ? 'En attente Airbnb' : 'Pending Airbnb'}</span>
+                  <span>{tx('En attente Airbnb', 'Pending Airbnb', 'قيد انتظار Airbnb')}</span>
                   <strong className="num">{formatMoney(s.pendingAirbnbMad, cur, lang)}</strong>
                   <small>
-                    {s.pendingAirbnbCount}{' '}
-                    {fr ? 'contrat(s) signé(s) non reçu(s)' : 'signed contract(s) pending'}
+                    <span className="num">{s.pendingAirbnbCount}</span>{' '}
+                    {tx('contrat(s) signé(s) non reçu(s)', 'signed contract(s) pending', 'عقد/عقود موقّعة قيد الانتظار')}
                   </small>
                 </div>
                 <div className="mh-owner-stat settled">
-                  <span>{fr ? 'Déjà reversé' : 'Already transferred'}</span>
+                  <span>{tx('Déjà reversé', 'Already transferred', 'تم تحويله مسبقًا')}</span>
                   <strong className="num">{formatMoney(s.settledMad, cur, lang)}</strong>
                   <small>
-                    {s.settledCount} {fr ? 'virement(s) enregistré(s)' : 'recorded transfer(s)'}
+                    <span className="num">{s.settledCount}</span> {tx('virement(s) enregistré(s)', 'recorded transfer(s)', 'تحويل(ات) مسجّلة')}
                   </small>
                 </div>
               </div>
@@ -1309,17 +1365,17 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     return (
                       <div key={tr.id} className="mh-owner-hist-row">
                         <div className="mh-owner-hist-left">
-                          <span className="mh-owner-hist-date">{formatDate(tr.date, lang)}</span>
+                          <span className="mh-owner-hist-date num">{formatDate(tr.date, lang)}</span>
                           <span className={`mh-owner-src-pill ${tr.isExternal ? 'ext' : 'bank'}`}>
                             {tr.isExternal ? (
                               <>
                                 <Wallet size={10} />
-                                <span>{fr ? 'Hors mes comptes' : 'Outside accounts'}</span>
+                                <span>{tx('Hors mes comptes', 'Outside accounts', 'خارج حساباتي')}</span>
                               </>
                             ) : (
                               <>
                                 <Landmark size={10} />
-                                <span>{tr.accountName || (fr ? 'Compte' : 'Account')}</span>
+                                <span>{tr.accountName || tx('Compte', 'Account', 'الحساب')}</span>
                               </>
                             )}
                           </span>
@@ -1332,8 +1388,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             className="icon-btn"
                             disabled={deleting}
                             onClick={() => void handleDeleteOwnerTransfer(tr, s.ownerLabel)}
-                            title={fr ? 'Supprimer ce virement' : 'Delete transfer'}
-                            aria-label={fr ? 'Supprimer ce virement' : 'Delete transfer'}
+                            title={tx('Supprimer ce virement', 'Delete transfer', 'حذف هذا التحويل')}
+                            aria-label={tx('Supprimer ce virement', 'Delete transfer', 'حذف هذا التحويل')}
                           >
                             {deleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
                           </button>
@@ -1347,18 +1403,24 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               <div className="mh-owner-card-foot">
                 <div className="mh-owner-card-note">
                   {s.commissionPct > 0
-                    ? fr
-                      ? `Contrats signés uniquement · Commission : ${s.commissionPct}% (${formatMoney(s.hostCommissionMad, cur, lang)} pour vous). Vous pouvez envoyer tout ou une partie, depuis un compte ou en externe.`
-                      : `Signed contracts only · Commission: ${s.commissionPct}% (${formatMoney(s.hostCommissionMad, cur, lang)} yours). Send full or partial, from an account or externally.`
-                    : fr
-                      ? `100 % des contrats signés reviennent à ${s.ownerLabel} (0 % com.). Envoyez tout ou partie, depuis votre compte ou hors compte.`
-                      : `100% of signed contracts go to ${s.ownerLabel} (0% fee). Send full or partial, from your account or externally.`}
+                    ? ar
+                      ? <>العقود الموقّعة فقط · العمولة: <span className="num">{s.commissionPct}%</span> (<span className="num">{formatMoney(s.hostCommissionMad, cur, lang)}</span> لك). يمكنك التحويل بالكامل أو جزئيًا، من حسابك أو خارجيًا.</>
+                      : fr
+                        ? `Contrats signés uniquement · Commission : ${s.commissionPct}% (${formatMoney(s.hostCommissionMad, cur, lang)} pour vous). Vous pouvez envoyer tout ou une partie, depuis un compte ou en externe.`
+                        : `Signed contracts only · Commission: ${s.commissionPct}% (${formatMoney(s.hostCommissionMad, cur, lang)} yours). Send full or partial, from an account or externally.`
+                    : ar
+                      ? <>100% من العقود الموقّعة تعود إلى {s.ownerLabel} (0% عمولة). أرسل المبلغ كاملًا أو جزئيًا، من حسابك أو خارجيًا.</>
+                      : fr
+                        ? `100 % des contrats signés reviennent à ${s.ownerLabel} (0 % com.). Envoyez tout ou partie, depuis votre compte ou hors compte.`
+                        : `100% of signed contracts go to ${s.ownerLabel} (0% fee). Send full or partial, from your account or externally.`}
                   {s.propExpensesMad > 0 && (
                     <span className="mh-owner-exp-warn">
                       {' '}
-                      {fr
-                        ? `· Note : ${formatMoney(s.propExpensesMad, cur, lang)} de dépenses sont enregistrées sur ce logement.`
-                        : `· Note: ${formatMoney(s.propExpensesMad, cur, lang)} in expenses are logged for this apartment.`}
+                      {ar
+                        ? <>· ملاحظة: تم تسجيل مصاريف بقيمة <span className="num">{formatMoney(s.propExpensesMad, cur, lang)}</span> لهذا العقار.</>
+                        : fr
+                          ? `· Note : ${formatMoney(s.propExpensesMad, cur, lang)} de dépenses sont enregistrées sur ce logement.`
+                          : `· Note: ${formatMoney(s.propExpensesMad, cur, lang)} in expenses are logged for this apartment.`}
                     </span>
                   )}
                 </div>
@@ -1377,12 +1439,12 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <Send size={14} />
                     <span>
                       {s.owedNowMad > 0
-                        ? fr
-                          ? `Enregistrer un virement (${formatMoney(s.owedNowMad, cur, lang)})`
-                          : `Record transfer (${formatMoney(s.owedNowMad, cur, lang)})`
-                        : fr
-                          ? 'Ajouter un virement'
-                          : 'Add transfer'}
+                        ? ar
+                          ? <>تسجيل تحويل (<span className="num">{formatMoney(s.owedNowMad, cur, lang)}</span>)</>
+                          : fr
+                            ? `Enregistrer un virement (${formatMoney(s.owedNowMad, cur, lang)})`
+                            : `Record transfer (${formatMoney(s.owedNowMad, cur, lang)})`
+                        : tx('Ajouter un virement', 'Add transfer', 'إضافة تحويل')}
                     </span>
                   </button>
                   {subTab !== 'income' && (s.owedNowCount > 0 || s.pendingAirbnbCount > 0) && (
@@ -1391,7 +1453,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       className="btn btn-secondary btn-sm"
                       onClick={() => setSubTab('income')}
                     >
-                      <span>{fr ? 'Voir le détail' : 'See items'}</span>
+                      <span>{tx('Voir le détail', 'See items', 'عرض التفاصيل')}</span>
                     </button>
                   )}
                 </div>
@@ -1402,7 +1464,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
 
       {/* Single-Row Scrollable Tabs + Compact Filter Bar */}
       <div className="mh-fin-toolbar">
-        <div className="mh-fin-tabs" role="tablist" aria-label={fr ? 'Sections finances' : 'Financial sections'}>
+        <div
+          className="mh-fin-tabs"
+          role="tablist"
+          aria-label={tx('Sections finances', 'Financial sections', 'أقسام المالية')}
+        >
           <button
             id="tab-fin-by-property"
             type="button"
@@ -1412,8 +1478,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             onClick={() => setSubTab('by_property')}
           >
             <Building2 size={14} />
-            <span>{fr ? 'Biens' : 'Stays'}</span>
-            <span className="mh-tab-count">{propertyBreakdown.length}</span>
+            <span>{tx('Biens', 'Stays', 'العقارات')}</span>
+            <span className="mh-tab-count num">{propertyBreakdown.length}</span>
           </button>
           <button
             id="tab-fin-income"
@@ -1424,8 +1490,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             onClick={() => setSubTab('income')}
           >
             <Wallet size={14} />
-            <span>{fr ? 'Revenus' : 'Income'}</span>
-            <span className="mh-tab-count">{signedContracts.length + filteredExtraIncomes.length}</span>
+            <span>{tx('Revenus', 'Income', 'المداخيل')}</span>
+            <span className="mh-tab-count num">{signedContracts.length + filteredExtraIncomes.length}</span>
           </button>
           <button
             id="tab-fin-expenses"
@@ -1436,8 +1502,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             onClick={() => setSubTab('expenses')}
           >
             <Receipt size={14} />
-            <span>{fr ? 'Dépenses' : 'Expenses'}</span>
-            <span className="mh-tab-count">{filteredExpenses.length}</span>
+            <span>{tx('Dépenses', 'Expenses', 'المصاريف')}</span>
+            <span className="mh-tab-count num">{filteredExpenses.length}</span>
           </button>
           <button
             id="tab-fin-rents"
@@ -1448,7 +1514,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             onClick={() => setSubTab('rents')}
           >
             <CreditCard size={14} />
-            <span>{fr ? 'Loyers' : 'Rents'}</span>
+            <span>{tx('Loyers', 'Rents', 'الإيجارات')}</span>
           </button>
         </div>
 
@@ -1457,9 +1523,9 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             className="control-select mh-fin-prop-select"
             value={propertyFilter}
             onChange={(e) => setPropertyFilter(e.target.value)}
-            aria-label={fr ? 'Logement' : 'Property'}
+            aria-label={tx('Logement', 'Property', 'العقار')}
           >
-            <option value="all">{fr ? 'Tous les logements' : 'All properties'}</option>
+            <option value="all">{tx('Tous les logements', 'All properties', 'جميع العقارات')}</option>
             {state.properties.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -1468,9 +1534,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           </select>
 
           {subTab === 'income' && payoutAccount && (
-            <span className="mh-fin-account-chip" title={fr ? 'Les versements marqués « Reçu » sont ajoutés automatiquement à ce compte.' : 'Payouts marked as Paid are automatically deposited into this account.'}>
+            <span
+              className="mh-fin-account-chip"
+              title={tx(
+                'Les versements marqués « Reçu » sont ajoutés automatiquement à ce compte.',
+                'Payouts marked as Paid are automatically deposited into this account.',
+                'المدفوعات المعلّمة كـ «مُستلم» تُضاف تلقائيًا إلى هذا الحساب.'
+              )}
+            >
               <Landmark size={12} />
-              <span>→ {payoutAccount.name}</span>
+              <span>{ar ? '←' : '→'} {payoutAccount.name}</span>
             </span>
           )}
 
@@ -1483,21 +1556,25 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
                   subTab === 'income'
-                    ? fr
-                      ? 'Rechercher client, réf., bien...'
-                      : 'Search guest, ref, property...'
-                    : fr
-                      ? 'Rechercher dépense, prestataire...'
-                      : 'Search expense, vendor...'
+                    ? tx(
+                        'Rechercher client, réf., bien...',
+                        'Search guest, ref, property...',
+                        'ابحث بالضيف أو المرجع أو العقار...'
+                      )
+                    : tx(
+                        'Rechercher dépense, prestataire...',
+                        'Search expense, vendor...',
+                        'ابحث بالمصروف أو المورّد...'
+                      )
                 }
-                aria-label={fr ? 'Rechercher' : 'Search'}
+                aria-label={tx('Rechercher', 'Search', 'بحث')}
               />
               {search && (
                 <button
                   type="button"
                   className="mh-res-search-clear"
                   onClick={() => setSearch('')}
-                  aria-label={fr ? 'Effacer la recherche' : 'Clear search'}
+                  aria-label={tx('Effacer la recherche', 'Clear search', 'مسح البحث')}
                 >
                   <X size={13} />
                 </button>
@@ -1512,21 +1589,21 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 className={payoutFilter === 'all' ? 'active' : ''}
                 onClick={() => setPayoutFilter('all')}
               >
-                {fr ? 'Tout' : 'All'}
+                {tx('Tout', 'All', 'الكل')}
               </button>
               <button
                 type="button"
                 className={payoutFilter === 'pending' ? 'active' : ''}
                 onClick={() => setPayoutFilter('pending')}
               >
-                {fr ? `En attente (${totals.pendingCount})` : `Pending (${totals.pendingCount})`}
+                {tx('En attente', 'Pending', 'قيد الانتظار')} (<span className="num">{totals.pendingCount}</span>)
               </button>
               <button
                 type="button"
                 className={payoutFilter === 'paid' ? 'active' : ''}
                 onClick={() => setPayoutFilter('paid')}
               >
-                {fr ? `Reçu (${totals.paidCount})` : `Paid (${totals.paidCount})`}
+                {tx('Reçu', 'Paid', 'مُستلم')} (<span className="num">{totals.paidCount}</span>)
               </button>
             </div>
           )}
@@ -1555,14 +1632,12 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             <div className="mh-fin-head-title">
               <Building2 size={16} color="#FF385C" style={{ flexShrink: 0 }} />
               <strong>
-                {fr ? 'Rentabilité par logement' : 'Profitability by Apartment'}
+                {tx('Rentabilité par logement', 'Profitability by Apartment', 'الربحية حسب العقار')}
               </strong>
             </div>
             <span className="mh-fin-head-sub">
               {periodFilter === 'all'
-                ? fr
-                  ? 'Cumul de tous les mois'
-                  : 'All-time cumulative totals'
+                ? tx('Cumul de tous les mois', 'All-time cumulative totals', 'المجموع التراكمي لجميع الأشهر')
                 : formatMonthLabel(periodFilter, lang)}
             </span>
           </div>
@@ -1571,22 +1646,22 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             <table className="data-table mh-res-table">
               <thead>
                 <tr>
-                  <th>{fr ? 'Logement' : 'Property'}</th>
-                  <th className="text-right">{fr ? 'Séjours' : 'Stays'}</th>
-                  <th className="text-right">{fr ? 'Nuits' : 'Nights'}</th>
-                  <th className="text-right">{fr ? 'Brut clients' : 'Gross'}</th>
-                  <th className="text-right">{fr ? 'Frais Airbnb' : 'Airbnb fees'}</th>
-                  <th className="text-right">{fr ? 'Revenu Net' : 'Net income'}</th>
-                  <th className="text-right">{fr ? 'Dépenses' : 'Expenses'}</th>
-                  <th className="text-right">{fr ? 'Bénéfice Net' : 'Real Profit'}</th>
-                  <th className="text-right">{fr ? 'Action' : 'Action'}</th>
+                  <th>{tx('Logement', 'Property', 'العقار')}</th>
+                  <th className="text-right">{tx('Séjours', 'Stays', 'الإقامات')}</th>
+                  <th className="text-right">{tx('Nuits', 'Nights', 'الليالي')}</th>
+                  <th className="text-right">{tx('Brut clients', 'Gross', 'الإجمالي')}</th>
+                  <th className="text-right">{tx('Frais Airbnb', 'Airbnb fees', 'رسوم Airbnb')}</th>
+                  <th className="text-right">{tx('Revenu Net', 'Net income', 'صافي المدخول')}</th>
+                  <th className="text-right">{tx('Dépenses', 'Expenses', 'المصاريف')}</th>
+                  <th className="text-right">{tx('Bénéfice Net', 'Real Profit', 'الربح الصافي')}</th>
+                  <th className="text-right">{tx('Action', 'Action', 'إجراء')}</th>
                 </tr>
               </thead>
               <tbody>
                 {propertyBreakdown.length === 0 ? (
                   <tr>
                     <td colSpan={9} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
-                      {fr ? 'Aucun logement enregistré.' : 'No properties yet.'}
+                      {tx('Aucun logement enregistré.', 'No properties yet.', 'لا توجد عقارات مسجّلة بعد.')}
                     </td>
                   </tr>
                 ) : (
@@ -1600,7 +1675,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             <div className="mh-fin-prop-cell" title={row.name}>{row.name}</div>
                             {row.isManagedForOther && (
                               <span className="mh-owner-tag">
-                                {fr ? `Pour ${row.ownerLabel}` : `For ${row.ownerLabel}`}
+                                {tx(`Pour ${row.ownerLabel}`, `For ${row.ownerLabel}`, `لـ ${row.ownerLabel}`)}
                               </span>
                             )}
                           </div>
@@ -1629,55 +1704,65 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         >
                           {row.feeMad > 0 ? `-${formatMoney(row.feeMad, cur, lang)}` : '—'}
                         </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--success)' }}>
-                          {formatMoney(row.netMad, cur, lang)}
+                        <td className="text-right" style={{ whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--success)' }}>
+                          <div className="num">{formatMoney(row.netMad, cur, lang)}</div>
                           {row.extraIncomeMad > 0 && (
                             <div style={{ fontSize: 10.5, color: '#047857', fontWeight: 600 }}>
-                              +{formatMoney(row.extraIncomeMad, cur, lang)} {fr ? 'remb.' : 'refund'}
+                              <span className="num">+{formatMoney(row.extraIncomeMad, cur, lang)}</span>{' '}
+                              {tx('remb.', 'refund', 'استرداد')}
                             </div>
                           )}
                           {row.pendingMad > 0 && (
                             <div style={{ fontSize: 10.5, color: '#b45309', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                               <Clock size={10} />
-                              {formatMoney(row.pendingMad, cur, lang)} {fr ? 'en attente' : 'pending'}
+                              <span className="num">{formatMoney(row.pendingMad, cur, lang)}</span>{' '}
+                              {tx('en attente', 'pending', 'قيد الانتظار')}
                             </div>
                           )}
                         </td>
                         <td
-                          className="text-right num"
+                          className="text-right"
                           style={{
                             whiteSpace: 'nowrap',
                             color: row.expensesMad > 0 ? 'var(--warning)' : 'var(--text-muted)',
                             fontWeight: row.expensesMad > 0 ? 600 : 400,
                           }}
                         >
-                          {row.expensesMad > 0 ? `-${formatMoney(row.expensesMad, cur, lang)}` : '—'}
+                          <div className="num">
+                            {row.expensesMad > 0 ? `-${formatMoney(row.expensesMad, cur, lang)}` : '—'}
+                          </div>
                           {row.expenseCount > 0 && (
                             <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                              {row.expenseCount} {fr ? 'ligne(s)' : 'item(s)'}
+                              <span className="num">{row.expenseCount}</span>{' '}
+                              {tx('ligne(s)', 'item(s)', 'بند')}
                             </div>
                           )}
                         </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap', minWidth: 130 }}>
+                        <td className="text-right" style={{ whiteSpace: 'nowrap', minWidth: 130 }}>
                           {row.isManagedForOther ? (
                             <div>
                               <div style={{ fontWeight: 800, color: '#7c3aed' }}>
-                                {fr ? `À reverser : ${formatMoney(row.ownerOwedMad, cur, lang)}` : `Owed: ${formatMoney(row.ownerOwedMad, cur, lang)}`}
+                                {tx('À reverser :', 'Owed:', 'المستحق للتحويل:')}{' '}
+                                <span className="num">{formatMoney(row.ownerOwedMad, cur, lang)}</span>
                               </div>
                               <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                                {fr ? `Contrats hors bénéfice (${row.ownerLabel})` : `Contracts excluded (${row.ownerLabel})`}
+                                {tx(
+                                  `Contrats hors bénéfice (${row.ownerLabel})`,
+                                  `Contracts excluded (${row.ownerLabel})`,
+                                  `العقود مستبعدة من الربح (${row.ownerLabel})`
+                                )}
                               </div>
                               {row.extraIncomeMad > 0 && (
                                 <div style={{ fontSize: 10.5, color: '#047857', fontWeight: 700, marginTop: 2 }}>
-                                  {fr
-                                    ? `+${formatMoney(row.extraIncomeMad, cur, lang)} remb. (pour vous)`
-                                    : `+${formatMoney(row.extraIncomeMad, cur, lang)} ref. (yours)`}
+                                  <span className="num">+{formatMoney(row.extraIncomeMad, cur, lang)}</span>{' '}
+                                  {tx('remb. (pour vous)', 'ref. (yours)', 'استرداد (لك)')}
                                 </div>
                               )}
                             </div>
                           ) : (
                             <>
                               <div
+                                className="num"
                                 style={{
                                   fontWeight: 800,
                                   color: row.profitMad >= 0 ? '#059669' : '#dc2626',
@@ -1695,7 +1780,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               )}
                               {row.netMad > 0 && (
                                 <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                                  {fr ? 'Marge' : 'Margin'} {margin}%
+                                  {tx('Marge', 'Margin', 'الهامش')} <span className="num">{margin}%</span>
                                 </div>
                               )}
                             </>
@@ -1709,7 +1794,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               onClick={() => openAddExpense(row.propertyId)}
                             >
                               <Plus size={12} />
-                              <span>{fr ? 'Dépense' : 'Expense'}</span>
+                              <span>{tx('Dépense', 'Expense', 'مصروف')}</span>
                             </button>
                           )}
                         </td>
@@ -1724,7 +1809,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           <div className="mh-fin-mobile-list">
             {propertyBreakdown.length === 0 ? (
               <div className="mh-fin-empty-mobile">
-                {fr ? 'Aucun logement enregistré.' : 'No properties yet.'}
+                {tx('Aucun logement enregistré.', 'No properties yet.', 'لا توجد عقارات مسجّلة بعد.')}
               </div>
             ) : (
               propertyBreakdown.map((row) => {
@@ -1740,12 +1825,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           </div>
                           {row.isManagedForOther && (
                             <span className="mh-owner-tag">
-                              {fr ? `Pour ${row.ownerLabel}` : `For ${row.ownerLabel}`}
+                              {tx(`Pour ${row.ownerLabel}`, `For ${row.ownerLabel}`, `لـ ${row.ownerLabel}`)}
                             </span>
                           )}
                         </div>
                         <div className="mh-fin-mcard-meta" style={{ marginTop: 2 }}>
-                          <span>{row.stays} {fr ? 'séj.' : 'stays'} · {row.nights} {fr ? 'nuits' : 'nights'}</span>
+                          <span>
+                            <span className="num">{row.stays}</span> {tx('séj.', 'stays', 'إقامة')} ·{' '}
+                            <span className="num">{row.nights}</span> {tx('nuits', 'nights', 'ليلة')}
+                          </span>
                           {row.subtitle && (
                             <>
                               <span>·</span>
@@ -1773,19 +1861,19 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
 
                     <div className="mh-fin-mcard-metrics">
                       <div className="mh-fin-mcard-metric">
-                        <span>{fr ? 'Revenu Net' : 'Net'}</span>
+                        <span>{tx('Revenu Net', 'Net', 'الصافي')}</span>
                         <strong className="num" style={{ color: 'var(--success)' }}>
                           {formatMoney(row.netMad, cur, lang)}
                         </strong>
                       </div>
                       <div className="mh-fin-mcard-metric">
-                        <span>{fr ? 'Frais' : 'Fees'}</span>
+                        <span>{tx('Frais', 'Fees', 'الرسوم')}</span>
                         <strong className="num" style={{ color: row.feeMad > 0 ? '#dc2626' : 'var(--text-muted)' }}>
                           {row.feeMad > 0 ? `-${formatMoney(row.feeMad, cur, lang)}` : '—'}
                         </strong>
                       </div>
                       <div className="mh-fin-mcard-metric">
-                        <span>{fr ? 'Dépenses' : 'Expenses'}</span>
+                        <span>{tx('Dépenses', 'Expenses', 'المصاريف')}</span>
                         <strong className="num" style={{ color: row.expensesMad > 0 ? 'var(--warning)' : 'var(--text-muted)' }}>
                           {row.expensesMad > 0 ? `-${formatMoney(row.expensesMad, cur, lang)}` : '—'}
                         </strong>
@@ -1797,21 +1885,27 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         {row.pendingMad > 0 && (
                           <span style={{ color: '#b45309', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                             <Clock size={11} />
-                            {formatMoney(row.pendingMad, cur, lang)} {fr ? 'en attente' : 'pending'}
+                            <span className="num">{formatMoney(row.pendingMad, cur, lang)}</span>{' '}
+                            {tx('en attente', 'pending', 'قيد الانتظار')}
                           </span>
                         )}
                         {row.extraIncomeMad > 0 && row.pendingMad === 0 && (
                           <span style={{ color: '#047857', fontWeight: 600 }}>
-                            +{formatMoney(row.extraIncomeMad, cur, lang)} {fr ? 'remb.' : 'refund'}
+                            <span className="num">+{formatMoney(row.extraIncomeMad, cur, lang)}</span>{' '}
+                            {tx('remb.', 'refund', 'استرداد')}
                           </span>
                         )}
                         {row.isManagedForOther ? (
                           <span style={{ color: '#6d28d9', fontWeight: 600 }}>
-                            {fr ? `Hors bénéfice perso · À reverser (${row.ownerLabel})` : `Excluded from profit · Owed (${row.ownerLabel})`}
+                            {tx(
+                              `Hors bénéfice perso · À reverser (${row.ownerLabel})`,
+                              `Excluded from profit · Owed (${row.ownerLabel})`,
+                              `مستبعد من الربح · مستحق لـ ${row.ownerLabel}`
+                            )}
                           </span>
                         ) : row.netMad > 0 ? (
                           <span style={{ color: 'var(--text-muted)' }}>
-                            {fr ? 'Marge' : 'Margin'} {margin}%
+                            {tx('Marge', 'Margin', 'الهامش')} <span className="num">{margin}%</span>
                           </span>
                         ) : null}
                       </div>
@@ -1822,7 +1916,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           onClick={() => openAddExpense(row.propertyId)}
                         >
                           <Plus size={12} />
-                          <span>{fr ? 'Dépense' : 'Expense'}</span>
+                          <span>{tx('Dépense', 'Expense', 'مصروف')}</span>
                         </button>
                       )}
                     </div>
@@ -1842,7 +1936,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               <div className="mh-fin-head-title">
                 <RotateCcw size={16} color="#059669" style={{ flexShrink: 0 }} />
                 <strong>
-                  {fr ? 'Remboursements & autres' : 'Refunds & Other Income'} ({visibleExtraIncomes.length})
+                  {tx('Remboursements & autres', 'Refunds & Other Income', 'الاستردادات والمداخيل الأخرى')} (
+                  <span className="num">{visibleExtraIncomes.length}</span>)
                 </strong>
               </div>
               <div className="mh-fin-head-actions">
@@ -1853,12 +1948,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     onClick={() => toggleAllAcc(shownExtraIncomes.map((i) => `inc:${i.id}`))}
                   >
                     {areAllAccOpen(shownExtraIncomes.map((i) => `inc:${i.id}`))
-                      ? fr
-                        ? 'Tout réduire'
-                        : 'Collapse all'
-                      : fr
-                        ? 'Tout ouvrir'
-                        : 'Expand all'}
+                      ? tx('Tout réduire', 'Collapse all', 'طيّ الكل')
+                      : tx('Tout ouvrir', 'Expand all', 'توسيع الكل')}
                   </button>
                 )}
                 <button
@@ -1868,7 +1959,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   onClick={() => openAddIncome()}
                 >
                   <Plus size={13} />
-                  <span>{fr ? 'Ajouter' : 'Add refund'}</span>
+                  <span>{tx('Ajouter', 'Add refund', 'إضافة استرداد')}</span>
                 </button>
               </div>
             </div>
@@ -1879,12 +1970,12 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 <thead>
                   <tr>
                     <th>{t.common.date}</th>
-                    <th>{fr ? 'Logement' : 'Property'}</th>
-                    <th>{fr ? 'Client' : 'Guest'}</th>
-                    <th>{fr ? 'Type' : 'Type'}</th>
-                    <th>{fr ? 'Réf. / Notes' : 'Ref / Notes'}</th>
-                    <th>{fr ? 'Statut' : 'Status'}</th>
-                    <th className="text-right">{fr ? 'Versement' : 'Payout'}</th>
+                    <th>{tx('Logement', 'Property', 'العقار')}</th>
+                    <th>{tx('Client', 'Guest', 'الضيف')}</th>
+                    <th>{tx('Type', 'Type', 'النوع')}</th>
+                    <th>{tx('Réf. / Notes', 'Ref / Notes', 'المرجع / ملاحظات')}</th>
+                    <th>{tx('Statut', 'Status', 'الحالة')}</th>
+                    <th className="text-right">{tx('Versement', 'Payout', 'الدفعة')}</th>
                     <th className="text-right">{t.common.actions}</th>
                   </tr>
                 </thead>
@@ -1893,12 +1984,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <tr>
                       <td colSpan={8} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)', fontSize: 13 }}>
                         {payoutFilter !== 'all'
-                          ? fr
-                            ? 'Aucun remboursement ne correspond à ce filtre de statut.'
-                            : 'No refunds match this status filter.'
-                          : fr
-                            ? 'Aucun remboursement Airbnb ou revenu additionnel enregistré. Cliquez sur « Ajouter » lorsqu’un client annule.'
-                            : 'No Airbnb cancellation payouts or extra income logged yet. Click "Add refund" when a guest cancels.'}
+                          ? tx(
+                              'Aucun remboursement ne correspond à ce filtre de statut.',
+                              'No refunds match this status filter.',
+                              'لا توجد استردادات تطابق تصفية الحالة هذه.'
+                            )
+                          : tx(
+                              'Aucun remboursement Airbnb ou revenu additionnel enregistré. Cliquez sur « Ajouter » lorsqu’un client annule.',
+                              'No Airbnb cancellation payouts or extra income logged yet. Click "Add refund" when a guest cancels.',
+                              'لم يتم تسجيل أي استردادات إلغاء من Airbnb أو مداخيل إضافية بعد. انقر على «إضافة استرداد» عند إلغاء ضيف.'
+                            )}
                       </td>
                     </tr>
                   ) : (
@@ -1921,7 +2016,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{inc.guestName || '—'}</td>
                           <td>
                             <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                              {getIncomeSourceShortLabel(inc.source, fr)}
+                              {getIncomeSourceShortLabel(inc.source, lang)}
                             </span>
                           </td>
                           <td>
@@ -1930,7 +2025,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               title={[inc.reference, inc.notes].filter(Boolean).join(' — ')}
                             >
                               {inc.reference && (
-                                <span className="mono" style={{ fontWeight: 700, marginRight: inc.notes ? 6 : 0 }}>
+                                <span className="mono" style={{ fontWeight: 700, marginInlineEnd: inc.notes ? 6 : 0 }}>
                                   {inc.reference}
                                 </span>
                               )}
@@ -1945,12 +2040,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               onClick={() => void handleToggleIncomeStatus(inc)}
                               title={
                                 payout === 'pending'
-                                  ? fr
-                                    ? 'Cliquer pour marquer comme reçu sur votre compte'
-                                    : 'Click to mark as received'
-                                  : fr
-                                    ? 'Cliquer pour remettre en attente'
-                                    : 'Click to mark as pending'
+                                  ? tx(
+                                      'Cliquer pour marquer comme reçu sur votre compte',
+                                      'Click to mark as received',
+                                      'انقر لتعليمه كمُستلم في حسابك'
+                                    )
+                                  : tx(
+                                      'Cliquer pour remettre en attente',
+                                      'Click to mark as pending',
+                                      'انقر لإعادته إلى قيد الانتظار'
+                                    )
                               }
                             >
                               {toggling ? (
@@ -1960,7 +2059,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               ) : (
                                 <Clock size={11} />
                               )}
-                              <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
+                              <span>
+                                {payout === 'paid'
+                                  ? tx('Reçu', 'Paid', 'مُستلم')
+                                  : tx('En attente', 'Pending', 'قيد الانتظار')}
+                              </span>
                             </button>
                             {payout === 'paid' && inc.payoutPaidAt && (
                               <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -1981,8 +2084,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                 className="icon-btn"
                                 disabled={deleting}
                                 onClick={() => openEditIncome(inc)}
-                                title={fr ? 'Modifier' : 'Edit'}
-                                aria-label={fr ? 'Modifier ce remboursement' : 'Edit this refund'}
+                                title={tx('Modifier', 'Edit', 'تعديل')}
+                                aria-label={tx('Modifier ce remboursement', 'Edit this refund', 'تعديل هذا الاسترداد')}
                               >
                                 <Pencil size={14} />
                               </button>
@@ -2011,12 +2114,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               {visibleExtraIncomes.length === 0 ? (
                 <div className="mh-fin-empty-mobile">
                   {payoutFilter !== 'all'
-                    ? fr
-                      ? 'Aucun remboursement ne correspond à ce filtre.'
-                      : 'No refunds match this status filter.'
-                    : fr
-                      ? 'Aucun remboursement Airbnb enregistré pour cette période.'
-                      : 'No Airbnb refunds logged for this period.'}
+                    ? tx(
+                        'Aucun remboursement ne correspond à ce filtre.',
+                        'No refunds match this status filter.',
+                        'لا توجد استردادات تطابق تصفية الحالة هذه.'
+                      )
+                    : tx(
+                        'Aucun remboursement Airbnb enregistré pour cette période.',
+                        'No Airbnb refunds logged for this period.',
+                        'لا توجد استردادات Airbnb مسجّلة لهذه الفترة.'
+                      )}
                 </div>
               ) : (
                 shownExtraIncomes.map((inc) => {
@@ -2051,7 +2158,9 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               +{formatMoney(inc.amountMad, cur, lang)}
                             </span>
                             <span className={`mh-acc-status ${payout}`}>
-                              {payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}
+                              {payout === 'paid'
+                                ? tx('Reçu', 'Paid', 'مُستلم')
+                                : tx('En attente', 'Pending', 'قيد الانتظار')}
                             </span>
                           </div>
                           <ChevronDown size={16} className="mh-acc-chevron" aria-hidden="true" />
@@ -2062,7 +2171,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           <div className="mh-acc-body-inner">
                             <div className="mh-fin-mcard-meta">
                               <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                                {getIncomeSourceShortLabel(inc.source, fr)}
+                                {getIncomeSourceShortLabel(inc.source, lang)}
                               </span>
                               <span>·</span>
                               <span>{formatDate(inc.date, lang)}</span>
@@ -2093,14 +2202,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                     ) : (
                                       <CheckCircle2 size={13} />
                                     )}
-                                    <span>{fr ? 'Marquer reçu' : 'Mark received'}</span>
+                                    <span>{tx('Marquer reçu', 'Mark received', 'تعليم كمُستلم')}</span>
                                   </button>
                                 ) : (
                                   <>
                                     <span className="mh-payout-paid-chip">
                                       <CheckCircle2 size={12} />
                                       <span>
-                                        {fr ? 'Reçu' : 'Paid'}
+                                        {tx('Reçu', 'Paid', 'مُستلم')}
                                         {inc.payoutPaidAt ? ` · ${formatDate(inc.payoutPaidAt.slice(0, 10), lang)}` : ''}
                                       </span>
                                     </span>
@@ -2109,14 +2218,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                       className="mh-payout-act-btn mark-pending"
                                       disabled={toggling || deleting}
                                       onClick={() => void handleToggleIncomeStatus(inc)}
-                                      title={fr ? 'Remettre en attente' : 'Mark as pending'}
+                                      title={tx('Remettre en attente', 'Mark as pending', 'إعادة إلى قيد الانتظار')}
                                     >
                                       {toggling ? (
                                         <Loader2 size={11} className="spin" />
                                       ) : (
                                         <RotateCcw size={11} />
                                       )}
-                                      <span>{fr ? 'En attente' : 'Pending'}</span>
+                                      <span>{tx('En attente', 'Pending', 'قيد الانتظار')}</span>
                                     </button>
                                   </>
                                 )}
@@ -2127,8 +2236,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                   className="icon-btn"
                                   disabled={deleting}
                                   onClick={() => openEditIncome(inc)}
-                                  title={fr ? 'Modifier' : 'Edit'}
-                                  aria-label={fr ? 'Modifier ce remboursement' : 'Edit this refund'}
+                                  title={tx('Modifier', 'Edit', 'تعديل')}
+                                  aria-label={tx('Modifier ce remboursement', 'Edit this refund', 'تعديل هذا الاسترداد')}
                                 >
                                   <Pencil size={14} />
                                 </button>
@@ -2157,6 +2266,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               total={visibleExtraIncomes.length}
               step={FIN_PAGE_SIZE}
               fr={fr}
+              language={lang}
               onMore={() => bumpFinLimit('inc', FIN_PAGE_SIZE)}
               onReset={() => bumpFinLimit('inc', 'reset')}
             />
@@ -2167,7 +2277,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               <div className="mh-fin-head-title">
                 <Wallet size={16} color="#059669" style={{ flexShrink: 0 }} />
                 <strong>
-                  {fr ? 'Contrats signés' : 'Signed Contracts'} ({visibleSignedContracts.length})
+                  {tx('Contrats signés', 'Signed Contracts', 'العقود الموقّعة')} (
+                  <span className="num">{visibleSignedContracts.length}</span>)
                 </strong>
               </div>
               <div className="mh-fin-head-actions">
@@ -2178,16 +2289,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     onClick={() => toggleAllAcc(shownSignedContracts.map((c) => `stay:${c.id}`))}
                   >
                     {areAllAccOpen(shownSignedContracts.map((c) => `stay:${c.id}`))
-                      ? fr
-                        ? 'Tout réduire'
-                        : 'Collapse all'
-                      : fr
-                        ? 'Tout ouvrir'
-                        : 'Expand all'}
+                      ? tx('Tout réduire', 'Collapse all', 'طيّ الكل')
+                      : tx('Tout ouvrir', 'Expand all', 'توسيع الكل')}
                   </button>
                 )}
                 <span className="mh-fin-head-sub mh-fin-head-sub-desktop">
-                  {fr ? 'Brut · frais Airbnb · net hôte' : 'Gross · Airbnb fee · net host'}
+                  {tx(
+                    'Brut · frais Airbnb · net hôte',
+                    'Gross · Airbnb fee · net host',
+                    'الإجمالي · رسوم Airbnb · صافي المضيف'
+                  )}
                 </span>
               </div>
             </div>
@@ -2197,14 +2308,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               <table className="data-table mh-fin-desktop-table">
                 <thead>
                   <tr>
-                    <th>{fr ? 'Arrivée' : 'Check-in'}</th>
-                    <th>{fr ? 'Logement & Réf.' : 'Property & Ref'}</th>
-                    <th>{fr ? 'Voyageur' : 'Guest'}</th>
-                    <th>{fr ? 'Canal' : 'Channel'}</th>
-                    <th>{fr ? 'Statut' : 'Status'}</th>
-                    <th className="text-right">{fr ? 'Brut payé' : 'Gross'}</th>
-                    <th className="text-right">{fr ? 'Frais Airbnb' : 'Airbnb fee'}</th>
-                    <th className="text-right">{fr ? 'Revenu Net' : 'Net payout'}</th>
+                    <th>{tx('Arrivée', 'Check-in', 'تسجيل الدخول')}</th>
+                    <th>{tx('Logement & Réf.', 'Property & Ref', 'العقار والمرجع')}</th>
+                    <th>{tx('Voyageur', 'Guest', 'الضيف')}</th>
+                    <th>{tx('Canal', 'Channel', 'القناة')}</th>
+                    <th>{tx('Statut', 'Status', 'الحالة')}</th>
+                    <th className="text-right">{tx('Brut payé', 'Gross', 'الإجمالي المدفوع')}</th>
+                    <th className="text-right">{tx('Frais Airbnb', 'Airbnb fee', 'رسوم Airbnb')}</th>
+                    <th className="text-right">{tx('Revenu Net', 'Net payout', 'صافي الدفعة')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2212,12 +2323,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <tr>
                       <td colSpan={8} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
                         {payoutFilter !== 'all'
-                          ? fr
-                            ? 'Aucun contrat signé ne correspond à ce filtre de statut.'
-                            : 'No signed contracts match this status filter.'
-                          : fr
-                            ? 'Aucun contrat signé pour cette période.'
-                            : 'No signed contracts for this period.'}
+                          ? tx(
+                              'Aucun contrat signé ne correspond à ce filtre de statut.',
+                              'No signed contracts match this status filter.',
+                              'لا توجد عقود موقّعة تطابق تصفية الحالة هذه.'
+                            )
+                          : tx(
+                              'Aucun contrat signé pour cette période.',
+                              'No signed contracts for this period.',
+                              'لا توجد عقود موقّعة لهذه الفترة.'
+                            )}
                       </td>
                     </tr>
                   ) : (
@@ -2226,7 +2341,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       const isAirbnb = c.bookingSource === 'airbnb';
                       const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                       const netMad = getContractNetPayout(c);
-                      const ownerSplit = splitOwnerShare(netMad, prop, fr);
+                      const ownerSplit = splitOwnerShare(netMad, prop, lang);
                       const linkedPaid = transferSumByContractId.get(c.id) || 0;
                       const propSummary = ownerSummaries.find((s) => s.property.id === c.propertyId);
                       const contractRemaining = Math.max(0, Math.round((ownerSplit.ownerShareMad - linkedPaid) * 100) / 100);
@@ -2239,13 +2354,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       const nights = computeNightsCount(c.startDate, c.endDate);
                       const payout = getContractPayoutStatus(c);
                       const toggling = updatingContractId === c.id;
+                      const restAmt = Math.min(contractRemaining, propRemaining);
                       return (
                         <tr key={c.id}>
                           <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                             <div>{c.startDate ? formatDate(c.startDate, lang) : '—'}</div>
                             {nights > 0 && (
                               <div style={{ fontSize: 11 }}>
-                                {nights} {fr ? 'nuits' : 'nights'}
+                                <span className="num">{nights}</span> {tx('nuits', 'nights', 'ليلة')}
                               </div>
                             )}
                           </td>
@@ -2259,7 +2375,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                               </span>
                               {ownerSplit.isManaged && (
                                 <span className="mh-owner-tag">
-                                  {fr ? `Pour ${ownerSplit.ownerLabel}` : `For ${ownerSplit.ownerLabel}`}
+                                  {tx(`Pour ${ownerSplit.ownerLabel}`, `For ${ownerSplit.ownerLabel}`, `لـ ${ownerSplit.ownerLabel}`)}
                                 </span>
                               )}
                             </div>
@@ -2272,7 +2388,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           </td>
                           <td>
                             <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                              {isAirbnb ? 'Airbnb' : 'Direct'}
+                              {isAirbnb ? 'Airbnb' : tx('Direct', 'Direct', 'مباشر')}
                             </span>
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>
@@ -2284,12 +2400,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                 onClick={() => void handleToggleContractPayout(c)}
                                 title={
                                   payout === 'pending'
-                                    ? fr
-                                      ? 'Cliquer pour marquer comme reçu sur votre compte'
-                                      : 'Click to mark as received'
-                                    : fr
-                                      ? 'Cliquer pour remettre en attente'
-                                      : 'Click to mark as pending'
+                                    ? tx(
+                                        'Cliquer pour marquer comme reçu sur votre compte',
+                                        'Click to mark as received',
+                                        'انقر لتعليمه كمُستلم في حسابك'
+                                      )
+                                    : tx(
+                                        'Cliquer pour remettre en attente',
+                                        'Click to mark as pending',
+                                        'انقر لإعادته إلى قيد الانتظار'
+                                      )
                                 }
                               >
                                 {toggling ? (
@@ -2299,7 +2419,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                 ) : (
                                   <Clock size={11} />
                                 )}
-                                <span>{payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}</span>
+                                <span>
+                                  {payout === 'paid'
+                                    ? tx('Reçu', 'Paid', 'مُستلم')
+                                    : tx('En attente', 'Pending', 'قيد الانتظار')}
+                                </span>
                               </button>
                               {payout === 'paid' && c.payoutPaidAt && (
                                 <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
@@ -2312,8 +2436,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                     <CheckCircle2 size={10} />
                                     <span>
                                       {isContractFullySettled
-                                        ? fr ? 'Reversé' : 'Sent'
-                                        : fr ? 'Couvert' : 'Covered'}
+                                        ? tx('Reversé', 'Sent', 'مُحوَّل')
+                                        : tx('Couvert', 'Covered', 'مُغطّى')}
                                       {c.ownerSettledAt && isContractFullySettled ? ` · ${formatDate(c.ownerSettledAt.slice(0, 10), lang)}` : ''}
                                     </span>
                                   </span>
@@ -2321,9 +2445,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
                                     {isContractPartial && (
                                       <span className="mh-owner-partial-chip">
-                                        {fr
-                                          ? `Partiel · ${formatMoney(linkedPaid, cur, lang)} / ${formatMoney(ownerSplit.ownerShareMad, cur, lang)}`
-                                          : `Partial · ${formatMoney(linkedPaid, cur, lang)} / ${formatMoney(ownerSplit.ownerShareMad, cur, lang)}`}
+                                        {tx('Partiel', 'Partial', 'جزئي')} ·{' '}
+                                        <span className="num">
+                                          {formatMoney(linkedPaid, cur, lang)} / {formatMoney(ownerSplit.ownerShareMad, cur, lang)}
+                                        </span>
                                       </span>
                                     )}
                                     <button
@@ -2336,19 +2461,24 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                           ownerLabel: ownerSplit.ownerLabel,
                                           contractId: c.id,
                                           guestName: c.userName || undefined,
-                                          remainingMad: Math.min(contractRemaining, propRemaining),
+                                          remainingMad: restAmt,
                                         })
                                       }
                                     >
                                       <Send size={10} />
                                       <span>
-                                        {isContractPartial
-                                          ? fr
-                                            ? `Verser le reste (${formatMoney(Math.min(contractRemaining, propRemaining), cur, lang)})`
-                                            : `Send rest (${formatMoney(Math.min(contractRemaining, propRemaining), cur, lang)})`
-                                          : fr
-                                            ? `Verser à ${ownerSplit.ownerLabel}`
-                                            : `Send to ${ownerSplit.ownerLabel}`}
+                                        {isContractPartial ? (
+                                          <>
+                                            {tx('Verser le reste', 'Send rest', 'تحويل المتبقي')} (
+                                            <span className="num">{formatMoney(restAmt, cur, lang)}</span>)
+                                          </>
+                                        ) : (
+                                          tx(
+                                            `Verser à ${ownerSplit.ownerLabel}`,
+                                            `Send to ${ownerSplit.ownerLabel}`,
+                                            `تحويل إلى ${ownerSplit.ownerLabel}`
+                                          )
+                                        )}
                                       </span>
                                     </button>
                                   </div>
@@ -2370,13 +2500,17 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
                           </td>
                           <td
-                            className="text-right num"
+                            className="text-right"
                             style={{ whiteSpace: 'nowrap', fontWeight: 800, color: ownerSplit.isManaged ? '#7c3aed' : payout === 'paid' ? '#059669' : '#b45309' }}
                           >
-                            {formatMoney(netMad, cur, lang)}
+                            <div className="num">{formatMoney(netMad, cur, lang)}</div>
                             {ownerSplit.isManaged && ownerSplit.ownerShareMad > 0 && (
                               <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)' }}>
-                                {fr ? `Part ${ownerSplit.ownerLabel}` : `${ownerSplit.ownerLabel} share`}
+                                {tx(
+                                  `Part ${ownerSplit.ownerLabel}`,
+                                  `${ownerSplit.ownerLabel} share`,
+                                  `حصّة ${ownerSplit.ownerLabel}`
+                                )}
                               </div>
                             )}
                           </td>
@@ -2393,12 +2527,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               {visibleSignedContracts.length === 0 ? (
                 <div className="mh-fin-empty-mobile">
                   {payoutFilter !== 'all'
-                    ? fr
-                      ? 'Aucun contrat signé ne correspond à ce filtre.'
-                      : 'No signed contracts match this status filter.'
-                    : fr
-                      ? 'Aucun contrat signé pour cette période.'
-                      : 'No signed contracts for this period.'}
+                    ? tx(
+                        'Aucun contrat signé ne correspond à ce filtre.',
+                        'No signed contracts match this status filter.',
+                        'لا توجد عقود موقّعة تطابق تصفية الحالة هذه.'
+                      )
+                    : tx(
+                        'Aucun contrat signé pour cette période.',
+                        'No signed contracts for this period.',
+                        'لا توجد عقود موقّعة لهذه الفترة.'
+                      )}
                 </div>
               ) : (
                 shownSignedContracts.map((c) => {
@@ -2406,7 +2544,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   const isAirbnb = c.bookingSource === 'airbnb';
                   const feeMad = isAirbnb ? c.platformFeeMad || 0 : 0;
                   const netMad = getContractNetPayout(c);
-                  const ownerSplit = splitOwnerShare(netMad, prop, fr);
+                  const ownerSplit = splitOwnerShare(netMad, prop, lang);
                   const linkedPaid = transferSumByContractId.get(c.id) || 0;
                   const propSummary = ownerSummaries.find((s) => s.property.id === c.propertyId);
                   const contractRemaining = Math.max(0, Math.round((ownerSplit.ownerShareMad - linkedPaid) * 100) / 100);
@@ -2421,6 +2559,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   const toggling = updatingContractId === c.id;
                   const accKey = `stay:${c.id}`;
                   const isOpen = expandedAccIds.has(accKey);
+                  const restAmt = Math.min(contractRemaining, propRemaining);
                   return (
                     <div key={c.id} className={`mh-acc-item ${isOpen ? 'open' : ''}`}>
                       <button
@@ -2449,13 +2588,15 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             <span className={`mh-acc-status ${ownerSplit.isManaged && payout === 'paid' ? (isContractFullySettled || isCoveredByBalance ? 'paid' : 'owner') : payout}`}>
                               {ownerSplit.isManaged && payout === 'paid'
                                 ? isContractFullySettled
-                                  ? fr ? 'Reversé' : 'Sent'
+                                  ? tx('Reversé', 'Sent', 'مُحوَّل')
                                   : isCoveredByBalance
-                                    ? fr ? 'Couvert' : 'Covered'
+                                    ? tx('Couvert', 'Covered', 'مُغطّى')
                                     : isContractPartial
-                                      ? fr ? 'Partiel' : 'Partial'
-                                      : fr ? 'À reverser' : 'Owed'
-                                : payout === 'paid' ? (fr ? 'Reçu' : 'Paid') : fr ? 'En attente' : 'Pending'}
+                                      ? tx('Partiel', 'Partial', 'جزئي')
+                                      : tx('À reverser', 'Owed', 'مستحق')
+                                : payout === 'paid'
+                                  ? tx('Reçu', 'Paid', 'مُستلم')
+                                  : tx('En attente', 'Pending', 'قيد الانتظار')}
                             </span>
                           </div>
                           <ChevronDown size={16} className="mh-acc-chevron" aria-hidden="true" />
@@ -2466,22 +2607,26 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                           <div className="mh-acc-body-inner">
                             <div className="mh-fin-mcard-meta">
                               <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                                {isAirbnb ? 'Airbnb' : 'Direct'}
+                                {isAirbnb ? 'Airbnb' : tx('Direct', 'Direct', 'مباشر')}
                               </span>
                               <span>·</span>
                               <span>{c.startDate ? formatDate(c.startDate, lang) : '—'}</span>
-                              {nights > 0 && <span>({nights} {fr ? 'nuits' : 'nights'})</span>}
+                              {nights > 0 && (
+                                <span>
+                                  (<span className="num">{nights}</span> {tx('nuits', 'nights', 'ليلة')})
+                                </span>
+                              )}
                             </div>
                             <div className="mh-fin-mcard-prop">
                               {c.propertyName || '—'} · <span className="mono">{getRefCode(c.id)}</span>
                             </div>
                             <div className="mh-fin-mcard-metrics" style={{ gridTemplateColumns: '1fr 1fr' }}>
                               <div className="mh-fin-mcard-metric">
-                                <span>{fr ? 'Brut payé' : 'Gross'}</span>
+                                <span>{tx('Brut payé', 'Gross', 'الإجمالي')}</span>
                                 <strong className="num">{formatMoney(c.rentMad || 0, cur, lang)}</strong>
                               </div>
                               <div className="mh-fin-mcard-metric">
-                                <span>{fr ? 'Frais Airbnb' : 'Airbnb fee'}</span>
+                                <span>{tx('Frais Airbnb', 'Airbnb fee', 'رسوم Airbnb')}</span>
                                 <strong className="num" style={{ color: feeMad > 0 ? '#dc2626' : 'var(--text-muted)' }}>
                                   {feeMad > 0 ? `-${formatMoney(feeMad, cur, lang)}` : '—'}
                                 </strong>
@@ -2494,17 +2639,26 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                     <CheckCircle2 size={12} />
                                     <span>
                                       {isContractFullySettled
-                                        ? fr ? `Reversé à ${ownerSplit.ownerLabel}` : `Sent to ${ownerSplit.ownerLabel}`
-                                        : fr ? `Couvert par virements (${ownerSplit.ownerLabel})` : `Covered by transfers (${ownerSplit.ownerLabel})`}
+                                        ? tx(
+                                            `Reversé à ${ownerSplit.ownerLabel}`,
+                                            `Sent to ${ownerSplit.ownerLabel}`,
+                                            `مُحوَّل إلى ${ownerSplit.ownerLabel}`
+                                          )
+                                        : tx(
+                                            `Couvert par virements (${ownerSplit.ownerLabel})`,
+                                            `Covered by transfers (${ownerSplit.ownerLabel})`,
+                                            `مُغطّى بالتحويلات (${ownerSplit.ownerLabel})`
+                                          )}
                                     </span>
                                   </span>
                                 ) : (
                                   <>
                                     {isContractPartial && (
                                       <span className="mh-owner-partial-chip" style={{ alignSelf: 'flex-start' }}>
-                                        {fr
-                                          ? `Déjà versé : ${formatMoney(linkedPaid, cur, lang)} / ${formatMoney(ownerSplit.ownerShareMad, cur, lang)}`
-                                          : `Already sent: ${formatMoney(linkedPaid, cur, lang)} / ${formatMoney(ownerSplit.ownerShareMad, cur, lang)}`}
+                                        {tx('Déjà versé :', 'Already sent:', 'تم تحويله:')}{' '}
+                                        <span className="num">
+                                          {formatMoney(linkedPaid, cur, lang)} / {formatMoney(ownerSplit.ownerShareMad, cur, lang)}
+                                        </span>
                                       </span>
                                     )}
                                     <button
@@ -2517,19 +2671,27 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                           ownerLabel: ownerSplit.ownerLabel,
                                           contractId: c.id,
                                           guestName: c.userName || undefined,
-                                          remainingMad: Math.min(contractRemaining, propRemaining),
+                                          remainingMad: restAmt,
                                         })
                                       }
                                     >
                                       <Send size={13} />
                                       <span>
-                                        {isContractPartial
-                                          ? fr
-                                            ? `Verser le reste (${formatMoney(Math.min(contractRemaining, propRemaining), cur, lang)})`
-                                            : `Send rest (${formatMoney(Math.min(contractRemaining, propRemaining), cur, lang)})`
-                                          : fr
-                                            ? `Verser à ${ownerSplit.ownerLabel} (${formatMoney(Math.min(contractRemaining, propRemaining), cur, lang)})`
-                                            : `Send to ${ownerSplit.ownerLabel} (${formatMoney(Math.min(contractRemaining, propRemaining), cur, lang)})`}
+                                        {isContractPartial ? (
+                                          <>
+                                            {tx('Verser le reste', 'Send rest', 'تحويل المتبقي')} (
+                                            <span className="num">{formatMoney(restAmt, cur, lang)}</span>)
+                                          </>
+                                        ) : (
+                                          <>
+                                            {tx(
+                                              `Verser à ${ownerSplit.ownerLabel}`,
+                                              `Send to ${ownerSplit.ownerLabel}`,
+                                              `تحويل إلى ${ownerSplit.ownerLabel}`
+                                            )}{' '}
+                                            (<span className="num">{formatMoney(restAmt, cur, lang)}</span>)
+                                          </>
+                                        )}
                                       </span>
                                     </button>
                                   </>
@@ -2552,9 +2714,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                       <CheckCircle2 size={14} />
                                     )}
                                     <span>
-                                      {fr
-                                        ? `Marquer reçu${payoutAccount ? ` → ${payoutAccount.name}` : ''}`
-                                        : `Mark received${payoutAccount ? ` → ${payoutAccount.name}` : ''}`}
+                                      {tx('Marquer reçu', 'Mark received', 'تعليم كمُستلم')}
+                                      {payoutAccount ? ` ${ar ? '←' : '→'} ${payoutAccount.name}` : ''}
                                     </span>
                                   </button>
                                 ) : (
@@ -2562,7 +2723,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                     <span className="mh-payout-paid-chip">
                                       <CheckCircle2 size={12} />
                                       <span>
-                                        {fr ? 'Reçu' : 'Paid'}
+                                        {tx('Reçu', 'Paid', 'مُستلم')}
                                         {c.payoutPaidAt ? ` · ${formatDate(c.payoutPaidAt.slice(0, 10), lang)}` : ''}
                                       </span>
                                     </span>
@@ -2571,14 +2732,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                       className="mh-payout-act-btn mark-pending"
                                       disabled={toggling}
                                       onClick={() => void handleToggleContractPayout(c)}
-                                      title={fr ? 'Remettre en attente' : 'Mark as pending'}
+                                      title={tx('Remettre en attente', 'Mark as pending', 'إعادة إلى قيد الانتظار')}
                                     >
                                       {toggling ? (
                                         <Loader2 size={11} className="spin" />
                                       ) : (
                                         <RotateCcw size={11} />
                                       )}
-                                      <span>{fr ? 'Remettre en attente' : 'Mark pending'}</span>
+                                      <span>{tx('Remettre en attente', 'Mark pending', 'إعادة لقيد الانتظار')}</span>
                                     </button>
                                   </>
                                 )}
@@ -2597,6 +2758,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               total={visibleSignedContracts.length}
               step={FIN_PAGE_SIZE}
               fr={fr}
+              language={lang}
               onMore={() => bumpFinLimit('stay', FIN_PAGE_SIZE)}
               onReset={() => bumpFinLimit('stay', 'reset')}
             />
@@ -2637,12 +2799,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   <tr>
                     <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
                       {searchQuery
-                        ? fr
-                          ? 'Aucune dépense ne correspond à cette recherche.'
-                          : 'No expenses match this search.'
-                        : fr
-                          ? 'Aucune dépense enregistrée pour cette période.'
-                          : 'No expenses logged for this period.'}
+                        ? tx(
+                            'Aucune dépense ne correspond à cette recherche.',
+                            'No expenses match this search.',
+                            'لا توجد مصاريف تطابق هذا البحث.'
+                          )
+                        : tx(
+                            'Aucune dépense enregistrée pour cette période.',
+                            'No expenses logged for this period.',
+                            'لا توجد مصاريف مسجّلة لهذه الفترة.'
+                          )}
                     </td>
                   </tr>
                 ) : (
@@ -2684,10 +2850,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             <button
                               type="button"
                               className="icon-btn"
-                              style={{ marginLeft: 'auto' }}
+                              style={{ marginInlineStart: 'auto' }}
                               disabled={deleting}
                               onClick={() => void deleteExpense(exp.id)}
                               title={t.common.delete}
+                              aria-label={t.common.delete}
                             >
                               {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
                             </button>
@@ -2704,7 +2871,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
           {visibleExpenses.length > 0 && (
             <div className="mh-fin-exp-mobile-head">
               <strong>
-                {fr ? 'Dépenses' : 'Expenses'} ({visibleExpenses.length})
+                {tx('Dépenses', 'Expenses', 'المصاريف')} (<span className="num">{visibleExpenses.length}</span>)
               </strong>
               {shownExpenses.length > 1 && (
                 <button
@@ -2713,12 +2880,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   onClick={() => toggleAllAcc(shownExpenses.map((e) => `exp:${e.id}`))}
                 >
                   {areAllAccOpen(shownExpenses.map((e) => `exp:${e.id}`))
-                    ? fr
-                      ? 'Tout réduire'
-                      : 'Collapse all'
-                    : fr
-                      ? 'Tout ouvrir'
-                      : 'Expand all'}
+                    ? tx('Tout réduire', 'Collapse all', 'طيّ الكل')
+                    : tx('Tout ouvrir', 'Expand all', 'توسيع الكل')}
                 </button>
               )}
             </div>
@@ -2728,12 +2891,16 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             {visibleExpenses.length === 0 ? (
               <div className="mh-fin-empty-mobile">
                 {searchQuery
-                  ? fr
-                    ? 'Aucune dépense ne correspond à cette recherche.'
-                    : 'No expenses match this search.'
-                  : fr
-                    ? 'Aucune dépense enregistrée pour cette période.'
-                    : 'No expenses logged for this period.'}
+                  ? tx(
+                      'Aucune dépense ne correspond à cette recherche.',
+                      'No expenses match this search.',
+                      'لا توجد مصاريف تطابق هذا البحث.'
+                    )
+                  : tx(
+                      'Aucune dépense enregistrée pour cette période.',
+                      'No expenses logged for this period.',
+                      'لا توجد مصاريف مسجّلة لهذه الفترة.'
+                    )}
               </div>
             ) : (
               shownExpenses.map((exp) => {
@@ -2795,6 +2962,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                 disabled={deleting}
                                 onClick={() => void deleteExpense(exp.id)}
                                 title={t.common.delete}
+                                aria-label={t.common.delete}
                               >
                                 {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
                               </button>
@@ -2813,6 +2981,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             total={visibleExpenses.length}
             step={FIN_PAGE_SIZE}
             fr={fr}
+            language={lang}
             onMore={() => bumpFinLimit('exp', FIN_PAGE_SIZE)}
             onReset={() => bumpFinLimit('exp', 'reset')}
           />
@@ -2836,9 +3005,9 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 <tr>
                   <th>{t.common.unit} &amp; {t.common.tenant}</th>
                   <th>{t.common.status}</th>
-                  <th className="text-right">{fr ? 'Attendu (CC)' : 'Total due'}</th>
+                  <th className="text-right">{tx('Attendu (CC)', 'Total due', 'المبلغ المستحق')}</th>
                   <th className="text-right">{t.financials.paidAmount}</th>
-                  <th>{fr ? 'Paiement' : 'Payment'}</th>
+                  <th>{tx('Paiement', 'Payment', 'الدفع')}</th>
                   <th className="text-right">{t.common.actions}</th>
                 </tr>
               </thead>
@@ -2882,13 +3051,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             {formatMoney(pay.expectedSyndicMad, cur, lang)}
                           </div>
                         </td>
-                        <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ fontWeight: 700, color: pay.status === 'paid' ? 'var(--success)' : 'var(--text-primary)' }}>
+                        <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
+                          <div className="num" style={{ fontWeight: 700, color: pay.status === 'paid' ? 'var(--success)' : 'var(--text-primary)' }}>
                             {formatMoney(pay.paidAmountMad, cur, lang)}
                           </div>
                           {balance > 0 && (
                             <div style={{ fontSize: 10.5, color: 'var(--danger)' }}>
-                              {fr ? 'Reste' : 'Due'}: {formatMoney(balance, cur, lang)}
+                              {tx('Reste', 'Due', 'المتبقي')}: <span className="num">{formatMoney(balance, cur, lang)}</span>
                             </div>
                           )}
                         </td>
@@ -2913,13 +3082,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                                   onClick={() => openRecordPayment(pay)}
                                 >
                                   <Wallet size={12} />
-                                  <span>{fr ? 'Encaisser' : 'Record'}</span>
+                                  <span>{tx('Encaisser', 'Record', 'تحصيل')}</span>
                                 </button>
                                 <button
                                   type="button"
                                   className="btn btn-whatsapp btn-sm"
                                   style={{ padding: '0 7px' }}
                                   title={t.overview.remindWhatsApp}
+                                  aria-label={t.overview.remindWhatsApp}
                                   onClick={() => setWaTarget({ payment: pay, property, tenant })}
                                 >
                                   <MessageCircle size={13} />
@@ -2965,7 +3135,12 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     {prop?.name} · {ten?.fullName}
                   </div>
                 </div>
-                <button type="button" className="icon-btn" onClick={() => setPayModalTarget(null)}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setPayModalTarget(null)}
+                  aria-label={t.common.close}
+                >
                   <X size={16} />
                 </button>
               </div>
@@ -2974,8 +3149,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   <div className="form-grid">
                     <div className="form-field full">
                       <label>
-                        {t.financials.paidAmount} (MAD) — {t.financials.expectedTotal}:{' '}
-                        <strong className="num">{expected} MAD</strong>
+                        {t.financials.paidAmount} ({ar ? 'د.م.' : 'MAD'}) — {t.financials.expectedTotal}:{' '}
+                        <strong className="num">{expected} {ar ? 'د.م.' : 'MAD'}</strong>
                       </label>
                       <input
                         type="number"
@@ -3017,7 +3192,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                       <label>{t.financials.reference}</label>
                       <input
                         className="input mono"
-                        placeholder="Ex : VIR-ATW-202612"
+                        placeholder={tx('Ex : VIR-ATW-202612', 'e.g. VIR-ATW-202612', 'مثال: VIR-ATW-202612')}
                         value={payForm.reference}
                         onChange={(e) => setPayForm({ ...payForm, reference: e.target.value })}
                       />
@@ -3044,8 +3219,13 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
         <div className="modal-backdrop" onClick={() => setExpenseModalOpen(false)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{fr ? 'Ajouter une dépense' : 'Add Expense'}</h2>
-              <button type="button" className="icon-btn" onClick={() => setExpenseModalOpen(false)}>
+              <h2>{tx('Ajouter une dépense', 'Add Expense', 'إضافة مصروف')}</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setExpenseModalOpen(false)}
+                aria-label={t.common.close}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -3053,7 +3233,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               <div className="modal-body">
                 <div className="form-grid">
                   <div className="form-field full">
-                    <label>{fr ? 'Logement concerné' : 'Apartment / Villa'}</label>
+                    <label>{tx('Logement concerné', 'Apartment / Villa', 'العقار المعني')}</label>
                     <select
                       className="select"
                       required
@@ -3072,11 +3252,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <input
                       className="input"
                       required
-                      placeholder={
-                        fr
-                          ? 'Ex : Ménage check-out, facture Fibre, draps...'
-                          : 'e.g. Check-out cleaning, fiber bill, linens...'
-                      }
+                      placeholder={tx(
+                        'Ex : Ménage check-out, facture Fibre, draps...',
+                        'e.g. Check-out cleaning, fiber bill, linens...',
+                        'مثال: تنظيف بعد المغادرة، فاتورة الإنترنت، أغطية...'
+                      )}
                       value={expenseForm.title}
                       onChange={(e) => setExpenseForm({ ...expenseForm, title: e.target.value })}
                     />
@@ -3098,7 +3278,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     </select>
                   </div>
                   <div className="form-field">
-                    <label>{t.common.amount} (MAD)</label>
+                    <label>{t.common.amount} ({ar ? 'د.م.' : 'MAD'})</label>
                     <input
                       type="number"
                       className="input"
@@ -3124,16 +3304,20 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <label>{t.financials.vendor}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Femme de ménage, Orange, Lydec...' : 'Cleaner, ISP, Utility...'}
+                      placeholder={tx(
+                        'Femme de ménage, Orange, Lydec...',
+                        'Cleaner, ISP, Utility...',
+                        'عاملة نظافة، إنترنت، ماء وكهرباء...'
+                      )}
                       value={expenseForm.vendor}
                       onChange={(e) => setExpenseForm({ ...expenseForm, vendor: e.target.value })}
                     />
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Notes (optionnel)' : 'Notes (optional)'}</label>
+                    <label>{tx('Notes (optionnel)', 'Notes (optional)', 'ملاحظات (اختياري)')}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Détail rapide...' : 'Short note...'}
+                      placeholder={tx('Détail rapide...', 'Short note...', 'ملاحظة سريعة...')}
                       value={expenseForm.notes}
                       onChange={(e) => setExpenseForm({ ...expenseForm, notes: e.target.value })}
                     />
@@ -3146,7 +3330,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingExpense}>
                   {savingExpense ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-                  <span>{savingExpense ? (fr ? 'Ajout...' : 'Saving...') : t.common.save}</span>
+                  <span>
+                    {savingExpense
+                      ? tx('Ajout...', 'Saving...', 'جارٍ الحفظ...')
+                      : t.common.save}
+                  </span>
                 </button>
               </div>
             </form>
@@ -3168,21 +3356,29 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
               <div>
                 <h2>
                   {editingIncomeId
-                    ? fr
-                      ? 'Modifier le remboursement / revenu'
-                      : 'Edit Refund / Extra Income'
-                    : fr
-                      ? 'Ajouter un revenu / Remb. Airbnb'
-                      : 'Add Refund / Extra Income'}
+                    ? tx(
+                        'Modifier le remboursement / revenu',
+                        'Edit Refund / Extra Income',
+                        'تعديل الاسترداد / المدخول'
+                      )
+                    : tx(
+                        'Ajouter un revenu / Remb. Airbnb',
+                        'Add Refund / Extra Income',
+                        'إضافة مدخول / استرداد Airbnb'
+                      )}
                 </h2>
                 <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 2 }}>
                   {editingIncomeId
-                    ? fr
-                      ? 'Corrigez le client, le montant, la date, la référence ou le statut du versement.'
-                      : 'Fix the guest name, amount, date, reference, or payout status.'
-                    : fr
-                      ? 'Ajoutez un client ayant annulé et le montant versé par Airbnb (sans bloquer le calendrier).'
-                      : 'Log a cancelled guest and the Airbnb payout (does not block dates).'}
+                    ? tx(
+                        'Corrigez le client, le montant, la date, la référence ou le statut du versement.',
+                        'Fix the guest name, amount, date, reference, or payout status.',
+                        'عدّل اسم الضيف أو المبلغ أو التاريخ أو المرجع أو حالة الدفعة.'
+                      )
+                    : tx(
+                        'Ajoutez un client ayant annulé et le montant versé par Airbnb (sans bloquer le calendrier).',
+                        'Log a cancelled guest and the Airbnb payout (does not block dates).',
+                        'سجّل ضيفًا ألغى حجزه والمبلغ المدفوع من Airbnb (دون حجز التواريخ في التقويم).'
+                      )}
                 </div>
               </div>
               <button
@@ -3192,6 +3388,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   setIncomeModalOpen(false);
                   setEditingIncomeId(null);
                 }}
+                aria-label={t.common.close}
               >
                 <X size={16} />
               </button>
@@ -3201,18 +3398,30 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 <div className="form-grid">
                   {!editingIncomeId && cancelledContracts.length > 0 && (
                     <div className="form-field full">
-                      <label>{fr ? 'Pré-remplir depuis un contrat annulé (optionnel)' : 'Prefill from cancelled contract (optional)'}</label>
+                      <label>
+                        {tx(
+                          'Pré-remplir depuis un contrat annulé (optionnel)',
+                          'Prefill from cancelled contract (optional)',
+                          'تعبئة تلقائية من عقد ملغى (اختياري)'
+                        )}
+                      </label>
                       <select
                         className="select"
                         value={selectedCancelledId}
                         onChange={(e) => handlePickCancelledContract(e.target.value)}
                       >
                         <option value="">
-                          {fr ? '— Saisir un client manuellement —' : '— Enter guest manually —'}
+                          {tx(
+                            '— Saisir un client manuellement —',
+                            '— Enter guest manually —',
+                            '— إدخال الضيف يدويًا —'
+                          )}
                         </option>
                         {cancelledContracts.map((c) => (
                           <option key={c.id} value={c.id}>
-                            {c.userName || 'Guest'} · {c.propertyName || '—'} ({c.startDate || '—'})
+                            {c.userName || tx('Voyageur', 'Guest', 'ضيف')} · {c.propertyName || '—'} ({'\u2066'}
+                            {c.startDate || '—'}
+                            {'\u2069'})
                           </option>
                         ))}
                       </select>
@@ -3220,7 +3429,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   )}
 
                   <div className="form-field full">
-                    <label>{fr ? 'Logement concerné *' : 'Apartment / Villa *'}</label>
+                    <label>{tx('Logement concerné *', 'Apartment / Villa *', 'العقار المعني *')}</label>
                     <select
                       className="select"
                       required
@@ -3236,18 +3445,18 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   </div>
 
                   <div className="form-field full">
-                    <label>{fr ? 'Nom du client *' : 'Guest name *'}</label>
+                    <label>{tx('Nom du client *', 'Guest name *', 'اسم الضيف *')}</label>
                     <input
                       className="input"
                       required
-                      placeholder={fr ? 'Ex : Sophie Martin' : 'e.g. Sophie Martin'}
+                      placeholder={tx('Ex : Sophie Martin', 'e.g. Sophie Martin', 'مثال: Sophie Martin')}
                       value={incomeForm.guestName}
                       onChange={(e) => setIncomeForm({ ...incomeForm, guestName: e.target.value })}
                     />
                   </div>
 
                   <div className="form-field">
-                    <label>{fr ? 'Type de revenu' : 'Income type'}</label>
+                    <label>{tx('Type de revenu', 'Income type', 'نوع المدخول')}</label>
                     <select
                       className="select"
                       value={incomeForm.source}
@@ -3264,21 +3473,23 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     >
                       {EXTRA_INCOME_SOURCES.map((src) => (
                         <option key={src} value={src}>
-                          {getIncomeSourceLabel(src, fr)}
+                          {getIncomeSourceLabel(src, lang)}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   <div className="form-field">
-                    <label>{fr ? 'Montant du versement (MAD) *' : 'Payout amount (MAD) *'}</label>
+                    <label>
+                      {tx('Montant du versement (MAD) *', 'Payout amount (MAD) *', 'مبلغ الدفعة (د.م.) *')}
+                    </label>
                     <input
                       type="number"
                       step="0.01"
                       min="0.01"
                       className="input"
                       required
-                      placeholder="Ex : 450.00"
+                      placeholder={tx('Ex : 450.00', 'e.g. 450.00', 'مثال: 450.00')}
                       value={incomeForm.amountMad > 0 ? incomeForm.amountMad : ''}
                       onChange={(e) =>
                         setIncomeForm({ ...incomeForm, amountMad: Number(e.target.value) })
@@ -3287,7 +3498,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   </div>
 
                   <div className="form-field full">
-                    <label>{fr ? 'Statut du versement' : 'Payout status'}</label>
+                    <label>{tx('Statut du versement', 'Payout status', 'حالة الدفعة')}</label>
                     <div className="segmented" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
                       <button
                         type="button"
@@ -3296,7 +3507,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         onClick={() => setIncomeForm({ ...incomeForm, payoutStatus: 'pending' })}
                       >
                         <Clock size={13} />
-                        <span>{fr ? 'En attente (Airbnb)' : 'Pending payout'}</span>
+                        <span>{tx('En attente (Airbnb)', 'Pending payout', 'قيد الانتظار (Airbnb)')}</span>
                       </button>
                       <button
                         type="button"
@@ -3305,7 +3516,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                         onClick={() => setIncomeForm({ ...incomeForm, payoutStatus: 'paid' })}
                       >
                         <CheckCircle2 size={13} />
-                        <span>{fr ? 'Reçu / Payé' : 'Received / Paid'}</span>
+                        <span>{tx('Reçu / Payé', 'Received / Paid', 'مُستلم / مدفوع')}</span>
                       </button>
                     </div>
                   </div>
@@ -3322,24 +3533,24 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   </div>
 
                   <div className="form-field">
-                    <label>{fr ? 'Réf. Airbnb (optionnel)' : 'Airbnb Ref (optional)'}</label>
+                    <label>{tx('Réf. Airbnb (optionnel)', 'Airbnb Ref (optional)', 'مرجع Airbnb (اختياري)')}</label>
                     <input
                       className="input mono"
-                      placeholder="Ex : HM9XABC123"
+                      placeholder={tx('Ex : HM9XABC123', 'e.g. HM9XABC123', 'مثال: HM9XABC123')}
                       value={incomeForm.reference}
                       onChange={(e) => setIncomeForm({ ...incomeForm, reference: e.target.value })}
                     />
                   </div>
 
                   <div className="form-field full">
-                    <label>{fr ? 'Notes (optionnel)' : 'Notes (optional)'}</label>
+                    <label>{tx('Notes (optionnel)', 'Notes (optional)', 'ملاحظات (اختياري)')}</label>
                     <input
                       className="input"
-                      placeholder={
-                        fr
-                          ? 'Ex : Annulation 48h avant arrivée — 50% versé par Airbnb'
-                          : 'e.g. Cancelled 48h before check-in — 50% Airbnb payout'
-                      }
+                      placeholder={tx(
+                        'Ex : Annulation 48h avant arrivée — 50% versé par Airbnb',
+                        'e.g. Cancelled 48h before check-in — 50% Airbnb payout',
+                        'مثال: إلغاء قبل 48 ساعة من الدخول — دفع 50% عبر Airbnb'
+                      )}
                       value={incomeForm.notes}
                       onChange={(e) => setIncomeForm({ ...incomeForm, notes: e.target.value })}
                     />
@@ -3366,13 +3577,9 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   {savingIncome ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
                   <span>
                     {savingIncome
-                      ? fr
-                        ? 'Enregistrement...'
-                        : 'Saving...'
+                      ? tx('Enregistrement...', 'Saving...', 'جارٍ الحفظ...')
                       : editingIncomeId
-                        ? fr
-                          ? 'Enregistrer la modification'
-                          : 'Save changes'
+                        ? tx('Enregistrer la modification', 'Save changes', 'حفظ التعديلات')
                         : t.common.save}
                   </span>
                 </button>
@@ -3400,7 +3607,11 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Send size={17} color="#7c3aed" />
                   <span>
-                    {fr ? `Virement à ${transferModal.ownerLabel}` : `Transfer to ${transferModal.ownerLabel}`}
+                    {tx(
+                      `Virement à ${transferModal.ownerLabel}`,
+                      `Transfer to ${transferModal.ownerLabel}`,
+                      `تحويل إلى ${transferModal.ownerLabel}`
+                    )}
                   </span>
                 </h2>
                 <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 3 }}>
@@ -3411,9 +3622,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <>
                       {' · '}
                       <strong style={{ color: '#7c3aed' }}>
-                        {fr
-                          ? `Reste dû : ${formatMoney(transferModal.remainingMad, cur, lang)}`
-                          : `Remaining: ${formatMoney(transferModal.remainingMad, cur, lang)}`}
+                        {tx('Reste dû :', 'Remaining:', 'المتبقي المستحق:')}{' '}
+                        <span className="num">{formatMoney(transferModal.remainingMad, cur, lang)}</span>
                       </strong>
                     </>
                   )}
@@ -3432,14 +3642,14 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
             <form onSubmit={(e) => void handleSaveOwnerTransfer(e)}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="form-field">
-                  <label>{fr ? 'Montant transféré (MAD)' : 'Amount transferred (MAD)'}</label>
+                  <label>{tx('Montant transféré (MAD)', 'Amount transferred (MAD)', 'المبلغ المحوّل (د.م.)')}</label>
                   <input
                     type="number"
                     className="input num"
                     min={0.01}
                     step="any"
                     required
-                    placeholder="Ex. 300"
+                    placeholder={tx('Ex. 300', 'e.g. 300', 'مثال: 300')}
                     value={transferForm.amountMad}
                     onChange={(e) => setTransferForm({ ...transferForm, amountMad: e.target.value })}
                     style={{ fontSize: 18, fontWeight: 800, padding: '10px 12px' }}
@@ -3448,12 +3658,6 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     <div className="mh-owner-presets">
                       {[1, 0.5, 0.25].map((ratio) => {
                         const presetVal = Math.round(transferModal.remainingMad * ratio * 100) / 100;
-                        const label =
-                          ratio === 1
-                            ? fr
-                              ? `Tout (${formatMoney(presetVal, cur, lang)})`
-                              : `All (${formatMoney(presetVal, cur, lang)})`
-                            : `${Math.round(ratio * 100)}% (${formatMoney(presetVal, cur, lang)})`;
                         return (
                           <button
                             key={ratio}
@@ -3461,7 +3665,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                             className={`mh-owner-preset-btn${Number(transferForm.amountMad) === presetVal ? ' active' : ''}`}
                             onClick={() => setTransferForm({ ...transferForm, amountMad: String(presetVal) })}
                           >
-                            {label}
+                            {ratio === 1 ? tx('Tout', 'All', 'الكل') : <span className="num">{Math.round(ratio * 100)}%</span>}{' '}
+                            (<span className="num">{formatMoney(presetVal, cur, lang)}</span>)
                           </button>
                         );
                       })}
@@ -3470,7 +3675,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                 </div>
 
                 <div className="form-field">
-                  <label>{fr ? 'Origine du paiement' : 'Payment source'}</label>
+                  <label>{tx('Origine du paiement', 'Payment source', 'مصدر الدفع')}</label>
                   <div className="mh-owner-source-grid">
                     <button
                       type="button"
@@ -3480,8 +3685,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     >
                       <Landmark size={16} />
                       <div>
-                        <strong>{fr ? 'Depuis mon compte' : 'From my account'}</strong>
-                        <small>{fr ? 'Déduit du solde bancaire' : 'Debits account balance'}</small>
+                        <strong>{tx('Depuis mon compte', 'From my account', 'من حسابي')}</strong>
+                        <small>{tx('Déduit du solde bancaire', 'Debits account balance', 'يُخصم من رصيد الحساب')}</small>
                       </div>
                     </button>
                     <button
@@ -3491,8 +3696,8 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     >
                       <Wallet size={16} />
                       <div>
-                        <strong>{fr ? 'Hors mes comptes' : 'Outside my accounts'}</strong>
-                        <small>{fr ? 'Espèces / autre banque' : 'Cash / other bank'}</small>
+                        <strong>{tx('Hors mes comptes', 'Outside my accounts', 'خارج حساباتي')}</strong>
+                        <small>{tx('Espèces / autre banque', 'Cash / other bank', 'نقد / بنك آخر')}</small>
                       </div>
                     </button>
                   </div>
@@ -3500,7 +3705,7 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
 
                 {!transferForm.isExternal && activeWalletAccounts.length > 0 ? (
                   <div className="form-field">
-                    <label>{fr ? 'Compte débité' : 'Account to debit'}</label>
+                    <label>{tx('Compte débité', 'Account to debit', 'الحساب المخصوم منه')}</label>
                     <select
                       className="input"
                       value={transferForm.accountId}
@@ -3508,16 +3713,18 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     >
                       {activeWalletAccounts.map((acc) => (
                         <option key={acc.id} value={acc.id}>
-                          {acc.name} ({acc.currency})
+                          {acc.name} ({'\u2066'}{acc.currency}{'\u2069'})
                         </option>
                       ))}
                     </select>
                   </div>
                 ) : (
                   <div className="mh-owner-ext-note">
-                    {fr
-                      ? `Aucun compte dans Mon Argent ne sera débité — seul le solde restant dû à ${transferModal.ownerLabel} sera mis à jour.`
-                      : `No account in My Money will be debited — only the remaining balance owed to ${transferModal.ownerLabel} will update.`}
+                    {tx(
+                      `Aucun compte dans Mon Argent ne sera débité — seul le solde restant dû à ${transferModal.ownerLabel} sera mis à jour.`,
+                      `No account in My Money will be debited — only the remaining balance owed to ${transferModal.ownerLabel} will update.`,
+                      `لن يُخصم أي حساب في أموالي — سيتم تحديث الرصيد المتبقي المستحق لـ ${transferModal.ownerLabel} فقط.`
+                    )}
                   </div>
                 )}
 
@@ -3533,10 +3740,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                     />
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Note (optionnel)' : 'Note (optional)'}</label>
+                    <label>{tx('Note (optionnel)', 'Note (optional)', 'ملاحظة (اختياري)')}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Ex. Espèces, virement CIH...' : 'e.g. Cash, bank transfer...'}
+                      placeholder={tx('Ex. Espèces, virement CIH...', 'e.g. Cash, bank transfer...', 'مثال: نقد، تحويل بنكي CIH...')}
                       value={transferForm.notes}
                       onChange={(e) => setTransferForm({ ...transferForm, notes: e.target.value })}
                     />
@@ -3560,10 +3767,10 @@ export const FinancialsPage: React.FC<FinancialsPageProps> = ({
                   {savingTransfer ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
                   <span>
                     {savingTransfer
-                      ? fr ? 'Enregistrement...' : 'Saving...'
+                      ? tx('Enregistrement...', 'Saving...', 'جارٍ الحفظ...')
                       : transferForm.isExternal
-                        ? fr ? 'Enregistrer (hors compte)' : 'Save (external)'
-                        : fr ? 'Enregistrer le virement' : 'Save transfer'}
+                        ? tx('Enregistrer (hors compte)', 'Save (external)', 'حفظ (خارج الحساب)')
+                        : tx('Enregistrer le virement', 'Save transfer', 'حفظ التحويل')}
                   </span>
                 </button>
               </div>

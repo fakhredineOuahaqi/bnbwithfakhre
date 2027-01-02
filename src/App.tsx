@@ -97,11 +97,12 @@ function LoadingScreen({
 function getInitialLang(): Language {
   try {
     const q = new URLSearchParams(window.location.search).get('lang');
-    if (q === 'en' || q === 'fr') return q;
+    if (q === 'en' || q === 'fr' || q === 'ar') return q;
   } catch {
     // ignore
   }
-  return loadPref('menzil_lang_v2', 'fr');
+  const saved = loadPref<string>('menzil_lang_v2', 'fr');
+  return saved === 'en' || saved === 'ar' ? saved : 'fr';
 }
 
 export function App() {
@@ -151,7 +152,7 @@ export function App() {
     }
     if (!contractToken && !onboardingToken && pathname === '/' && !authUser) {
       const url = new URL(window.location.href);
-      if (next === 'en') url.searchParams.set('lang', 'en');
+      if (next === 'en' || next === 'ar') url.searchParams.set('lang', next);
       else url.searchParams.delete('lang');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
@@ -300,14 +301,14 @@ export function App() {
       <Suspense
         fallback={
           <LoadingScreen
-            caption={language === 'fr' ? 'Portail sécurisé' : 'Secure Portal'}
-            label={language === 'fr' ? 'Ouverture de votre contrat...' : 'Opening your contract...'}
+            caption={language === 'ar' ? 'بوابة آمنة' : language === 'fr' ? 'Portail sécurisé' : 'Secure Portal'}
+            label={language === 'ar' ? 'جارٍ فتح العقد...' : language === 'fr' ? 'Ouverture de votre contrat...' : 'Opening your contract...'}
           />
         }
       >
         <ContractPortalLazy
           token={contractToken}
-          initialLanguage="fr"
+          initialLanguage={language}
           onExit={() => {
             setContractToken(null);
             const url = new URL(window.location.href);
@@ -327,8 +328,8 @@ export function App() {
       <Suspense
         fallback={
           <LoadingScreen
-            caption={language === 'fr' ? 'Intégration sécurisée' : 'Secure Onboarding'}
-            label={language === 'fr' ? 'Ouverture de votre bail...' : 'Opening your lease...'}
+            caption={language === 'ar' ? 'تسجيل آمن' : language === 'fr' ? 'Intégration sécurisée' : 'Secure Onboarding'}
+            label={language === 'ar' ? 'جارٍ فتح عقد الإيجار...' : language === 'fr' ? 'Ouverture de votre bail...' : 'Opening your lease...'}
           />
         }
       >
@@ -354,17 +355,23 @@ export function App() {
         dark={onAdminRoute && theme === 'dark'}
         caption={
           onAdminRoute
-            ? language === 'fr'
-              ? 'Console Hôte'
-              : 'Host Console'
-            : language === 'fr'
-              ? 'Marrakech · Séjours & Contrats'
-              : 'Marrakech · Stays & Contracts'
+            ? language === 'ar'
+              ? 'لوحة المضيف'
+              : language === 'fr'
+                ? 'Console Hôte'
+                : 'Host Console'
+            : language === 'ar'
+              ? 'مراكش · إقامات وعقود'
+              : language === 'fr'
+                ? 'Marrakech · Séjours & Contrats'
+                : 'Marrakech · Stays & Contracts'
         }
         label={
-          language === 'fr'
-            ? 'Vérification de votre session...'
-            : 'Checking your session...'
+          language === 'ar'
+            ? 'جارٍ التحقق من جلستك...'
+            : language === 'fr'
+              ? 'Vérification de votre session...'
+              : 'Checking your session...'
         }
       />
     );
@@ -378,13 +385,14 @@ export function App() {
           fallback={
             <LoadingScreen
               dark
-              caption={language === 'fr' ? 'Console Hôte' : 'Host Console'}
-              label={language === 'fr' ? 'Chargement de la connexion...' : 'Loading sign in...'}
+              caption={language === 'ar' ? 'لوحة المضيف' : language === 'fr' ? 'Console Hôte' : 'Host Console'}
+              label={language === 'ar' ? 'جارٍ تحميل تسجيل الدخول...' : language === 'fr' ? 'Chargement de la connexion...' : 'Loading sign in...'}
             />
           }
         >
           <AdminLoginPage
             language={language}
+            onChangeLanguage={setLanguage}
             authConfig={authConfig}
             externalError={authError}
             onBackToSite={() => {
@@ -408,8 +416,8 @@ export function App() {
           fallback={
             <LoadingScreen
               dark
-              caption={language === 'fr' ? 'Accès restreint' : 'Restricted Access'}
-              label={language === 'fr' ? 'Chargement...' : 'Loading...'}
+              caption={language === 'ar' ? 'وصول مقيّد' : language === 'fr' ? 'Accès restreint' : 'Restricted Access'}
+              label={language === 'ar' ? 'جارٍ التحميل...' : language === 'fr' ? 'Chargement...' : 'Loading...'}
             />
           }
         >
@@ -430,8 +438,8 @@ export function App() {
       <Suspense
         fallback={
           <LoadingScreen
-            caption={language === 'fr' ? 'Espace Membre' : 'Member Area'}
-            label={language === 'fr' ? 'Préparation de la connexion...' : 'Preparing sign in...'}
+            caption={language === 'ar' ? 'مساحة الأعضاء' : language === 'fr' ? 'Espace Membre' : 'Member Area'}
+            label={language === 'ar' ? 'جارٍ تحضير تسجيل الدخول...' : language === 'fr' ? 'Préparation de la connexion...' : 'Preparing sign in...'}
           />
         }
       >
@@ -462,6 +470,7 @@ export function App() {
 
   // Dedicated 404 view so unknown paths never duplicate the landing page (soft-404 SEO fix)
   if (!authUser && isUnknownRoute) {
+    const ar = language === 'ar';
     const fr = language === 'fr';
     return (
       <main
@@ -482,12 +491,14 @@ export function App() {
           404
         </span>
         <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800 }}>
-          {fr ? 'Page introuvable' : 'Page not found'}
+          {ar ? 'الصفحة غير موجودة' : fr ? 'Page introuvable' : 'Page not found'}
         </h1>
         <p style={{ margin: 0, maxWidth: 420, fontSize: 14.5, color: '#64748b' }}>
-          {fr
-            ? 'Cette adresse n’existe pas sur MarrakechHost. Retournez à l’accueil pour explorer nos villas, appartements et chambres à Marrakech.'
-            : 'This page does not exist on MarrakechHost. Return home to explore villas, apartments, and rooms in Marrakech.'}
+          {ar
+            ? 'هذا الرابط غير موجود على مراكش هوست. عد إلى الصفحة الرئيسية لاستكشاف الفيلات والشقق والغرف في مراكش.'
+            : fr
+              ? 'Cette adresse n’existe pas sur MarrakechHost. Retournez à l’accueil pour explorer nos villas, appartements et chambres à Marrakech.'
+              : 'This page does not exist on MarrakechHost. Return home to explore villas, apartments, and rooms in Marrakech.'}
         </p>
         <a
           href="/"
@@ -498,7 +509,7 @@ export function App() {
             navigatePath('/');
           }}
         >
-          {fr ? 'Retour à l’accueil' : 'Back to home'}
+          {ar ? 'العودة إلى الرئيسية' : fr ? 'Retour à l’accueil' : 'Back to home'}
         </a>
       </main>
     );
@@ -534,8 +545,8 @@ export function App() {
         fallback={
           <LoadingScreen
             dark={theme === 'dark'}
-            caption={language === 'fr' ? 'Espace Voyageur' : 'Guest Portal'}
-            label={language === 'fr' ? 'Ouverture de votre espace...' : 'Opening your space...'}
+            caption={language === 'ar' ? 'بوابة النزلاء' : language === 'fr' ? 'Espace Voyageur' : 'Guest Portal'}
+            label={language === 'ar' ? 'جارٍ فتح حسابك...' : language === 'fr' ? 'Ouverture de votre espace...' : 'Opening your space...'}
           />
         }
       >
@@ -560,8 +571,8 @@ export function App() {
       fallback={
         <LoadingScreen
           dark={theme === 'dark'}
-          caption={language === 'fr' ? 'Console Hôte' : 'Host Console'}
-          label={language === 'fr' ? 'Préparation de votre tableau de bord...' : 'Preparing your dashboard...'}
+          caption={language === 'ar' ? 'لوحة المضيف' : language === 'fr' ? 'Console Hôte' : 'Host Console'}
+          label={language === 'ar' ? 'جارٍ تجهيز لوحة التحكم...' : language === 'fr' ? 'Préparation de votre tableau de bord...' : 'Preparing your dashboard...'}
         />
       }
     >

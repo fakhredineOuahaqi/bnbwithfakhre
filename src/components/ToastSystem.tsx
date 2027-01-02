@@ -183,7 +183,14 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const errText =
           typeof messages.err === 'function'
             ? messages.err(error)
-            : messages.err || (error instanceof Error ? error.message : 'Une erreur est survenue.');
+            : messages.err ||
+              (error instanceof Error
+                ? error.message
+                : typeof document !== 'undefined' && document.documentElement.lang === 'ar'
+                  ? 'حدث خطأ ما.'
+                  : typeof document !== 'undefined' && document.documentElement.lang === 'en'
+                    ? 'An error occurred.'
+                    : 'Une erreur est survenue.');
         update(id, 'err', errText, { variant: messages.variant ?? 'default' });
         throw error;
       }
@@ -238,7 +245,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                     type="button"
                     className="mh-toast-close"
                     onClick={() => dismiss(item.id)}
-                    aria-label="Close"
+                    aria-label={
+                      typeof document !== 'undefined' && document.documentElement.lang === 'ar'
+                        ? 'إغلاق'
+                        : typeof document !== 'undefined' && document.documentElement.lang === 'fr'
+                          ? 'Fermer'
+                          : 'Close'
+                    }
                   >
                     <X size={14} />
                   </button>

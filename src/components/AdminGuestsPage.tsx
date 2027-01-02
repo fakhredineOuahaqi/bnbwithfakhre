@@ -20,6 +20,7 @@ import type { ClientContract, ClientReservation, Currency, Language } from '../t
 import { computeNightsCount, getContractNetPayout, isValidDateStr } from '../utils/contractMath';
 import { formatDate, formatMoney } from '../utils/currency';
 import { buildWhatsAppUrl } from '../utils/metrics';
+import { tr } from '../utils/i18n';
 
 export interface GuestClientRef {
   id: string;
@@ -154,7 +155,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
   onOpenContracts,
   onOpenReservations,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
   const [search, setSearch] = useState('');
   const [propertyFilter, setPropertyFilter] = useState<string>('all');
@@ -191,7 +192,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
       if (!existing) {
         existing = {
           key,
-          fullName: nameClean || (email ? email.split('@')[0] : fr ? 'Voyageur' : 'Guest'),
+          fullName: nameClean || (email ? email.split('@')[0] : tr(language, 'Voyageur', 'Guest', 'ضيف')),
           email,
           phone: (phoneRaw || '').trim(),
           accountLinked: false,
@@ -214,7 +215,13 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
         };
         map.set(key, existing);
       } else {
-        if ((!existing.fullName || existing.fullName === 'Voyageur') && nameClean) {
+        if (
+          (!existing.fullName ||
+            existing.fullName === 'Voyageur' ||
+            existing.fullName === 'Guest' ||
+            existing.fullName === 'ضيف') &&
+          nameClean
+        ) {
           existing.fullName = nameClean;
         }
         if (!existing.email && email) existing.email = email;
@@ -252,7 +259,8 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
           id: c.id,
           kind: 'contract',
           propertyId: c.propertyId,
-          propertyName: c.propertyName || (fr ? 'Logement MarrakechHost' : 'MarrakechHost Stay'),
+          propertyName:
+            c.propertyName || tr(language, 'Logement MarrakechHost', 'MarrakechHost Stay', 'إقامة MarrakechHost'),
           startDate: c.startDate,
           endDate: c.endDate,
           nights,
@@ -285,7 +293,8 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
           id: r.id,
           kind: 'reservation',
           propertyId: r.propertyId,
-          propertyName: r.propertyName || (fr ? 'Logement MarrakechHost' : 'MarrakechHost Stay'),
+          propertyName:
+            r.propertyName || tr(language, 'Logement MarrakechHost', 'MarrakechHost Stay', 'إقامة MarrakechHost'),
           startDate: r.checkIn,
           endDate: r.checkOut,
           nights,
@@ -368,7 +377,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
         a.lastStayDate || a.registeredAt || ''
       );
     });
-  }, [clients, contracts, reservations, today, fr]);
+  }, [clients, contracts, reservations, today, language]);
 
   const counts = useMemo(() => {
     const stayed = guests.filter((g) => g.hasStayed).length;
@@ -424,14 +433,14 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
       return (
         <span className="mh-guest-pill in-stay">
           <span className="mh-guest-dot" />
-          {fr ? 'En séjour' : 'In stay'}
+          {tx('En séjour', 'In stay', 'مقيم حاليًا')}
         </span>
       );
     }
     if (phase === 'upcoming') {
       return (
         <span className="mh-guest-pill upcoming">
-          {fr ? 'Arrivée prévue' : 'Upcoming'}
+          {tx('Arrivée prévue', 'Upcoming', 'وصول قريب')}
         </span>
       );
     }
@@ -439,20 +448,20 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
       return (
         <span className="mh-guest-pill stayed">
           <UserCheck size={11} />
-          {fr ? 'A séjourné' : 'Stayed'}
+          {tx('A séjourné', 'Stayed', 'سبق أن أقام')}
         </span>
       );
     }
     if (phase === 'pending') {
       return (
         <span className="mh-guest-pill pending">
-          {fr ? 'En cours' : 'Pending'}
+          {tx('En cours', 'Pending', 'قيد الانتظار')}
         </span>
       );
     }
     return (
       <span className="mh-guest-pill registered">
-        {fr ? 'Compte inscrit' : 'Registered'}
+        {tx('Compte inscrit', 'Registered', 'حساب مسجّل')}
       </span>
     );
   };
@@ -463,23 +472,29 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
       <div className="mh-guests-header">
         <div>
           <span className="mh-eyebrow">
-            {fr ? 'FICHIER CLIENTS · MARRAKECHHOST' : 'GUEST DIRECTORY · MARRAKECHHOST'}
+            {tx(
+              'FICHIER CLIENTS · MARRAKECHHOST',
+              'GUEST DIRECTORY · MARRAKECHHOST',
+              'دليل الضيوف · MARRAKECHHOST'
+            )}
           </span>
-          <h1>{fr ? 'Voyageurs & Clients' : 'Guests & Travelers'}</h1>
+          <h1>{tx('Voyageurs & Clients', 'Guests & Travelers', 'الضيوف والمسافرون')}</h1>
           <p>
-            {fr
-              ? 'Tous les voyageurs ayant séjourné dans vos logements, leur historique, leurs coordonnées et leur statut KYC.'
-              : 'Everyone who stayed in your properties — full stay history, direct contacts, and verification status.'}
+            {tx(
+              'Tous les voyageurs ayant séjourné dans vos logements, leur historique, leurs coordonnées et leur statut KYC.',
+              'Everyone who stayed in your properties — full stay history, direct contacts, and verification status.',
+              'جميع الضيوف الذين أقاموا في عقاراتك — سجل الإقامات الكامل، بيانات التواصل وحالة التحقق KYC.'
+            )}
           </p>
         </div>
         <div className="mh-guests-header-actions">
           <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenReservations}>
             <Calendar size={14} />
-            <span>{fr ? 'Réservations' : 'Reservations'}</span>
+            <span>{tx('Réservations', 'Reservations', 'الحجوزات')}</span>
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={onOpenContracts}>
             <Sparkles size={14} />
-            <span>{fr ? 'Nouveau contrat' : 'New contract'}</span>
+            <span>{tx('Nouveau contrat', 'New contract', 'عقد جديد')}</span>
           </button>
         </div>
       </div>
@@ -493,7 +508,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
           <div>
             <div className="mh-guest-kpi-val num">{counts.stayed}</div>
             <div className="mh-guest-kpi-lbl">
-              {fr ? 'Ont déjà séjourné' : 'Stayed guests'}
+              {tx('Ont déjà séjourné', 'Stayed guests', 'ضيوف أقاموا سابقًا')}
             </div>
           </div>
         </div>
@@ -504,7 +519,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
           <div>
             <div className="mh-guest-kpi-val num">{counts.active}</div>
             <div className="mh-guest-kpi-lbl">
-              {fr ? 'En séjour / À venir' : 'In stay / Upcoming'}
+              {tx('En séjour / À venir', 'In stay / Upcoming', 'حاليًا / وصول قريب')}
             </div>
           </div>
         </div>
@@ -515,7 +530,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
           <div>
             <div className="mh-guest-kpi-val num">{counts.repeat}</div>
             <div className="mh-guest-kpi-lbl">
-              {fr ? 'Clients fidèles (2+)' : 'Repeat guests (2+)'}
+              {tx('Clients fidèles (2+)', 'Repeat guests (2+)', 'ضيوف أوفياء (+2)')}
             </div>
           </div>
         </div>
@@ -524,11 +539,11 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
             <Sparkles size={18} />
           </div>
           <div>
-            <div className="mh-guest-kpi-val num">
+            <div className="mh-guest-kpi-val num" dir="ltr">
               {formatMoney(counts.totalRevenueMad, currency, language)}
             </div>
             <div className="mh-guest-kpi-lbl">
-              {fr ? 'Total séjours confirmés' : 'Confirmed stay volume'}
+              {tx('Total séjours confirmés', 'Confirmed stay volume', 'إجمالي الإقامات المؤكدة')}
             </div>
           </div>
         </div>
@@ -539,10 +554,10 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
         <div className="mh-guests-pills" role="tablist">
           {(
             [
-              { id: 'stayed', label: fr ? 'Ont séjourné' : 'Stayed', count: counts.stayed },
-              { id: 'active', label: fr ? 'En cours / À venir' : 'Active / Upcoming', count: counts.active },
-              { id: 'registered', label: fr ? 'Inscrits' : 'Registered', count: counts.registered },
-              { id: 'all', label: fr ? 'Tous' : 'All', count: counts.all },
+              { id: 'stayed', label: tx('Ont séjourné', 'Stayed', 'أقاموا سابقًا'), count: counts.stayed },
+              { id: 'active', label: tx('En cours / À venir', 'Active / Upcoming', 'نشط / قادم'), count: counts.active },
+              { id: 'registered', label: tx('Inscrits', 'Registered', 'مسجّلون'), count: counts.registered },
+              { id: 'all', label: tx('Tous', 'All', 'الكل'), count: counts.all },
             ] as { id: GuestFilter; label: string; count: number }[]
           ).map((item) => (
             <button
@@ -564,7 +579,11 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
             <Search size={14} />
             <input
               type="text"
-              placeholder={fr ? 'Rechercher nom, email, logement...' : 'Search name, email, stay...'}
+              placeholder={tx(
+                'Rechercher nom, email, logement...',
+                'Search name, email, stay...',
+                'ابحث بالاسم أو البريد أو العقار...'
+              )}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -573,9 +592,9 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
             className="select mh-prop-select"
             value={propertyFilter}
             onChange={(e) => setPropertyFilter(e.target.value)}
-            aria-label={fr ? 'Filtrer par logement' : 'Filter by property'}
+            aria-label={tx('Filtrer par logement', 'Filter by property', 'تصفية حسب العقار')}
           >
-            <option value="all">{fr ? 'Tous les logements' : 'All properties'}</option>
+            <option value="all">{tx('Tous les logements', 'All properties', 'جميع العقارات')}</option>
             {properties.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -587,7 +606,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
               type="button"
               className={viewMode === 'grid' ? 'active' : ''}
               onClick={() => setViewMode('grid')}
-              aria-label={fr ? 'Vue cartes' : 'Card view'}
+              aria-label={tx('Vue cartes', 'Card view', 'عرض البطاقات')}
             >
               <LayoutGrid size={14} />
             </button>
@@ -595,7 +614,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
               type="button"
               className={viewMode === 'table' ? 'active' : ''}
               onClick={() => setViewMode('table')}
-              aria-label={fr ? 'Vue tableau' : 'Table view'}
+              aria-label={tx('Vue tableau', 'Table view', 'عرض الجدول')}
             >
               <List size={14} />
             </button>
@@ -609,11 +628,13 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
           <div className="mh-guests-empty-icon">
             <Users size={26} />
           </div>
-          <h3>{fr ? 'Aucun voyageur trouvé' : 'No guests match this filter'}</h3>
+          <h3>{tx('Aucun voyageur trouvé', 'No guests match this filter', 'لم يتم العثور على ضيوف')}</h3>
           <p>
-            {fr
-              ? 'Les clients apparaissent automatiquement ici dès qu’un contrat est signé ou qu’un compte est créé.'
-              : 'Guests appear here automatically once a contract is signed or they create an account.'}
+            {tx(
+              'Les clients apparaissent automatiquement ici dès qu’un contrat est signé ou qu’un compte est créé.',
+              'Guests appear here automatically once a contract is signed or they create an account.',
+              'يظهر الضيوف هنا تلقائيًا بمجرد توقيع عقد أو إنشاء حساب.'
+            )}
           </p>
           {(filter !== 'all' || search || propertyFilter !== 'all') && (
             <button
@@ -625,7 +646,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                 setPropertyFilter('all');
               }}
             >
-              {fr ? 'Afficher tous les voyageurs' : 'Show all guests'}
+              {tx('Afficher tous les voyageurs', 'Show all guests', 'عرض جميع الضيوف')}
             </button>
           )}
         </div>
@@ -635,9 +656,11 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
             const waUrl = g.phone
               ? buildWhatsAppUrl(
                   g.phone,
-                  fr
-                    ? `Bonjour ${g.fullName}, merci d'avoir choisi MarrakechHost !`
-                    : `Hello ${g.fullName}, thank you for staying with MarrakechHost!`
+                  tx(
+                    `Bonjour ${g.fullName}, merci d'avoir choisi MarrakechHost !`,
+                    `Hello ${g.fullName}, thank you for staying with MarrakechHost!`,
+                    `مرحبًا ${g.fullName}، شكرًا لاختيارك MarrakechHost!`
+                  )
                 )
               : '';
             return (
@@ -663,7 +686,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                       {g.kycVerified && (
                         <span
                           className="mh-guest-verified-dot"
-                          title={fr ? 'Identité vérifiée (KYC)' : 'Verified ID (KYC)'}
+                          title={tx('Identité vérifiée (KYC)', 'Verified ID (KYC)', 'هوية موثّقة (KYC)')}
                         >
                           <ShieldCheck size={11} />
                         </span>
@@ -671,8 +694,8 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <h3 className="mh-guest-name">{g.fullName}</h3>
-                      <div className="mh-guest-sub">
-                        {g.email || g.phone || (fr ? 'Contact non renseigné' : 'No contact info')}
+                      <div className="mh-guest-sub" dir={g.email || g.phone ? 'ltr' : undefined}>
+                        {g.email || g.phone || tx('Contact non renseigné', 'No contact info', 'لا توجد بيانات تواصل')}
                       </div>
                     </div>
                   </div>
@@ -684,20 +707,28 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                   <div>
                     <div className="mh-guest-stat-val num">{g.stayCount}</div>
                     <div className="mh-guest-stat-lbl">
-                      {fr ? (g.stayCount > 1 ? 'Séjours' : 'Séjour') : g.stayCount > 1 ? 'Stays' : 'Stay'}
+                      {tx(
+                        g.stayCount > 1 ? 'Séjours' : 'Séjour',
+                        g.stayCount > 1 ? 'Stays' : 'Stay',
+                        g.stayCount === 1 ? 'إقامة' : 'إقامات'
+                      )}
                     </div>
                   </div>
                   <div>
                     <div className="mh-guest-stat-val num">{g.totalNights}</div>
                     <div className="mh-guest-stat-lbl">
-                      {fr ? (g.totalNights > 1 ? 'Nuits' : 'Nuit') : g.totalNights > 1 ? 'Nights' : 'Night'}
+                      {tx(
+                        g.totalNights > 1 ? 'Nuits' : 'Nuit',
+                        g.totalNights > 1 ? 'Nights' : 'Night',
+                        g.totalNights === 1 ? 'ليلة' : 'ليالٍ'
+                      )}
                     </div>
                   </div>
                   <div>
-                    <div className="mh-guest-stat-val num">
+                    <div className="mh-guest-stat-val num" dir="ltr">
                       {formatMoney(g.totalPaidMad, currency, language)}
                     </div>
-                    <div className="mh-guest-stat-lbl">{fr ? 'Total' : 'Total'}</div>
+                    <div className="mh-guest-stat-lbl">{tx('Total', 'Total', 'الإجمالي')}</div>
                   </div>
                 </div>
 
@@ -711,7 +742,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                       </span>
                     ))}
                     {g.propertiesVisited.length > 2 && (
-                      <span className="mh-guest-prop-chip muted">
+                      <span className="mh-guest-prop-chip muted" dir="ltr">
                         +{g.propertiesVisited.length - 2}
                       </span>
                     )}
@@ -723,17 +754,17 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                   {g.nationality && <span>🌍 {g.nationality}</span>}
                   {g.nextStayDate ? (
                     <span>
-                      {fr ? 'Prochaine arrivée :' : 'Next check-in:'}{' '}
+                      {tx('Prochaine arrivée :', 'Next check-in:', 'الوصول القادم:')}{' '}
                       <strong>{formatDate(g.nextStayDate, language)}</strong>
                     </span>
                   ) : g.lastStayDate ? (
                     <span>
-                      {fr ? 'Dernier séjour :' : 'Last stay:'}{' '}
+                      {tx('Dernier séjour :', 'Last stay:', 'آخر إقامة:')}{' '}
                       <strong>{formatDate(g.lastStayDate, language)}</strong>
                     </span>
                   ) : g.registeredAt ? (
                     <span>
-                      {fr ? 'Inscrit le' : 'Joined'} {formatDate(g.registeredAt, language)}
+                      {tx('Inscrit le', 'Joined', 'انضم في')} {formatDate(g.registeredAt, language)}
                     </span>
                   ) : null}
                 </div>
@@ -747,7 +778,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="mh-icon-action wa"
-                        title="WhatsApp"
+                        title={tx('WhatsApp', 'WhatsApp', 'واتساب')}
                       >
                         <MessageCircle size={14} />
                       </a>
@@ -768,7 +799,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                     onClick={() => setSelectedGuest(g)}
                   >
                     <Eye size={13} />
-                    <span>{fr ? 'Voir fiche' : 'View profile'}</span>
+                    <span>{tx('Voir fiche', 'View profile', 'عرض الملف')}</span>
                   </button>
                 </div>
               </article>
@@ -780,13 +811,13 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
           <table className="data-table">
             <thead>
               <tr>
-                <th>{fr ? 'Voyageur' : 'Guest'}</th>
-                <th>{fr ? 'Statut' : 'Status'}</th>
-                <th>{fr ? 'Logements' : 'Properties'}</th>
-                <th>{fr ? 'Séjours / Nuits' : 'Stays / Nights'}</th>
-                <th>{fr ? 'Total' : 'Total'}</th>
-                <th>{fr ? 'Dernier séjour' : 'Last stay'}</th>
-                <th style={{ textAlign: 'right' }}>{fr ? 'Actions' : 'Actions'}</th>
+                <th>{tx('Voyageur', 'Guest', 'الضيف')}</th>
+                <th>{tx('Statut', 'Status', 'الحالة')}</th>
+                <th>{tx('Logements', 'Properties', 'العقارات')}</th>
+                <th>{tx('Séjours / Nuits', 'Stays / Nights', 'الإقامات / الليالي')}</th>
+                <th>{tx('Total', 'Total', 'الإجمالي')}</th>
+                <th>{tx('Dernier séjour', 'Last stay', 'آخر إقامة')}</th>
+                <th style={{ textAlign: 'end' }}>{tx('Actions', 'Actions', 'إجراءات')}</th>
               </tr>
             </thead>
             <tbody>
@@ -818,7 +849,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                           <span>{g.fullName}</span>
                           {g.kycVerified && <ShieldCheck size={13} color="#059669" />}
                         </div>
-                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }} dir="ltr">
                           {g.email || g.phone || '—'}
                         </div>
                       </div>
@@ -831,9 +862,9 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                     </span>
                   </td>
                   <td className="num">
-                    <strong>{g.stayCount}</strong> · {g.totalNights} {fr ? 'nuit(s)' : 'night(s)'}
+                    <strong>{g.stayCount}</strong> · {g.totalNights} {tx('nuit(s)', 'night(s)', 'ليلة')}
                   </td>
-                  <td className="num" style={{ fontWeight: 700 }}>
+                  <td className="num" dir="ltr" style={{ fontWeight: 700 }}>
                     {formatMoney(g.totalPaidMad, currency, language)}
                   </td>
                   <td style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
@@ -843,14 +874,14 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                         ? formatDate(g.lastStayDate, language)
                         : '—'}
                   </td>
-                  <td style={{ textAlign: 'right' }}>
+                  <td style={{ textAlign: 'end' }}>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => setSelectedGuest(g)}
                     >
                       <Eye size={13} />
-                      <span>{fr ? 'Fiche' : 'Profile'}</span>
+                      <span>{tx('Fiche', 'Profile', 'الملف')}</span>
                     </button>
                   </td>
                 </tr>
@@ -902,7 +933,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                     {selectedGuest.kycVerified && (
                       <span className="mh-guest-pill stayed">
                         <ShieldCheck size={11} />
-                        {fr ? 'KYC vérifié' : 'KYC verified'}
+                        {tx('KYC vérifié', 'KYC verified', 'KYC موثّق')}
                       </span>
                     )}
                     {selectedGuest.nationality && (
@@ -917,7 +948,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                 type="button"
                 className="icon-btn"
                 onClick={() => setSelectedGuest(null)}
-                aria-label={fr ? 'Fermer' : 'Close'}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={18} />
               </button>
@@ -927,14 +958,15 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
               {/* Contact info */}
               <div className="mh-guest-info-grid">
                 <div className="mh-guest-info-cell">
-                  <span className="mh-info-label">Email</span>
+                  <span className="mh-info-label">{tx('Email', 'Email', 'البريد الإلكتروني')}</span>
                   <div className="mh-info-value">
-                    <span>{selectedGuest.email || '—'}</span>
+                    <span dir="ltr">{selectedGuest.email || '—'}</span>
                     {selectedGuest.email && (
                       <button
                         type="button"
                         className="mh-mini-copy"
                         onClick={() => void copyText('email', selectedGuest.email)}
+                        aria-label={tx('Copier l’email', 'Copy email', 'نسخ البريد الإلكتروني')}
                       >
                         {copiedField === 'email' ? <Check size={12} /> : <Copy size={12} />}
                       </button>
@@ -942,14 +974,15 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                   </div>
                 </div>
                 <div className="mh-guest-info-cell">
-                  <span className="mh-info-label">{fr ? 'Téléphone' : 'Phone'}</span>
+                  <span className="mh-info-label">{tx('Téléphone', 'Phone', 'رقم الهاتف')}</span>
                   <div className="mh-info-value">
-                    <span>{selectedGuest.phone || '—'}</span>
+                    <span dir="ltr">{selectedGuest.phone || '—'}</span>
                     {selectedGuest.phone && (
                       <button
                         type="button"
                         className="mh-mini-copy"
                         onClick={() => void copyText('phone', selectedGuest.phone)}
+                        aria-label={tx('Copier le téléphone', 'Copy phone', 'نسخ رقم الهاتف')}
                       >
                         {copiedField === 'phone' ? <Check size={12} /> : <Copy size={12} />}
                       </button>
@@ -957,14 +990,14 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                   </div>
                 </div>
                 <div className="mh-guest-info-cell">
-                  <span className="mh-info-label">{fr ? 'Pièce d’identité (masquée)' : 'ID Document (masked)'}</span>
+                  <span className="mh-info-label">
+                    {tx('Pièce d’identité (masquée)', 'ID Document (masked)', 'وثيقة الهوية (مقنّعة)')}
+                  </span>
                   <div className="mh-info-value mono">
-                    <span>
+                    <span dir={selectedGuest.kycDocType || selectedGuest.kycDocNumberMasked ? 'ltr' : undefined}>
                       {selectedGuest.kycDocType || selectedGuest.kycDocNumberMasked
                         ? `${selectedGuest.kycDocType ? selectedGuest.kycDocType.toUpperCase() : 'ID'} · ${selectedGuest.kycDocNumberMasked || '••••'}`
-                        : fr
-                          ? 'Géré par ID Analyzer'
-                          : 'Managed by ID Analyzer'}
+                        : tx('Géré par ID Analyzer', 'Managed by ID Analyzer', 'مُدارة عبر ID Analyzer')}
                     </span>
                   </div>
                 </div>
@@ -974,36 +1007,38 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
               <div className="mh-guest-stats modal">
                 <div>
                   <div className="mh-guest-stat-val num">{selectedGuest.stayCount}</div>
-                  <div className="mh-guest-stat-lbl">{fr ? 'Séjours confirmés' : 'Confirmed stays'}</div>
+                  <div className="mh-guest-stat-lbl">{tx('Séjours confirmés', 'Confirmed stays', 'الإقامات المؤكدة')}</div>
                 </div>
                 <div>
                   <div className="mh-guest-stat-val num">{selectedGuest.totalNights}</div>
-                  <div className="mh-guest-stat-lbl">{fr ? 'Nuits totales' : 'Total nights'}</div>
+                  <div className="mh-guest-stat-lbl">{tx('Nuits totales', 'Total nights', 'إجمالي الليالي')}</div>
                 </div>
                 <div>
-                  <div className="mh-guest-stat-val num">
+                  <div className="mh-guest-stat-val num" dir="ltr">
                     {formatMoney(selectedGuest.totalPaidMad, currency, language)}
                   </div>
-                  <div className="mh-guest-stat-lbl">{fr ? 'Payé par le client' : 'Guest paid'}</div>
+                  <div className="mh-guest-stat-lbl">{tx('Payé par le client', 'Guest paid', 'المدفوع من الضيف')}</div>
                 </div>
                 <div>
-                  <div className="mh-guest-stat-val num" style={{ color: '#059669' }}>
+                  <div className="mh-guest-stat-val num" dir="ltr" style={{ color: '#059669' }}>
                     {formatMoney(selectedGuest.totalNetMad, currency, language)}
                   </div>
-                  <div className="mh-guest-stat-lbl">{fr ? 'Net hôte' : 'Host payout'}</div>
+                  <div className="mh-guest-stat-lbl">{tx('Net hôte', 'Host payout', 'صافي المضيف')}</div>
                 </div>
               </div>
 
               {/* Stay history */}
               <div>
                 <h4 className="mh-history-title">
-                  {fr ? 'Historique des séjours' : 'Stay history'} ({selectedGuest.stays.length})
+                  {tx('Historique des séjours', 'Stay history', 'سجل الإقامات')} ({selectedGuest.stays.length})
                 </h4>
                 {selectedGuest.stays.length === 0 ? (
                   <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '12px 0' }}>
-                    {fr
-                      ? 'Compte inscrit sur MarrakechHost — aucun séjour enregistré pour le moment.'
-                      : 'Registered account — no stays recorded yet.'}
+                    {tx(
+                      'Compte inscrit sur MarrakechHost — aucun séjour enregistré pour le moment.',
+                      'Registered account — no stays recorded yet.',
+                      'حساب مسجّل على MarrakechHost — لا توجد إقامات مسجّلة حتى الآن.'
+                    )}
                   </div>
                 ) : (
                   <div className="mh-history-list">
@@ -1013,32 +1048,37 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                           <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span>{st.propertyName}</span>
                             <span className={`mh-channel-tag ${st.bookingSource}`}>
-                              {st.bookingSource === 'airbnb' ? 'Airbnb' : 'Direct'}
+                              {st.bookingSource === 'airbnb' ? 'Airbnb' : tx('Direct', 'Direct', 'مباشر')}
                             </span>
                           </div>
                           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                            {formatDate(st.startDate, language)} → {formatDate(st.endDate, language)} ·{' '}
-                            {st.nights} {fr ? 'nuit(s)' : 'night(s)'} · {st.guestsCount}{' '}
-                            {fr ? 'voyageur(s)' : 'guest(s)'}
+                            <span dir="ltr">
+                              {formatDate(st.startDate, language)} → {formatDate(st.endDate, language)}
+                            </span>
+                            {' · '}
+                            {st.nights} {tx('nuit(s)', 'night(s)', 'ليلة')} · {st.guestsCount}{' '}
+                            {tx('voyageur(s)', 'guest(s)', 'ضيف')}
                             {st.childrenCount > 0
-                              ? fr
-                                ? ` (dont ${st.childrenCount} enfant${st.childrenCount > 1 ? 's' : ''})`
-                                : ` (${st.childrenCount} minor)`
+                              ? tx(
+                                  ` (dont ${st.childrenCount} enfant${st.childrenCount > 1 ? 's' : ''})`,
+                                  ` (${st.childrenCount} minor)`,
+                                  ` (منهم ${st.childrenCount} أطفال)`
+                                )
                               : ''}
                           </div>
                         </div>
-                        <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                          <div style={{ fontWeight: 800, fontSize: 14 }} className="num">
+                        <div style={{ textAlign: 'end', flexShrink: 0 }}>
+                          <div style={{ fontWeight: 800, fontSize: 14 }} className="num" dir="ltr">
                             {formatMoney(st.amountMad, currency, language)}
                           </div>
                           <div style={{ fontSize: 11, color: '#059669', fontWeight: 600 }} className="num">
                             {st.phase === 'in_stay'
-                              ? fr ? 'En séjour' : 'In stay'
+                              ? tx('En séjour', 'In stay', 'مقيم حاليًا')
                               : st.phase === 'upcoming'
-                                ? fr ? 'À venir' : 'Upcoming'
+                                ? tx('À venir', 'Upcoming', 'قادمة')
                                 : st.phase === 'completed'
-                                  ? fr ? 'Terminé' : 'Completed'
-                                  : fr ? 'En attente' : 'Pending'}
+                                  ? tx('Terminé', 'Completed', 'مكتملة')
+                                  : tx('En attente', 'Pending', 'قيد الانتظار')}
                           </div>
                         </div>
                       </div>
@@ -1053,22 +1093,24 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                   <a
                     href={buildWhatsAppUrl(
                       selectedGuest.phone,
-                      fr
-                        ? `Bonjour ${selectedGuest.fullName}, `
-                        : `Hello ${selectedGuest.fullName}, `
+                      tx(
+                        `Bonjour ${selectedGuest.fullName}, `,
+                        `Hello ${selectedGuest.fullName}, `,
+                        `مرحبًا ${selectedGuest.fullName}، `
+                      )
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-secondary btn-sm"
                   >
                     <MessageCircle size={14} color="#059669" />
-                    <span>WhatsApp</span>
+                    <span>{tx('WhatsApp', 'WhatsApp', 'واتساب')}</span>
                   </a>
                 )}
                 {selectedGuest.email && (
                   <a href={`mailto:${selectedGuest.email}`} className="btn btn-secondary btn-sm">
                     <Mail size={14} />
-                    <span>Email</span>
+                    <span>{tx('Email', 'Email', 'بريد إلكتروني')}</span>
                   </a>
                 )}
                 <button
@@ -1079,7 +1121,7 @@ export const AdminGuestsPage: React.FC<AdminGuestsPageProps> = ({
                     onOpenContracts();
                   }}
                 >
-                  <span>{fr ? 'Voir contrats' : 'View contracts'}</span>
+                  <span>{tx('Voir contrats', 'View contracts', 'عرض العقود')}</span>
                 </button>
               </div>
             </div>

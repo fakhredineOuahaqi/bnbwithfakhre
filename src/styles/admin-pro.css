@@ -13607,5 +13607,102 @@ input[type='date'].mw-cs-input {
   }
 }
 
+/* ==========================================================================
+   RTL Mirroring — Admin Console, Landing Split, Client Hub, Wallet, Caisse
+   ========================================================================== */
 
+[dir='rtl'] .admin-drawer,
+[dir='rtl'] .sidebar-mobile {
+  inset: 0 0 0 auto;
+  border-right: none;
+  border-left: 1px solid var(--border-subtle);
+  transform: translateX(105%);
+}
 
+[dir='rtl'] .admin-drawer.open,
+[dir='rtl'] .sidebar-mobile.open {
+  transform: translateX(0);
+}
+
+[dir='rtl'] .adm-sidebar,
+[dir='rtl'] .client-sidebar {
+  border-right: none;
+  border-left: 1px solid var(--border-subtle);
+}
+
+[dir='rtl'] .adm-main,
+[dir='rtl'] .client-main {
+  margin-left: 0;
+}
+
+@media (min-width: 1025px) {
+  [dir='rtl'] .adm-shell .adm-main {
+    margin-left: 0;
+  }
+}
+
+[dir='rtl'] .adm-nav-item,
+[dir='rtl'] .client-nav-item {
+  text-align: right;
+}
+
+[dir='rtl'] .adm-search-kbd,
+[dir='rtl'] .topbar-actions {
+  margin-left: 0;
+}
+
+[dir='rtl'] .mw-cs-deal-prev-res,
+[dir='rtl'] .mw-cs-deal-profit-col {
+  align-items: flex-start;
+  text-align: right;
+}
+
+[dir='rtl'] .mw-acc-bal-hint,
+[dir='rtl'] .mw-cs-hero-val,
+[dir='rtl'] .mw-kpi-val,
+[dir='rtl'] .mw-tx-amt,
+[dir='rtl'] .kpi-value {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+[dir='rtl'] .mh-auth-split-form,
+[dir='rtl'] .mh-hero-copy,
+[dir='rtl'] .mh-section-head {
+  text-align: right;
+}
+
+[dir='rtl'] .toast-container,
+[dir='rtl'] .mh-toast-stack {
+  right: auto;
+  left: 20px;
+}
+
+@media (max-width: 640px) {
+  [dir='rtl'] .toast-container,
+  [dir='rtl'] .mh-toast-stack {
+    left: 12px;
+    right: 12px;
+  }
+}
+
+[dir='rtl'] .mw-quote-note,
+[dir='rtl'] .contract-note-callout {
+  border-left: none;
+  border-right: 3px solid #FF385C;
+}
+
+[dir='rtl'] .cp-wizard-step-body,
+[dir='rtl'] .cp-card,
+[dir='rtl'] .cp-form-group,
+[dir='rtl'] .cp-summary-card,
+[dir='rtl'] .cp-house-rule-item {
+  text-align: right;
+}
+
+@media print {
+  .legal-contract-rtl {
+    direction: rtl !important;
+    text-align: right !important;
+  }
+}

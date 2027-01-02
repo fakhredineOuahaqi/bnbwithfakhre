@@ -1,4 +1,4 @@
-export type Language = 'fr' | 'en';
+export type Language = 'fr' | 'en' | 'ar';
 export type Currency = 'MAD' | 'EUR' | 'USD' | 'GBP';
 export type Theme = 'light' | 'dark';
 
@@ -153,8 +153,10 @@ export interface HouseRuleItem {
   category: HouseRuleCategory;
   titleFr: string;
   titleEn: string;
+  titleAr?: string;
   textFr: string;
   textEn: string;
+  textAr?: string;
   critical: boolean;
   defaultSelected: boolean;
 }
@@ -163,8 +165,10 @@ export interface KycIssue {
   field: 'name' | 'dob' | 'document' | 'photo' | 'expiry' | 'face' | 'back' | 'system';
   messageFr: string;
   messageEn: string;
+  messageAr?: string;
   tipFr: string;
   tipEn: string;
+  tipAr?: string;
 }
 
 export type ContractBookingSource = 'direct' | 'airbnb';

@@ -12,6 +12,7 @@ import {
   User,
 } from 'lucide-react';
 import type { AuthConfig, AuthUser, Language } from '../types';
+import { getLangDir, tr } from '../utils/i18n';
 import { MenzilLogo } from './MenzilLogo';
 
 const GoogleIcon: React.FC = () => (
@@ -71,7 +72,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   authConfig,
   externalError,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const [mode, setMode] = useState<'register' | 'login'>(initialMode);
 
   const [fullName, setFullName] = useState('');
@@ -87,59 +88,85 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   const mapServerError = (code: string | undefined, fallback?: string): string => {
     switch (code) {
       case 'invalid_name':
-        return fr
-          ? 'Veuillez saisir votre nom complet (minimum 2 caractères).'
-          : 'Please enter your full name (at least 2 characters).';
+        return tx(
+          'Veuillez saisir votre nom complet (minimum 2 caractères).',
+          'Please enter your full name (at least 2 characters).',
+          'يرجى إدخال اسمك الكامل (حرفين على الأقل).'
+        );
       case 'invalid_email':
-        return fr
-          ? 'Veuillez saisir une adresse email valide.'
-          : 'Please enter a valid email address.';
+        return tx(
+          'Veuillez saisir une adresse email valide.',
+          'Please enter a valid email address.',
+          'يرجى إدخال بريد إلكتروني صحيح.'
+        );
       case 'weak_password':
-        return fr
-          ? 'Le mot de passe doit contenir au moins 8 caractères, un chiffre, une majuscule et une minuscule.'
-          : 'Password must be at least 8 characters with uppercase, lowercase, and a number.';
+        return tx(
+          'Le mot de passe doit contenir au moins 8 caractères, un chiffre, une majuscule et une minuscule.',
+          'Password must be at least 8 characters with uppercase, lowercase, and a number.',
+          'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل مع رقم وحرف كبير وحرف صغير.'
+        );
       case 'email_exists':
-        return fr
-          ? 'Un compte existe déjà avec cet email. Essayez de vous connecter.'
-          : 'An account with this email already exists. Try signing in instead.';
+        return tx(
+          'Un compte existe déjà avec cet email. Essayez de vous connecter.',
+          'An account with this email already exists. Try signing in instead.',
+          'يوجد حساب مسجّل بهذا البريد الإلكتروني بالفعل. جرّب تسجيل الدخول.'
+        );
       case 'invalid_credentials':
-        return fr
-          ? 'Email ou mot de passe incorrect.'
-          : 'Invalid email or password.';
+        return tx(
+          'Email ou mot de passe incorrect.',
+          'Invalid email or password.',
+          'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
+        );
       case 'missing_credentials':
-        return fr
-          ? 'Veuillez renseigner votre email et votre mot de passe.'
-          : 'Please enter both your email and password.';
+        return tx(
+          'Veuillez renseigner votre email et votre mot de passe.',
+          'Please enter both your email and password.',
+          'يرجى إدخال البريد الإلكتروني وكلمة المرور معًا.'
+        );
       case 'account_disabled':
-        return fr
-          ? 'Ce compte a été suspendu par un administrateur.'
-          : 'This account has been suspended by an administrator.';
+        return tx(
+          'Ce compte a été suspendu par un administrateur.',
+          'This account has been suspended by an administrator.',
+          'تم إيقاف هذا الحساب من قِبل الإدارة.'
+        );
       case 'google_not_configured':
-        return fr
-          ? 'Google OAuth n’est pas encore configuré. Ajoutez GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET dans .env.local (ou Vercel).'
-          : 'Google OAuth is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local (or Vercel).';
+        return tx(
+          'Google OAuth n’est pas encore configuré. Ajoutez GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET dans .env.local (ou Vercel).',
+          'Google OAuth is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local (or Vercel).',
+          'تسجيل الدخول عبر Google غير مُعدّ بعد. أضف GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET في إعدادات البيئة.'
+        );
       case 'google_cancelled':
-        return fr
-          ? 'Connexion Google annulée.'
-          : 'Google sign-in was cancelled.';
+        return tx(
+          'Connexion Google annulée.',
+          'Google sign-in was cancelled.',
+          'تم إلغاء تسجيل الدخول عبر Google.'
+        );
       case 'google_state_invalid':
-        return fr
-          ? 'Session OAuth expirée ou invalide. Veuillez réessayer.'
-          : 'OAuth session expired or invalid. Please try again.';
+        return tx(
+          'Session OAuth expirée ou invalide. Veuillez réessayer.',
+          'OAuth session expired or invalid. Please try again.',
+          'انتهت صلاحية جلسة OAuth أو أصبحت غير صالحة. يرجى المحاولة مجددًا.'
+        );
       case 'google_unverified':
-        return fr
-          ? 'Votre adresse email Google doit être vérifiée pour continuer.'
-          : 'Your Google email address must be verified to continue.';
+        return tx(
+          'Votre adresse email Google doit être vérifiée pour continuer.',
+          'Your Google email address must be verified to continue.',
+          'يجب تأكيد بريدك الإلكتروني في Google للمتابعة.'
+        );
       case 'google_failed':
-        return fr
-          ? 'Impossible de finaliser la connexion Google. Vérifiez votre configuration OAuth et la base de données.'
-          : 'Unable to complete Google sign-in. Check your OAuth and database configuration.';
+        return tx(
+          'Impossible de finaliser la connexion Google. Vérifiez votre configuration OAuth et la base de données.',
+          'Unable to complete Google sign-in. Check your OAuth and database configuration.',
+          'تعذّر إتمام تسجيل الدخول عبر Google. تحقق من إعدادات OAuth وقاعدة البيانات.'
+        );
       default:
         return (
           fallback ||
-          (fr
-            ? 'Une erreur est survenue lors de la connexion au serveur.'
-            : 'Unable to reach the authentication server right now.')
+          tx(
+            'Une erreur est survenue lors de la connexion au serveur.',
+            'Unable to reach the authentication server right now.',
+            'تعذّر الاتصال بخادم المصادقة حاليًا.'
+          )
         );
     }
   };
@@ -178,9 +205,11 @@ export const AuthCard: React.FC<AuthCardProps> = ({
       }
       if (password !== confirmPassword) {
         setErrorMsg(
-          fr
-            ? 'Les deux mots de passe ne correspondent pas.'
-            : 'Passwords do not match.'
+          tx(
+            'Les deux mots de passe ne correspondent pas.',
+            'Passwords do not match.',
+            'كلمتا المرور غير متطابقتين.'
+          )
         );
         return;
       }
@@ -215,9 +244,11 @@ export const AuthCard: React.FC<AuthCardProps> = ({
       }
     } catch {
       setErrorMsg(
-        fr
-          ? 'Impossible de joindre le serveur. Vérifiez votre connexion.'
-          : 'Network error. Please try again.'
+        tx(
+          'Impossible de joindre le serveur. Vérifiez votre connexion.',
+          'Network error. Please try again.',
+          'تعذّر الاتصال بالخادم. تحقق من اتصالك بالإنترنت.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -225,16 +256,16 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   };
 
   const formPanel = (
-    <div className={`auth-form-panel ${formOnly ? 'is-standalone' : ''}`}>
+    <div className={`auth-form-panel ${formOnly ? 'is-standalone' : ''}`} dir={getLangDir(language)}>
       {onBack && (
         <div className="auth-form-topbar">
           <button
             type="button"
             className="auth-back-btn"
             onClick={onBack}
-            aria-label={fr ? 'Retour' : 'Back'}
+            aria-label={tx('Retour', 'Back', 'رجوع')}
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size={16} className="rtl-flip" />
           </button>
         </div>
       )}
@@ -243,24 +274,24 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           <div>
             <h2>
               {mode === 'register'
-                ? fr
-                  ? 'Créer un compte'
-                  : 'Create an account'
-                : fr
-                  ? 'Se connecter'
-                  : 'Welcome back'}
+                ? tx('Créer un compte', 'Create an account', 'إنشاء حساب جديد')
+                : tx('Se connecter', 'Welcome back', 'مرحبًا بعودتك')}
             </h2>
             <p>
               {mode === 'register'
-                ? fr
-                  ? 'Réservez une villa, un appartement ou une chambre et recevez votre contrat directement.'
-                  : 'Book a villa, apartment, or room and receive your contract directly.'
-                : fr
-                  ? 'Accédez à vos réservations et contrats signés MarrakechHost.'
-                  : 'Sign in to view your bookings and signed contracts.'}
+                ? tx(
+                    'Réservez une villa, un appartement ou une chambre et recevez votre contrat directement.',
+                    'Book a villa, apartment, or room and receive your contract directly.',
+                    'احجز فيلا أو شقة أو غرفة واستلم عقدك الرسمي مباشرة.'
+                  )
+                : tx(
+                    'Accédez à vos réservations et contrats signés MarrakechHost.',
+                    'Sign in to view your bookings and signed contracts.',
+                    'سجّل الدخول للاطلاع على حجوزاتك وعقودك الموقّعة في مراكش هوست.'
+                  )}
             </p>
           </div>
-          <ArrowRight size={24} className="auth-heading-arrow" />
+          <ArrowRight size={24} className="auth-heading-arrow rtl-flip" />
         </div>
 
         {/* Clean segmented toggle directly visible */}
@@ -273,7 +304,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
             className={mode === 'register' ? 'active' : ''}
             onClick={() => switchMode('register')}
           >
-            {fr ? 'Créer un compte' : 'Register'}
+            {tx('Créer un compte', 'Register', 'إنشاء حساب')}
           </button>
           <button
             type="button"
@@ -283,7 +314,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
             className={mode === 'login' ? 'active' : ''}
             onClick={() => switchMode('login')}
           >
-            {fr ? 'Se connecter' : 'Login'}
+            {tx('Se connecter', 'Login', 'تسجيل الدخول')}
           </button>
         </div>
 
@@ -302,22 +333,18 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           <GoogleIcon />
           <span>
             {mode === 'register'
-              ? fr
-                ? 'Continuer avec Google'
-                : 'Continue with Google'
-              : fr
-                ? 'Se connecter avec Google'
-                : 'Sign in with Google'}
+              ? tx('Continuer avec Google', 'Continue with Google', 'المتابعة عبر Google')
+              : tx('Se connecter avec Google', 'Sign in with Google', 'تسجيل الدخول عبر Google')}
           </span>
           {authConfig && !authConfig.googleEnabled && (
             <span className="auth-google-setup-badge">
-              {fr ? 'Config requise' : 'Setup needed'}
+              {tx('Config requise', 'Setup needed', 'يتطلب إعدادًا')}
             </span>
           )}
         </a>
 
         <div className="auth-divider">
-          <span>{fr ? 'ou avec votre email' : 'or with email'}</span>
+          <span>{tx('ou avec votre email', 'or with email', 'أو بالبريد الإلكتروني')}</span>
         </div>
 
         <form onSubmit={handleSubmit} className="auth-form" noValidate>
@@ -330,7 +357,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     id={`${idPrefix}-reg-fullname`}
                     type="text"
                     required
-                    placeholder={fr ? 'Nom complet' : 'Full name'}
+                    placeholder={tx('Nom complet', 'Full name', 'الاسم الكامل')}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     autoComplete="name"
@@ -341,8 +368,9 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                   <input
                     id={`${idPrefix}-reg-email`}
                     type="email"
+                    dir="ltr"
                     required
-                    placeholder={fr ? 'votre@email.com' : 'your@email.com'}
+                    placeholder={tx('votre@email.com', 'your@email.com', 'you@email.com')}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     autoComplete="email"
@@ -352,14 +380,15 @@ export const AuthCard: React.FC<AuthCardProps> = ({
 
               <div className="auth-phone-group">
                 <label htmlFor={`${idPrefix}-reg-phone`}>
-                  {fr ? 'NUMÉRO DE TÉLÉPHONE' : 'PHONE NUMBER'}
+                  {tx('NUMÉRO DE TÉLÉPHONE', 'PHONE NUMBER', 'رقم الهاتف')}
                 </label>
-                <div className="auth-phone-row">
+                <div className="auth-phone-row" dir="ltr">
                   <select
-                    aria-label="Country code"
+                    aria-label={tx('Indicatif pays', 'Country code', 'رمز الدولة')}
                     className="auth-country-select"
                     value={countryCode}
                     onChange={(e) => setCountryCode(e.target.value)}
+                    dir="ltr"
                   >
                     {COUNTRY_CODES.map((c) => (
                       <option key={c.code} value={c.code}>
@@ -371,6 +400,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     <input
                       id={`${idPrefix}-reg-phone`}
                       type="tel"
+                      dir="ltr"
                       placeholder="6 61 42 88 15"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
@@ -387,7 +417,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     id={`${idPrefix}-reg-password`}
                     type={showPwd ? 'text' : 'password'}
                     required
-                    placeholder={fr ? 'Mot de passe' : 'Password'}
+                    placeholder={tx('Mot de passe', 'Password', 'كلمة المرور')}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="new-password"
@@ -396,7 +426,11 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     type="button"
                     className="auth-eye-btn"
                     onClick={() => setShowPwd((s) => !s)}
-                    aria-label={showPwd ? 'Hide password' : 'Show password'}
+                    aria-label={
+                      showPwd
+                        ? tx('Masquer le mot de passe', 'Hide password', 'إخفاء كلمة المرور')
+                        : tx('Afficher le mot de passe', 'Show password', 'إظهار كلمة المرور')
+                    }
                   >
                     {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
@@ -408,7 +442,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                     id={`${idPrefix}-reg-confirm-password`}
                     type={showPwd ? 'text' : 'password'}
                     required
-                    placeholder={fr ? 'Confirmer' : 'Confirm password'}
+                    placeholder={tx('Confirmer', 'Confirm password', 'تأكيد كلمة المرور')}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     autoComplete="new-password"
@@ -419,15 +453,15 @@ export const AuthCard: React.FC<AuthCardProps> = ({
               <div className="auth-rules">
                 <span className={ruleLen ? 'ok' : ''}>
                   {ruleLen ? <Check size={12} /> : <CheckCircle2 size={12} />}
-                  {fr ? 'Au moins 8 caractères' : 'At least 8 characters'}
+                  {tx('Au moins 8 caractères', 'At least 8 characters', '8 أحرف على الأقل')}
                 </span>
                 <span className={ruleNum ? 'ok' : ''}>
                   {ruleNum ? <Check size={12} /> : <CheckCircle2 size={12} />}
-                  {fr ? 'Au moins un chiffre' : 'At least one number'}
+                  {tx('Au moins un chiffre', 'At least one number', 'رقم واحد على الأقل')}
                 </span>
                 <span className={ruleCase ? 'ok' : ''}>
                   {ruleCase ? <Check size={12} /> : <CheckCircle2 size={12} />}
-                  {fr ? 'Minuscules et majuscules' : 'Lowercase & uppercase'}
+                  {tx('Minuscules et majuscules', 'Lowercase & uppercase', 'أحرف كبيرة وصغيرة')}
                 </span>
               </div>
             </>
@@ -438,8 +472,9 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                 <input
                   id={`${idPrefix}-login-email`}
                   type="email"
+                  dir="ltr"
                   required
-                  placeholder={fr ? 'votre@email.com' : 'your@email.com'}
+                  placeholder={tx('votre@email.com', 'your@email.com', 'you@email.com')}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
@@ -452,7 +487,7 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                   id={`${idPrefix}-login-password`}
                   type={showPwd ? 'text' : 'password'}
                   required
-                  placeholder={fr ? 'Mot de passe' : 'Password'}
+                  placeholder={tx('Mot de passe', 'Password', 'كلمة المرور')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
@@ -461,7 +496,11 @@ export const AuthCard: React.FC<AuthCardProps> = ({
                   type="button"
                   className="auth-eye-btn"
                   onClick={() => setShowPwd((s) => !s)}
-                  aria-label={showPwd ? 'Hide password' : 'Show password'}
+                  aria-label={
+                    showPwd
+                      ? tx('Masquer le mot de passe', 'Hide password', 'إخفاء كلمة المرور')
+                      : tx('Afficher le mot de passe', 'Show password', 'إظهار كلمة المرور')
+                  }
                 >
                   {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
@@ -477,28 +516,24 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           >
             <span>
               {submitting
-                ? fr
-                  ? 'Connexion...'
-                  : 'Please wait...'
+                ? tx('Connexion...', 'Please wait...', 'يرجى الانتظار...')
                 : mode === 'register'
-                  ? fr
-                    ? 'Créer un compte'
-                    : 'Create account'
-                  : fr
-                    ? 'Se connecter'
-                    : 'Sign in'}
+                  ? tx('Créer un compte', 'Create account', 'إنشاء حساب')
+                  : tx('Se connecter', 'Sign in', 'تسجيل الدخول')}
             </span>
             <span className="auth-submit-circle">
-              <ArrowRight size={15} />
+              <ArrowRight size={15} className="rtl-flip" />
             </span>
           </button>
         </form>
 
         <div className="auth-footnote">
-          © 2026 MarrakechHost Technologies ·{' '}
-          {fr
-            ? 'Authentification PostgreSQL chiffrée'
-            : 'Encrypted PostgreSQL authentication'}
+          <span dir="ltr">© 2026 MarrakechHost Technologies</span> ·{' '}
+          {tx(
+            'Authentification PostgreSQL chiffrée',
+            'Encrypted PostgreSQL authentication',
+            'مصادقة PostgreSQL مشفّرة'
+          )}
         </div>
       </div>
   );
@@ -508,46 +543,52 @@ export const AuthCard: React.FC<AuthCardProps> = ({
   }
 
   return (
-    <div className={`auth-split-card ${embedded ? 'embedded' : ''}`}>
+    <div className={`auth-split-card ${embedded ? 'embedded' : ''}`} dir={getLangDir(language)}>
       <div className="auth-brand-panel">
         <div className="auth-brand-top">
           <MenzilLogo variant="white" size="md" />
           <span className="auth-portal-pill">
-            {fr ? 'ESPACE INVITÉ' : 'GUEST PORTAL'}
+            {tx('ESPACE INVITÉ', 'GUEST PORTAL', 'بوابة الضيوف')}
           </span>
         </div>
 
         <div className="auth-brand-middle">
           <h2>
-            {fr
-              ? 'Votre séjour à Marrakech, pensé pour vous.'
-              : 'Your Marrakech stay, curated directly for you.'}
+            {tx(
+              'Votre séjour à Marrakech, pensé pour vous.',
+              'Your Marrakech stay, curated directly for you.',
+              'إقامتك في مراكش، مصمَّمة بعناية من أجلك.'
+            )}
           </h2>
           <p>
-            {fr
-              ? 'Réservez des villas, appartements et chambres sélectionnés à Marrakech et signez votre contrat en ligne en toute sécurité.'
-              : 'Reserve curated villas, apartments, and rooms in Marrakech and sign your contract online securely.'}
+            {tx(
+              'Réservez des villas, appartements et chambres sélectionnés à Marrakech et signez votre contrat en ligne en toute sécurité.',
+              'Reserve curated villas, apartments, and rooms in Marrakech and sign your contract online securely.',
+              'احجز فيلات وشققًا وغرفًا مختارة في مراكش ووقّع عقدك إلكترونيًا بأمان تام.'
+            )}
           </p>
 
           <div className="auth-glass-card">
             <div className="auth-glass-row">
               <div>
                 <div className="auth-glass-kicker">
-                  {fr ? 'CONCIERGERIE MARRAKECHHOST' : 'MARRAKECHHOST CONCIERGE'}
+                  {tx('CONCIERGERIE MARRAKECHHOST', 'MARRAKECHHOST CONCIERGE', 'كونسيرج مراكش هوست')}
                 </div>
-                <div className="auth-glass-main">MarrakechHost · Marrakech</div>
+                <div className="auth-glass-main">
+                  {tx('MarrakechHost · Marrakech', 'MarrakechHost · Marrakech', 'MarrakechHost · مراكش')}
+                </div>
               </div>
               <span className="auth-live-dot" aria-hidden="true" />
             </div>
 
             <div className="auth-glass-stats">
               <div className="auth-glass-stat">
-                <span>{fr ? 'RÉSERVATION' : 'BOOKING'}</span>
-                <strong>{fr ? 'Directe' : 'Direct'}</strong>
+                <span>{tx('RÉSERVATION', 'BOOKING', 'الحجز')}</span>
+                <strong>{tx('Directe', 'Direct', 'مباشر')}</strong>
               </div>
               <div className="auth-glass-stat">
-                <span>{fr ? 'CONTRAT' : 'CONTRACT'}</span>
-                <strong>{fr ? 'Envoyé & Signé' : 'Sent & e-Signed'}</strong>
+                <span>{tx('CONTRAT', 'CONTRACT', 'العقد')}</span>
+                <strong>{tx('Envoyé & Signé', 'Sent & e-Signed', 'إرسال وتوقيع إلكتروني')}</strong>
               </div>
             </div>
           </div>
@@ -556,9 +597,11 @@ export const AuthCard: React.FC<AuthCardProps> = ({
         <div className="auth-brand-footer">
           <ShieldCheck size={15} />
           <span>
-            {fr
-              ? 'Données chiffrées · Sessions sécurisées HttpOnly'
-              : 'Encrypted database · Secure HttpOnly sessions'}
+            {tx(
+              'Données chiffrées · Sessions sécurisées HttpOnly',
+              'Encrypted database · Secure HttpOnly sessions',
+              'بيانات مشفّرة · جلسات HttpOnly آمنة'
+            )}
           </span>
         </div>
       </div>

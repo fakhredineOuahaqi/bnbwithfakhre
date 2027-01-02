@@ -24,9 +24,16 @@ import type {
   MarrakechRestaurant,
 } from '../types';
 import { formatDate, formatMoney } from '../utils/currency';
+import { getLangDir, tr } from '../utils/i18n';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { useConfirm } from '../context/confirmContext';
 import { MarrakechMapShowcase } from './MarrakechMapShowcase';
+
+type LocalizedExperience = MarrakechExperience & {
+  titleAr?: string;
+  summaryAr?: string;
+  highlightsAr?: string[];
+};
 
 interface ClientExperiencesTabProps {
   language: Language;
@@ -38,14 +45,14 @@ interface ClientExperiencesTabProps {
   onNotify: (kind: 'ok' | 'err', text: string) => void;
 }
 
-const CATS: { id: 'all' | ExperienceCategory; fr: string; en: string; icon: React.ReactNode }[] = [
-  { id: 'all', fr: 'Tout', en: 'All', icon: <Compass size={13} /> },
-  { id: 'desert', fr: 'Désert', en: 'Desert', icon: <Flame size={13} /> },
-  { id: 'air', fr: 'Montgolfière', en: 'Balloon', icon: <Wind size={13} /> },
-  { id: 'medina', fr: 'Médina', en: 'Medina', icon: <MapPin size={13} /> },
-  { id: 'atlas', fr: 'Atlas', en: 'Atlas', icon: <Mountain size={13} /> },
-  { id: 'wellness', fr: 'Hammam', en: 'Hammam', icon: <Sparkles size={13} /> },
-  { id: 'event', fr: 'Events', en: 'Events', icon: <Music size={13} /> },
+const CATS: { id: 'all' | ExperienceCategory; fr: string; en: string; ar: string; icon: React.ReactNode }[] = [
+  { id: 'all', fr: 'Tout', en: 'All', ar: 'الكل', icon: <Compass size={13} /> },
+  { id: 'desert', fr: 'Désert', en: 'Desert', ar: 'الصحراء', icon: <Flame size={13} /> },
+  { id: 'air', fr: 'Montgolfière', en: 'Balloon', ar: 'المنطاد', icon: <Wind size={13} /> },
+  { id: 'medina', fr: 'Médina', en: 'Medina', ar: 'المدينة القديمة', icon: <MapPin size={13} /> },
+  { id: 'atlas', fr: 'Atlas', en: 'Atlas', ar: 'الأطلس', icon: <Mountain size={13} /> },
+  { id: 'wellness', fr: 'Hammam', en: 'Hammam', ar: 'الحمّام', icon: <Sparkles size={13} /> },
+  { id: 'event', fr: 'Events', en: 'Events', ar: 'الفعاليات', icon: <Music size={13} /> },
 ];
 
 export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
@@ -57,7 +64,7 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
   onCancelled,
   onNotify,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const confirm = useConfirm();
   const [cat, setCat] = useState<'all' | ExperienceCategory>('all');
   const [selected, setSelected] = useState<MarrakechExperience | null>(null);
@@ -71,6 +78,34 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
     () => (cat === 'all' ? experiences : experiences.filter((e) => e.category === cat)),
     [cat, experiences]
   );
+
+  const expTitle = (exp: LocalizedExperience) =>
+    tx(exp.titleFr, exp.titleEn, exp.titleAr || exp.titleFr || exp.titleEn);
+
+  const expSummary = (exp: LocalizedExperience) =>
+    tx(exp.summaryFr, exp.summaryEn, exp.summaryAr || exp.summaryFr || exp.summaryEn);
+
+  const expHighlights = (exp: LocalizedExperience) =>
+    language === 'ar'
+      ? exp.highlightsAr?.length
+        ? exp.highlightsAr
+        : exp.highlightsFr
+      : language === 'fr'
+        ? exp.highlightsFr
+        : exp.highlightsEn;
+
+  const bookingStatusLabel = (status: string) => {
+    switch (status) {
+      case 'confirmed':
+        return tx('Confirmée', 'Confirmed', 'مؤكد');
+      case 'cancelled':
+        return tx('Annulée', 'Cancelled', 'ملغى');
+      case 'pending':
+        return tx('En attente', 'Pending', 'قيد الانتظار');
+      default:
+        return status.replace('_', ' ');
+    }
+  };
 
   const openExp = (exp: MarrakechExperience) => {
     setSelected(exp);
@@ -99,16 +134,21 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.booking) {
-        onNotify('err', data.message || (fr ? 'Réservation impossible.' : 'Could not book tour.'));
+        onNotify(
+          'err',
+          data.message || tx('Réservation impossible.', 'Could not book tour.', 'تعذّر إتمام حجز الجولة.')
+        );
         return;
       }
       onBooked(data.booking as ExperienceBooking);
       setSelected(null);
       onNotify(
         'ok',
-        fr
-          ? 'Excursion demandée ! Confirmation rapide & vos pins VIP sont débloqués.'
-          : 'Tour requested! You also unlocked VIP restaurant pins.'
+        tx(
+          'Excursion demandée ! Confirmation rapide & vos pins VIP sont débloqués.',
+          'Tour requested! You also unlocked VIP restaurant pins.',
+          'تم إرسال طلب الرحلة! كما تم فتح مواقع المطاعم الحصرية (VIP).'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -118,13 +158,15 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
   const cancelBooking = async (id: string) => {
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Annulation' : 'Cancel',
-      title: fr ? 'Annuler cette réservation ?' : 'Cancel this tour booking?',
-      description: fr
-        ? 'Votre demande de réservation d’excursion sera annulée.'
-        : 'Your tour booking request will be cancelled.',
-      confirmLabel: fr ? 'Oui, annuler' : 'Yes, cancel',
-      cancelLabel: fr ? 'Garder' : 'Keep',
+      badge: tx('Annulation', 'Cancel', 'إلغاء'),
+      title: tx('Annuler cette réservation ?', 'Cancel this tour booking?', 'هل تريد إلغاء حجز هذه الجولة؟'),
+      description: tx(
+        'Votre demande de réservation d’excursion sera annulée.',
+        'Your tour booking request will be cancelled.',
+        'سيتم إلغاء طلب حجز هذه الرحلة.'
+      ),
+      confirmLabel: tx('Oui, annuler', 'Yes, cancel', 'نعم، إلغاء'),
+      cancelLabel: tx('Garder', 'Keep', 'الاحتفاظ بالحجز'),
     });
     if (!ok) return;
     const res = await fetch('/api/client/hub', {
@@ -136,19 +178,23 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.booking) {
       onCancelled(data.booking as ExperienceBooking);
-      onNotify('ok', fr ? 'Réservation annulée.' : 'Booking cancelled.');
+      onNotify('ok', tx('Réservation annulée.', 'Booking cancelled.', 'تم إلغاء الحجز.'));
     }
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }} dir={getLangDir(language)}>
       <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1>{fr ? 'Tours & Events · Marrakech' : 'Tours & Events · Marrakech'}</h1>
+          <h1>
+            {tx('Tours & Events · Marrakech', 'Tours & Events · Marrakech', 'الجولات والفعاليات · مراكش')}
+          </h1>
           <p>
-            {fr
-              ? 'Réservez vos excursions Agafay, montgolfière, médina et soirées rooftop — style GetYourGuide.'
-              : 'Reserve Agafay desert dinners, hot air balloons, souk walks, and rooftop DJ nights.'}
+            {tx(
+              'Réservez vos excursions Agafay, montgolfière, médina et soirées rooftop — style GetYourGuide.',
+              'Reserve Agafay desert dinners, hot air balloons, souk walks, and rooftop DJ nights.',
+              'احجز رحلات صحراء أكفاي والمنطاد وجولات المدينة القديمة وأمسيات الأسطح في مراكش.'
+            )}
           </p>
         </div>
       </div>
@@ -163,7 +209,7 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
             onClick={() => setCat(c.id)}
           >
             {c.icon}
-            <span>{fr ? c.fr : c.en}</span>
+            <span>{tx(c.fr, c.en, c.ar)}</span>
           </button>
         ))}
       </div>
@@ -175,7 +221,7 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
           return (
             <article key={exp.id} className="mk-exp-card" onClick={() => openExp(exp)}>
               <div className="mk-exp-media">
-                <img src={img} alt={fr ? exp.titleFr : exp.titleEn} loading="lazy" />
+                <img src={img} alt={expTitle(exp)} loading="lazy" />
                 <div className="mk-exp-badges">
                   <span className="mk-glass-chip">
                     <Clock size={11} />
@@ -191,22 +237,22 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
                 <div className="mk-exp-meta">
                   <span className="mk-rating">
                     <Star size={13} fill="#FF385C" color="#FF385C" />
-                    <span>{exp.rating.toFixed(1)}</span>
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
+                    <span className="num">{exp.rating.toFixed(1)}</span>
+                    <span className="num" style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
                       ({exp.reviewCount})
                     </span>
                   </span>
                   <span>
-                    <Users size={12} style={{ verticalAlign: 'middle', marginRight: 3 }} />
-                    max {exp.maxGuests}
+                    <Users size={12} style={{ verticalAlign: 'middle', marginInlineEnd: 3 }} />
+                    {tx('max', 'max', 'حتى')} <span className="num">{exp.maxGuests}</span>
                   </span>
                 </div>
-                <h3>{fr ? exp.titleFr : exp.titleEn}</h3>
-                <p>{fr ? exp.summaryFr : exp.summaryEn}</p>
+                <h3>{expTitle(exp)}</h3>
+                <p>{expSummary(exp)}</p>
                 <div className="mk-exp-footer">
                   <div className="mk-price">
-                    <strong>{formatMoney(exp.priceMad, currency, language)}</strong>
-                    <span>/ {fr ? 'pers.' : 'guest'}</span>
+                    <strong className="num">{formatMoney(exp.priceMad, currency, language)}</strong>
+                    <span>/ {tx('pers.', 'guest', 'شخص')}</span>
                   </div>
                   <button
                     type="button"
@@ -216,8 +262,8 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
                       openExp(exp);
                     }}
                   >
-                    <span>{fr ? 'Réserver' : 'Book'}</span>
-                    <ArrowRight size={13} />
+                    <span>{tx('Réserver', 'Book', 'احجز')}</span>
+                    <ArrowRight size={13} className="rtl-flip" />
                   </button>
                 </div>
               </div>
@@ -230,18 +276,24 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
       {bookings.length > 0 && (
         <div className="card">
           <div className="card-pad" style={{ paddingBottom: 8 }}>
-            <h2 className="card-title">{fr ? 'Mes réservations Tours & Events' : 'My Tour & Event Bookings'}</h2>
+            <h2 className="card-title">
+              {tx(
+                'Mes réservations Tours & Events',
+                'My Tour & Event Bookings',
+                'حجوزات الجولات والفعاليات الخاصة بي'
+              )}
+            </h2>
           </div>
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>{fr ? 'Expérience' : 'Experience'}</th>
-                  <th>Date</th>
-                  <th>{fr ? 'Participants' : 'Guests'}</th>
-                  <th className="text-right">Total</th>
-                  <th>Statut</th>
-                  <th className="text-right">Action</th>
+                  <th>{tx('Expérience', 'Experience', 'التجربة')}</th>
+                  <th>{tx('Date', 'Date', 'التاريخ')}</th>
+                  <th>{tx('Participants', 'Guests', 'المشاركون')}</th>
+                  <th className="text-right">{tx('Total', 'Total', 'الإجمالي')}</th>
+                  <th>{tx('Statut', 'Status', 'الحالة')}</th>
+                  <th className="text-right">{tx('Action', 'Action', 'إجراء')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -249,9 +301,9 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
                   <tr key={b.id}>
                     <td style={{ fontWeight: 600 }}>{b.experienceTitle}</td>
                     <td>
-                      {formatDate(b.bookingDate, language)} · {b.timeSlot}
+                      {formatDate(b.bookingDate, language)} · <span dir="ltr">{b.timeSlot}</span>
                     </td>
-                    <td>{b.guests}</td>
+                    <td className="num">{b.guests}</td>
                     <td className="text-right num">{formatMoney(b.totalMad, currency, language)}</td>
                     <td>
                       <span
@@ -263,7 +315,7 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
                               : 'badge-warning'
                         }`}
                       >
-                        {b.status}
+                        {bookingStatusLabel(b.status)}
                       </span>
                     </td>
                     <td className="text-right">
@@ -273,7 +325,7 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
                           className="btn btn-danger-soft btn-sm"
                           onClick={() => void cancelBooking(b.id)}
                         >
-                          {fr ? 'Annuler' : 'Cancel'}
+                          {tx('Annuler', 'Cancel', 'إلغاء')}
                         </button>
                       )}
                     </td>
@@ -290,32 +342,34 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
         <div className="auth-modal-backdrop" onClick={() => setSelected(null)}>
           <form
             className="mk-modal-card"
+            dir={getLangDir(language)}
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void submitBooking(e)}
           >
             <div className="mk-modal-hero">
               <img
                 src={resolvePropertyImage(selected.imageUrl) || selected.imageUrl}
-                alt={fr ? selected.titleFr : selected.titleEn}
+                alt={expTitle(selected)}
               />
               <button
                 type="button"
                 className="auth-modal-close"
-                style={{ top: 14, right: 14, background: 'rgba(20,17,15,0.72)', color: '#fff' }}
+                style={{ top: 14, insetInlineEnd: 14, background: 'rgba(20,17,15,0.72)', color: '#fff' }}
                 onClick={() => setSelected(null)}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={18} />
               </button>
             </div>
             <div className="mk-modal-body">
               <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800 }}>
-                {fr ? selected.titleFr : selected.titleEn}
+                {expTitle(selected)}
               </h2>
               <p style={{ margin: 0, fontSize: 13.5, color: '#5c524c' }}>
-                {fr ? selected.summaryFr : selected.summaryEn}
+                {expSummary(selected)}
               </p>
               <div className="mk-highlights-grid">
-                {(fr ? selected.highlightsFr : selected.highlightsEn).map((h) => (
+                {expHighlights(selected).map((h) => (
                   <div key={h} className="mk-highlight-item">
                     <CheckCircle2 size={14} color="#047857" />
                     <span>{h}</span>
@@ -324,7 +378,9 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
                 <label className="form-group" style={{ margin: 0 }}>
-                  <span className="label"><Calendar size={12} /> Date</span>
+                  <span className="label">
+                    <Calendar size={12} /> {tx('Date', 'Date', 'التاريخ')}
+                  </span>
                   <input
                     type="date"
                     className="input"
@@ -334,11 +390,14 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
                   />
                 </label>
                 <label className="form-group" style={{ margin: 0 }}>
-                  <span className="label"><Clock size={12} /> {fr ? 'Horaire' : 'Time'}</span>
+                  <span className="label">
+                    <Clock size={12} /> {tx('Horaire', 'Time', 'التوقيت')}
+                  </span>
                   <select
                     className="select"
                     value={timeSlot}
                     onChange={(e) => setTimeSlot(e.target.value)}
+                    dir="ltr"
                   >
                     {(selected.availableTimes.length ? selected.availableTimes : ['09:30', '16:30']).map(
                       (slot) => (
@@ -350,7 +409,9 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
                   </select>
                 </label>
                 <label className="form-group" style={{ margin: 0 }}>
-                  <span className="label"><Users size={12} /> {fr ? 'Personnes' : 'Guests'}</span>
+                  <span className="label">
+                    <Users size={12} /> {tx('Personnes', 'Guests', 'الأشخاص')}
+                  </span>
                   <input
                     type="number"
                     className="input"
@@ -362,25 +423,35 @@ export const ClientExperiencesTab: React.FC<ClientExperiencesTabProps> = ({
                 </label>
               </div>
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Point de ramassage / Notes' : 'Pickup address / Notes'}</span>
+                <span className="label">
+                  {tx('Point de ramassage / Notes', 'Pickup address / Notes', 'نقطة الاستقبال / ملاحظات')}
+                </span>
                 <input
                   type="text"
                   className="input"
-                  placeholder={fr ? 'Ex: Riad / Hôtel à Guéliz...' : 'e.g. Pickup at Guéliz apartment...'}
+                  placeholder={tx(
+                    'Ex: Riad / Hôtel à Guéliz...',
+                    'e.g. Pickup at Guéliz apartment...',
+                    'مثال: رياض أو فندق في جليز...'
+                  )}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                 />
               </label>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingTop: 6, flexWrap: 'wrap' }}>
                 <div className="mk-price">
-                  <span>Total:</span>
-                  <strong style={{ fontSize: 22 }}>
+                  <span>{tx('Total :', 'Total:', 'الإجمالي:')}</span>
+                  <strong className="num" style={{ fontSize: 22 }}>
                     {formatMoney(selected.priceMad * guests, currency, language)}
                   </strong>
                 </div>
                 <button type="submit" className="btn-hero-primary" disabled={submitting}>
-                  <span>{submitting ? '...' : fr ? 'Confirmer la demande' : 'Request Booking'}</span>
-                  <ArrowRight size={15} />
+                  <span>
+                    {submitting
+                      ? '...'
+                      : tx('Confirmer la demande', 'Request Booking', 'تأكيد طلب الحجز')}
+                  </span>
+                  <ArrowRight size={15} className="rtl-flip" />
                 </button>
               </div>
             </div>
@@ -406,26 +477,36 @@ export const ClientDiningTab: React.FC<ClientDiningTabProps> = ({
   hostPhone,
   onGoReserve,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }} dir={getLangDir(language)}>
       <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1>{fr ? 'Restaurants & Pins Partagés · Marrakech' : 'Curated Dining & Map Pins · Marrakech'}</h1>
+          <h1>
+            {tx(
+              'Restaurants & Pins Partagés · Marrakech',
+              'Curated Dining & Map Pins · Marrakech',
+              'المطاعم والمواقع المختارة · مراكش'
+            )}
+          </h1>
           <p>
             {hasActiveReservation
-              ? fr
-                ? 'Toutes vos adresses secrètes et liens Google Maps sont débloqués !'
-                : 'Your reservation unlocked every secret Marrakech rooftop & Google Maps pin.'
-              : fr
-                ? 'Réservez un séjour ou une excursion pour débloquer automatiquement nos adresses VIP.'
-                : 'Reserve any stay or tour to unlock hidden VIP restaurant locations.'}
+              ? tx(
+                  'Toutes vos adresses secrètes et liens Google Maps sont débloqués !',
+                  'Your reservation unlocked every secret Marrakech rooftop & Google Maps pin.',
+                  'تم فتح جميع العناوين السرية وروابط خرائط Google الخاصة بحجزك!'
+                )
+              : tx(
+                  'Réservez un séjour ou une excursion pour débloquer automatiquement nos adresses VIP.',
+                  'Reserve any stay or tour to unlock hidden VIP restaurant locations.',
+                  'احجز إقامة أو جولة لفتح مواقع المطاعم الحصرية (VIP) تلقائيًا.'
+                )}
           </p>
         </div>
         <span className={`badge ${hasActiveReservation ? 'badge-success' : 'badge-warning'}`}>
           {hasActiveReservation
-            ? fr ? 'VIP Débloqué' : 'VIP Pins Unlocked'
-            : fr ? 'Mode Aperçu' : 'Preview Mode'}
+            ? tx('VIP Débloqué', 'VIP Pins Unlocked', 'VIP مفتوح')
+            : tx('Mode Aperçu', 'Preview Mode', 'وضع المعاينة')}
         </span>
       </div>
 

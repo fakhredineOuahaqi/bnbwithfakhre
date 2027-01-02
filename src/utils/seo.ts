@@ -33,17 +33,23 @@ function upsertLink(rel: string, href: string): void {
 }
 
 export function applyRouteSeo(route: SeoRoute, lang: Language): void {
-  const fr = lang === 'fr';
+  const t = (fr: string, en: string, ar: string) => (lang === 'ar' ? ar : lang === 'fr' ? fr : en);
   document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
 
   if (route === 'home') {
-    const title = fr
-      ? 'MarrakechHost — Villas, Tours & Restaurants à Marrakech'
-      : 'MarrakechHost — Villas, Tours & Curated Dining in Marrakech';
-    const desc = fr
-      ? 'Réservez villas et appartements à Marrakech, excursions (Agafay, montgolfière, Médina), restaurants sur carte et contrats numériques avec vérification KYC.'
-      : 'Book heated-pool villas and apartments in Marrakech, Agafay desert tours, hot air balloon rides, curated Google Maps restaurants, and secure KYC contracts.';
-    const canonical = fr ? `${BASE_URL}/` : `${BASE_URL}/?lang=en`;
+    const title = t(
+      'MarrakechHost — Villas, Tours & Restaurants à Marrakech',
+      'MarrakechHost — Villas, Tours & Curated Dining in Marrakech',
+      'مراكش هوست — فيلات، شقق، جولات ومطاعم مختارة في مراكش'
+    );
+    const desc = t(
+      'Réservez villas et appartements à Marrakech, excursions (Agafay, montgolfière, Médina), restaurants sur carte et contrats numériques avec vérification KYC.',
+      'Book heated-pool villas and apartments in Marrakech, Agafay desert tours, hot air balloon rides, curated Google Maps restaurants, and secure KYC contracts.',
+      'احجز فيلات وشققًا وغرفًا في مراكش، ورحلات أكافاي والمنطاد والمدينة القديمة، ومطاعم مختارة، وعقود إيجار رقمية آمنة مع التحقق من الهوية.'
+    );
+    const canonical =
+      lang === 'ar' ? `${BASE_URL}/?lang=ar` : lang === 'en' ? `${BASE_URL}/?lang=en` : `${BASE_URL}/`;
 
     document.title = title;
     upsertMeta('name', 'description', desc);
@@ -56,7 +62,7 @@ export function applyRouteSeo(route: SeoRoute, lang: Language): void {
     upsertMeta('property', 'og:url', canonical);
     upsertMeta('property', 'og:title', title);
     upsertMeta('property', 'og:description', desc);
-    upsertMeta('property', 'og:locale', fr ? 'fr_MA' : 'en_US');
+    upsertMeta('property', 'og:locale', lang === 'ar' ? 'ar_MA' : lang === 'fr' ? 'fr_MA' : 'en_US');
     upsertMeta('name', 'twitter:title', title);
     upsertMeta('name', 'twitter:description', desc);
     return;
@@ -65,15 +71,13 @@ export function applyRouteSeo(route: SeoRoute, lang: Language): void {
   if (route === 'login' || route === 'register') {
     const title =
       route === 'login'
-        ? fr
-          ? 'Connexion — MarrakechHost'
-          : 'Sign In — MarrakechHost'
-        : fr
-          ? 'Créer un compte — MarrakechHost'
-          : 'Create Account — MarrakechHost';
-    const desc = fr
-      ? 'Accédez à votre espace MarrakechHost : réservations de séjours, excursions et contrats numériques.'
-      : 'Access your MarrakechHost account for stays, tours, and digital contracts.';
+        ? t('Connexion — MarrakechHost', 'Sign In — MarrakechHost', 'تسجيل الدخول — مراكش هوست')
+        : t('Créer un compte — MarrakechHost', 'Create Account — MarrakechHost', 'إنشاء حساب — مراكش هوست');
+    const desc = t(
+      'Accédez à votre espace MarrakechHost : réservations de séjours, excursions et contrats numériques.',
+      'Access your MarrakechHost account for stays, tours, and digital contracts.',
+      'ادخل إلى حسابك في مراكش هوست لإدارة حجوزات الإقامة والرحلات والعقود الرقمية.'
+    );
     document.title = title;
     upsertMeta('name', 'description', desc);
     upsertMeta('name', 'robots', 'noindex, follow');
@@ -86,30 +90,34 @@ export function applyRouteSeo(route: SeoRoute, lang: Language): void {
   if (route === 'contract' || route === 'onboarding') {
     const title =
       route === 'contract'
-        ? fr
-          ? 'Contrat de séjour sécurisé — MarrakechHost'
-          : 'Secure Stay Contract — MarrakechHost'
-        : fr
-          ? 'Accueil locataire — MarrakechHost'
-          : 'Tenant Onboarding — MarrakechHost';
+        ? t(
+            'Contrat de séjour sécurisé — MarrakechHost',
+            'Secure Stay Contract — MarrakechHost',
+            'عقد إقامة إلكتروني آمن — مراكش هوست'
+          )
+        : t(
+            'Accueil locataire — MarrakechHost',
+            'Tenant Onboarding — MarrakechHost',
+            'تسجيل المستأجر — مراكش هوست'
+          );
     document.title = title;
     upsertMeta('name', 'robots', 'noindex, nofollow, noarchive');
     return;
   }
 
   if (route === 'admin') {
-    document.title = 'Admin — MarrakechHost';
+    document.title = t('Admin — MarrakechHost', 'Admin — MarrakechHost', 'لوحة الإدارة — مراكش هوست');
     upsertMeta('name', 'robots', 'noindex, nofollow, noarchive');
     return;
   }
 
   if (route === 'dashboard') {
-    document.title = fr ? 'Mon espace — MarrakechHost' : 'My Account — MarrakechHost';
+    document.title = t('Mon espace — MarrakechHost', 'My Account — MarrakechHost', 'حسابي — مراكش هوست');
     upsertMeta('name', 'robots', 'noindex, nofollow, noarchive');
     return;
   }
 
   // 404 Not Found
-  document.title = fr ? 'Page introuvable — MarrakechHost' : 'Page Not Found — MarrakechHost';
+  document.title = t('Page introuvable — MarrakechHost', 'Page Not Found — MarrakechHost', 'الصفحة غير موجودة — مراكش هوست');
   upsertMeta('name', 'robots', 'noindex, nofollow');
 }

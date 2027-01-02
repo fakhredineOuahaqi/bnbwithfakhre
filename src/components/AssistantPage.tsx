@@ -28,6 +28,7 @@ import type {
   NavTab,
 } from '../types';
 import { useApp } from '../context/AppContext';
+import { tr } from '../utils/i18n';
 import { CfoBriefCard } from './CfoBriefCard';
 import { AiActionCard, type AiActionResultMeta } from './AiActionCards';
 
@@ -99,6 +100,21 @@ const TAB_LABELS_EN: Record<string, string> = {
   maintenance: 'Maintenance',
   assistant: 'AI Assistant',
   admin: 'Profile',
+};
+
+const TAB_LABELS_AR: Record<string, string> = {
+  overview: 'لوحة التحكم',
+  properties: 'العقارات',
+  calendar: 'التقويم',
+  reservations: 'الحجوزات',
+  contracts: 'العقود',
+  tenants: 'الضيوف',
+  clients: 'الرسائل',
+  financials: 'المالية',
+  wallet: 'محفظتي',
+  maintenance: 'الصيانة',
+  assistant: 'المساعد الذكي',
+  admin: 'الملف الشخصي',
 };
 
 function loadThreads(): ChatThread[] {
@@ -371,7 +387,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
   onExpandToPage,
 }) => {
   const { state } = useApp();
-  const fr = state.language === 'fr';
+  const lang = state.language;
   const isDrawer = mode === 'drawer';
 
   const [threads, setThreads] = useState<ChatThread[]>(() => loadThreads());
@@ -455,34 +471,46 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
     () => [
       {
         icon: <FileSignature size={14} />,
-        title: fr ? 'Créer un contrat / réservation' : 'Create contract / booking',
-        prompt: fr
-          ? 'Prépare un contrat pour un séjour de 3 nuits à partir de demain sur mon logement principal'
-          : 'Prepare a 3-night stay contract starting tomorrow for my main property',
+        title: tr(lang, 'Créer un contrat / réservation', 'Create contract / booking', 'إنشاء عقد / حجز'),
+        prompt: tr(
+          lang,
+          'Prépare un contrat pour un séjour de 3 nuits à partir de demain sur mon logement principal',
+          'Prepare a 3-night stay contract starting tomorrow for my main property',
+          'جهّز عقد إقامة لثلاث ليالٍ بدءًا من الغد لعقاري الرئيسي'
+        ),
       },
       {
         icon: <Calendar size={14} />,
-        title: fr ? 'Dispos & prochains séjours' : 'Availability & upcoming stays',
-        prompt: fr
-          ? 'Quels sont mes prochains séjours, les KYC à vérifier et les dates libres ce mois-ci ?'
-          : 'What are my upcoming stays, pending KYC reviews, and open dates this month?',
+        title: tr(lang, 'Dispos & prochains séjours', 'Availability & upcoming stays', 'التوفر والإقامات القادمة'),
+        prompt: tr(
+          lang,
+          'Quels sont mes prochains séjours, les KYC à vérifier et les dates libres ce mois-ci ?',
+          'What are my upcoming stays, pending KYC reviews, and open dates this month?',
+          'ما هي إقاماتي القادمة وطلبات التحقق من الهوية المعلّقة والتواريخ المتاحة هذا الشهر؟'
+        ),
       },
       {
         icon: <Wallet size={14} />,
-        title: fr ? 'Logger dépense / virement' : 'Log expense / transfer',
-        prompt: fr
-          ? "J'ai payé 180 DH café et essence avec CIH Bank Principal"
-          : 'I spent 180 MAD on coffee and gas with CIH Bank Principal',
+        title: tr(lang, 'Logger dépense / virement', 'Log expense / transfer', 'تسجيل مصروف / تحويل'),
+        prompt: tr(
+          lang,
+          "J'ai payé 180 DH café et essence avec CIH Bank Principal",
+          'I spent 180 MAD on coffee and gas with CIH Bank Principal',
+          'دفعت 180 درهمًا على القهوة والوقود من حساب CIH Bank Principal'
+        ),
       },
       {
         icon: <TrendingUp size={14} />,
-        title: fr ? 'Brief CFO complet' : 'Full CFO brief',
-        prompt: fr
-          ? 'Fais-moi un bilan complet : profit par logement, versements en attente, factures à payer et 3 actions prioritaires.'
-          : 'Give me a full summary: profit per property, pending payouts, due bills, and 3 priority moves.',
+        title: tr(lang, 'Brief CFO complet', 'Full CFO brief', 'ملخص مالي شامل'),
+        prompt: tr(
+          lang,
+          'Fais-moi un bilan complet : profit par logement, versements en attente, factures à payer et 3 actions prioritaires.',
+          'Give me a full summary: profit per property, pending payouts, due bills, and 3 priority moves.',
+          'أعطني ملخصًا شاملاً: الربح لكل عقار، الدفعات المعلّقة، الفواتير المستحقة، و3 إجراءات ذات أولوية.'
+        ),
       },
     ],
-    [fr]
+    [lang]
   );
 
   const persistThreads = (next: ChatThread[], nextActiveId?: string) => {
@@ -528,7 +556,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
     if (!Ctor) return;
     try {
       const rec = new Ctor();
-      rec.lang = fr ? 'fr-FR' : 'en-US';
+      rec.lang = lang === 'ar' ? 'ar-MA' : lang === 'fr' ? 'fr-FR' : 'en-US';
       rec.interimResults = false;
       rec.maxAlternatives = 1;
       rec.onresult = (e) => {
@@ -634,9 +662,12 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
           role: 'assistant',
           text:
             json.message ||
-            (fr
-              ? 'Impossible de générer une réponse Gemini pour le moment.'
-              : 'Could not get a Gemini reply right now.'),
+            tr(
+              lang,
+              'Impossible de générer une réponse Gemini pour le moment.',
+              'Could not get a Gemini reply right now.',
+              'تعذّر الحصول على رد من Gemini حاليًا.'
+            ),
           timestamp: new Date().toISOString(),
           isError: true,
           retryPrompt: text,
@@ -695,7 +726,12 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
       const errMsg: ChatMessage = {
         id: `e-${Date.now()}`,
         role: 'assistant',
-        text: fr ? 'Erreur réseau. Vérifiez votre connexion et réessayez.' : 'Network error. Please retry.',
+        text: tr(
+          lang,
+          'Erreur réseau. Vérifiez votre connexion et réessayez.',
+          'Network error. Please retry.',
+          'خطأ في الشبكة. تحقق من اتصالك وأعد المحاولة.'
+        ),
         timestamp: new Date().toISOString(),
         isError: true,
         retryPrompt: text,
@@ -770,7 +806,9 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
     }
   };
 
-  const currentTabLabel = (fr ? TAB_LABELS_FR : TAB_LABELS_EN)[activeTab] || activeTab;
+  const currentTabLabel =
+    (lang === 'ar' ? TAB_LABELS_AR : lang === 'fr' ? TAB_LABELS_FR : TAB_LABELS_EN)[activeTab] ||
+    activeTab;
 
   const mainChatPanel = (
     <section className={`mh-ai-main ${isDrawer ? 'drawer' : ''}`}>
@@ -782,7 +820,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
               type="button"
               className="icon-btn mh-ai-history-toggle"
               onClick={() => setHistoryOpen(true)}
-              aria-label={fr ? 'Historique' : 'History'}
+              aria-label={tr(lang, 'Historique', 'History', 'السجل')}
             >
               <History size={16} />
             </button>
@@ -799,12 +837,26 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
               {status.configured ? (
                 <>
                   <span className="mh-ai-status-dot ok" />
-                  <span>{fr ? 'En ligne · actions actives' : 'Online · actions ready'}</span>
+                  <span>
+                    {tr(
+                      lang,
+                      'En ligne · actions actives',
+                      'Online · actions ready',
+                      'متصل · الإجراءات جاهزة'
+                    )}
+                  </span>
                 </>
               ) : (
                 <>
                   <span className="mh-ai-status-dot warn" />
-                  <span>{fr ? 'GEMINI_API_KEY requise' : 'GEMINI_API_KEY required'}</span>
+                  <span>
+                    {tr(
+                      lang,
+                      'GEMINI_API_KEY requise',
+                      'GEMINI_API_KEY required',
+                      'مطلوب GEMINI_API_KEY'
+                    )}
+                  </span>
                 </>
               )}
             </div>
@@ -812,14 +864,14 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          {!isDrawer && <span className="mh-ai-model-chip mono">{status.model}</span>}
+          {!isDrawer && <span className="mh-ai-model-chip mono" dir="ltr">{status.model}</span>}
           {isDrawer && (
             <button
               type="button"
               className="icon-btn"
               onClick={() => setHistoryOpen((v) => !v)}
-              title={fr ? 'Historique' : 'History'}
-              aria-label={fr ? 'Historique' : 'History'}
+              title={tr(lang, 'Historique', 'History', 'السجل')}
+              aria-label={tr(lang, 'Historique', 'History', 'السجل')}
             >
               <History size={15} />
             </button>
@@ -828,19 +880,19 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
             type="button"
             className={isDrawer ? 'icon-btn' : 'btn btn-secondary btn-sm'}
             onClick={createNewThread}
-            title={fr ? 'Nouvelle discussion' : 'New chat'}
-            aria-label={fr ? 'Nouvelle discussion' : 'New chat'}
+            title={tr(lang, 'Nouvelle discussion', 'New chat', 'محادثة جديدة')}
+            aria-label={tr(lang, 'Nouvelle discussion', 'New chat', 'محادثة جديدة')}
           >
             <MessageSquarePlus size={isDrawer ? 15 : 13} />
-            {!isDrawer && <span>{fr ? 'Nouveau' : 'New'}</span>}
+            {!isDrawer && <span>{tr(lang, 'Nouveau', 'New', 'جديد')}</span>}
           </button>
           {isDrawer && onExpandToPage && (
             <button
               type="button"
               className="icon-btn"
               onClick={onExpandToPage}
-              title={fr ? 'Plein écran' : 'Full view'}
-              aria-label={fr ? 'Plein écran' : 'Full view'}
+              title={tr(lang, 'Plein écran', 'Full view', 'ملء الشاشة')}
+              aria-label={tr(lang, 'Plein écran', 'Full view', 'ملء الشاشة')}
             >
               <Maximize2 size={14} />
             </button>
@@ -850,8 +902,8 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
               type="button"
               className="icon-btn"
               onClick={onClose}
-              title={fr ? 'Réduire' : 'Minimize'}
-              aria-label={fr ? 'Réduire' : 'Minimize'}
+              title={tr(lang, 'Réduire', 'Minimize', 'تصغير')}
+              aria-label={tr(lang, 'Réduire', 'Minimize', 'تصغير')}
             >
               <Minimize2 size={15} />
             </button>
@@ -863,13 +915,20 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
       {isDrawer && historyOpen && (
         <div className="mh-ai-drawer-history">
           <div className="mh-ai-drawer-history-head">
-            <span>{fr ? 'Conversations récentes' : 'Recent chats'}</span>
-            <button type="button" className="icon-btn" onClick={() => setHistoryOpen(false)}>
+            <span>{tr(lang, 'Conversations récentes', 'Recent chats', 'المحادثات الأخيرة')}</span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setHistoryOpen(false)}
+              aria-label={tr(lang, 'Fermer', 'Close', 'إغلاق')}
+            >
               <X size={14} />
             </button>
           </div>
           {threads.length === 0 ? (
-            <div className="mh-ai-empty-history">{fr ? 'Aucune conversation.' : 'No chats yet.'}</div>
+            <div className="mh-ai-empty-history">
+              {tr(lang, 'Aucune conversation.', 'No chats yet.', 'لا توجد محادثات بعد.')}
+            </div>
           ) : (
             <div className="mh-ai-drawer-history-list">
               {threads.map((t) => (
@@ -893,7 +952,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
                     type="button"
                     className="mh-ai-thread-del"
                     onClick={() => deleteThread(t.id)}
-                    aria-label={fr ? 'Supprimer' : 'Delete'}
+                    aria-label={tr(lang, 'Supprimer', 'Delete', 'حذف')}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -909,11 +968,14 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
         <div className="mh-ai-setup-banner">
           <KeyRound size={16} style={{ flexShrink: 0, marginTop: 1 }} />
           <div>
-            <strong>{fr ? 'Clé Gemini manquante' : 'Gemini key missing'}</strong>
+            <strong>{tr(lang, 'Clé Gemini manquante', 'Gemini key missing', 'مفتاح Gemini مفقود')}</strong>
             <div>
-              {fr
-                ? 'Ajoutez GEMINI_API_KEY sur Vercel (gratuit sur aistudio.google.com/apikey) puis redéployez.'
-                : 'Add GEMINI_API_KEY on Vercel (free at aistudio.google.com/apikey) and redeploy.'}
+              {tr(
+                lang,
+                'Ajoutez GEMINI_API_KEY sur Vercel (gratuit sur aistudio.google.com/apikey) puis redéployez.',
+                'Add GEMINI_API_KEY on Vercel (free at aistudio.google.com/apikey) and redeploy.',
+                'أضف GEMINI_API_KEY في إعدادات Vercel (مجاني عبر aistudio.google.com/apikey) ثم أعد النشر.'
+              )}
             </div>
           </div>
         </div>
@@ -927,12 +989,15 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
               <Sparkles size={isDrawer ? 20 : 26} />
             </div>
             <h2>
-              {fr ? 'Votre copilote MarrakechHost' : 'Your MarrakechHost Copilot'}
+              {tr(lang, 'Votre copilote MarrakechHost', 'Your MarrakechHost Copilot', 'مساعدك الذكي MarrakechHost')}
             </h2>
             <p>
-              {fr
-                ? 'Parlez-moi normalement : créer un contrat ou une réservation, vérifier les dispos, logger une dépense, payer une facture ou ouvrir n’importe quelle page.'
-                : 'Just ask naturally: create a contract or booking, check availability, log an expense, pay a bill, or jump anywhere in your dashboard.'}
+              {tr(
+                lang,
+                'Parlez-moi normalement : créer un contrat ou une réservation, vérifier les dispos, logger une dépense, payer une facture ou ouvrir n’importe quelle page.',
+                'Just ask naturally: create a contract or booking, check availability, log an expense, pay a bill, or jump anywhere in your dashboard.',
+                'تحدث معي بشكل طبيعي: إنشاء عقد أو حجز، التحقق من التوفر، تسجيل مصروف، دفع فاتورة، أو الانتقال إلى أي صفحة في لوحة التحكم.'
+              )}
             </p>
 
             {!isDrawer && (
@@ -989,7 +1054,8 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
                               action={act}
                               status={st}
                               resultMeta={msg.actionResults?.[idx]}
-                              fr={fr}
+                              fr={lang === 'fr'}
+                              language={lang}
                               contracts={contracts}
                               onExecuteDone={(meta) => {
                                 if (activeThreadId) updateActionState(activeThreadId, msg.id, idx, 'executed', meta);
@@ -1016,7 +1082,11 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
                           onClick={() => void copyReply(msg.id, msg.text)}
                         >
                           {copiedId === msg.id ? <Check size={12} /> : <Copy size={12} />}
-                          <span>{copiedId === msg.id ? (fr ? 'Copié' : 'Copied') : fr ? 'Copier' : 'Copy'}</span>
+                          <span>
+                            {copiedId === msg.id
+                              ? tr(lang, 'Copié', 'Copied', 'تم النسخ')
+                              : tr(lang, 'Copier', 'Copy', 'نسخ')}
+                          </span>
                         </button>
                       )}
                       {msg.isError && msg.retryPrompt && (
@@ -1026,7 +1096,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
                           onClick={() => void sendMessage(msg.retryPrompt!)}
                         >
                           <RefreshCw size={12} />
-                          <span>{fr ? 'Réessayer' : 'Retry'}</span>
+                          <span>{tr(lang, 'Réessayer', 'Retry', 'إعادة المحاولة')}</span>
                         </button>
                       )}
                     </div>
@@ -1068,11 +1138,12 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
             id={isDrawer ? 'assistant-drawer-input' : 'assistant-input'}
             rows={1}
             className="mh-ai-textarea"
-            placeholder={
-              fr
-                ? 'Demandez ou ordonnez une action...'
-                : 'Ask or tell me what to do...'
-            }
+            placeholder={tr(
+              lang,
+              'Demandez ou ordonnez une action...',
+              'Ask or tell me what to do...',
+              'اسأل أو اطلب تنفيذ أي إجراء...'
+            )}
             value={input}
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
@@ -1083,8 +1154,8 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
               type="button"
               className={`mh-ai-mic-btn ${listening ? 'listening' : ''}`}
               onClick={toggleVoice}
-              title={fr ? 'Dictée vocale' : 'Voice input'}
-              aria-label={fr ? 'Dictée vocale' : 'Voice input'}
+              title={tr(lang, 'Dictée vocale', 'Voice input', 'الإدخال الصوتي')}
+              aria-label={tr(lang, 'Dictée vocale', 'Voice input', 'الإدخال الصوتي')}
               disabled={sending}
             >
               {listening ? <MicOff size={15} /> : <Mic size={15} />}
@@ -1094,16 +1165,19 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
             type="submit"
             className="mh-ai-send-btn"
             disabled={!input.trim() || sending}
-            aria-label={fr ? 'Envoyer' : 'Send'}
+            aria-label={tr(lang, 'Envoyer', 'Send', 'إرسال')}
           >
             {sending ? <RefreshCw size={15} className="spin" /> : <ArrowUp size={16} />}
           </button>
         </div>
         {!isDrawer && (
           <div className="mh-ai-composer-hint">
-            {fr
-              ? 'Entrée pour envoyer · Maj+Entrée nouvelle ligne · Ctrl+J pour ouvrir le chatbot partout · Zéro CIN/passeport partagé.'
-              : 'Enter to send · Shift+Enter newline · Ctrl+J toggles chatbot anywhere · Zero guest ID docs shared.'}
+            {tr(
+              lang,
+              'Entrée pour envoyer · Maj+Entrée nouvelle ligne · Ctrl+J pour ouvrir le chatbot partout · Zéro CIN/passeport partagé.',
+              'Enter to send · Shift+Enter newline · Ctrl+J toggles chatbot anywhere · Zero guest ID docs shared.',
+              'اضغط Enter للإرسال · Shift+Enter لسطر جديد · Ctrl+J لفتح المساعد من أي مكان · لا تتم مشاركة وثائق هوية الضيوف.'
+            )}
           </div>
         )}
       </form>
@@ -1112,7 +1186,11 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
 
   if (isDrawer) {
     return (
-      <div className="mh-ai-drawer" role="dialog" aria-label="MarrakechHost AI Chatbot">
+      <div
+        className="mh-ai-drawer"
+        role="dialog"
+        aria-label={tr(lang, 'Chatbot IA MarrakechHost', 'MarrakechHost AI Chatbot', 'مساعد MarrakechHost الذكي')}
+      >
         <div className="mh-ai-drawer-grab" aria-hidden="true" />
         {mainChatPanel}
       </div>
@@ -1125,23 +1203,23 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
         <div className="mh-ai-sidebar-top">
           <button type="button" className="mh-ai-new-btn" onClick={createNewThread}>
             <MessageSquarePlus size={15} />
-            <span>{fr ? 'Nouvelle discussion' : 'New chat'}</span>
+            <span>{tr(lang, 'Nouvelle discussion', 'New chat', 'محادثة جديدة')}</span>
           </button>
           <button
             type="button"
             className="icon-btn mh-ai-mobile-close"
             onClick={() => setHistoryOpen(false)}
-            aria-label={fr ? 'Fermer' : 'Close'}
+            aria-label={tr(lang, 'Fermer', 'Close', 'إغلاق')}
           >
             <X size={16} />
           </button>
         </div>
 
         <div className="mh-ai-thread-section">
-          <div className="mh-ai-section-label">{fr ? 'HISTORIQUE' : 'HISTORY'}</div>
+          <div className="mh-ai-section-label">{tr(lang, 'HISTORIQUE', 'HISTORY', 'السجل')}</div>
           {threads.length === 0 ? (
             <div className="mh-ai-empty-history">
-              {fr ? 'Vos conversations apparaîtront ici.' : 'Your chats will appear here.'}
+              {tr(lang, 'Vos conversations apparaîtront ici.', 'Your chats will appear here.', 'ستظهر محادثاتك هنا.')}
             </div>
           ) : (
             <div className="mh-ai-thread-list">
@@ -1169,7 +1247,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
                     type="button"
                     className="mh-ai-thread-del"
                     onClick={() => deleteThread(t.id)}
-                    aria-label={fr ? 'Supprimer' : 'Delete'}
+                    aria-label={tr(lang, 'Supprimer', 'Delete', 'حذف')}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -1183,9 +1261,12 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({
           <div className="mh-ai-privacy-note">
             <Sparkles size={12} color="#FF385C" />
             <span>
-              {fr
-                ? 'Actions en direct (contrats, dépenses, factures, navigation) — zéro CIN/passeport envoyé.'
-                : 'Live actions (contracts, expenses, bills, nav) — zero guest ID docs sent.'}
+              {tr(
+                lang,
+                'Actions en direct (contrats, dépenses, factures, navigation) — zéro CIN/passeport envoyé.',
+                'Live actions (contracts, expenses, bills, nav) — zero guest ID docs sent.',
+                'إجراءات مباشرة (عقود، مصاريف، فواتير، تنقل) — لا يتم إرسال أي وثيقة هوية للضيوف.'
+              )}
             </span>
           </div>
         </div>

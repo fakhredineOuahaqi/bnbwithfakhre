@@ -14,7 +14,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import type { CaisseDeal, CaisseDealCurrency, CaisseDealStatus } from '../types';
+import type { CaisseDeal, CaisseDealCurrency, CaisseDealStatus, Language } from '../types';
 import { useApp } from '../context/AppContext';
 import { useConfirm } from '../context/confirmContext';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
@@ -35,8 +35,9 @@ const CURRENCY_BADGE_CLASS: Record<CaisseDealCurrency, string> = {
   OTHER: 'cur-other',
 };
 
-function fmtNum(val: number, maxDecimals = 2, fr = true): string {
-  return new Intl.NumberFormat(fr ? 'fr-FR' : 'en-US', {
+function fmtNum(val: number, maxDecimals = 2, lang: Language = 'fr'): string {
+  const locale = lang === 'ar' ? 'ar-MA-u-nu-latn' : lang === 'fr' ? 'fr-FR' : 'en-US';
+  return new Intl.NumberFormat(locale, {
     minimumFractionDigits: 0,
     maximumFractionDigits: maxDecimals,
   }).format(val);
@@ -91,8 +92,10 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
     deleteCaisseDeal,
   } = useApp();
   const confirm = useConfirm();
-  const fr = state.language === 'fr';
   const lang = state.language;
+  const ar = lang === 'ar';
+  const fr = lang === 'fr';
+  const tx = (f: string, e: string, a: string) => (ar ? a : fr ? f : e);
   const displayCur = state.currency;
 
   const deals = useMemo(
@@ -213,10 +216,10 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
       soldCount: soldDealsScoped.length,
       openCount: openDeals.length,
       openCostMad,
-      openSummary: [...openByCur.entries()].map(([c, v]) => `${fmtNum(v, 2, fr)} ${c}`).join(' · '),
+      openSummary: [...openByCur.entries()].map(([c, v]) => `${fmtNum(v, 2, lang)} ${c}`).join(' · '),
       soldByCur: [...soldByCur.entries()].sort((a, b) => b[1].profitMad - a[1].profitMad),
     };
-  }, [soldDealsScoped, openDeals, fr]);
+  }, [soldDealsScoped, openDeals, lang]);
 
   const investedCapitalMad = useMemo(
     () => computeInvestedCapitalMad(Array.isArray(state.moneyTransactions) ? state.moneyTransactions : []),
@@ -310,13 +313,19 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
   const handleDelete = async (d: CaisseDeal) => {
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Change' : 'Exchange',
-      title: fr ? 'Supprimer cette opération ?' : 'Delete this exchange deal?',
-      description: `${fmtNum(d.amount, 2, fr)} ${d.currency} (${fmtRate(d.buyRate)}${
+      badge: tx('Change', 'Exchange', 'الصرف'),
+      title: tx('Supprimer cette opération ?', 'Delete this exchange deal?', 'حذف عملية الصرف هذه؟'),
+      description: `${fmtNum(d.amount, 2, lang)} ${d.currency} (${fmtRate(d.buyRate)}${
         d.status === 'sold' ? ` → ${fmtRate(d.sellRate)}` : ''
-      })${d.status === 'sold' && d.profitMad > 0 ? (fr ? ' — le revenu lié en Caisse sera aussi supprimé.' : ' — its linked Caisse income will also be removed.') : ''}`,
-      confirmLabel: fr ? 'Supprimer' : 'Delete',
-      cancelLabel: fr ? 'Annuler' : 'Cancel',
+      })${d.status === 'sold' && d.profitMad > 0
+        ? tx(
+            ' — le revenu lié en Caisse sera aussi supprimé.',
+            ' — its linked Caisse income will also be removed.',
+            ' — سيُحذف المدخول المرتبط بها في الصندوق أيضًا.'
+          )
+        : ''}`,
+      confirmLabel: tx('Supprimer', 'Delete', 'حذف'),
+      cancelLabel: tx('Annuler', 'Cancel', 'إلغاء'),
     });
     if (!ok) return;
     await deleteCaisseDeal(d.id);
@@ -375,9 +384,10 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           <div>
             <ArrowLeftRight size={14} />
             <span>
-              {fr
-                ? `Opération liée : ${fmtNum(requestedDeal.amount, 2, fr)} ${requestedDeal.currency} (${fmtRate(requestedDeal.buyRate)} → ${fmtRate(requestedDeal.sellRate)})`
-                : `Linked deal: ${fmtNum(requestedDeal.amount, 2, fr)} ${requestedDeal.currency} (${fmtRate(requestedDeal.buyRate)} → ${fmtRate(requestedDeal.sellRate)})`}
+              {tx('Opération liée :', 'Linked deal:', 'العملية المرتبطة:')}{' '}
+              <span className="num">
+                {fmtNum(requestedDeal.amount, 2, lang)} {requestedDeal.currency} ({fmtRate(requestedDeal.buyRate)} → {fmtRate(requestedDeal.sellRate)})
+              </span>
             </span>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -390,13 +400,13 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
               }}
             >
               <Pencil size={12} />
-              <span>{fr ? 'Modifier' : 'Edit'}</span>
+              <span>{tx('Modifier', 'Edit', 'تعديل')}</span>
             </button>
             <button
               type="button"
               className="mw-cs-ico-btn"
               onClick={() => onClearFocusDeal?.()}
-              aria-label={fr ? 'Fermer' : 'Dismiss'}
+              aria-label={tx('Fermer', 'Dismiss', 'إغلاق')}
             >
               <X size={13} />
             </button>
@@ -409,7 +419,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
         <div className="mw-cs-deal-kpi profit">
           <span className="mw-cs-deal-kpi-lbl">
             {stats.profitMad >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-            {fr ? 'Bénéfice change' : 'Exchange profit'}
+            {tx('Bénéfice change', 'Exchange profit', 'ربح الصرف')}
           </span>
           <strong className={`num ${stats.profitMad < 0 ? 'neg' : ''}`}>
             {stats.profitMad > 0 ? '+' : ''}
@@ -417,41 +427,39 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           </strong>
           <small>
             {selectedMonth === 'all'
-              ? fr
-                ? 'Tous les mois'
-                : 'All months'
+              ? tx('Tous les mois', 'All months', 'جميع الأشهر')
               : formatMonthLabel(selectedMonth, lang)}{' '}
-            · {stats.soldCount} {fr ? 'vendu(s)' : 'sold'}
+            · <span className="num">{stats.soldCount}</span> {tx('vendu(s)', 'sold', 'مُباع')}
           </small>
         </div>
 
         <div className="mw-cs-deal-kpi">
           <span className="mw-cs-deal-kpi-lbl">
             <ArrowLeftRight size={13} />
-            {fr ? 'Volume acheté' : 'Volume traded'}
+            {tx('Volume acheté', 'Volume traded', 'حجم التداول')}
           </span>
           <strong className="num">{fmt(stats.costMad)}</strong>
           <small>
-            {fr
-              ? `${stats.soldCount} opération(s) clôturée(s)`
-              : `${stats.soldCount} closed deal(s)`}
+            {tx(
+              `${stats.soldCount} opération(s) clôturée(s)`,
+              `${stats.soldCount} closed deal(s)`,
+              `${stats.soldCount} عملية مكتملة`
+            )}
           </small>
         </div>
 
         <div className={`mw-cs-deal-kpi ${stats.openCount > 0 ? 'open' : ''}`}>
           <span className="mw-cs-deal-kpi-lbl">
             <Clock size={13} />
-            {fr ? 'En stock (à revendre)' : 'Open stock'}
+            {tx('En stock (à revendre)', 'Open stock', 'المخزون المفتوح (للبيع)')}
           </span>
           <strong className="num">
             {stats.openCount > 0 ? fmt(stats.openCostMad) : '—'}
           </strong>
-          <small>
+          <small className={stats.openCount > 0 ? 'num' : undefined}>
             {stats.openCount > 0
               ? stats.openSummary
-              : fr
-                ? 'Aucune devise en attente'
-                : 'No pending currency'}
+              : tx('Aucune devise en attente', 'No pending currency', 'لا توجد عملات قيد الانتظار')}
           </small>
         </div>
       </div>
@@ -461,14 +469,16 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
             <Briefcase size={14} style={{ color: '#7c3aed', flexShrink: 0 }} />
             <span>
-              {fr ? 'Capital engagé depuis Mon Argent :' : 'Capital deployed from My Wallet:'}{' '}
+              {tx('Capital engagé depuis Mon Argent :', 'Capital deployed from My Wallet:', 'رأس المال المستثمر من أموالي:')}{' '}
               <strong className="num">{fmt(investedCapitalMad)}</strong>
             </span>
           </div>
           <small>
-            {fr
-              ? 'Exclu des dépenses dans Mon Argent'
-              : 'Excluded from expenses in My Wallet'}
+            {tx(
+              'Exclu des dépenses dans Mon Argent',
+              'Excluded from expenses in My Wallet',
+              'مستثنى من المصاريف في أموالي'
+            )}
           </small>
         </div>
       )}
@@ -477,21 +487,23 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
       <form className="mw-cs-card mw-cs-deal-form" onSubmit={handleSubmit}>
         <div className="mw-cs-card-head">
           <div>
-            <h3>{fr ? 'Nouvelle opération d’achat / revente' : 'New buy & resell deal'}</h3>
+            <h3>{tx('Nouvelle opération d’achat / revente', 'New buy & resell deal', 'عملية شراء / إعادة بيع جديدة')}</h3>
             <small>
-              {fr
-                ? 'Le bénéfice (vente − achat) est ajouté automatiquement aux revenus Caisse'
-                : 'The profit (sell − buy) is automatically added to your Caisse income'}
+              {tx(
+                'Le bénéfice (vente − achat) est ajouté automatiquement aux revenus Caisse',
+                'The profit (sell − buy) is automatically added to your Caisse income',
+                'يُضاف هامش الربح (البيع − الشراء) تلقائيًا إلى مداخيل الصندوق'
+              )}
             </small>
           </div>
-          <div className="mw-cs-seg" role="group" aria-label={fr ? 'Statut' : 'Status'}>
+          <div className="mw-cs-seg" role="group" aria-label={tx('Statut', 'Status', 'الحالة')}>
             <button
               type="button"
               className={mode === 'sold' ? 'active' : ''}
               onClick={() => setMode('sold')}
             >
               <CheckCircle2 size={13} />
-              <span>{fr ? 'Vendu' : 'Sold'}</span>
+              <span>{tx('Vendu', 'Sold', 'تم البيع')}</span>
             </button>
             <button
               type="button"
@@ -499,7 +511,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
               onClick={() => setMode('open')}
             >
               <Clock size={13} />
-              <span>{fr ? 'En stock' : 'Open'}</span>
+              <span>{tx('En stock', 'Open', 'مفتوحة')}</span>
             </button>
           </div>
         </div>
@@ -513,7 +525,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                 className={`mw-cs-chip num ${parseDecimalInput(amount) === n ? 'selected' : ''}`}
                 onClick={() => setAmount(String(n))}
               >
-                {fmtNum(n, 0, fr)}
+                {fmtNum(n, 0, lang)}
               </button>
             ))}
           </div>
@@ -521,7 +533,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
 
         <div className="mw-cs-deal-grid">
           <label className="mw-cs-field">
-            <span>{fr ? 'Devise' : 'Currency'}</span>
+            <span>{tx('Devise', 'Currency', 'العملة')}</span>
             <select
               className="mw-cs-input"
               value={currency}
@@ -536,7 +548,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           </label>
 
           <label className="mw-cs-field">
-            <span>{fr ? 'Montant acheté' : 'Amount bought'}</span>
+            <span>{tx('Montant acheté', 'Amount bought', 'المبلغ المُشترى')}</span>
             <input
               type="text"
               inputMode="decimal"
@@ -550,7 +562,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           </label>
 
           <label className="mw-cs-field">
-            <span>{fr ? 'Taux d’achat (MAD)' : 'Buy rate (MAD)'}</span>
+            <span>{tx('Taux d’achat (MAD)', 'Buy rate (MAD)', 'سعر الشراء (د.م.)')}</span>
             <input
               type="text"
               inputMode="decimal"
@@ -565,7 +577,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
 
           {mode === 'sold' && (
             <label className="mw-cs-field">
-              <span>{fr ? 'Taux de vente (MAD)' : 'Sell rate (MAD)'}</span>
+              <span>{tx('Taux de vente (MAD)', 'Sell rate (MAD)', 'سعر البيع (د.م.)')}</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -580,7 +592,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           )}
 
           <label className="mw-cs-field">
-            <span>{fr ? 'Date d’achat' : 'Buy date'}</span>
+            <span>{tx('Date d’achat', 'Buy date', 'تاريخ الشراء')}</span>
             <input
               type="date"
               className="mw-cs-input"
@@ -592,7 +604,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
 
           {mode === 'sold' && (
             <label className="mw-cs-field">
-              <span>{fr ? 'Date de vente' : 'Sell date'}</span>
+              <span>{tx('Date de vente', 'Sell date', 'تاريخ البيع')}</span>
               <input
                 type="date"
                 className="mw-cs-input"
@@ -604,12 +616,12 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           )}
 
           <label className="mw-cs-field">
-            <span>{fr ? 'Client / Source (opt.)' : 'Client / Source (opt.)'}</span>
+            <span>{tx('Client / Source (opt.)', 'Client / Source (opt.)', 'العميل / المصدر (اختياري)')}</span>
             <input
               type="text"
               maxLength={120}
               className="mw-cs-input"
-              placeholder={fr ? 'Ex: Client touriste' : 'e.g. Walk-in client'}
+              placeholder={tx('Ex: Client touriste', 'e.g. Walk-in client', 'مثال: زبون عابر')}
               value={buySource}
               onChange={(e) => setBuySource(e.target.value)}
             />
@@ -617,12 +629,12 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
 
           {mode === 'sold' && (
             <label className="mw-cs-field">
-              <span>{fr ? 'Bureau de vente (opt.)' : 'Resell office (opt.)'}</span>
+              <span>{tx('Bureau de vente (opt.)', 'Resell office (opt.)', 'مكتب البيع (اختياري)')}</span>
               <input
                 type="text"
                 maxLength={120}
                 className="mw-cs-input"
-                placeholder={fr ? 'Ex: Bureau Guéliz' : 'e.g. Gueliz office'}
+                placeholder={tx('Ex: Bureau Guéliz', 'e.g. Gueliz office', 'مثال: مكتب جليز')}
                 value={sellOffice}
                 onChange={(e) => setSellOffice(e.target.value)}
               />
@@ -630,12 +642,12 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           )}
 
           <label className="mw-cs-field mw-cs-deal-note-field">
-            <span>{fr ? 'Note (opt.)' : 'Note (opt.)'}</span>
+            <span>{tx('Note (opt.)', 'Note (opt.)', 'ملاحظة (اختياري)')}</span>
             <input
               type="text"
               maxLength={300}
               className="mw-cs-input"
-              placeholder={fr ? 'Détail optionnel...' : 'Optional note...'}
+              placeholder={tx('Détail optionnel...', 'Optional note...', 'تفاصيل إضافية...')}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />
@@ -657,18 +669,18 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           >
             <div className="mw-cs-deal-prev-stats">
               <div>
-                <small>{fr ? 'Coût achat' : 'Buy cost'}</small>
+                <small>{tx('Coût achat', 'Buy cost', 'تكلفة الشراء')}</small>
                 <strong className="num">{formatMoney(formPreview.costMad, 'MAD', lang, { decimals: 2 })}</strong>
               </div>
               {mode === 'sold' && formPreview.validSell && (
                 <>
-                  <ArrowRight size={14} className="muted" />
+                  <ArrowRight size={14} className="muted rtl-flip" />
                   <div>
-                    <small>{fr ? 'Total vente' : 'Sell total'}</small>
+                    <small>{tx('Total vente', 'Sell total', 'إجمالي البيع')}</small>
                     <strong className="num">{formatMoney(formPreview.revenueMad, 'MAD', lang, { decimals: 2 })}</strong>
                   </div>
                   <div>
-                    <small>{fr ? 'Écart / unité' : 'Spread / unit'}</small>
+                    <small>{tx('Écart / unité', 'Spread / unit', 'هامش الربح / وحدة')}</small>
                     <strong className="num">
                       {formPreview.spread > 0 ? '+' : ''}
                       {fmtRate(formPreview.spread)}
@@ -687,19 +699,15 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   </strong>
                   <small>
                     {formPreview.profitMad > 0
-                      ? fr
-                        ? 'Ajouté auto en Caisse'
-                        : 'Auto-added to Caisse'
-                      : fr
-                        ? 'Non ajouté en Caisse (≤ 0)'
-                        : 'Not added to Caisse (≤ 0)'}
+                      ? tx('Ajouté auto en Caisse', 'Auto-added to Caisse', 'يُضاف تلقائيًا إلى الصندوق')
+                      : tx('Non ajouté en Caisse (≤ 0)', 'Not added to Caisse (≤ 0)', 'لا يُضاف إلى الصندوق (≤ 0)')}
                   </small>
                 </>
               ) : (
                 <>
-                  <strong>{fr ? 'En attente de revente' : 'Holding in stock'}</strong>
+                  <strong>{tx('En attente de revente', 'Holding in stock', 'في المخزون بانتظار البيع')}</strong>
                   <small>
-                    {fr ? 'À clôturer plus tard' : 'Close once sold'}
+                    {tx('À clôturer plus tard', 'Close once sold', 'يُغلق عند إتمام البيع')}
                   </small>
                 </>
               )}
@@ -714,12 +722,8 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
               {saving
                 ? '...'
                 : mode === 'sold'
-                  ? fr
-                    ? 'Enregistrer & ajouter en Caisse'
-                    : 'Save & add profit to Caisse'
-                  : fr
-                    ? 'Enregistrer en stock'
-                    : 'Save open position'}
+                  ? tx('Enregistrer & ajouter en Caisse', 'Save & add profit to Caisse', 'حفظ وإضافة الربح إلى الصندوق')
+                  : tx('Enregistrer en stock', 'Save open position', 'حفظ ضمن المخزون المفتوح')}
             </span>
           </button>
         </div>
@@ -731,14 +735,18 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           <div className="mw-cs-card-head">
             <div>
               <h3>
-                {fr
-                  ? `Devises en stock (${openDeals.length})`
-                  : `Open positions (${openDeals.length})`}
+                {tx(
+                  `Devises en stock (${openDeals.length})`,
+                  `Open positions (${openDeals.length})`,
+                  `العملات في المخزون (${openDeals.length})`
+                )}
               </h3>
               <small>
-                {fr
-                  ? 'Cliquez sur « Vendre » dès que vous revendez à un autre bureau'
-                  : 'Tap "Sell" as soon as you resell at another office'}
+                {tx(
+                  'Cliquez sur « Vendre » dès que vous revendez à un autre bureau',
+                  'Tap "Sell" as soon as you resell at another office',
+                  'اضغط على «بيع» فور إعادة البيع لمكتب صرف آخر'
+                )}
               </small>
             </div>
           </div>
@@ -752,14 +760,14 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   <div className="mw-cs-deal-meta">
                     <div className="mw-cs-deal-title">
                       <strong className="num">
-                        {fmtNum(d.amount, 2, fr)} {d.currency}
+                        {fmtNum(d.amount, 2, lang)} {d.currency}
                       </strong>
-                      <span className="mw-cs-rate-pill num">
-                        {fr ? 'Achat' : 'Buy'} {fmtRate(d.buyRate)}
+                      <span className="mw-cs-rate-pill">
+                        {tx('Achat', 'Buy', 'شراء')} <span className="num">{fmtRate(d.buyRate)}</span>
                       </span>
                     </div>
-                    <small className="muted num">
-                      {formatDate(d.dealDate, lang)} · {fr ? 'Coût' : 'Cost'} {fmt(d.costMad)}
+                    <small className="muted">
+                      <span className="num">{formatDate(d.dealDate, lang)}</span> · {tx('Coût', 'Cost', 'التكلفة')} <span className="num">{fmt(d.costMad)}</span>
                       {d.buySource ? ` · ${d.buySource}` : ''}
                       {d.notes ? ` · ${d.notes}` : ''}
                     </small>
@@ -772,15 +780,15 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                     onClick={() => openCloseModal(d)}
                   >
                     <CheckCircle2 size={13} />
-                    <span>{fr ? 'Vendre' : 'Sell'}</span>
+                    <span>{tx('Vendre', 'Sell', 'بيع')}</span>
                   </button>
                   <div className="mw-cs-entry-actions">
                     <button
                       type="button"
                       className="mw-cs-ico-btn"
                       onClick={() => openEdit(d)}
-                      title={fr ? 'Modifier' : 'Edit'}
-                      aria-label={fr ? 'Modifier' : 'Edit'}
+                      title={tx('Modifier', 'Edit', 'تعديل')}
+                      aria-label={tx('Modifier', 'Edit', 'تعديل')}
                     >
                       <Pencil size={13} />
                     </button>
@@ -788,8 +796,8 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                       type="button"
                       className="mw-cs-ico-btn danger"
                       onClick={() => void handleDelete(d)}
-                      title={fr ? 'Supprimer' : 'Delete'}
-                      aria-label={fr ? 'Supprimer' : 'Delete'}
+                      title={tx('Supprimer', 'Delete', 'حذف')}
+                      aria-label={tx('Supprimer', 'Delete', 'حذف')}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -805,12 +813,10 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
       <section className="mw-cs-card">
         <div className="mw-cs-card-head">
           <div>
-            <h3>{fr ? 'Opérations clôturées' : 'Completed deals'}</h3>
+            <h3>{tx('Opérations clôturées', 'Completed deals', 'العمليات المكتملة')}</h3>
             <small>
               {selectedMonth === 'all'
-                ? fr
-                  ? 'Tous les mois'
-                  : 'All months'
+                ? tx('Tous les mois', 'All months', 'جميع الأشهر')
                 : formatMonthLabel(selectedMonth, lang)}
             </small>
           </div>
@@ -831,7 +837,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
               <div key={c} className="mw-cs-deal-cur-pill">
                 <span className={`mw-cs-cur-badge ${CURRENCY_BADGE_CLASS[c]}`}>{c}</span>
                 <span className="num muted">
-                  {fmtNum(info.amount, 0, fr)} ({info.count})
+                  {fmtNum(info.amount, 0, lang)} ({info.count})
                 </span>
                 <strong className={`num ${info.profitMad < 0 ? 'neg' : 'pos'}`}>
                   {info.profitMad > 0 ? '+' : ''}
@@ -847,9 +853,11 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
             <Search size={14} />
             <input
               type="search"
-              placeholder={
-                fr ? 'Rechercher devise, bureau, client...' : 'Search currency, office, client...'
-              }
+              placeholder={tx(
+                'Rechercher devise, bureau, client...',
+                'Search currency, office, client...',
+                'ابحث عن العملة أو المكتب أو العميل...'
+              )}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -861,12 +869,8 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
             <ArrowLeftRight size={22} />
             <span>
               {searchQuery
-                ? fr
-                  ? 'Aucun résultat pour cette recherche.'
-                  : 'No deals match your search.'
-                : fr
-                  ? 'Aucune opération de change sur cette période.'
-                  : 'No completed exchange deals for this period yet.'}
+                ? tx('Aucun résultat pour cette recherche.', 'No deals match your search.', 'لا توجد عمليات مطابقة للبحث.')
+                : tx('Aucune opération de change sur cette période.', 'No completed exchange deals for this period yet.', 'لا توجد عمليات صرف مكتملة خلال هذه الفترة.')}
             </span>
           </div>
         ) : (
@@ -882,17 +886,17 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                     <div className="mw-cs-deal-meta">
                       <div className="mw-cs-deal-title">
                         <strong className="num">
-                          {fmtNum(d.amount, 2, fr)} {d.currency}
+                          {fmtNum(d.amount, 2, lang)} {d.currency}
                         </strong>
                         <span className={`mw-cs-rate-pill num ${spread > 0 ? 'pos' : spread < 0 ? 'neg' : ''}`}>
                           {fmtRate(d.buyRate)} → {fmtRate(d.sellRate)}
                           {spread !== 0 ? ` (${spread > 0 ? '+' : ''}${fmtRate(spread)})` : ''}
                         </span>
                       </div>
-                      <small className="muted num">
-                        {formatDate(d.sellDate || d.dealDate, lang)} · {fmt(d.costMad)} → {fmt(d.revenueMad)}
+                      <small className="muted">
+                        <span className="num">{formatDate(d.sellDate || d.dealDate, lang)}</span> · <span className="num">{fmt(d.costMad)} → {fmt(d.revenueMad)}</span>
                         {d.buySource ? ` · ${d.buySource}` : ''}
-                        {d.sellOffice ? ` → ${d.sellOffice}` : ''}
+                        {d.sellOffice ? ` ${ar ? '←' : '→'} ${d.sellOffice}` : ''}
                         {d.notes ? ` · ${d.notes}` : ''}
                       </small>
                     </div>
@@ -903,7 +907,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                       {renderProfit(d.profitMad)}
                       {d.profitMad > 0 && (
                         <small className="mw-cs-synced-tag">
-                          {fr ? 'En Caisse' : 'In Caisse'}
+                          {tx('En Caisse', 'In Caisse', 'في الصندوق')}
                         </small>
                       )}
                     </div>
@@ -912,8 +916,8 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                         type="button"
                         className="mw-cs-ico-btn"
                         onClick={() => openEdit(d)}
-                        title={fr ? 'Modifier' : 'Edit'}
-                        aria-label={fr ? 'Modifier' : 'Edit'}
+                        title={tx('Modifier', 'Edit', 'تعديل')}
+                        aria-label={tx('Modifier', 'Edit', 'تعديل')}
                       >
                         <Pencil size={13} />
                       </button>
@@ -921,8 +925,8 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                         type="button"
                         className="mw-cs-ico-btn danger"
                         onClick={() => void handleDelete(d)}
-                        title={fr ? 'Supprimer' : 'Delete'}
-                        aria-label={fr ? 'Supprimer' : 'Delete'}
+                        title={tx('Supprimer', 'Delete', 'حذف')}
+                        aria-label={tx('Supprimer', 'Delete', 'حذف')}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -941,27 +945,27 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
           <div className="modal-dialog mw-cs-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>
-                {fr ? 'Clôturer la vente' : 'Sell open position'} ·{' '}
-                {fmtNum(sellingDeal.amount, 2, fr)} {sellingDeal.currency}
+                {tx('Clôturer la vente', 'Sell open position', 'إتمام البيع')} ·{' '}
+                <span className="num">{fmtNum(sellingDeal.amount, 2, lang)} {sellingDeal.currency}</span>
               </h2>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setSellingDeal(null)}
-                aria-label={fr ? 'Fermer' : 'Close'}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={16} />
               </button>
             </div>
             <form onSubmit={handleConfirmClose}>
               <div className="modal-body mw-cs-modal-body">
-                <div className="mw-cs-conv-note num">
-                  {fr ? 'Achat initial' : 'Bought at'}: {fmtRate(sellingDeal.buyRate)} MAD ·{' '}
-                  {formatMoney(sellingDeal.costMad, 'MAD', lang, { decimals: 2 })}
+                <div className="mw-cs-conv-note">
+                  {tx('Achat initial', 'Bought at', 'سعر الشراء الأصلي')}:{' '}
+                  <span className="num">{fmtRate(sellingDeal.buyRate)} MAD · {formatMoney(sellingDeal.costMad, 'MAD', lang, { decimals: 2 })}</span>
                 </div>
                 <div className="mw-cs-field-row">
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Taux de vente (MAD)' : 'Sell rate (MAD)'}</span>
+                    <span>{tx('Taux de vente (MAD)', 'Sell rate (MAD)', 'سعر البيع (د.م.)')}</span>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -975,7 +979,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                     />
                   </label>
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Date de vente' : 'Sell date'}</span>
+                    <span>{tx('Date de vente', 'Sell date', 'تاريخ البيع')}</span>
                     <input
                       type="date"
                       className="mw-cs-input"
@@ -986,7 +990,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   </label>
                 </div>
                 <label className="mw-cs-field">
-                  <span>{fr ? 'Bureau de vente (opt.)' : 'Resell office (opt.)'}</span>
+                  <span>{tx('Bureau de vente (opt.)', 'Resell office (opt.)', 'مكتب البيع (اختياري)')}</span>
                   <input
                     type="text"
                     maxLength={120}
@@ -996,7 +1000,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   />
                 </label>
                 <label className="mw-cs-field">
-                  <span>{fr ? 'Note (opt.)' : 'Note (opt.)'}</span>
+                  <span>{tx('Note (opt.)', 'Note (opt.)', 'ملاحظة (اختياري)')}</span>
                   <input
                     type="text"
                     maxLength={300}
@@ -1016,7 +1020,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                     }`}
                   >
                     <div>
-                      <small>{fr ? 'Total vente' : 'Sell total'}</small>
+                      <small>{tx('Total vente', 'Sell total', 'إجمالي البيع')}</small>
                       <strong className="num">
                         {formatMoney(closePreview.revenueMad, 'MAD', lang, { decimals: 2 })}
                       </strong>
@@ -1028,12 +1032,8 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                       </strong>
                       <small>
                         {closePreview.profitMad > 0
-                          ? fr
-                            ? 'Ajouté en Caisse'
-                            : 'Added to Caisse'
-                          : fr
-                            ? 'Non ajouté (≤ 0)'
-                            : 'Not added (≤ 0)'}
+                          ? tx('Ajouté en Caisse', 'Added to Caisse', 'يُضاف إلى الصندوق')
+                          : tx('Non ajouté (≤ 0)', 'Not added (≤ 0)', 'غير مضاف (≤ 0)')}
                       </small>
                     </div>
                   </div>
@@ -1045,14 +1045,14 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   className="btn btn-secondary"
                   onClick={() => setSellingDeal(null)}
                 >
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button
                   type="submit"
                   className="btn btn-primary"
                   disabled={savingClose || !closePreview?.validSell}
                 >
-                  {savingClose ? '...' : fr ? 'Confirmer la vente' : 'Confirm sale'}
+                  {savingClose ? '...' : tx('Confirmer la vente', 'Confirm sale', 'تأكيد البيع')}
                 </button>
               </div>
             </form>
@@ -1065,12 +1065,12 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
         <div className="modal-backdrop" onClick={() => setEditingDeal(null)}>
           <div className="modal-dialog mw-cs-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{fr ? 'Modifier l’opération' : 'Edit exchange deal'}</h2>
+              <h2>{tx('Modifier l’opération', 'Edit exchange deal', 'تعديل عملية الصرف')}</h2>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setEditingDeal(null)}
-                aria-label={fr ? 'Fermer' : 'Close'}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={16} />
               </button>
@@ -1083,19 +1083,19 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                     className={editStatus === 'sold' ? 'active' : ''}
                     onClick={() => setEditStatus('sold')}
                   >
-                    {fr ? 'Vendu' : 'Sold'}
+                    {tx('Vendu', 'Sold', 'تم البيع')}
                   </button>
                   <button
                     type="button"
                     className={editStatus === 'open' ? 'active' : ''}
                     onClick={() => setEditStatus('open')}
                   >
-                    {fr ? 'En stock' : 'Open'}
+                    {tx('En stock', 'Open', 'مفتوحة')}
                   </button>
                 </div>
                 <div className="mw-cs-field-row">
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Montant' : 'Amount'}</span>
+                    <span>{tx('Montant', 'Amount', 'المبلغ')}</span>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -1107,7 +1107,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                     />
                   </label>
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Devise' : 'Currency'}</span>
+                    <span>{tx('Devise', 'Currency', 'العملة')}</span>
                     <select
                       className="mw-cs-input"
                       value={editCurrency}
@@ -1123,7 +1123,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                 </div>
                 <div className="mw-cs-field-row">
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Taux achat' : 'Buy rate'}</span>
+                    <span>{tx('Taux achat', 'Buy rate', 'سعر الشراء')}</span>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -1136,7 +1136,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   </label>
                   {editStatus === 'sold' && (
                     <label className="mw-cs-field">
-                      <span>{fr ? 'Taux vente' : 'Sell rate'}</span>
+                      <span>{tx('Taux vente', 'Sell rate', 'سعر البيع')}</span>
                       <input
                         type="text"
                         inputMode="decimal"
@@ -1151,7 +1151,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                 </div>
                 <div className="mw-cs-field-row">
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Date achat' : 'Buy date'}</span>
+                    <span>{tx('Date achat', 'Buy date', 'تاريخ الشراء')}</span>
                     <input
                       type="date"
                       className="mw-cs-input"
@@ -1162,7 +1162,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   </label>
                   {editStatus === 'sold' && (
                     <label className="mw-cs-field">
-                      <span>{fr ? 'Date vente' : 'Sell date'}</span>
+                      <span>{tx('Date vente', 'Sell date', 'تاريخ البيع')}</span>
                       <input
                         type="date"
                         className="mw-cs-input"
@@ -1175,7 +1175,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                 </div>
                 <div className="mw-cs-field-row">
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Client / Source' : 'Client / Source'}</span>
+                    <span>{tx('Client / Source', 'Client / Source', 'العميل / المصدر')}</span>
                     <input
                       type="text"
                       maxLength={120}
@@ -1186,7 +1186,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   </label>
                   {editStatus === 'sold' && (
                     <label className="mw-cs-field">
-                      <span>{fr ? 'Bureau vente' : 'Sell office'}</span>
+                      <span>{tx('Bureau vente', 'Sell office', 'مكتب البيع')}</span>
                       <input
                         type="text"
                         maxLength={120}
@@ -1198,7 +1198,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   )}
                 </div>
                 <label className="mw-cs-field">
-                  <span>{fr ? 'Note' : 'Note'}</span>
+                  <span>{tx('Note', 'Note', 'ملاحظة')}</span>
                   <input
                     type="text"
                     maxLength={300}
@@ -1218,7 +1218,7 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                     }`}
                   >
                     <div>
-                      <small>{fr ? 'Nouveau profit' : 'Updated profit'}</small>
+                      <small>{tx('Nouveau profit', 'Updated profit', 'الربح المحدَّث')}</small>
                     </div>
                     <div className="mw-cs-deal-prev-res">
                       <strong className="num">
@@ -1227,12 +1227,8 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                       </strong>
                       <small>
                         {editPreview.profitMad > 0
-                          ? fr
-                            ? 'Revenu Caisse synchronisé'
-                            : 'Caisse income synced'
-                          : fr
-                            ? 'Retiré de Caisse'
-                            : 'Removed from Caisse'}
+                          ? tx('Revenu Caisse synchronisé', 'Caisse income synced', 'مدخول الصندوق متزامن')
+                          : tx('Retiré de Caisse', 'Removed from Caisse', 'أُزيل من الصندوق')}
                       </small>
                     </div>
                   </div>
@@ -1244,10 +1240,10 @@ export const CaisseDealsTab: React.FC<CaisseDealsTabProps> = ({
                   className="btn btn-secondary"
                   onClick={() => setEditingDeal(null)}
                 >
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingEdit}>
-                  {savingEdit ? '...' : fr ? 'Enregistrer' : 'Save'}
+                  {savingEdit ? '...' : tx('Enregistrer', 'Save', 'حفظ')}
                 </button>
               </div>
             </form>

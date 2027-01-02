@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, PlusSquare, RefreshCw, Share, Smartphone, WifiOff, X } from 'lucide-react';
 import { usePwa } from '../hooks/usePwa';
 import type { Language } from '../types';
+import { tr } from '../utils/i18n';
 
 interface PwaManagerProps {
   language: Language;
@@ -13,7 +14,7 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
   language,
   suppressBanner = false,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const { shouldShowBanner, isOffline, hasUpdate, promptInstall, dismissPrompt, applyUpdate } =
     usePwa();
   const [iosGuideOpen, setIosGuideOpen] = useState(false);
@@ -31,7 +32,13 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
       {isOffline && (
         <div className="mh-pwa-offline-pill" role="status" aria-live="polite">
           <WifiOff size={14} />
-          <span>{fr ? 'Hors ligne — vérifiez votre réseau' : 'Offline — check your connection'}</span>
+          <span>
+            {tx(
+              'Hors ligne — vérifiez votre réseau',
+              'Offline — check your connection',
+              'غير متصل — تحقّق من الاتصال بالشبكة'
+            )}
+          </span>
         </div>
       )}
 
@@ -39,25 +46,31 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
       {hasUpdate && (
         <div className="mh-pwa-update-pill" role="status" aria-live="polite">
           <RefreshCw size={14} />
-          <span>{fr ? 'Nouvelle version prête' : 'Update available'}</span>
+          <span>{tx('Nouvelle version prête', 'Update available', 'تحديث جديد جاهز')}</span>
           <button type="button" className="btn btn-primary btn-sm" onClick={applyUpdate}>
-            {fr ? 'Actualiser' : 'Refresh'}
+            {tx('Actualiser', 'Refresh', 'تحديث')}
           </button>
         </div>
       )}
 
       {/* Clean bottom install card (Android 1-tap / iOS Safari guide) */}
       {!suppressBanner && shouldShowBanner && !iosGuideOpen && !hasUpdate && (
-        <div className="mh-pwa-install-banner" role="region" aria-label={fr ? 'Installer MarrakechHost' : 'Install MarrakechHost'}>
+        <div
+          className="mh-pwa-install-banner"
+          role="region"
+          aria-label={tx('Installer MarrakechHost', 'Install MarrakechHost', 'تثبيت MarrakechHost')}
+        >
           <div className="mh-pwa-install-icon">
             <img src="/icon-192.png" alt="MarrakechHost" />
           </div>
           <div className="mh-pwa-install-text">
-            <strong>{fr ? 'Installer MarrakechHost' : 'Install MarrakechHost'}</strong>
+            <strong>{tx('Installer MarrakechHost', 'Install MarrakechHost', 'تثبيت MarrakechHost')}</strong>
             <span>
-              {fr
-                ? 'Accès instantané en plein écran sur votre téléphone'
-                : 'Fast full-screen access right from your home screen'}
+              {tx(
+                'Accès instantané en plein écran sur votre téléphone',
+                'Fast full-screen access right from your home screen',
+                'وصول فوري بملء الشاشة مباشرة من هاتفك'
+              )}
             </span>
           </div>
           <button
@@ -66,13 +79,13 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
             onClick={() => void handleInstallClick()}
           >
             <Download size={13} />
-            <span>{fr ? 'Installer' : 'Install'}</span>
+            <span>{tx('Installer', 'Install', 'تثبيت')}</span>
           </button>
           <button
             type="button"
             className="mh-pwa-install-close"
             onClick={dismissPrompt}
-            aria-label={fr ? 'Fermer' : 'Dismiss'}
+            aria-label={tx('Fermer', 'Dismiss', 'إغلاق')}
           >
             <X size={14} />
           </button>
@@ -94,10 +107,10 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
                 </div>
                 <div>
                   <h2 style={{ margin: 0, fontSize: 16 }}>
-                    {fr ? 'Ajouter sur iPhone' : 'Add to iPhone'}
+                    {tx('Ajouter sur iPhone', 'Add to iPhone', 'إضافة إلى iPhone')}
                   </h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    MarrakechHost App
+                    {tx('MarrakechHost App', 'MarrakechHost App', 'تطبيق MarrakechHost')}
                   </div>
                 </div>
               </div>
@@ -105,7 +118,7 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
                 type="button"
                 className="icon-btn"
                 onClick={() => setIosGuideOpen(false)}
-                aria-label={fr ? 'Fermer' : 'Close'}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={16} />
               </button>
@@ -115,27 +128,33 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
                 <span className="mh-ios-step-num">1</span>
                 <Share size={17} color="#FF385C" />
                 <span>
-                  {fr
-                    ? 'Appuyez sur Partager en bas de Safari.'
-                    : 'Tap the Share icon at the bottom of Safari.'}
+                  {tx(
+                    'Appuyez sur Partager en bas de Safari.',
+                    'Tap the Share icon at the bottom of Safari.',
+                    'اضغط على أيقونة «مشاركة» أسفل متصفح Safari.'
+                  )}
                 </span>
               </div>
               <div className="mh-ios-step">
                 <span className="mh-ios-step-num">2</span>
                 <PlusSquare size={17} color="#FF385C" />
                 <span>
-                  {fr
-                    ? 'Choisissez « Sur l’écran d’accueil ».'
-                    : 'Scroll and tap “Add to Home Screen”.'}
+                  {tx(
+                    'Choisissez « Sur l’écran d’accueil ».',
+                    'Scroll and tap “Add to Home Screen”.',
+                    'مرّر واختر «إضافة إلى الشاشة الرئيسية».'
+                  )}
                 </span>
               </div>
               <div className="mh-ios-step">
                 <span className="mh-ios-step-num">3</span>
                 <Smartphone size={17} color="#059669" />
                 <span>
-                  {fr
-                    ? 'Appuyez sur « Ajouter » — l’app est prête !'
-                    : 'Tap “Add” — MarrakechHost launches full-screen!'}
+                  {tx(
+                    'Appuyez sur « Ajouter » — l’app est prête !',
+                    'Tap “Add” — MarrakechHost launches full-screen!',
+                    'اضغط على «إضافة» — التطبيق جاهز بملء الشاشة!'
+                  )}
                 </span>
               </div>
             </div>
@@ -146,7 +165,7 @@ export const PwaManager: React.FC<PwaManagerProps> = ({
                 style={{ width: '100%' }}
                 onClick={() => setIosGuideOpen(false)}
               >
-                {fr ? 'Compris' : 'Got it'}
+                {tx('Compris', 'Got it', 'فهمت')}
               </button>
             </div>
           </div>

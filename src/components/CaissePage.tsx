@@ -88,8 +88,11 @@ export const CaissePage: React.FC = () => {
     setCaisseMonthlyGoal,
   } = useApp();
   const confirm = useConfirm();
-  const fr = state.language === 'fr';
   const lang = state.language;
+  const ar = lang === 'ar';
+  const fr = lang === 'fr';
+  const tx = (f: string, e: string, a: string) => (ar ? a : fr ? f : e);
+  const numLocale = ar ? 'ar-MA-u-nu-latn' : fr ? 'fr-FR' : 'en-US';
   const displayCur = state.currency;
 
   const [todayIso] = useState(() => getTodayIso());
@@ -482,13 +485,13 @@ export const CaissePage: React.FC = () => {
   const handleDelete = async (entry: CaisseEntry) => {
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Caisse' : 'Register',
-      title: fr ? 'Supprimer cette entrée ?' : 'Delete this entry?',
+      badge: tx('Caisse', 'Register', 'الصندوق'),
+      title: tx('Supprimer cette entrée ?', 'Delete this entry?', 'حذف هذا الإدخال؟'),
       description: `${formatDate(entry.date, lang)} — ${formatMoney(entry.amountMad, displayCur, lang)}${
         entry.notes ? ` · ${entry.notes}` : ''
       }`,
-      confirmLabel: fr ? 'Supprimer' : 'Delete',
-      cancelLabel: fr ? 'Annuler' : 'Cancel',
+      confirmLabel: tx('Supprimer', 'Delete', 'حذف'),
+      cancelLabel: tx('Annuler', 'Cancel', 'إلغاء'),
     });
     if (!ok) return;
     await deleteCaisseEntry(entry.id);
@@ -535,18 +538,20 @@ export const CaissePage: React.FC = () => {
     [scopedStats.byCurrency]
   );
 
-  const weekdayLabels = fr
-    ? ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
-    : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const weekdayLabels = ar
+    ? ['إثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت', 'أحد']
+    : fr
+      ? ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
+      : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   const heroTitleLabel =
     selectedMonth === 'all'
-      ? fr
-        ? 'Cumul total · Tous les mois'
-        : 'All-time total · All months'
-      : fr
-        ? `Encaissé · ${formatMonthLabel(selectedMonth, lang)}`
-        : `Collected · ${formatMonthLabel(selectedMonth, lang)}`;
+      ? tx('Cumul total · Tous les mois', 'All-time total · All months', 'الإجمالي التراكمي · جميع الأشهر')
+      : tx(
+          `Encaissé · ${formatMonthLabel(selectedMonth, lang)}`,
+          `Collected · ${formatMonthLabel(selectedMonth, lang)}`,
+          `المُحصَّل · ${formatMonthLabel(selectedMonth, lang)}`
+        );
 
   const renderEntryRow = (e: CaisseEntry, compact = false) => (
     <div key={e.id} className={`mw-cs-entry-row ${compact ? 'compact' : ''}`}>
@@ -557,18 +562,18 @@ export const CaissePage: React.FC = () => {
             {e.dealId && (
               <span className="mw-cs-deal-badge">
                 <ArrowLeftRight size={10} />
-                {fr ? 'Change' : 'FX'}
+                {tx('Change', 'FX', 'الصرف')}
               </span>
             )}
             {e.notes ? (
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.notes}</span>
             ) : (
-              <span className="muted">{fr ? 'Extra bureau de change' : 'Exchange office extra'}</span>
+              <span className="muted">{tx('Extra bureau de change', 'Exchange office extra', 'مدخول إضافي من مكتب الصرف')}</span>
             )}
           </div>
           {e.currency !== 'MAD' && (
             <small className="num muted">
-              {new Intl.NumberFormat(fr ? 'fr-FR' : 'en-US', {
+              {new Intl.NumberFormat(numLocale, {
                 maximumFractionDigits: 2,
               }).format(e.originalAmount)}{' '}
               {CURRENCY_META[e.currency].symbol} → {formatMoney(e.amountMad, 'MAD', lang)}
@@ -587,8 +592,8 @@ export const CaissePage: React.FC = () => {
                 setFocusDealId(e.dealId ?? null);
                 setView('deals');
               }}
-              title={fr ? 'Ouvrir dans Change' : 'Open in Exchange tab'}
-              aria-label={fr ? 'Ouvrir dans Change' : 'Open in Exchange tab'}
+              title={tx('Ouvrir dans Change', 'Open in Exchange tab', 'فتح في تبويب الصرف')}
+              aria-label={tx('Ouvrir dans Change', 'Open in Exchange tab', 'فتح في تبويب الصرف')}
             >
               <ArrowLeftRight size={13} />
             </button>
@@ -598,8 +603,8 @@ export const CaissePage: React.FC = () => {
                 type="button"
                 className="mw-cs-ico-btn"
                 onClick={() => openEdit(e)}
-                title={fr ? 'Modifier' : 'Edit'}
-                aria-label={fr ? 'Modifier' : 'Edit'}
+                title={tx('Modifier', 'Edit', 'تعديل')}
+                aria-label={tx('Modifier', 'Edit', 'تعديل')}
               >
                 <Pencil size={13} />
               </button>
@@ -607,8 +612,8 @@ export const CaissePage: React.FC = () => {
                 type="button"
                 className="mw-cs-ico-btn danger"
                 onClick={() => void handleDelete(e)}
-                title={fr ? 'Supprimer' : 'Delete'}
-                aria-label={fr ? 'Supprimer' : 'Delete'}
+                title={tx('Supprimer', 'Delete', 'حذف')}
+                aria-label={tx('Supprimer', 'Delete', 'حذف')}
               >
                 <Trash2 size={13} />
               </button>
@@ -629,34 +634,32 @@ export const CaissePage: React.FC = () => {
         <div className="mw-hero-top">
           <div className="mw-hero-eyebrow">
             <span className="mw-hero-live-dot mw-cs-dot" aria-hidden="true" />
-            <span>{fr ? 'CAISSE · BUREAU DE CHANGE' : 'CAISSE · EXCHANGE OFFICE'}</span>
+            <span>{tx('CAISSE · BUREAU DE CHANGE', 'CAISSE · EXCHANGE OFFICE', 'الصندوق · مكتب الصرف')}</span>
           </div>
           <div className="mw-hero-controls">
-            <div className="mw-cs-month-nav" role="group" aria-label={fr ? 'Mois' : 'Month'}>
+            <div className="mw-cs-month-nav" role="group" aria-label={tx('Mois', 'Month', 'الشهر')}>
               <button
                 type="button"
                 className="mw-cs-mbtn"
                 onClick={() => handleShiftMonth(-1)}
-                title={fr ? 'Mois précédent' : 'Previous month'}
-                aria-label={fr ? 'Mois précédent' : 'Previous month'}
+                title={tx('Mois précédent', 'Previous month', 'الشهر السابق')}
+                aria-label={tx('Mois précédent', 'Previous month', 'الشهر السابق')}
               >
-                <ChevronLeft size={14} />
+                <ChevronLeft size={14} className="rtl-flip" />
               </button>
               <span className="mw-cs-mlabel">
                 {selectedMonth === 'all'
-                  ? fr
-                    ? 'Tous les mois'
-                    : 'All months'
+                  ? tx('Tous les mois', 'All months', 'جميع الأشهر')
                   : formatMonthLabel(selectedMonth, lang)}
               </span>
               <button
                 type="button"
                 className="mw-cs-mbtn"
                 onClick={() => handleShiftMonth(1)}
-                title={fr ? 'Mois suivant' : 'Next month'}
-                aria-label={fr ? 'Mois suivant' : 'Next month'}
+                title={tx('Mois suivant', 'Next month', 'الشهر التالي')}
+                aria-label={tx('Mois suivant', 'Next month', 'الشهر التالي')}
               >
-                <ChevronRight size={14} />
+                <ChevronRight size={14} className="rtl-flip" />
               </button>
             </div>
             <button
@@ -666,14 +669,14 @@ export const CaissePage: React.FC = () => {
                 handleSelectMonth(selectedMonth === 'all' ? currentMonthIso : 'all')
               }
             >
-              {fr ? 'Tout' : 'All'}
+              {tx('Tout', 'All', 'الكل')}
             </button>
             <button
               type="button"
               className="mw-hero-eye"
               onClick={() => setHideBalances((v) => !v)}
-              title={hideBalances ? (fr ? 'Afficher' : 'Show') : fr ? 'Masquer' : 'Hide'}
-              aria-label={hideBalances ? 'Show' : 'Hide'}
+              title={hideBalances ? tx('Afficher', 'Show', 'إظهار') : tx('Masquer', 'Hide', 'إخفاء')}
+              aria-label={hideBalances ? tx('Afficher', 'Show', 'إظهار') : tx('Masquer', 'Hide', 'إخفاء')}
             >
               {hideBalances ? <Eye size={15} /> : <EyeOff size={15} />}
             </button>
@@ -685,8 +688,11 @@ export const CaissePage: React.FC = () => {
             <span>{heroTitleLabel}</span>
             {momDeltaPct !== null && (
               <span className={`mw-rate-pill ${momDeltaPct >= 0 ? 'pos' : 'neg'}`}>
-                {momDeltaPct >= 0 ? '+' : ''}
-                {momDeltaPct}% {fr ? 'vs préc.' : 'vs prev'}
+                <span className="num">
+                  {momDeltaPct >= 0 ? '+' : ''}
+                  {momDeltaPct}%
+                </span>{' '}
+                {tx('vs préc.', 'vs prev', 'مقارنة بالسابق')}
               </span>
             )}
           </div>
@@ -695,7 +701,7 @@ export const CaissePage: React.FC = () => {
             <h1 className="mw-hero-balance num">••••••</h1>
           ) : (() => {
             const full = formatMoney(scopedStats.totalMad, displayCur, lang);
-            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
+            const m = /^(.+?)\s+(د\.م\.|[A-Z€$£]+)$/.exec(full.trim());
             if (!m) return <h1 className="mw-hero-balance num">{full}</h1>;
             return (
               <h1 className="mw-hero-balance num">
@@ -708,39 +714,53 @@ export const CaissePage: React.FC = () => {
           <div className="mw-hero-sub">
             <span className="mh-fin-pill ok">
               <Banknote size={11} />
-              {scopedStats.activeDays}{' '}
-              {fr
-                ? scopedStats.activeDays > 1
-                  ? 'jours actifs'
-                  : 'jour actif'
-                : scopedStats.activeDays > 1
-                  ? 'active days'
-                  : 'active day'}
+              <span className="num">{scopedStats.activeDays}</span>{' '}
+              {ar
+                ? scopedStats.activeDays === 1
+                  ? 'يوم نشط'
+                  : 'أيام نشطة'
+                : fr
+                  ? scopedStats.activeDays > 1
+                    ? 'jours actifs'
+                    : 'jour actif'
+                  : scopedStats.activeDays > 1
+                    ? 'active days'
+                    : 'active day'}
             </span>
             <span className="mw-hero-meta-chip">
-              {scopedStats.count}{' '}
-              {fr
-                ? scopedStats.count > 1
-                  ? 'entrées'
-                  : 'entrée'
-                : scopedStats.count > 1
-                  ? 'entries'
-                  : 'entry'}
+              <span className="num">{scopedStats.count}</span>{' '}
+              {ar
+                ? scopedStats.count === 1
+                  ? 'إدخال'
+                  : 'إدخالات'
+                : fr
+                  ? scopedStats.count > 1
+                    ? 'entrées'
+                    : 'entrée'
+                  : scopedStats.count > 1
+                    ? 'entries'
+                    : 'entry'}
             </span>
             {dealIncomeMad > 0 && (
               <button
                 type="button"
-                className="mw-cs-deal-chip-hero num"
+                className="mw-cs-deal-chip-hero"
                 onClick={() => setView('deals')}
               >
                 <ArrowLeftRight size={11} />
                 <span>
-                  {fr ? `dont +${fmt(dealIncomeMad)} change` : `incl. +${fmt(dealIncomeMad)} FX`}
+                  {ar ? (
+                    <>منها <span className="num">+{fmt(dealIncomeMad)}</span> صرف</>
+                  ) : fr ? (
+                    `dont +${fmt(dealIncomeMad)} change`
+                  ) : (
+                    `incl. +${fmt(dealIncomeMad)} FX`
+                  )}
                 </span>
               </button>
             )}
             <span className="mw-hero-meta-chip mw-cs-sep-chip">
-              {fr ? 'Séparé de Mon Argent' : 'Separate from My Wallet'}
+              {tx('Séparé de Mon Argent', 'Separate from My Wallet', 'منفصل عن أموالي')}
             </span>
           </div>
 
@@ -756,18 +776,22 @@ export const CaissePage: React.FC = () => {
                   <div className="mw-cs-goal-head">
                     <span>
                       <Target size={12} />{' '}
-                      {fr ? 'Objectif mensuel' : 'Monthly goal'}:{' '}
-                      <strong>{fmt(goalMad)}</strong>
+                      {tx('Objectif mensuel', 'Monthly goal', 'الهدف الشهري')}:{' '}
+                      <strong className="num">{fmt(goalMad)}</strong>
                     </span>
-                    <span className="num">
-                      {goalProgress.pct}% ·{' '}
+                    <span>
+                      <span className="num">{goalProgress.pct}%</span> ·{' '}
                       {goalProgress.reached
-                        ? fr
-                          ? `+${fmt(Math.abs(goalProgress.diffMad))} dépassé`
-                          : `+${fmt(Math.abs(goalProgress.diffMad))} over`
-                        : fr
-                          ? `reste ${fmt(goalProgress.diffMad)}`
-                          : `${fmt(goalProgress.diffMad)} left`}
+                        ? ar
+                          ? <><span className="num">+{fmt(Math.abs(goalProgress.diffMad))}</span> فوق الهدف</>
+                          : fr
+                            ? `+${fmt(Math.abs(goalProgress.diffMad))} dépassé`
+                            : `+${fmt(Math.abs(goalProgress.diffMad))} over`
+                        : ar
+                          ? <>متبقٍ <span className="num">{fmt(goalProgress.diffMad)}</span></>
+                          : fr
+                            ? `reste ${fmt(goalProgress.diffMad)}`
+                            : `${fmt(goalProgress.diffMad)} left`}
                     </span>
                   </div>
                   <div className="mw-hero-flowbar" aria-hidden="true">
@@ -780,7 +804,7 @@ export const CaissePage: React.FC = () => {
               ) : (
                 <span className="mw-cs-goal-empty">
                   <Target size={13} />
-                  {fr ? 'Définir un objectif mensuel (optionnel)' : 'Set a monthly goal (optional)'}
+                  {tx('Définir un objectif mensuel (optionnel)', 'Set a monthly goal (optional)', 'تحديد هدف شهري (اختياري)')}
                   <Pencil size={11} />
                 </span>
               )}
@@ -791,35 +815,33 @@ export const CaissePage: React.FC = () => {
         {/* 4-Col Desktop / 2×2 Mobile Telemetry Strip */}
         <div className="mh-fin-kpis">
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? "Aujourd'hui" : 'Today'}</span>
+            <span className="mw-hero-kpi-lbl">{tx("Aujourd'hui", 'Today', 'اليوم')}</span>
             <strong className="num" style={{ color: '#6ee7b7' }}>
               {fmt(todayStats.totalMad)}
             </strong>
             <small>
               {todayStats.count > 0
-                ? `${todayStats.count} ${fr ? 'entrée(s)' : 'entry(s)'}`
-                : fr
-                  ? 'Aucune entrée'
-                  : 'No entries yet'}
+                ? `${todayStats.count} ${tx('entrée(s)', 'entry(s)', 'إدخال(ات)')}`
+                : tx('Aucune entrée', 'No entries yet', 'لا توجد إدخالات بعد')}
             </small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Moyenne / jour' : 'Avg / day'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Moyenne / jour', 'Avg / day', 'المتوسط / يوم')}</span>
             <strong className="num">{fmt(scopedStats.avgPerDayMad)}</strong>
             <small>
-              {scopedStats.activeDays} {fr ? 'j travaillé(s)' : 'active day(s)'}
+              {scopedStats.activeDays} {tx('j travaillé(s)', 'active day(s)', 'يوم نشط')}
             </small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Meilleur jour' : 'Best day'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Meilleur jour', 'Best day', 'أفضل يوم')}</span>
             <strong className="num">{scopedStats.bestMad > 0 ? fmt(scopedStats.bestMad) : '—'}</strong>
-            <small>{scopedStats.bestDay ? formatDate(scopedStats.bestDay, lang) : '—'}</small>
+            <small className={scopedStats.bestDay ? 'num' : undefined}>{scopedStats.bestDay ? formatDate(scopedStats.bestDay, lang) : '—'}</small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Cumul total' : 'All-time'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Cumul total', 'All-time', 'الإجمالي الكلّي')}</span>
             <strong className="num">{fmt(allTimeTotalMad)}</strong>
             <small>
-              {monthlySummaries.length} {fr ? 'mois' : 'month(s)'}
+              {monthlySummaries.length} {tx('mois', 'month(s)', 'شهر')}
             </small>
           </div>
         </div>
@@ -833,14 +855,14 @@ export const CaissePage: React.FC = () => {
               <span className="mw-cs-quick-ico">
                 <Plus size={14} />
               </span>
-              <span>{fr ? 'Ajouter un extra du jour' : 'Log daily extra'}</span>
+              <span>{tx('Ajouter un extra du jour', 'Log daily extra', 'إضافة مدخول يومي إضافي')}</span>
               {quickCurrency !== 'MAD' && quickPreviewMad > 0 && (
                 <span className="mw-cs-conv-pill num">
                   ≈ {formatMoney(quickPreviewMad, 'MAD', lang)}
                 </span>
               )}
             </div>
-            <div className="mw-cs-chips" aria-label={fr ? 'Montants rapides' : 'Quick amounts'}>
+            <div className="mw-cs-chips" aria-label={tx('Montants rapides', 'Quick amounts', 'مبالغ سريعة')}>
               {QUICK_AMOUNTS.map((n) => (
                 <button
                   key={n}
@@ -860,7 +882,7 @@ export const CaissePage: React.FC = () => {
               className="mw-cs-input date"
               value={quickDate}
               onChange={(e) => setQuickDate(e.target.value)}
-              aria-label={fr ? 'Date' : 'Date'}
+              aria-label={tx('Date', 'Date', 'التاريخ')}
               required
             />
             <input
@@ -869,17 +891,17 @@ export const CaissePage: React.FC = () => {
               inputMode="decimal"
               autoComplete="off"
               className="mw-cs-input amount num"
-              placeholder={fr ? 'Montant' : 'Amount'}
+              placeholder={tx('Montant', 'Amount', 'المبلغ')}
               value={quickAmount}
               onChange={(e) => setQuickAmount(sanitizeDecimalInput(e.target.value, 2))}
-              aria-label={fr ? 'Montant' : 'Amount'}
+              aria-label={tx('Montant', 'Amount', 'المبلغ')}
               required
             />
             <select
               className="mw-cs-input cur"
               value={quickCurrency}
               onChange={(e) => setQuickCurrency(e.target.value as Currency)}
-              aria-label={fr ? 'Devise' : 'Currency'}
+              aria-label={tx('Devise', 'Currency', 'العملة')}
             >
               {CURRENCIES.map((c) => (
                 <option key={c} value={c}>
@@ -891,10 +913,10 @@ export const CaissePage: React.FC = () => {
               type="text"
               className="mw-cs-input note"
               maxLength={300}
-              placeholder={fr ? 'Note (optionnel)...' : 'Note (optional)...'}
+              placeholder={tx('Note (optionnel)...', 'Note (optional)...', 'ملاحظة (اختياري)...')}
               value={quickNotes}
               onChange={(e) => setQuickNotes(e.target.value)}
-              aria-label={fr ? 'Note' : 'Note'}
+              aria-label={tx('Note', 'Note', 'ملاحظة')}
             />
             <button
               type="submit"
@@ -902,35 +924,35 @@ export const CaissePage: React.FC = () => {
               disabled={savingQuick || !Number.isFinite(quickAmountNum) || quickAmountNum <= 0}
             >
               <Plus size={15} />
-              <span>{savingQuick ? '...' : fr ? 'Ajouter' : 'Add'}</span>
+              <span>{savingQuick ? '...' : tx('Ajouter', 'Add', 'إضافة')}</span>
             </button>
           </div>
         </form>
       )}
 
       {/* Sub-view Pill Rail */}
-      <nav className="mw-pill-rail" role="tablist" aria-label={fr ? 'Vues caisse' : 'Caisse views'}>
+      <nav className="mw-pill-rail" role="tablist" aria-label={tx('Vues caisse', 'Caisse views', 'أقسام الصندوق')}>
         {(
           [
             {
               id: 'progression' as CaisseView,
-              label: fr ? 'Progression' : 'Progress',
+              label: tx('Progression', 'Progress', 'التطوّر'),
               icon: <TrendingUp size={14} />,
             },
             {
               id: 'deals' as CaisseView,
-              label: fr ? 'Change' : 'Exchange',
+              label: tx('Change', 'Exchange', 'الصرف'),
               icon: <ArrowLeftRight size={14} />,
               count: openDealsCount > 0 ? openDealsCount : deals.length,
             },
             {
               id: 'calendar' as CaisseView,
-              label: fr ? 'Calendrier' : 'Calendar',
+              label: tx('Calendrier', 'Calendar', 'التقويم'),
               icon: <CalendarDays size={14} />,
             },
             {
               id: 'history' as CaisseView,
-              label: fr ? 'Historique' : 'History',
+              label: tx('Historique', 'History', 'السجل'),
               icon: <List size={14} />,
               count: scopedEntries.length,
             },
@@ -976,12 +998,12 @@ export const CaissePage: React.FC = () => {
             <section className="mw-cs-card">
               <div className="mw-cs-card-head">
                 <div>
-                  <h3>{fr ? 'Progression journalière' : 'Daily progress'}</h3>
+                  <h3>{tx('Progression journalière', 'Daily progress', 'التقدّم اليومي')}</h3>
                   <small>{formatMonthLabel(focusMonth, lang)}</small>
                 </div>
                 {dailyBars.paceMad > 0 && (
-                  <span className="mw-cs-pace-tag num">
-                    {fr ? 'Rythme' : 'Pace'}: {fmtCompact(dailyBars.paceMad)}/j
+                  <span className="mw-cs-pace-tag">
+                    {tx('Rythme', 'Pace', 'المعدّل')}: <span className="num">{fmtCompact(dailyBars.paceMad)}</span>{tx('/j', '/d', '/ي')}
                   </span>
                 )}
               </div>
@@ -1026,15 +1048,15 @@ export const CaissePage: React.FC = () => {
               <div className="mw-cs-day-strip">
                 <div>
                   <span className="mw-cs-day-strip-lbl">
-                    {formatDate(focusedDay, lang)}
-                    {focusedDay === todayIso ? ` · ${fr ? "Aujourd'hui" : 'Today'}` : ''}
+                    <span className="num">{formatDate(focusedDay, lang)}</span>
+                    {focusedDay === todayIso ? ` · ${tx("Aujourd'hui", 'Today', 'اليوم')}` : ''}
                   </span>
-                  <strong className="num">
-                    {fmt(dayTotalsAll.get(focusedDay) ?? 0)}
+                  <strong>
+                    <span className="num">{fmt(dayTotalsAll.get(focusedDay) ?? 0)}</span>
                     <small>
                       {' '}
-                      ({focusedDayEntries.length}{' '}
-                      {fr ? 'entrée(s)' : 'entry(s)'})
+                      (<span className="num">{focusedDayEntries.length}</span>{' '}
+                      {tx('entrée(s)', 'entry(s)', 'إدخال(ات)')})
                     </small>
                   </strong>
                 </div>
@@ -1044,7 +1066,7 @@ export const CaissePage: React.FC = () => {
                   onClick={() => handlePickDayForQuickAdd(focusedDay)}
                 >
                   <Plus size={13} />
-                  <span>{fr ? 'Ajouter ce jour' : 'Add this day'}</span>
+                  <span>{tx('Ajouter ce jour', 'Add this day', 'إضافة في هذا اليوم')}</span>
                 </button>
               </div>
             </section>
@@ -1053,9 +1075,9 @@ export const CaissePage: React.FC = () => {
             <section className="mw-cs-card">
               <div className="mw-cs-card-head">
                 <div>
-                  <h3>{fr ? 'Comparaison 6 mois' : '6-month comparison'}</h3>
+                  <h3>{tx('Comparaison 6 mois', '6-month comparison', 'مقارنة 6 أشهر')}</h3>
                   <small>
-                    {fr ? 'Cliquez un mois pour explorer' : 'Click a month to explore'}
+                    {tx('Cliquez un mois pour explorer', 'Click a month to explore', 'اضغط على أي شهر لاستعراضه')}
                   </small>
                 </div>
               </div>
@@ -1088,7 +1110,7 @@ export const CaissePage: React.FC = () => {
                 <div className="mw-cs-6m-foot">
                   <Target size={12} />
                   <span>
-                    {fr ? 'Objectif mensuel' : 'Monthly goal'}:{' '}
+                    {tx('Objectif mensuel', 'Monthly goal', 'الهدف الشهري')}:{' '}
                     <strong className="num">{fmt(goalMad)}</strong>
                   </span>
                 </div>
@@ -1101,12 +1123,10 @@ export const CaissePage: React.FC = () => {
             <section className="mw-cs-card">
               <div className="mw-cs-card-head">
                 <div>
-                  <h3>{fr ? 'Répartition par devise' : 'Breakdown by currency'}</h3>
+                  <h3>{tx('Répartition par devise', 'Breakdown by currency', 'التوزيع حسب العملة')}</h3>
                   <small>
                     {selectedMonth === 'all'
-                      ? fr
-                        ? 'Tous les mois'
-                        : 'All months'
+                      ? tx('Tous les mois', 'All months', 'جميع الأشهر')
                       : formatMonthLabel(selectedMonth, lang)}
                   </small>
                 </div>
@@ -1126,13 +1146,13 @@ export const CaissePage: React.FC = () => {
                       <strong className="num">
                         {hideBalances
                           ? '••••'
-                          : `${new Intl.NumberFormat(fr ? 'fr-FR' : 'en-US', {
+                          : `${new Intl.NumberFormat(numLocale, {
                               maximumFractionDigits: 2,
                             }).format(data.original)} ${CURRENCY_META[c].symbol}`}
                       </strong>
-                      <small className="num muted">
-                        {c !== 'MAD' ? `${fmt(data.mad)} · ` : ''}
-                        {data.count} {fr ? 'entrée(s)' : 'entry(s)'}
+                      <small className="muted">
+                        {c !== 'MAD' ? <><span className="num">{fmt(data.mad)}</span> · </> : ''}
+                        <span className="num">{data.count}</span> {tx('entrée(s)', 'entry(s)', 'إدخال(ات)')}
                       </small>
                     </div>
                   );
@@ -1151,9 +1171,11 @@ export const CaissePage: React.FC = () => {
               <div>
                 <h3>{formatMonthLabel(focusMonth, lang)}</h3>
                 <small>
-                  {fr
-                    ? 'Appuyez sur un jour pour voir ou ajouter'
-                    : 'Tap any day to view or add entries'}
+                  {tx(
+                    'Appuyez sur un jour pour voir ou ajouter',
+                    'Tap any day to view or add entries',
+                    'اضغط على أي يوم للعرض أو الإضافة'
+                  )}
                 </small>
               </div>
               <div className="mw-cs-cal-nav">
@@ -1161,24 +1183,24 @@ export const CaissePage: React.FC = () => {
                   type="button"
                   className="mw-cs-ico-btn"
                   onClick={() => handleShiftMonth(-1)}
-                  aria-label={fr ? 'Mois précédent' : 'Previous month'}
+                  aria-label={tx('Mois précédent', 'Previous month', 'الشهر السابق')}
                 >
-                  <ChevronLeft size={15} />
+                  <ChevronLeft size={15} className="rtl-flip" />
                 </button>
                 <button
                   type="button"
                   className="mw-cs-ghost-btn"
                   onClick={() => handleSelectMonth(currentMonthIso)}
                 >
-                  {fr ? "Aujourd'hui" : 'Today'}
+                  {tx("Aujourd'hui", 'Today', 'اليوم')}
                 </button>
                 <button
                   type="button"
                   className="mw-cs-ico-btn"
                   onClick={() => handleShiftMonth(1)}
-                  aria-label={fr ? 'Mois suivant' : 'Next month'}
+                  aria-label={tx('Mois suivant', 'Next month', 'الشهر التالي')}
                 >
-                  <ChevronRight size={15} />
+                  <ChevronRight size={15} className="rtl-flip" />
                 </button>
               </div>
             </div>
@@ -1210,11 +1232,11 @@ export const CaissePage: React.FC = () => {
             </div>
 
             <div className="mw-cs-legend">
-              <span>{fr ? 'Moins' : 'Less'}</span>
+              <span>{tx('Moins', 'Less', 'أقل')}</span>
               {[0, 1, 2, 3, 4].map((lvl) => (
                 <i key={lvl} className={`mw-cs-leg-dot lvl-${lvl}`} aria-hidden="true" />
               ))}
-              <span>{fr ? 'Plus' : 'More'}</span>
+              <span>{tx('Plus', 'More', 'أكثر')}</span>
             </div>
           </section>
 
@@ -1222,10 +1244,10 @@ export const CaissePage: React.FC = () => {
           <section className="mw-cs-card">
             <div className="mw-cs-card-head">
               <div>
-                <h3>{formatDate(focusedDay, lang)}</h3>
-                <small className="num">
-                  {fr ? 'Total' : 'Total'}: {fmt(dayTotalsAll.get(focusedDay) ?? 0)} ·{' '}
-                  {focusedDayEntries.length} {fr ? 'entrée(s)' : 'entry(s)'}
+                <h3 className="num">{formatDate(focusedDay, lang)}</h3>
+                <small>
+                  {tx('Total', 'Total', 'الإجمالي')}: <span className="num">{fmt(dayTotalsAll.get(focusedDay) ?? 0)}</span> ·{' '}
+                  <span className="num">{focusedDayEntries.length}</span> {tx('entrée(s)', 'entry(s)', 'إدخال(ات)')}
                 </small>
               </div>
               <button
@@ -1234,16 +1256,18 @@ export const CaissePage: React.FC = () => {
                 onClick={() => handlePickDayForQuickAdd(focusedDay)}
               >
                 <Plus size={13} />
-                <span>{fr ? 'Ajouter' : 'Add'}</span>
+                <span>{tx('Ajouter', 'Add', 'إضافة')}</span>
               </button>
             </div>
             {focusedDayEntries.length === 0 ? (
               <div className="mw-cs-empty">
                 <Banknote size={20} />
                 <span>
-                  {fr
-                    ? 'Aucune entrée enregistrée pour ce jour.'
-                    : 'No entries logged for this day.'}
+                  {tx(
+                    'Aucune entrée enregistrée pour ce jour.',
+                    'No entries logged for this day.',
+                    'لا توجد إدخالات مسجّلة لهذا اليوم.'
+                  )}
                 </span>
               </div>
             ) : (
@@ -1264,7 +1288,7 @@ export const CaissePage: React.FC = () => {
                 <Search size={14} />
                 <input
                   type="search"
-                  placeholder={fr ? 'Rechercher note, date, devise...' : 'Search note, date, currency...'}
+                  placeholder={tx('Rechercher note, date, devise...', 'Search note, date, currency...', 'ابحث عن ملاحظة أو تاريخ أو عملة...')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
@@ -1285,12 +1309,12 @@ export const CaissePage: React.FC = () => {
                 <Banknote size={22} />
                 <span>
                   {searchQuery
-                    ? fr
-                      ? 'Aucun résultat pour cette recherche.'
-                      : 'No entries match your search.'
-                    : fr
-                      ? 'Aucune entrée sur cette période. Utilisez l’ajout rapide ci-dessus !'
-                      : 'No entries for this period yet. Use quick add above!'}
+                    ? tx('Aucun résultat pour cette recherche.', 'No entries match your search.', 'لا توجد نتائج مطابقة للبحث.')
+                    : tx(
+                        'Aucune entrée sur cette période. Utilisez l’ajout rapide ci-dessus !',
+                        'No entries for this period yet. Use quick add above!',
+                        'لا توجد إدخالات خلال هذه الفترة. استخدم الإضافة السريعة أعلاه!'
+                      )}
                 </span>
               </div>
             ) : (
@@ -1299,8 +1323,8 @@ export const CaissePage: React.FC = () => {
                   <div key={g.date} className="mw-cs-day-group">
                     <div className="mw-cs-day-group-head">
                       <span>
-                        {formatDate(g.date, lang)}
-                        {g.date === todayIso ? ` · ${fr ? "Aujourd'hui" : 'Today'}` : ''}
+                        <span className="num">{formatDate(g.date, lang)}</span>
+                        {g.date === todayIso ? ` · ${tx("Aujourd'hui", 'Today', 'اليوم')}` : ''}
                       </span>
                       <strong className="num">+{fmt(g.totalMad)}</strong>
                     </div>
@@ -1318,20 +1342,20 @@ export const CaissePage: React.FC = () => {
             <section className="mw-cs-card">
               <div className="mw-cs-card-head">
                 <div>
-                  <h3>{fr ? 'Récapitulatif par mois' : 'Monthly summary'}</h3>
-                  <small>{fr ? 'Tous les mois enregistrés' : 'All recorded months'}</small>
+                  <h3>{tx('Récapitulatif par mois', 'Monthly summary', 'ملخّص شهري')}</h3>
+                  <small>{tx('Tous les mois enregistrés', 'All recorded months', 'جميع الأشهر المسجّلة')}</small>
                 </div>
               </div>
               <div className="mw-cs-table-wrap">
                 <table className="mw-cs-table">
                   <thead>
                     <tr>
-                      <th>{fr ? 'Mois' : 'Month'}</th>
-                      <th style={{ textAlign: 'right' }}>{fr ? 'Total' : 'Total'}</th>
-                      <th style={{ textAlign: 'right' }}>{fr ? 'Jours' : 'Days'}</th>
-                      <th style={{ textAlign: 'right' }}>{fr ? 'Moy./j' : 'Avg/day'}</th>
-                      <th style={{ textAlign: 'right' }}>{fr ? 'Meilleur j' : 'Best day'}</th>
-                      {goalMad > 0 && <th style={{ textAlign: 'right' }}>{fr ? 'Objectif' : 'Goal'}</th>}
+                      <th>{tx('Mois', 'Month', 'الشهر')}</th>
+                      <th style={{ textAlign: 'end' }}>{tx('Total', 'Total', 'الإجمالي')}</th>
+                      <th style={{ textAlign: 'end' }}>{tx('Jours', 'Days', 'الأيام')}</th>
+                      <th style={{ textAlign: 'end' }}>{tx('Moy./j', 'Avg/day', 'المتوسط/يوم')}</th>
+                      <th style={{ textAlign: 'end' }}>{tx('Meilleur j', 'Best day', 'أفضل يوم')}</th>
+                      {goalMad > 0 && <th style={{ textAlign: 'end' }}>{tx('Objectif', 'Goal', 'الهدف')}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1344,20 +1368,20 @@ export const CaissePage: React.FC = () => {
                           onClick={() => handleSelectMonth(m.month)}
                         >
                           <td className="mw-cs-t-month">{formatMonthLabel(m.month, lang)}</td>
-                          <td style={{ textAlign: 'right' }} className="num strong">
+                          <td style={{ textAlign: 'end' }} className="num strong">
                             {fmt(m.totalMad)}
                           </td>
-                          <td style={{ textAlign: 'right' }} className="num">
+                          <td style={{ textAlign: 'end' }} className="num">
                             {m.activeDays}
                           </td>
-                          <td style={{ textAlign: 'right' }} className="num">
+                          <td style={{ textAlign: 'end' }} className="num">
                             {fmt(m.avgPerDayMad)}
                           </td>
-                          <td style={{ textAlign: 'right' }} className="num">
+                          <td style={{ textAlign: 'end' }} className="num">
                             {fmt(m.bestMad)}
                           </td>
                           {goalMad > 0 && (
-                            <td style={{ textAlign: 'right' }} className="num">
+                            <td style={{ textAlign: 'end' }} className="num">
                               <span className={`mw-cs-pct-pill ${pct >= 100 ? 'done' : ''}`}>
                                 {pct}%
                               </span>
@@ -1379,12 +1403,12 @@ export const CaissePage: React.FC = () => {
         <div className="modal-backdrop" onClick={() => setEditingEntry(null)}>
           <div className="modal-dialog mw-cs-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{fr ? 'Modifier l’entrée' : 'Edit entry'}</h2>
+              <h2>{tx('Modifier l’entrée', 'Edit entry', 'تعديل الإدخال')}</h2>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setEditingEntry(null)}
-                aria-label={fr ? 'Fermer' : 'Close'}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={16} />
               </button>
@@ -1392,7 +1416,7 @@ export const CaissePage: React.FC = () => {
             <form onSubmit={handleSaveEdit}>
               <div className="modal-body mw-cs-modal-body">
                 <label className="mw-cs-field">
-                  <span>{fr ? 'Date' : 'Date'}</span>
+                  <span>{tx('Date', 'Date', 'التاريخ')}</span>
                   <input
                     type="date"
                     className="mw-cs-input"
@@ -1403,7 +1427,7 @@ export const CaissePage: React.FC = () => {
                 </label>
                 <div className="mw-cs-field-row">
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Montant' : 'Amount'}</span>
+                    <span>{tx('Montant', 'Amount', 'المبلغ')}</span>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -1415,7 +1439,7 @@ export const CaissePage: React.FC = () => {
                     />
                   </label>
                   <label className="mw-cs-field">
-                    <span>{fr ? 'Devise' : 'Currency'}</span>
+                    <span>{tx('Devise', 'Currency', 'العملة')}</span>
                     <select
                       className="mw-cs-input"
                       value={editCurrency}
@@ -1430,13 +1454,13 @@ export const CaissePage: React.FC = () => {
                   </label>
                 </div>
                 {editCurrency !== 'MAD' && editPreviewMad > 0 && (
-                  <div className="mw-cs-conv-note num">
-                    ≈ {formatMoney(editPreviewMad, 'MAD', lang)}{' '}
-                    {fr ? 'au taux actuel' : 'at current rate'}
+                  <div className="mw-cs-conv-note">
+                    <span className="num">≈ {formatMoney(editPreviewMad, 'MAD', lang)}</span>{' '}
+                    {tx('au taux actuel', 'at current rate', 'بسعر الصرف الحالي')}
                   </div>
                 )}
                 <label className="mw-cs-field">
-                  <span>{fr ? 'Note (optionnel)' : 'Note (optional)'}</span>
+                  <span>{tx('Note (optionnel)', 'Note (optional)', 'ملاحظة (اختياري)')}</span>
                   <input
                     type="text"
                     maxLength={300}
@@ -1452,10 +1476,10 @@ export const CaissePage: React.FC = () => {
                   className="btn btn-secondary"
                   onClick={() => setEditingEntry(null)}
                 >
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingEdit}>
-                  {savingEdit ? '...' : fr ? 'Enregistrer' : 'Save'}
+                  {savingEdit ? '...' : tx('Enregistrer', 'Save', 'حفظ')}
                 </button>
               </div>
             </form>
@@ -1468,12 +1492,12 @@ export const CaissePage: React.FC = () => {
         <div className="modal-backdrop" onClick={() => setGoalModalOpen(false)}>
           <div className="modal-dialog mw-cs-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{fr ? 'Objectif mensuel (MAD)' : 'Monthly goal (MAD)'}</h2>
+              <h2>{tx('Objectif mensuel (MAD)', 'Monthly goal (MAD)', 'الهدف الشهري (د.م.)')}</h2>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setGoalModalOpen(false)}
-                aria-label={fr ? 'Fermer' : 'Close'}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={16} />
               </button>
@@ -1482,9 +1506,11 @@ export const CaissePage: React.FC = () => {
               <div className="modal-body mw-cs-modal-body">
                 <label className="mw-cs-field">
                   <span>
-                    {fr
-                      ? 'Montant cible par mois (0 pour désactiver)'
-                      : 'Monthly target amount (0 to disable)'}
+                    {tx(
+                      'Montant cible par mois (0 pour désactiver)',
+                      'Monthly target amount (0 to disable)',
+                      'المبلغ المستهدف شهريًا (0 لتعطيله)'
+                    )}
                   </span>
                   <input
                     type="text"
@@ -1504,19 +1530,17 @@ export const CaissePage: React.FC = () => {
                       className="mw-cs-chip num"
                       onClick={() => setGoalInput(String(preset))}
                     >
-                      {new Intl.NumberFormat(fr ? 'fr-FR' : 'en-US').format(preset)}
+                      {new Intl.NumberFormat(numLocale).format(preset)}
                     </button>
                   ))}
                 </div>
                 {parseDecimalInput(goalInput) > 0 && (
-                  <div className="mw-cs-conv-note num">
-                    {fr ? 'Rythme conseillé' : 'Daily pace'}: ≈{' '}
-                    {formatMoney(
-                      parseDecimalInput(goalInput) / getDaysInMonth(focusMonth),
-                      'MAD',
-                      lang
-                    )}{' '}
-                    / {fr ? 'jour' : 'day'}
+                  <div className="mw-cs-conv-note">
+                    {tx('Rythme conseillé', 'Daily pace', 'المعدّل اليومي المقترح')}:{' '}
+                    <span className="num">
+                      ≈ {formatMoney(parseDecimalInput(goalInput) / getDaysInMonth(focusMonth), 'MAD', lang)}
+                    </span>{' '}
+                    / {tx('jour', 'day', 'يوم')}
                   </div>
                 )}
               </div>
@@ -1526,10 +1550,10 @@ export const CaissePage: React.FC = () => {
                   className="btn btn-secondary"
                   onClick={() => setGoalModalOpen(false)}
                 >
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingGoal}>
-                  {savingGoal ? '...' : fr ? 'Enregistrer' : 'Save'}
+                  {savingGoal ? '...' : tx('Enregistrer', 'Save', 'حفظ')}
                 </button>
               </div>
             </form>

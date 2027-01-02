@@ -21,7 +21,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import type { Currency, MoneyAccount, MoneyGoal, MoneyGoalIcon, MoneyTransaction } from '../types';
+import type { Currency, Language, MoneyAccount, MoneyGoal, MoneyGoalIcon, MoneyTransaction } from '../types';
 import { useApp } from '../context/AppContext';
 import { useConfirm } from '../context/confirmContext';
 import { formatDate, formatMoney } from '../utils/currency';
@@ -42,7 +42,7 @@ interface WalletGoalsSectionProps {
   transactions?: MoneyTransaction[];
   avgMonthlySavingsMad: number;
   cur: Currency;
-  lang: 'fr' | 'en';
+  lang: Language;
   hideBalances: boolean;
   /** Optional filter driven by PocketsPage floating pill rail */
   filterMode?: PocketFilterMode;
@@ -52,30 +52,31 @@ interface WalletGoalsSectionProps {
 
 const POCKET_COLORS = ['#FF385C', '#7C3AED', '#059669', '#2563EB', '#D97706', '#0891B2', '#DB2777', '#0F172A'];
 
-const POCKET_ICONS: Array<{ id: MoneyGoalIcon; label: string }> = [
-  { id: 'car', label: 'Car' },
-  { id: 'home', label: 'Home' },
-  { id: 'plane', label: 'Travel' },
-  { id: 'shield', label: 'Emergency' },
-  { id: 'laptop', label: 'Tech' },
-  { id: 'gem', label: 'Luxury' },
-  { id: 'rocket', label: 'Project' },
-  { id: 'target', label: 'Goal' },
+const POCKET_ICONS: Array<{ id: MoneyGoalIcon; label: string; labelFr: string; labelAr: string }> = [
+  { id: 'car', label: 'Car', labelFr: 'Voiture', labelAr: 'سيارة' },
+  { id: 'home', label: 'Home', labelFr: 'Maison', labelAr: 'منزل' },
+  { id: 'plane', label: 'Travel', labelFr: 'Voyage', labelAr: 'سفر' },
+  { id: 'shield', label: 'Emergency', labelFr: 'Urgence', labelAr: 'طوارئ' },
+  { id: 'laptop', label: 'Tech', labelFr: 'Tech', labelAr: 'تقنية' },
+  { id: 'gem', label: 'Luxury', labelFr: 'Réserve', labelAr: 'احتياطي' },
+  { id: 'rocket', label: 'Project', labelFr: 'Projet', labelAr: 'مشروع' },
+  { id: 'target', label: 'Goal', labelFr: 'Objectif', labelAr: 'هدف' },
 ];
 
 const POCKET_PRESETS: Array<{
   nameFr: string;
   nameEn: string;
+  nameAr: string;
   target: number;
   icon: MoneyGoalIcon;
   color: string;
 }> = [
-  { nameFr: 'Voiture', nameEn: 'New Car', target: 120000, icon: 'car', color: '#7C3AED' },
-  { nameFr: 'Maison / Apport', nameEn: 'Home Down Payment', target: 250000, icon: 'home', color: '#FF385C' },
-  { nameFr: 'Voyage', nameEn: 'Travel Fund', target: 20000, icon: 'plane', color: '#0891B2' },
-  { nameFr: 'Fonds d’urgence', nameEn: 'Emergency Fund', target: 50000, icon: 'shield', color: '#059669' },
-  { nameFr: 'Réserve Impôts / AE', nameEn: 'Taxes Reserve', target: 20000, icon: 'gem', color: '#2563EB' },
-  { nameFr: 'Tech / MacBook', nameEn: 'Tech / MacBook', target: 18000, icon: 'laptop', color: '#0F172A' },
+  { nameFr: 'Voiture', nameEn: 'New Car', nameAr: 'سيارة جديدة', target: 120000, icon: 'car', color: '#7C3AED' },
+  { nameFr: 'Maison / Apport', nameEn: 'Home Down Payment', nameAr: 'دفعة أولى لمنزل', target: 250000, icon: 'home', color: '#FF385C' },
+  { nameFr: 'Voyage', nameEn: 'Travel Fund', nameAr: 'صندوق السفر', target: 20000, icon: 'plane', color: '#0891B2' },
+  { nameFr: 'Fonds d’urgence', nameEn: 'Emergency Fund', nameAr: 'صندوق الطوارئ', target: 50000, icon: 'shield', color: '#059669' },
+  { nameFr: 'Réserve Impôts / AE', nameEn: 'Taxes Reserve', nameAr: 'احتياطي الضرائب والمقاول الذاتي', target: 20000, icon: 'gem', color: '#2563EB' },
+  { nameFr: 'Tech / MacBook', nameEn: 'Tech / MacBook', nameAr: 'تقنية / ماك بوك', target: 18000, icon: 'laptop', color: '#0F172A' },
 ];
 
 function renderPocketIcon(icon: MoneyGoalIcon, size = 18) {
@@ -120,7 +121,9 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
     isBusy,
   } = useApp();
   const confirm = useConfirm();
+  const ar = lang === 'ar';
   const fr = lang === 'fr';
+  const tx = (f: string, e: string, a: string) => (ar ? a : fr ? f : e);
   const mask = (s: string) => (hideBalances ? '••••••' : s);
   const fmtMoney = (mad: number) => mask(formatMoney(mad, cur, lang));
 
@@ -220,7 +223,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
   const openAdd = (preset?: (typeof POCKET_PRESETS)[number]) => {
     setEditingId(null);
     setForm({
-      name: preset ? (fr ? preset.nameFr : preset.nameEn) : '',
+      name: preset ? tx(preset.nameFr, preset.nameEn, preset.nameAr) : '',
       targetAmountMad: preset ? String(preset.target) : '',
       currentAmountMad: '0',
       depositFromAccountId: defaultSourceAcc?.id || '',
@@ -365,13 +368,15 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
     }
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Suppression' : 'Delete',
-      title: fr ? `Supprimer le pocket « ${g.name} » ?` : `Delete pocket "${g.name}"?`,
-      description: fr
-        ? 'Votre solde bancaire ne sera pas affecté.'
-        : 'Your real bank account balance will not be changed.',
-      confirmLabel: fr ? 'Supprimer' : 'Delete',
-      cancelLabel: fr ? 'Annuler' : 'Cancel',
+      badge: tx('Suppression', 'Delete', 'حذف'),
+      title: tx(`Supprimer le pocket « ${g.name} » ?`, `Delete pocket "${g.name}"?`, `حذف الحصّالة «${g.name}»؟`),
+      description: tx(
+        'Votre solde bancaire ne sera pas affecté.',
+        'Your real bank account balance will not be changed.',
+        'لن يتأثر رصيد حسابك البنكي الفعلي.'
+      ),
+      confirmLabel: tx('Supprimer', 'Delete', 'حذف'),
+      cancelLabel: tx('Annuler', 'Cancel', 'إلغاء'),
     });
     if (ok) await deleteMoneyGoal(g.id);
   };
@@ -407,8 +412,8 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
         <div className="card" style={{ padding: 18 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                {fr ? 'Total dans vos Pockets' : 'Total Saved in Pockets'}
+              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: ar ? '0' : '0.04em' }}>
+                {tx('Total dans vos Pockets', 'Total Saved in Pockets', 'إجمالي المدّخرات في الحصّالات')}
               </div>
               <div className="num" style={{ fontSize: 24, fontWeight: 800, marginTop: 4 }}>
                 {fmtMoney(totals.saved)}{' '}
@@ -418,18 +423,22 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
               </div>
               {avgMonthlySavingsMad > 50 && (
                 <div style={{ fontSize: 12, color: '#059669', fontWeight: 600, marginTop: 3 }}>
-                  <Sparkles size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                  {fr
-                    ? `Rythme moyen : +${fmtMoney(avgMonthlySavingsMad)} / mois`
-                    : `Avg pace: +${fmtMoney(avgMonthlySavingsMad)} / mo`}
+                  <Sparkles size={12} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} />
+                  {ar ? (
+                    <>المعدّل الشهري: <span className="num">+{fmtMoney(avgMonthlySavingsMad)}</span> / شهر</>
+                  ) : fr ? (
+                    `Rythme moyen : +${fmtMoney(avgMonthlySavingsMad)} / mois`
+                  ) : (
+                    `Avg pace: +${fmtMoney(avgMonthlySavingsMad)} / mo`
+                  )}
                 </div>
               )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="mw-goal-pct-badge">{totals.pct}%</span>
+              <span className="mw-goal-pct-badge num">{totals.pct}%</span>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => openAdd()}>
                 <Plus size={13} />
-                <span>{fr ? 'Nouveau pocket' : 'New pocket'}</span>
+                <span>{tx('Nouveau pocket', 'New pocket', 'حصّالة جديدة')}</span>
               </button>
             </div>
           </div>
@@ -447,24 +456,26 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
           <div className="mw-empty-icon" style={{ background: 'rgba(255,56,92,0.12)', color: '#FF385C' }}>
             <Car size={26} />
           </div>
-          <h2>{fr ? 'Créez vos Pockets comme sur Revolut' : 'Create Revolut-style Pockets'}</h2>
+          <h2>{tx('Créez vos Pockets comme sur Revolut', 'Create Revolut-style Pockets', 'أنشئ حصّالاتك الادّخارية بسهولة')}</h2>
           <p>
-            {fr
-              ? 'Mettez de l’argent de côté pour votre voiture, maison, voyage ou impôts en transférant directement depuis vos comptes réels :'
-              : 'Set money aside for your car, home, travel, or taxes directly from your real bank accounts:'}
+            {tx(
+              'Mettez de l’argent de côté pour votre voiture, maison, voyage ou impôts en transférant directement depuis vos comptes réels :',
+              'Set money aside for your car, home, travel, or taxes directly from your real bank accounts:',
+              'ادّخر المال لسيارتك أو منزلك أو سفرك أو ضرائبك بالتحويل المباشر من حساباتك الحقيقية:'
+            )}
           </p>
           <div className="mw-empty-presets">
             {POCKET_PRESETS.map((p) => (
               <button key={p.nameFr} type="button" className="btn btn-secondary btn-sm" onClick={() => openAdd(p)}>
                 <span className="mw-preset-dot" style={{ background: p.color }} />
-                <span>{fr ? p.nameFr : p.nameEn}</span>
+                <span>{tx(p.nameFr, p.nameEn, p.nameAr)}</span>
               </button>
             ))}
           </div>
         </div>
       ) : filtered.length === 0 ? (
         <div className="card mw-empty-mini">
-          <p>{fr ? 'Aucun pocket dans ce filtre.' : 'No pockets match this filter.'}</p>
+          <p>{tx('Aucun pocket dans ce filtre.', 'No pockets match this filter.', 'لا توجد حصّالات مطابقة لهذا الفلتر.')}</p>
         </div>
       ) : (
         <div className="mw-goal-grid">
@@ -487,13 +498,11 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                     <div className="mw-goal-title">{g.name}</div>
                     <div className="mw-goal-sub">
                       {g.syncWithAccount && linked
-                        ? fr
-                          ? `Sync · ${linked.name}`
-                          : `Synced · ${linked.name}`
-                        : fr
-                          ? 'Pocket dédié'
-                          : 'Virtual pocket'}
-                      {g.targetDate ? ` · ${formatDate(g.targetDate, lang)}` : ''}
+                        ? tx(`Sync · ${linked.name}`, `Synced · ${linked.name}`, `مرتبطة · ${linked.name}`)
+                        : tx('Pocket dédié', 'Virtual pocket', 'حصّالة افتراضية')}
+                      {g.targetDate ? (
+                        <> · <span className="num">{formatDate(g.targetDate, lang)}</span></>
+                      ) : ''}
                     </div>
                   </div>
                   <span className="mw-pocket-pct-pill num" style={{ color: g.reached ? '#059669' : g.color, borderColor: g.reached ? 'rgba(16,185,129,0.35)' : `${g.color}40`, background: g.reached ? 'rgba(16,185,129,0.1)' : `${g.color}12` }}>
@@ -514,16 +523,22 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   {g.reached ? (
                     <span style={{ color: '#059669', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       <CheckCircle2 size={13} />
-                      {fr ? 'Objectif atteint !' : 'Goal reached!'}
+                      {tx('Objectif atteint !', 'Goal reached!', 'تم تحقيق الهدف!')}
                     </span>
                   ) : (
                     <span>
-                      {fr ? 'Reste' : 'Left'}: <strong className="num">{fmtMoney(g.remainingMad)}</strong>
+                      {tx('Reste', 'Left', 'المتبقي')}: <strong className="num">{fmtMoney(g.remainingMad)}</strong>
                     </span>
                   )}
                   {!g.reached && g.etaMonths !== null && (
                     <span className="mw-eta-pill">
-                      {fr ? `ETA ~${g.etaMonths} mois` : `ETA ~${g.etaMonths} mo`}
+                      {ar ? (
+                        <>الوقت المتوقّع ~<span className="num">{g.etaMonths}</span> شهر</>
+                      ) : fr ? (
+                        `ETA ~${g.etaMonths} mois`
+                      ) : (
+                        `ETA ~${g.etaMonths} mo`
+                      )}
                     </span>
                   )}
                 </div>
@@ -540,7 +555,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                       onClick={() => openDeposit(g)}
                     >
                       <ArrowDownLeft size={13} />
-                      <span>{fr ? 'Déposer' : 'Add money'}</span>
+                      <span>{tx('Déposer', 'Add money', 'إيداع')}</span>
                     </button>
                     <button
                       type="button"
@@ -549,7 +564,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                       onClick={() => openWithdraw(g)}
                     >
                       <ArrowUpRight size={13} />
-                      <span>{fr ? 'Retirer' : 'Withdraw'}</span>
+                      <span>{tx('Retirer', 'Withdraw', 'سحب')}</span>
                     </button>
                   </div>
 
@@ -558,14 +573,15 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                       type="button"
                       className="icon-btn"
                       onClick={() => setHistoryGoal(g)}
-                      title={fr ? `Historique (${g.txCount})` : `History (${g.txCount})`}
+                      title={tx(`Historique (${g.txCount})`, `History (${g.txCount})`, `السجل (${g.txCount})`)}
+                      aria-label={tx(`Historique (${g.txCount})`, `History (${g.txCount})`, `السجل (${g.txCount})`)}
                     >
                       <History size={13} />
                     </button>
-                    <button type="button" className="icon-btn" onClick={() => openEdit(g)} title={fr ? 'Modifier' : 'Edit'}>
+                    <button type="button" className="icon-btn" onClick={() => openEdit(g)} title={tx('Modifier', 'Edit', 'تعديل')} aria-label={tx('Modifier', 'Edit', 'تعديل')}>
                       <Pencil size={13} />
                     </button>
-                    <button type="button" className="icon-btn" onClick={() => void handleDelete(g)} title={fr ? 'Supprimer' : 'Delete'}>
+                    <button type="button" className="icon-btn" onClick={() => void handleDelete(g)} title={tx('Supprimer', 'Delete', 'حذف')} aria-label={tx('Supprimer', 'Delete', 'حذف')}>
                       {deleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
                     </button>
                   </div>
@@ -581,8 +597,8 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
         <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{editingId ? (fr ? 'Modifier le pocket' : 'Edit Pocket') : fr ? 'Nouveau pocket' : 'New Pocket'}</h2>
-              <button type="button" className="icon-btn" onClick={() => setModalOpen(false)}>
+              <h2>{editingId ? tx('Modifier le pocket', 'Edit Pocket', 'تعديل الحصّالة') : tx('Nouveau pocket', 'New Pocket', 'حصّالة جديدة')}</h2>
+              <button type="button" className="icon-btn" onClick={() => setModalOpen(false)} aria-label={tx('Fermer', 'Close', 'إغلاق')}>
                 <X size={16} />
               </button>
             </div>
@@ -598,7 +614,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                         onClick={() =>
                           setForm((prev) => ({
                             ...prev,
-                            name: fr ? p.nameFr : p.nameEn,
+                            name: tx(p.nameFr, p.nameEn, p.nameAr),
                             targetAmountMad: String(p.target),
                             icon: p.icon,
                             color: p.color,
@@ -606,7 +622,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                         }
                       >
                         <span className="mw-preset-dot" style={{ background: p.color }} />
-                        <span>{fr ? p.nameFr : p.nameEn}</span>
+                        <span>{tx(p.nameFr, p.nameEn, p.nameAr)}</span>
                       </button>
                     ))}
                   </div>
@@ -614,17 +630,17 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
 
                 <div className="form-grid" style={{ marginTop: editingId ? 0 : 12 }}>
                   <div className="form-field full">
-                    <label>{fr ? 'Nom du pocket *' : 'Pocket name *'}</label>
+                    <label>{tx('Nom du pocket *', 'Pocket name *', 'اسم الحصّالة *')}</label>
                     <input
                       className="input"
                       required
-                      placeholder={fr ? 'Ex : Voiture, Maison, Voyage...' : 'e.g. Car, House, Travel...'}
+                      placeholder={tx('Ex : Voiture, Maison, Voyage...', 'e.g. Car, House, Travel...', 'مثال: سيارة، منزل، سفر...')}
                       value={form.name}
                       onChange={(e) => setForm({ ...form, name: e.target.value })}
                     />
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Objectif (MAD) *' : 'Target (MAD) *'}</label>
+                    <label>{tx('Objectif (MAD) *', 'Target (MAD) *', 'الهدف (د.م.) *')}</label>
                     <input
                       type="number"
                       step="0.01"
@@ -637,7 +653,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   </div>
                   {!form.syncWithAccount && (
                     <div className="form-field">
-                      <label>{editingId ? (fr ? 'Solde actuel (MAD)' : 'Current balance (MAD)') : fr ? 'Dépôt initial (MAD)' : 'Initial deposit (MAD)'}</label>
+                      <label>{editingId ? tx('Solde actuel (MAD)', 'Current balance (MAD)', 'الرصيد الحالي (د.م.)') : tx('Dépôt initial (MAD)', 'Initial deposit (MAD)', 'الإيداع الأولي (د.م.)')}</label>
                       <input
                         type="number"
                         step="0.01"
@@ -652,16 +668,16 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   {/* Fund initial deposit directly from a real account */}
                   {!editingId && !form.syncWithAccount && Number(form.currentAmountMad) > 0 && accounts.length > 0 && (
                     <div className="form-field full">
-                      <label>{fr ? 'Prélever ce dépôt initial depuis' : 'Fund initial deposit from'}</label>
+                      <label>{tx('Prélever ce dépôt initial depuis', 'Fund initial deposit from', 'تمويل الإيداع الأولي من الحساب')}</label>
                       <select
                         className="select"
                         value={form.depositFromAccountId}
                         onChange={(e) => setForm({ ...form, depositFromAccountId: e.target.value })}
                       >
-                        <option value="">{fr ? '— Ajout manuel (sans débiter un compte) —' : '— Manual entry (no account debit) —'}</option>
+                        <option value="">{tx('— Ajout manuel (sans débiter un compte) —', '— Manual entry (no account debit) —', '— إضافة يدوية (دون خصم من حساب) —')}</option>
                         {accounts.map((a) => (
                           <option key={a.id} value={a.id}>
-                            {a.name} · {fmtMoney(accountBalanceMad.get(a.id) ?? 0)}
+                            {a.name} · {'\u2066'}{fmtMoney(accountBalanceMad.get(a.id) ?? 0)}{'\u2069'}
                           </option>
                         ))}
                       </select>
@@ -669,14 +685,14 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   )}
 
                   <div className="form-field">
-                    <label>{fr ? 'Date cible (opt.)' : 'Target date (opt.)'}</label>
+                    <label>{tx('Date cible (opt.)', 'Target date (opt.)', 'التاريخ المستهدف (اختياري)')}</label>
                     <input type="date" className="input" value={form.targetDate} onChange={(e) => setForm({ ...form, targetDate: e.target.value })} />
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Note (opt.)' : 'Note (opt.)'}</label>
+                    <label>{tx('Note (opt.)', 'Note (opt.)', 'ملاحظة (اختياري)')}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Ex : Apport villa' : 'e.g. Villa down payment'}
+                      placeholder={tx('Ex : Apport villa', 'e.g. Villa down payment', 'مثال: دفعة أولى لشقة')}
                       value={form.notes}
                       onChange={(e) => setForm({ ...form, notes: e.target.value })}
                     />
@@ -700,11 +716,13 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                           }
                         />
                         <div>
-                          <strong>{fr ? 'Lier au solde entier d’un compte bancaire' : 'Mirror a full bank account balance'}</strong>
+                          <strong>{tx('Lier au solde entier d’un compte bancaire', 'Mirror a full bank account balance', 'ربط بكامل رصيد حساب بنكي')}</strong>
                           <span>
-                            {fr
-                              ? 'Optionnel : laissez décoché pour un pocket virtuel où vous déposez depuis n’importe quel compte.'
-                              : 'Optional: keep unchecked for a virtual pocket funded from any account.'}
+                            {tx(
+                              'Optionnel : laissez décoché pour un pocket virtuel où vous déposez depuis n’importe quel compte.',
+                              'Optional: keep unchecked for a virtual pocket funded from any account.',
+                              'اختياري: اتركه غير محدد لإنشاء حصّالة افتراضية تُموَّل من أي حساب.'
+                            )}
                           </span>
                         </div>
                       </label>
@@ -713,7 +731,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
 
                   {form.syncWithAccount && (
                     <div className="form-field full">
-                      <label>{fr ? 'Compte miroir' : 'Mirror account'}</label>
+                      <label>{tx('Compte miroir', 'Mirror account', 'الحساب المرتبط')}</label>
                       <select
                         className="select"
                         value={form.linkedAccountId}
@@ -721,7 +739,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                       >
                         {accounts.map((a) => (
                           <option key={a.id} value={a.id}>
-                            {a.name} ({a.currency}) · {fmtMoney(accountBalanceMad.get(a.id) ?? 0)}
+                            {a.name} ({'\u2066'}{a.currency}{'\u2069'}) · {'\u2066'}{fmtMoney(accountBalanceMad.get(a.id) ?? 0)}{'\u2069'}
                           </option>
                         ))}
                       </select>
@@ -729,7 +747,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   )}
 
                   <div className="form-field full">
-                    <label>{fr ? 'Icône' : 'Icon'}</label>
+                    <label>{tx('Icône', 'Icon', 'الأيقونة')}</label>
                     <div className="mw-color-row">
                       {POCKET_ICONS.map((ic) => (
                         <button
@@ -737,7 +755,8 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                           type="button"
                           className={`mw-icon-pick ${form.icon === ic.id ? 'active' : ''}`}
                           onClick={() => setForm({ ...form, icon: ic.id })}
-                          title={ic.label}
+                          title={tx(ic.labelFr, ic.label, ic.labelAr)}
+                          aria-label={tx(ic.labelFr, ic.label, ic.labelAr)}
                         >
                           {renderPocketIcon(ic.id, 16)}
                         </button>
@@ -745,7 +764,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                     </div>
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Couleur' : 'Color'}</label>
+                    <label>{tx('Couleur', 'Color', 'اللون')}</label>
                     <div className="mw-color-row">
                       {POCKET_COLORS.map((hex) => (
                         <button
@@ -763,11 +782,11 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={saving}>
                   {saving ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-                  <span>{fr ? 'Enregistrer' : 'Save'}</span>
+                  <span>{tx('Enregistrer', 'Save', 'حفظ')}</span>
                 </button>
               </div>
             </form>
@@ -785,13 +804,13 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   {renderPocketIcon(depositTarget.icon, 17)}
                 </span>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 17 }}>{fr ? `Déposer · ${depositTarget.name}` : `Add money · ${depositTarget.name}`}</h2>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  <h2 style={{ margin: 0, fontSize: 17 }}>{tx(`Déposer · ${depositTarget.name}`, `Add money · ${depositTarget.name}`, `إيداع · ${depositTarget.name}`)}</h2>
+                  <div className="num" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                     {fmtMoney(depositEnriched.savedMad)} / {fmtMoney(depositEnriched.targetAmountMad)} ({depositEnriched.pct}%)
                   </div>
                 </div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setDepositTarget(null)}>
+              <button type="button" className="icon-btn" onClick={() => setDepositTarget(null)} aria-label={tx('Fermer', 'Close', 'إغلاق')}>
                 <X size={16} />
               </button>
             </div>
@@ -800,7 +819,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                 <div className="form-grid">
                   {goals.length > 1 && (
                     <div className="form-field full">
-                      <label>{fr ? 'Pocket destination' : 'Destination pocket'}</label>
+                      <label>{tx('Pocket destination', 'Destination pocket', 'الحصّالة المستهدفة')}</label>
                       <select
                         className="select"
                         value={depositTarget.id}
@@ -817,23 +836,23 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   )}
 
                   <div className="form-field full">
-                    <label>{fr ? 'Depuis quel compte ?' : 'From which account?'}</label>
+                    <label>{tx('Depuis quel compte ?', 'From which account?', 'من أي حساب؟')}</label>
                     <select className="select" value={depositFromAcc} onChange={(e) => setDepositFromAcc(e.target.value)}>
                       {accounts
                         .filter((a) => !depositTarget.syncWithAccount || a.id !== depositTarget.linkedAccountId)
                         .map((a) => (
                           <option key={a.id} value={a.id}>
-                            {a.name} · {fmtMoney(accountBalanceMad.get(a.id) ?? 0)}
+                            {a.name} · {'\u2066'}{fmtMoney(accountBalanceMad.get(a.id) ?? 0)}{'\u2069'}
                           </option>
                         ))}
                       {!depositTarget.syncWithAccount && (
-                        <option value="">{fr ? '— Ajout manuel (sans débiter de compte) —' : '— Manual entry (no debit) —'}</option>
+                        <option value="">{tx('— Ajout manuel (sans débiter de compte) —', '— Manual entry (no debit) —', '— إضافة يدوية (دون خصم) —')}</option>
                       )}
                     </select>
                   </div>
 
                   <div className="form-field full">
-                    <label>{fr ? 'Montant à mettre de côté (MAD) *' : 'Amount to move (MAD) *'}</label>
+                    <label>{tx('Montant à mettre de côté (MAD) *', 'Amount to move (MAD) *', 'المبلغ المراد تحويله (د.م.) *')}</label>
                     <input
                       type="number"
                       step="0.01"
@@ -847,7 +866,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                     />
                     <div className="mw-preset-chips" style={{ marginTop: 8 }}>
                       {[500, 1000, 2500, 5000].map((v) => (
-                        <button key={v} type="button" className="mw-quick-chip" onClick={() => setDepositAmt(String(v))}>
+                        <button key={v} type="button" className="mw-quick-chip num" onClick={() => setDepositAmt(String(v))}>
                           +{v}
                         </button>
                       ))}
@@ -857,17 +876,17 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                           className="mw-quick-chip"
                           onClick={() => setDepositAmt(String(Math.round(depositEnriched.remainingMad * 100) / 100))}
                         >
-                          {fr ? 'Tout le reste' : 'Remaining'}
+                          {tx('Tout le reste', 'Remaining', 'كامل المتبقي')}
                         </button>
                       )}
                     </div>
                   </div>
 
                   <div className="form-field full">
-                    <label>{fr ? 'Note (opt.)' : 'Note (opt.)'}</label>
+                    <label>{tx('Note (opt.)', 'Note (opt.)', 'ملاحظة (اختياري)')}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Ex : Épargne décembre' : 'e.g. December savings'}
+                      placeholder={tx('Ex : Épargne décembre', 'e.g. December savings', 'مثال: ادّخار ديسمبر')}
                       value={depositNote}
                       onChange={(e) => setDepositNote(e.target.value)}
                     />
@@ -898,9 +917,11 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                       <div className="mw-pocket-warn">
                         <AlertTriangle size={13} />
                         <span>
-                          {fr
-                            ? 'Ce montant dépasse le solde disponible de ce compte.'
-                            : 'This amount exceeds the available balance of this account.'}
+                          {tx(
+                            'Ce montant dépasse le solde disponible de ce compte.',
+                            'This amount exceeds the available balance of this account.',
+                            'يتجاوز هذا المبلغ الرصيد المتاح في هذا الحساب.'
+                          )}
                         </span>
                       </div>
                     )}
@@ -909,7 +930,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setDepositTarget(null)}>
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button
                   type="submit"
@@ -918,7 +939,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   disabled={depositing}
                 >
                   {depositing ? <Loader2 size={14} className="spin" /> : <ArrowDownLeft size={14} />}
-                  <span>{fr ? 'Déposer' : 'Add money'}</span>
+                  <span>{tx('Déposer', 'Add money', 'إيداع')}</span>
                 </button>
               </div>
             </form>
@@ -936,13 +957,13 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   {renderPocketIcon(withdrawTarget.icon, 17)}
                 </span>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 17 }}>{fr ? `Retirer · ${withdrawTarget.name}` : `Withdraw · ${withdrawTarget.name}`}</h2>
+                  <h2 style={{ margin: 0, fontSize: 17 }}>{tx(`Retirer · ${withdrawTarget.name}`, `Withdraw · ${withdrawTarget.name}`, `سحب · ${withdrawTarget.name}`)}</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    {fr ? 'Disponible' : 'Available'}: <strong className="num">{fmtMoney(withdrawEnriched.savedMad)}</strong>
+                    {tx('Disponible', 'Available', 'المتاح')}: <strong className="num">{fmtMoney(withdrawEnriched.savedMad)}</strong>
                   </div>
                 </div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setWithdrawTarget(null)}>
+              <button type="button" className="icon-btn" onClick={() => setWithdrawTarget(null)} aria-label={tx('Fermer', 'Close', 'إغلاق')}>
                 <X size={16} />
               </button>
             </div>
@@ -951,7 +972,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                 <div className="form-grid">
                   {goals.length > 1 && (
                     <div className="form-field full">
-                      <label>{fr ? 'Depuis quel pocket ?' : 'From which pocket?'}</label>
+                      <label>{tx('Depuis quel pocket ?', 'From which pocket?', 'من أي حصّالة؟')}</label>
                       <select
                         className="select"
                         value={withdrawTarget.id}
@@ -968,23 +989,23 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   )}
 
                   <div className="form-field full">
-                    <label>{fr ? 'Vers quel compte ?' : 'Return to account'}</label>
+                    <label>{tx('Vers quel compte ?', 'Return to account', 'إرجاع إلى الحساب')}</label>
                     <select className="select" value={withdrawToAcc} onChange={(e) => setWithdrawToAcc(e.target.value)}>
                       {accounts
                         .filter((a) => !withdrawTarget.syncWithAccount || a.id !== withdrawTarget.linkedAccountId)
                         .map((a) => (
                           <option key={a.id} value={a.id}>
-                            {a.name} · {fmtMoney(accountBalanceMad.get(a.id) ?? 0)}
+                            {a.name} · {'\u2066'}{fmtMoney(accountBalanceMad.get(a.id) ?? 0)}{'\u2069'}
                           </option>
                         ))}
                       {!withdrawTarget.syncWithAccount && (
-                        <option value="">{fr ? '— Retrait manuel (sans créditer un compte) —' : '— Manual adjustment —'}</option>
+                        <option value="">{tx('— Retrait manuel (sans créditer un compte) —', '— Manual adjustment —', '— سحب يدوي (دون إضافة لحساب) —')}</option>
                       )}
                     </select>
                   </div>
 
                   <div className="form-field full">
-                    <label>{fr ? 'Montant à retirer (MAD) *' : 'Amount to withdraw (MAD) *'}</label>
+                    <label>{tx('Montant à retirer (MAD) *', 'Amount to withdraw (MAD) *', 'المبلغ المراد سحبه (د.م.) *')}</label>
                     <input
                       type="number"
                       step="0.01"
@@ -1006,7 +1027,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                             className="mw-quick-chip"
                             onClick={() => setWithdrawAmt(String(Math.round(withdrawEnriched.savedMad * frac * 100) / 100))}
                           >
-                            {frac === 1 ? (fr ? 'Tout' : 'All') : `${Math.round(frac * 100)}%`}
+                            {frac === 1 ? tx('Tout', 'All', 'الكل') : <span className="num">{Math.round(frac * 100)}%</span>}
                           </button>
                         ))}
                       </div>
@@ -1014,10 +1035,10 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                   </div>
 
                   <div className="form-field full">
-                    <label>{fr ? 'Note (opt.)' : 'Note (opt.)'}</label>
+                    <label>{tx('Note (opt.)', 'Note (opt.)', 'ملاحظة (اختياري)')}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Ex : Achat véhicule' : 'e.g. Car purchase'}
+                      placeholder={tx('Ex : Achat véhicule', 'e.g. Car purchase', 'مثال: شراء سيارة')}
                       value={withdrawNote}
                       onChange={(e) => setWithdrawNote(e.target.value)}
                     />
@@ -1048,11 +1069,11 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setWithdrawTarget(null)}>
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={withdrawing || withdrawEnriched.savedMad <= 0}>
                   {withdrawing ? <Loader2 size={14} className="spin" /> : <ArrowUpRight size={14} />}
-                  <span>{fr ? 'Retirer' : 'Withdraw'}</span>
+                  <span>{tx('Retirer', 'Withdraw', 'سحب')}</span>
                 </button>
               </div>
             </form>
@@ -1072,11 +1093,11 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                 <div>
                   <h2 style={{ margin: 0, fontSize: 17 }}>{historyGoal.name}</h2>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    {fr ? 'Historique des mouvements' : 'Pocket activity'} ({historyRows.length})
+                    {tx('Historique des mouvements', 'Pocket activity', 'سجل حركات الحصّالة')} ({historyRows.length})
                   </div>
                 </div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setHistoryGoal(null)}>
+              <button type="button" className="icon-btn" onClick={() => setHistoryGoal(null)} aria-label={tx('Fermer', 'Close', 'إغلاق')}>
                 <X size={16} />
               </button>
             </div>
@@ -1084,33 +1105,37 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
               {historyRows.length === 0 ? (
                 <div className="mw-empty-mini">
                   <p>
-                    {fr
-                      ? 'Aucun mouvement enregistré depuis un compte pour ce pocket.'
-                      : 'No account transfers recorded for this pocket yet.'}
+                    {tx(
+                      'Aucun mouvement enregistré depuis un compte pour ce pocket.',
+                      'No account transfers recorded for this pocket yet.',
+                      'لا توجد تحويلات مسجّلة من حساباتك لهذه الحصّالة بعد.'
+                    )}
                   </p>
                 </div>
               ) : (
                 <div className="mw-pocket-hist-list">
-                  {historyRows.map((tx) => {
-                    const isDeposit = tx.sourceType === 'pocket_deposit';
-                    const accName = accountById.get(isDeposit ? tx.accountId : tx.toAccountId || tx.accountId)?.name || '—';
+                  {historyRows.map((txItem) => {
+                    const isDeposit = txItem.sourceType === 'pocket_deposit';
+                    const accName = accountById.get(isDeposit ? txItem.accountId : txItem.toAccountId || txItem.accountId)?.name || '—';
                     return (
-                      <div key={tx.id} className="mw-pocket-hist-row">
+                      <div key={txItem.id} className="mw-pocket-hist-row">
                         <span className={`mw-pocket-hist-ico ${isDeposit ? 'in' : 'out'}`}>
                           {isDeposit ? <ArrowDownLeft size={14} /> : <ArrowUpRight size={14} />}
                         </span>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)' }}>
-                            {isDeposit ? (fr ? `Depuis ${accName}` : `From ${accName}`) : fr ? `Vers ${accName}` : `To ${accName}`}
+                            {isDeposit
+                              ? tx(`Depuis ${accName}`, `From ${accName}`, `من ${accName}`)
+                              : tx(`Vers ${accName}`, `To ${accName}`, `إلى ${accName}`)}
                           </div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                            {formatDate(tx.date, lang)}
-                            {tx.notes ? ` · ${tx.notes}` : ''}
+                            <span className="num">{formatDate(txItem.date, lang)}</span>
+                            {txItem.notes ? ` · ${txItem.notes}` : ''}
                           </div>
                         </div>
                         <strong className="num" style={{ fontSize: 13.5, color: isDeposit ? '#059669' : '#e00b41' }}>
                           {isDeposit ? '+' : '-'}
-                          {fmtMoney(tx.amountMad)}
+                          {fmtMoney(txItem.amountMad)}
                         </strong>
                       </div>
                     );
@@ -1127,32 +1152,36 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
         <div className="modal-backdrop" onClick={() => setDeleteTarget(null)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
             <div className="modal-header">
-              <h2>{fr ? `Supprimer « ${deleteTarget.name} » ?` : `Delete "${deleteTarget.name}"?`}</h2>
-              <button type="button" className="icon-btn" onClick={() => setDeleteTarget(null)}>
+              <h2>{tx(`Supprimer « ${deleteTarget.name} » ?`, `Delete "${deleteTarget.name}"?`, `حذف «${deleteTarget.name}»؟`)}</h2>
+              <button type="button" className="icon-btn" onClick={() => setDeleteTarget(null)} aria-label={tx('Fermer', 'Close', 'إغلاق')}>
                 <X size={16} />
               </button>
             </div>
             <div className="modal-body">
               <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                {fr
-                  ? `Ce pocket contient encore ${fmtMoney(deleteTarget.currentAmountMad)}. Choisissez le compte où restituer cet argent :`
-                  : `This pocket still holds ${fmtMoney(deleteTarget.currentAmountMad)}. Choose which account to return it to:`}
+                {ar ? (
+                  <>لا تزال هذه الحصّالة تحتوي على <span className="num">{fmtMoney(deleteTarget.currentAmountMad)}</span>. اختر الحساب الذي ترغب في إرجاع المبلغ إليه:</>
+                ) : fr ? (
+                  `Ce pocket contient encore ${fmtMoney(deleteTarget.currentAmountMad)}. Choisissez le compte où restituer cet argent :`
+                ) : (
+                  `This pocket still holds ${fmtMoney(deleteTarget.currentAmountMad)}. Choose which account to return it to:`
+                )}
               </p>
               <div className="form-field">
-                <label>{fr ? 'Restituer le solde vers' : 'Return balance to'}</label>
+                <label>{tx('Restituer le solde vers', 'Return balance to', 'إرجاع الرصيد إلى الحساب')}</label>
                 <select className="select" value={refundAccId} onChange={(e) => setRefundAccId(e.target.value)}>
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.name} · {fmtMoney(accountBalanceMad.get(a.id) ?? 0)}
+                      {a.name} · {'\u2066'}{fmtMoney(accountBalanceMad.get(a.id) ?? 0)}{'\u2069'}
                     </option>
                   ))}
-                  <option value="">{fr ? '— Supprimer sans restituer —' : '— Delete without returning —'}</option>
+                  <option value="">{tx('— Supprimer sans restituer —', '— Delete without returning —', '— حذف دون إرجاع المبلغ —')}</option>
                 </select>
               </div>
             </div>
             <div className="modal-footer">
               <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)}>
-                {fr ? 'Annuler' : 'Cancel'}
+                {tx('Annuler', 'Cancel', 'إلغاء')}
               </button>
               <button
                 type="button"
@@ -1161,7 +1190,7 @@ export const WalletGoalsSection = forwardRef<WalletGoalsHandle, WalletGoalsSecti
                 onClick={() => void handleConfirmDeleteFunded()}
               >
                 {deletingModal ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
-                <span>{fr ? 'Supprimer' : 'Delete'}</span>
+                <span>{tx('Supprimer', 'Delete', 'حذف')}</span>
               </button>
             </div>
           </div>

@@ -54,15 +54,21 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         </div>
 
         <div className="modal-body">
-          <div className="receipt-sheet printable-document">
+          <div
+            className={`receipt-sheet printable-document${lang === 'ar' ? ' legal-contract-rtl' : ''}`}
+            dir={lang === 'ar' ? 'rtl' : 'ltr'}
+            lang={lang}
+          >
             <div className="receipt-top">
               <div>
-                <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em' }}>
+                <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: lang === 'ar' ? 0 : '-0.02em' }}>
                   {isReceipt
                     ? t.financials.receiptTitle
-                    : lang === 'fr'
-                      ? 'SYNTHÈSE DU CONTRAT DE BAIL'
-                      : 'LEASE AGREEMENT SUMMARY'}
+                    : lang === 'ar'
+                      ? 'ملخص عقد الكراء'
+                      : lang === 'fr'
+                        ? 'SYNTHÈSE DU CONTRAT DE BAIL'
+                        : 'LEASE AGREEMENT SUMMARY'}
                 </div>
                 <div style={{ fontSize: 12.5, color: '#475569', marginTop: 3 }}>
                   {isReceipt
@@ -72,11 +78,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                       : t.tenants.leaseTypeResidential}
                 </div>
               </div>
-              <div style={{ textAlign: 'right', fontSize: 12 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>MarrakechHost</div>
-                <div className="mono" style={{ color: '#475569', marginTop: 2 }}>
+              <div style={{ textAlign: lang === 'ar' ? 'left' : 'right', fontSize: 12 }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{lang === 'ar' ? 'مراكش هوست' : 'MarrakechHost'}</div>
+                <div className="mono" style={{ color: '#475569', marginTop: 2 }} dir="ltr">
                   {isReceipt
-                    ? `N° ${payment.receiptNumber || `QL-${payment.month.replace('-', '')}`}`
+                    ? `${lang === 'ar' ? 'رقم' : 'N°'} ${payment.receiptNumber || `QL-${payment.month.replace('-', '')}`}`
                     : `REF-${lease?.id.toUpperCase()}`}
                 </div>
                 <div style={{ color: '#64748b', marginTop: 2 }}>
@@ -87,38 +93,38 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
             <div className="receipt-grid">
               <div className="receipt-box">
-                <div style={{ fontWeight: 700, marginBottom: 6, textTransform: 'uppercase', fontSize: 11, color: '#64748b' }}>
-                  {lang === 'fr' ? 'Bailleur / Propriétaire' : 'Landlord / Owner'}
+                <div style={{ fontWeight: 700, marginBottom: 6, textTransform: lang === 'ar' ? 'none' : 'uppercase', fontSize: 11, color: '#64748b' }}>
+                  {lang === 'ar' ? 'المُكري / المالك' : lang === 'fr' ? 'Bailleur / Propriétaire' : 'Landlord / Owner'}
                 </div>
                 <div style={{ fontWeight: 600 }}>{state.landlord.name}</div>
                 <div>{state.landlord.company}</div>
                 <div>{state.landlord.address}</div>
-                <div style={{ marginTop: 4, color: '#475569' }}>
+                <div style={{ marginTop: 4, color: '#475569' }} dir="ltr">
                   ICE: {state.landlord.ice} · {state.landlord.phone}
                 </div>
               </div>
 
               <div className="receipt-box">
-                <div style={{ fontWeight: 700, marginBottom: 6, textTransform: 'uppercase', fontSize: 11, color: '#64748b' }}>
-                  {lang === 'fr' ? 'Locataire' : 'Tenant'}
+                <div style={{ fontWeight: 700, marginBottom: 6, textTransform: lang === 'ar' ? 'none' : 'uppercase', fontSize: 11, color: '#64748b' }}>
+                  {lang === 'ar' ? 'المستأجر' : lang === 'fr' ? 'Locataire' : 'Tenant'}
                 </div>
                 <div style={{ fontWeight: 600 }}>{tenant.fullName}</div>
                 <div>{tenant.profession}</div>
-                <div>
+                <div dir="ltr">
                   {tenant.idType.toUpperCase()}: <span className="mono">{tenant.idNumber}</span>
                 </div>
-                <div style={{ marginTop: 4, color: '#475569' }}>
+                <div style={{ marginTop: 4, color: '#475569' }} dir="ltr">
                   {tenant.phone} · {tenant.email}
                 </div>
               </div>
             </div>
 
             <div className="receipt-box" style={{ marginBottom: 18 }}>
-              <div style={{ fontWeight: 700, marginBottom: 4, textTransform: 'uppercase', fontSize: 11, color: '#64748b' }}>
-                {lang === 'fr' ? 'Désignation du bien loué' : 'Leased Property'}
+              <div style={{ fontWeight: 700, marginBottom: 4, textTransform: lang === 'ar' ? 'none' : 'uppercase', fontSize: 11, color: '#64748b' }}>
+                {lang === 'ar' ? 'تحديد العقار المؤجَّر' : lang === 'fr' ? 'Désignation du bien loué' : 'Leased Property'}
               </div>
               <div style={{ fontWeight: 600 }}>
-                {property.name} ({t.propertyTypes[property.type]} · {property.surfaceSqm} m²)
+                {property.name} ({t.propertyTypes[property.type]} · {property.surfaceSqm} {t.common.sqm})
               </div>
               <div style={{ color: '#475569' }}>{property.address}</div>
             </div>
@@ -128,11 +134,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 <table className="receipt-table">
                   <thead>
                     <tr style={{ background: '#f8fafc' }}>
-                      <th style={{ textAlign: 'left' }}>
-                        {lang === 'fr' ? 'Désignation' : 'Description'}
+                      <th style={{ textAlign: lang === 'ar' ? 'right' : 'left' }}>
+                        {lang === 'ar' ? 'البيان' : lang === 'fr' ? 'Désignation' : 'Description'}
                       </th>
-                      <th style={{ textAlign: 'right' }}>
-                        {lang === 'fr' ? 'Montant' : 'Amount'}
+                      <th style={{ textAlign: lang === 'ar' ? 'left' : 'right' }}>
+                        {lang === 'ar' ? 'المبلغ' : lang === 'fr' ? 'Montant' : 'Amount'}
                       </th>
                     </tr>
                   </thead>
@@ -141,21 +147,21 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                       <td>
                         {t.properties.baseRent} — {formatMonthLabel(payment.month, lang)}
                       </td>
-                      <td className="num" style={{ textAlign: 'right' }}>
+                      <td className="num" style={{ textAlign: lang === 'ar' ? 'left' : 'right' }}>
                         {formatMoney(payment.expectedBaseMad, cur, lang)}
                       </td>
                     </tr>
                     <tr>
                       <td>{t.properties.syndic}</td>
-                      <td className="num" style={{ textAlign: 'right' }}>
+                      <td className="num" style={{ textAlign: lang === 'ar' ? 'left' : 'right' }}>
                         {formatMoney(payment.expectedSyndicMad, cur, lang)}
                       </td>
                     </tr>
                     <tr className="total-row">
                       <td>
-                        {lang === 'fr' ? 'Total acquitté' : 'Total paid'}
+                        {lang === 'ar' ? 'الإجمالي المؤدَّى' : lang === 'fr' ? 'Total acquitté' : 'Total paid'}
                       </td>
-                      <td className="num" style={{ textAlign: 'right', color: '#ff385c' }}>
+                      <td className="num" style={{ textAlign: lang === 'ar' ? 'left' : 'right', color: '#ff385c' }}>
                         {formatMoney(payment.paidAmountMad, cur, lang)}
                       </td>
                     </tr>
@@ -174,19 +180,19 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   {payment.reference && (
                     <div>
                       <strong>{t.financials.reference} :</strong>{' '}
-                      <span className="mono">{payment.reference}</span>
+                      <span className="mono" dir="ltr">{payment.reference}</span>
                     </div>
                   )}
                 </div>
 
-                <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.6, margin: '14px 0 22px' }}>
+                <p style={{ fontSize: 12, color: '#475569', lineHeight: 1.7, margin: '14px 0 22px' }}>
                   {t.financials.receiptDeclaration}
                 </p>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <div style={{ textAlign: 'center', minWidth: 200 }}>
                     <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                      {lang === 'fr' ? 'Cachet & Signature du bailleur' : 'Landlord Signature'}
+                      {lang === 'ar' ? 'خاتم وتوقيع المُكري' : lang === 'fr' ? 'Cachet & Signature du bailleur' : 'Landlord Signature'}
                     </div>
                     <div style={{ fontStyle: 'italic', fontWeight: 600, fontSize: 17, marginTop: 10, color: '#0f172a' }}>
                       {state.landlord.name}
@@ -201,32 +207,32 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     <tbody>
                       <tr>
                         <td>{t.tenants.leasePeriod}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                        <td style={{ textAlign: lang === 'ar' ? 'left' : 'right', fontWeight: 600 }}>
                           {formatDate(lease.startDate, lang)} → {formatDate(lease.endDate, lang)}
                         </td>
                       </tr>
                       <tr>
                         <td>{t.properties.baseRent}</td>
-                        <td className="num" style={{ textAlign: 'right' }}>
-                          {formatMoney(lease.baseRentMad, cur, lang)} / {lang === 'fr' ? 'mois' : 'mo'}
+                        <td className="num" style={{ textAlign: lang === 'ar' ? 'left' : 'right' }}>
+                          {formatMoney(lease.baseRentMad, cur, lang)} {t.common.perMonth}
                         </td>
                       </tr>
                       <tr>
                         <td>{t.properties.syndic}</td>
-                        <td className="num" style={{ textAlign: 'right' }}>
-                          {formatMoney(lease.syndicMad, cur, lang)} / {lang === 'fr' ? 'mois' : 'mo'}
+                        <td className="num" style={{ textAlign: lang === 'ar' ? 'left' : 'right' }}>
+                          {formatMoney(lease.syndicMad, cur, lang)} {t.common.perMonth}
                         </td>
                       </tr>
                       <tr>
                         <td>{t.properties.deposit}</td>
-                        <td className="num" style={{ textAlign: 'right' }}>
+                        <td className="num" style={{ textAlign: lang === 'ar' ? 'left' : 'right' }}>
                           {formatMoney(lease.depositMad, cur, lang)} (
                           {lease.depositPaid ? t.tenants.depositPaid : t.tenants.depositPending})
                         </td>
                       </tr>
                       <tr className="total-row">
                         <td>{t.properties.totalMonthly}</td>
-                        <td className="num" style={{ textAlign: 'right', color: '#ff385c' }}>
+                        <td className="num" style={{ textAlign: lang === 'ar' ? 'left' : 'right', color: '#ff385c' }}>
                           {formatMoney(lease.baseRentMad + lease.syndicMad, cur, lang)}
                         </td>
                       </tr>
@@ -236,15 +242,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 24, gap: 16, flexWrap: 'wrap' }}>
                     <div>
                       <div style={{ fontSize: 11.5, color: '#64748b', marginBottom: 6 }}>
-                        {lang === 'fr' ? 'Signature du bailleur' : 'Landlord signature'}
+                        {lang === 'ar' ? 'توقيع المُكري' : lang === 'fr' ? 'Signature du bailleur' : 'Landlord signature'}
                       </div>
                       <div style={{ fontStyle: 'italic', fontWeight: 600, fontSize: 16 }}>
                         {state.landlord.name}
                       </div>
                     </div>
-                    <div style={{ textAlign: 'right' }}>
+                    <div style={{ textAlign: lang === 'ar' ? 'left' : 'right' }}>
                       <div style={{ fontSize: 11.5, color: '#64748b', marginBottom: 6 }}>
-                        {lang === 'fr' ? 'Signature du locataire' : 'Tenant signature'}{' '}
+                        {lang === 'ar' ? 'توقيع المستأجر' : lang === 'fr' ? 'Signature du locataire' : 'Tenant signature'}{' '}
                         {lease.signedAt ? `(${formatDate(lease.signedAt, lang)})` : ''}
                       </div>
                       {lease.signatureDataUrl || tenant.signatureDataUrl ? (

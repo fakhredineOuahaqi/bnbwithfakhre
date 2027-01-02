@@ -41,7 +41,28 @@ function buildCheckoutWhatsAppMessage(
   tomorrowLabel: string
 ): string {
   const first = getGuestFirstName(contract.userName);
-  const prop = contract.propertyName?.trim() || (lang === 'fr' ? 'le logement' : 'the apartment');
+  const prop =
+    contract.propertyName?.trim() ||
+    (lang === 'ar' ? 'المسكن' : lang === 'fr' ? 'le logement' : 'the apartment');
+  if (lang === 'ar') {
+    return (
+      `مرحبًا${first ? ` ${first}` : ''} 😊\n\n` +
+      `نتمنى أن تكون إقامتك في *${prop}* قد نالت إعجابك!\n\n` +
+      `تذكير ودّي: موعد تسجيل المغادرة (Check-out) هو *غدًا (${tomorrowLabel}) على الساعة 12:00 ظهرًا كحد أقصى*.\n\n` +
+      `لمساعدتنا على تنظيم قدوم عاملة التنظيف في الوقت المناسب، في أي ساعة تتوقع المغادرة تقريبًا؟ يكفي الرد برقم الخيار:\n\n` +
+      `1️⃣ قبل 09:00 صباحًا\n` +
+      `2️⃣ 09:00 – 10:00 صباحًا\n` +
+      `3️⃣ 10:00 – 11:00 صباحًا\n` +
+      `4️⃣ 11:00 – 12:00 ظهرًا\n` +
+      `5️⃣ غير متأكد بعد\n\n` +
+      `قبل المغادرة، يرجى التكرم بـ:\n` +
+      `• التأكد من جميع أغراضك الشخصية\n` +
+      `• إطفاء المكيف والأضواء\n` +
+      `• ترك المفاتيح في المكان المتفق عليه\n\n` +
+      `شكرًا جزيلًا ونتمنى لك رحلة موفقة وآمنة! 🌟\n` +
+      `— مراكش هوست`
+    );
+  }
   if (lang === 'fr') {
     return (
       `Bonjour${first ? ` ${first}` : ''} 😊\n\n` +
@@ -90,7 +111,9 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
 }) => {
   const { state } = useApp();
   const lang = state.language;
+  const ar = lang === 'ar';
   const fr = lang === 'fr';
+  const t = (frText: string, enText: string, arText: string) => (ar ? arText : fr ? frText : enText);
   const [msgLang, setMsgLang] = useState<Language>(lang);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -144,7 +167,7 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
             type="button"
             className="mh-due-close"
             onClick={onClose}
-            aria-label={fr ? 'Fermer' : 'Close'}
+            aria-label={t('Fermer', 'Close', 'إغلاق')}
           >
             <X size={16} />
           </button>
@@ -155,16 +178,16 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
             </span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="mh-due-eyebrow">
-                {fr ? 'CHECK-OUT DEMAIN · 12H00' : 'CHECK-OUT TOMORROW · 12:00 PM'}
+                {t('CHECK-OUT DEMAIN · 12H00', 'CHECK-OUT TOMORROW · 12:00 PM', 'المغادرة غدًا · 12:00 ظهرًا')}
               </div>
               <h2 id="checkout-reminder-modal-title" className="mh-due-title">
                 {checkouts.length === 1
-                  ? fr
-                    ? '1 départ prévu demain'
-                    : '1 guest checking out tomorrow'
-                  : fr
-                    ? `${checkouts.length} départs prévus demain`
-                    : `${checkouts.length} guests checking out tomorrow`}
+                  ? t('1 départ prévu demain', '1 guest checking out tomorrow', 'مغادرة نزيل واحد غدًا')
+                  : t(
+                      `${checkouts.length} départs prévus demain`,
+                      `${checkouts.length} guests checking out tomorrow`,
+                      `${checkouts.length} مغادرات مجدولة غدًا`
+                    )}
               </h2>
             </div>
           </div>
@@ -177,14 +200,24 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
             <span className="mh-co-summary-item">
               <Users size={13} />
               <span>
-                {totalGuests} {fr ? (totalGuests > 1 ? 'voyageurs' : 'voyageur') : totalGuests > 1 ? 'guests' : 'guest'}
+                {totalGuests}{' '}
+                {t(
+                  totalGuests > 1 ? 'voyageurs' : 'voyageur',
+                  totalGuests > 1 ? 'guests' : 'guest',
+                  totalGuests > 1 ? 'نزلاء' : 'نزيل'
+                )}
               </span>
             </span>
             {turnoverCount > 0 && (
               <span className="mh-co-turnover-hero">
                 <Repeat size={11} />
                 <span>
-                  {turnoverCount} {fr ? (turnoverCount > 1 ? 'rotations' : 'rotation') : turnoverCount > 1 ? 'turnovers' : 'turnover'}
+                  {turnoverCount}{' '}
+                  {t(
+                    turnoverCount > 1 ? 'rotations' : 'rotation',
+                    turnoverCount > 1 ? 'turnovers' : 'turnover',
+                    turnoverCount > 1 ? 'تبديلات' : 'تبديل'
+                  )}
                 </span>
               </span>
             )}
@@ -194,21 +227,22 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
         {/* Body: List of Departing Guests */}
         <div className="mh-due-body">
           <div className="mh-co-lang-row">
-            <span>{fr ? 'Langue du rappel WhatsApp (avec choix d’heure)' : 'WhatsApp reminder language (with time poll)'}</span>
-            <div className="mh-co-lang-seg" role="group" aria-label={fr ? 'Langue WhatsApp' : 'WhatsApp language'}>
-              <button
-                type="button"
-                className={msgLang === 'fr' ? 'active' : ''}
-                onClick={() => setMsgLang('fr')}
-              >
+            <span>
+              {t(
+                'Langue du rappel WhatsApp (avec choix d’heure)',
+                'WhatsApp reminder language (with time poll)',
+                'لغة رسالة تذكير واتساب (مع استبيان وقت المغادرة)'
+              )}
+            </span>
+            <div className="mh-co-lang-seg" role="group" aria-label={t('Langue WhatsApp', 'WhatsApp language', 'لغة واتساب')}>
+              <button type="button" className={msgLang === 'fr' ? 'active' : ''} onClick={() => setMsgLang('fr')}>
                 FR
               </button>
-              <button
-                type="button"
-                className={msgLang === 'en' ? 'active' : ''}
-                onClick={() => setMsgLang('en')}
-              >
+              <button type="button" className={msgLang === 'en' ? 'active' : ''} onClick={() => setMsgLang('en')}>
                 EN
+              </button>
+              <button type="button" className={msgLang === 'ar' ? 'active' : ''} onClick={() => setMsgLang('ar')}>
+                ع
               </button>
             </div>
           </div>
@@ -223,8 +257,8 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
               const adults = guests - kids;
               const guestLabel =
                 kids > 0
-                  ? fr ? `${adults} ad. + ${kids} enf.` : `${adults} ad. + ${kids} ch.`
-                  : `${guests} ${fr ? 'pers.' : guests > 1 ? 'guests' : 'guest'}`;
+                  ? t(`${adults} ad. + ${kids} enf.`, `${adults} ad. + ${kids} ch.`, `${adults} بالغ + ${kids} طفل`)
+                  : t(`${guests} pers.`, `${guests} ${guests > 1 ? 'guests' : 'guest'}`, `${guests} ${guests > 1 ? 'نزلاء' : 'نزيل'}`);
               const initials = (c.userName || 'MH')
                 .split(/\s+/)
                 .filter(Boolean)
@@ -246,9 +280,9 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="mh-co-guest-line">
-                        <strong className="mh-due-item-name">{c.userName || (fr ? 'Voyageur' : 'Guest')}</strong>
+                        <strong className="mh-due-item-name">{c.userName || t('Voyageur', 'Guest', 'نزيل')}</strong>
                         <span className={`mh-source-badge ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                          {isAirbnb ? 'Airbnb' : 'Direct'}
+                          {isAirbnb ? 'Airbnb' : t('Direct', 'Direct', 'مباشر')}
                         </span>
                       </div>
                       <div className="mh-due-item-meta">
@@ -265,7 +299,7 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                   </div>
 
                   <div className="mh-co-chips">
-                    <span className="mh-res-date-chip">
+                    <span className="mh-res-date-chip" dir="ltr">
                       {formatDate(c.startDate, lang)} → {formatDate(c.endDate, lang)}
                       {nights > 0 ? ` · ${nights}n` : ''}
                     </span>
@@ -276,7 +310,7 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                     {hasTurnover && (
                       <span className="mh-co-turnover-badge">
                         <Repeat size={10} />
-                        <span>{fr ? 'Arrivée même jour' : 'Same-day check-in'}</span>
+                        <span>{t('Arrivée même jour', 'Same-day check-in', 'وصول في نفس اليوم')}</span>
                       </span>
                     )}
                   </div>
@@ -290,15 +324,15 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                         className="btn btn-sm mh-co-wa-btn"
                       >
                         <MessageCircle size={13} />
-                        <span>{fr ? 'Envoyer rappel WhatsApp' : 'Send WhatsApp reminder'}</span>
+                        <span>{t('Envoyer rappel WhatsApp', 'Send WhatsApp reminder', 'إرسال تذكير واتساب')}</span>
                       </a>
                     )}
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm mh-co-ico-action"
                       onClick={() => setPreviewId(showPreview ? null : c.id)}
-                      title={fr ? 'Aperçu du message' : 'Preview message'}
-                      aria-label={fr ? 'Aperçu du message' : 'Preview message'}
+                      title={t('Aperçu du message', 'Preview message', 'معاينة الرسالة')}
+                      aria-label={t('Aperçu du message', 'Preview message', 'معاينة الرسالة')}
                     >
                       <Eye size={13} />
                     </button>
@@ -306,8 +340,8 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                       type="button"
                       className="btn btn-secondary btn-sm mh-co-ico-action"
                       onClick={() => void handleCopyMessage(c.id, messageText)}
-                      title={isCopied ? (fr ? 'Copié !' : 'Copied!') : fr ? 'Copier le message' : 'Copy message'}
-                      aria-label={fr ? 'Copier le message' : 'Copy message'}
+                      title={isCopied ? t('Copié !', 'Copied!', 'تم النسخ!') : t('Copier le message', 'Copy message', 'نسخ الرسالة')}
+                      aria-label={t('Copier le message', 'Copy message', 'نسخ الرسالة')}
                     >
                       {isCopied ? <Check size={13} color="#059669" /> : <Copy size={13} />}
                     </button>
@@ -315,6 +349,7 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                       <a
                         href={`tel:${cleanPhone.replace(/\s+/g, '')}`}
                         className="btn btn-secondary btn-sm mh-co-call-btn"
+                        dir="ltr"
                       >
                         <Phone size={13} />
                         <span>{cleanPhone}</span>
@@ -323,7 +358,9 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
                   </div>
 
                   {showPreview && (
-                    <pre className="mh-co-preview">{messageText}</pre>
+                    <pre className="mh-co-preview" dir={msgLang === 'ar' ? 'rtl' : 'ltr'} style={msgLang === 'ar' ? { textAlign: 'right' } : undefined}>
+                      {messageText}
+                    </pre>
                   )}
                 </div>
               );
@@ -335,11 +372,11 @@ export const CheckoutReminderModal: React.FC<CheckoutReminderModalProps> = ({
         <div className="mh-due-foot">
           <button type="button" className="btn btn-secondary btn-sm" onClick={onViewReservations}>
             <Building2 size={13} />
-            <span>{fr ? 'Voir réservations' : 'View reservations'}</span>
+            <span>{t('Voir réservations', 'View reservations', 'عرض الحجوزات')}</span>
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
             <CheckCircle2 size={14} />
-            <span>{fr ? 'Compris' : 'Got it'}</span>
+            <span>{t('Compris', 'Got it', 'حسنًا')}</span>
           </button>
         </div>
       </div>

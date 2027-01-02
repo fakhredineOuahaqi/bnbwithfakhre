@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Building2,
   CalendarCheck2,
@@ -28,6 +29,7 @@ import type {
 import { useApp } from '../context/AppContext';
 import { formatDate, formatMoney } from '../utils/currency';
 import { computeMonthSummary } from '../utils/metrics';
+import { tr } from '../utils/i18n';
 
 interface AdminOverviewHubProps {
   language: Language;
@@ -52,7 +54,9 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
   onOpenKycReview,
   onUpdateReservation,
 }) => {
-  const fr = language === 'fr';
+  const ar = language === 'ar';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
+  const DirArrow = ar ? ArrowLeft : ArrowRight;
   const { state } = useApp();
   const summary = computeMonthSummary(state, state.selectedMonth);
 
@@ -72,17 +76,27 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
         <div>
           <span className="pro-hero-eyebrow">
             <MapPin size={12} />
-            <span>MarrakechHost · Operations Console</span>
+            <span>
+              {tx(
+                'MarrakechHost · Console des opérations',
+                'MarrakechHost · Operations Console',
+                'MarrakechHost · لوحة العمليات'
+              )}
+            </span>
           </span>
           <h1>
-            {fr
-              ? 'Pilotez vos villas, appartements, chambres & contrats'
-              : 'Manage your villas, apartments, rooms & contracts'}
+            {tx(
+              'Pilotez vos villas, appartements, chambres & contrats',
+              'Manage your villas, apartments, rooms & contracts',
+              'أدر الفيلات والشقق والغرف والعقود بكل سهولة'
+            )}
           </h1>
           <p>
-            {fr
-              ? `${kycReviewContracts.length > 0 ? `${kycReviewContracts.length} KYC à vérifier · ` : ''}${pendingStays.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur MarrakechHost.`
-              : `${kycReviewContracts.length > 0 ? `${kycReviewContracts.length} KYC to review · ` : ''}${pendingStays.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on MarrakechHost.`}
+            {tx(
+              `${kycReviewContracts.length > 0 ? `${kycReviewContracts.length} KYC à vérifier · ` : ''}${pendingStays.length} demande(s) en attente · ${awaitingContracts.length} contrat(s) à signer${declinedContracts.length ? ` · ${declinedContracts.length} refusé(s)` : ''} · ${publicStaysCount} logement(s) en ligne sur MarrakechHost.`,
+              `${kycReviewContracts.length > 0 ? `${kycReviewContracts.length} KYC to review · ` : ''}${pendingStays.length} pending request(s) · ${awaitingContracts.length} contract(s) awaiting signature${declinedContracts.length ? ` · ${declinedContracts.length} declined` : ''} · ${publicStaysCount} live stay(s) on MarrakechHost.`,
+              `${kycReviewContracts.length > 0 ? `${kycReviewContracts.length} وثيقة KYC للمراجعة · ` : ''}${pendingStays.length} طلب معلّق · ${awaitingContracts.length} عقد بانتظار التوقيع${declinedContracts.length ? ` · ${declinedContracts.length} مرفوض` : ''} · ${publicStaysCount} إقامة منشورة على MarrakechHost.`
+            )}
           </p>
         </div>
 
@@ -94,7 +108,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
             onClick={() => onNavigate('contracts')}
           >
             <FileSignature size={15} />
-            <span>{fr ? 'Envoyer un contrat' : 'Send Contract'}</span>
+            <span>{tx('Envoyer un contrat', 'Send Contract', 'إرسال عقد')}</span>
           </button>
           <button
             type="button"
@@ -103,7 +117,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
             onClick={() => onNavigate('properties')}
           >
             <Plus size={15} />
-            <span>{fr ? 'Gérer les biens' : 'Manage Stays'}</span>
+            <span>{tx('Gérer les biens', 'Manage Stays', 'إدارة العقارات')}</span>
           </button>
         </div>
       </section>
@@ -115,9 +129,11 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
             <h2 style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: '#92400e' }}>
               <ShieldCheck size={18} />
               <span>
-                {fr
-                  ? `Documents reçus — validation KYC requise (${kycReviewContracts.length})`
-                  : `ID documents submitted — review required (${kycReviewContracts.length})`}
+                {tx(
+                  `Documents reçus — validation KYC requise (${kycReviewContracts.length})`,
+                  `ID documents submitted — review required (${kycReviewContracts.length})`,
+                  `تم استلام وثائق الهوية — مراجعة KYC مطلوبة (${kycReviewContracts.length})`
+                )}
               </span>
             </h2>
             <a
@@ -128,7 +144,7 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
               style={{ textDecoration: 'none' }}
             >
               <ExternalLink size={13} />
-              <span>{fr ? 'Ouvrir ID Analyzer' : 'Open ID Analyzer'}</span>
+              <span>{tx('Ouvrir ID Analyzer', 'Open ID Analyzer', 'فتح ID Analyzer')}</span>
             </a>
           </div>
           <div>
@@ -138,36 +154,45 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
                 <div key={c.id} className="pro-queue-item" style={{ borderBottomColor: 'rgba(217, 119, 6, 0.14)' }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                      <span className="badge badge-warning">KYC</span>
+                      <span className="badge badge-warning" dir="ltr">KYC</span>
                       {idCmp.hasMismatch ? (
                         <span className="badge badge-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                           <AlertTriangle size={11} />
                           {idCmp.nameStatus === 'mismatch' && idCmp.dobStatus === 'mismatch'
-                            ? fr ? 'Nom & date différents !' : 'Name & DOB mismatch!'
+                            ? tx('Nom & date différents !', 'Name & DOB mismatch!', 'اختلاف في الاسم وتاريخ الميلاد!')
                             : idCmp.nameStatus === 'mismatch'
-                              ? fr ? 'Nom différent !' : 'Name mismatch!'
-                              : fr ? 'Date différente !' : 'DOB mismatch!'}
+                              ? tx('Nom différent !', 'Name mismatch!', 'الاسم غير مطابق!')
+                              : tx('Date différente !', 'DOB mismatch!', 'تاريخ الميلاد غير مطابق!')}
                         </span>
                       ) : idCmp.hasPartial ? (
                         <span className="badge badge-warning">
-                          {fr ? 'Orthographe proche' : 'Close spelling'}
+                          {tx('Orthographe proche', 'Close spelling', 'تطابق إملائي تقريبي')}
                         </span>
                       ) : idCmp.nameStatus === 'match' ? (
                         <span className="badge badge-success">
-                          {fr ? 'Nom conforme' : 'Name match'}
+                          {tx('Nom conforme', 'Name match', 'الاسم مطابق')}
                         </span>
                       ) : null}
-                      <strong style={{ fontSize: 13.5 }}>{c.userName || 'Guest'}</strong>
+                      <strong style={{ fontSize: 13.5 }}>{c.userName || tx('Client', 'Guest', 'ضيف')}</strong>
                       <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>· {c.propertyName}</span>
                     </div>
                     {(idCmp.hasMismatch || idCmp.hasPartial) && idCmp.verifiedName && (
                       <div style={{ fontSize: 12, color: idCmp.hasMismatch ? '#b91c1c' : '#92400e', fontWeight: 700, marginTop: 3 }}>
-                        {fr ? 'Saisi :' : 'Typed:'} « {idCmp.typedName || '—'} » → {fr ? 'CNIE :' : 'ID:'} « {idCmp.verifiedName} »
+                        {tx('Saisi :', 'Typed:', 'المُدخل:')} « {idCmp.typedName || '—'} » {ar ? '←' : '→'} {tx('CNIE :', 'ID:', 'الهوية:')} « {idCmp.verifiedName} »
                       </div>
                     )}
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                      {c.startDate && c.endDate ? `${formatDate(c.startDate, language)} → ${formatDate(c.endDate, language)}` : c.title}
-                      {c.kycTransactionId ? ` · TX ${c.kycTransactionId.slice(0, 10)}` : ''}
+                      {c.startDate && c.endDate ? (
+                        <span dir="ltr">{`${formatDate(c.startDate, language)} → ${formatDate(c.endDate, language)}`}</span>
+                      ) : (
+                        c.title
+                      )}
+                      {c.kycTransactionId ? (
+                        <>
+                          {' · '}
+                          <span dir="ltr">{`TX ${c.kycTransactionId.slice(0, 10)}`}</span>
+                        </>
+                      ) : null}
                     </div>
                   </div>
                   <button
@@ -175,8 +200,8 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
                     className="btn btn-primary btn-sm"
                     onClick={() => (onOpenKycReview ? onOpenKycReview() : onNavigate('contracts'))}
                   >
-                    <span>{fr ? 'Valider / Refuser' : 'Review'}</span>
-                    <ArrowRight size={13} />
+                    <span>{tx('Valider / Refuser', 'Review', 'مراجعة / قرار')}</span>
+                    <DirArrow size={13} />
                   </button>
                 </div>
               );
@@ -189,56 +214,58 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
       <div className="pro-kpi-grid">
         <button type="button" className="pro-kpi-card" onClick={() => onNavigate('reservations')}>
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{fr ? 'Réservations confirmées' : 'Confirmed Reservations'}</span>
+            <span className="pro-kpi-label">{tx('Réservations confirmées', 'Confirmed Reservations', 'الحجوزات المؤكدة')}</span>
             <span className="pro-kpi-icon coral"><CalendarCheck2 size={17} /></span>
           </div>
           <div className="pro-kpi-value num">{signedContracts.length}</div>
           <div className="pro-kpi-foot">
-            {pendingStays.length} {fr ? 'demande(s) en attente' : 'pending request(s)'}
+            {pendingStays.length} {tx('demande(s) en attente', 'pending request(s)', 'طلب معلّق')}
           </div>
         </button>
 
         <button type="button" className="pro-kpi-card" onClick={() => onNavigate('properties')}>
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{fr ? 'Villas, Apparts & Chambres' : 'Active Properties'}</span>
+            <span className="pro-kpi-label">{tx('Villas, Apparts & Chambres', 'Active Properties', 'الفيلات والشقق والغرف')}</span>
             <span className="pro-kpi-icon amber"><Building2 size={17} /></span>
           </div>
           <div className="pro-kpi-value num">{state.properties.length}</div>
           <div className="pro-kpi-foot">
-            {publicStaysCount} {fr ? 'visibles en ligne' : 'published live'}
+            {publicStaysCount} {tx('visibles en ligne', 'published live', 'منشورة على الموقع')}
           </div>
         </button>
 
         <button type="button" className="pro-kpi-card" onClick={() => onNavigate('contracts')}>
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{fr ? 'Contrats signés' : 'Contracts Signed'}</span>
+            <span className="pro-kpi-label">{tx('Contrats signés', 'Contracts Signed', 'العقود الموقّعة')}</span>
             <span className="pro-kpi-icon emerald"><FileSignature size={17} /></span>
           </div>
-          <div className="pro-kpi-value num">
+          <div className="pro-kpi-value num" dir="ltr">
             {signedContracts.length}
-            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-muted)', marginLeft: 4 }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-muted)', marginInlineStart: 4 }}>
               / {contracts.length}
             </span>
           </div>
           <div className="pro-kpi-foot">
             {declinedContracts.length > 0
-              ? fr
-                ? `${awaitingContracts.length} en attente · ${declinedContracts.length} refusé(s)`
-                : `${awaitingContracts.length} pending · ${declinedContracts.length} declined`
-              : `${awaitingContracts.length} ${fr ? 'en attente de signature' : 'awaiting signature'}`}
+              ? tx(
+                  `${awaitingContracts.length} en attente · ${declinedContracts.length} refusé(s)`,
+                  `${awaitingContracts.length} pending · ${declinedContracts.length} declined`,
+                  `${awaitingContracts.length} معلّق · ${declinedContracts.length} مرفوض`
+                )
+              : `${awaitingContracts.length} ${tx('en attente de signature', 'awaiting signature', 'بانتظار التوقيع')}`}
           </div>
         </button>
 
         <button type="button" className="pro-kpi-card" onClick={() => onNavigate('financials')}>
           <div className="pro-kpi-top">
-            <span className="pro-kpi-label">{fr ? 'Revenus & Dépenses' : 'Income & Expenses'}</span>
+            <span className="pro-kpi-label">{tx('Revenus & Dépenses', 'Income & Expenses', 'المداخيل والمصاريف')}</span>
             <span className="pro-kpi-icon slate"><CreditCard size={17} /></span>
           </div>
-          <div className="pro-kpi-value num" style={{ fontSize: 22 }}>
+          <div className="pro-kpi-value num" style={{ fontSize: 22 }} dir="ltr">
             {formatMoney(summary.collectedMad, state.currency, language)}
           </div>
           <div className="pro-kpi-foot">
-            {fr ? 'Suivi net par logement' : 'Per-property profit tracking'}
+            {tx('Suivi net par logement', 'Per-property profit tracking', 'تتبّع الصافي لكل عقار')}
           </div>
         </button>
       </div>
@@ -247,17 +274,19 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
       <div className="pro-split-grid">
         <div className="pro-panel">
           <div className="pro-panel-head">
-            <h2>{fr ? 'Demandes en attente' : 'Action Queue'}</h2>
+            <h2>{tx('Demandes en attente', 'Action Queue', 'الطلبات المعلّقة')}</h2>
             <span className="badge badge-warning">
-              {pendingStays.length} {fr ? 'en attente' : 'pending'}
+              {pendingStays.length} {tx('en attente', 'pending', 'معلّق')}
             </span>
           </div>
 
           {pendingStays.length === 0 ? (
             <div style={{ padding: 36, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13.5 }}>
-              {fr
-                ? 'Tout est à jour ! Aucune demande de séjour en attente.'
-                : 'All caught up! Zero pending stay requests.'}
+              {tx(
+                'Tout est à jour ! Aucune demande de séjour en attente.',
+                'All caught up! Zero pending stay requests.',
+                'كل شيء محدّث! لا توجد طلبات إقامة معلّقة.'
+              )}
             </div>
           ) : (
             <div>
@@ -265,11 +294,11 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
                 <div key={r.id} className="pro-queue-item">
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-                      <span className="badge badge-neutral">STAY</span>
+                      <span className="badge badge-neutral">{tx('SÉJOUR', 'STAY', 'إقامة')}</span>
                       <strong style={{ fontSize: 13.5 }}>{r.propertyName}</strong>
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                      {r.userName} · {formatDate(r.checkIn, language)} · {r.guests} {fr ? 'pers.' : 'guests'}
+                      {r.userName} · {formatDate(r.checkIn, language)} · {r.guests} {tx('pers.', 'guests', 'ضيوف')}
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
@@ -277,7 +306,8 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
                       type="button"
                       className="btn btn-primary btn-sm"
                       onClick={() => void onUpdateReservation(r.id, 'confirmed')}
-                      title={fr ? 'Confirmer' : 'Confirm'}
+                      title={tx('Confirmer', 'Confirm', 'تأكيد')}
+                      aria-label={tx('Confirmer', 'Confirm', 'تأكيد')}
                     >
                       <Check size={14} />
                     </button>
@@ -285,7 +315,8 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
                       type="button"
                       className="btn btn-danger-soft btn-sm"
                       onClick={() => void onUpdateReservation(r.id, 'cancelled')}
-                      title={fr ? 'Annuler' : 'Cancel'}
+                      title={tx('Annuler', 'Cancel', 'إلغاء')}
+                      aria-label={tx('Annuler', 'Cancel', 'إلغاء')}
                     >
                       <X size={14} />
                     </button>
@@ -299,46 +330,47 @@ export const AdminOverviewHub: React.FC<AdminOverviewHubProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="pro-panel">
             <div className="pro-panel-head">
-              <h3>{fr ? 'Actions rapides' : 'Quick Actions'}</h3>
+              <h3>{tx('Actions rapides', 'Quick Actions', 'إجراءات سريعة')}</h3>
             </div>
             <div className="pro-quick-grid">
               <button type="button" className="pro-quick-btn" onClick={() => onNavigate('contracts')}>
                 <FileSignature size={18} color="#FF385C" />
-                <strong>{fr ? 'Envoyer un contrat' : 'Send Contract'}</strong>
-                <span>{fr ? 'PDF & e-signature' : 'PDF & e-signature'}</span>
+                <strong>{tx('Envoyer un contrat', 'Send Contract', 'إرسال عقد')}</strong>
+                <span>{tx('PDF & e-signature', 'PDF & e-signature', 'PDF وتوقيع إلكتروني')}</span>
               </button>
               <button type="button" className="pro-quick-btn" onClick={() => onNavigate('properties')}>
                 <Building2 size={18} color="#047857" />
-                <strong>{fr ? 'Villas & Apparts' : 'Manage Stays'}</strong>
-                <span>{publicStaysCount} {fr ? 'visibles en ligne' : 'published live'}</span>
+                <strong>{tx('Villas & Apparts', 'Manage Stays', 'الفيلات والشقق')}</strong>
+                <span>{publicStaysCount} {tx('visibles en ligne', 'published live', 'منشورة على الموقع')}</span>
               </button>
               <button type="button" className="pro-quick-btn" onClick={() => onNavigate('reservations')}>
                 <CalendarCheck2 size={18} color="#b45309" />
-                <strong>{fr ? 'Réservations' : 'Reservations'}</strong>
-                <span>{signedContracts.length} {fr ? 'confirmée(s)' : 'confirmed'}</span>
+                <strong>{tx('Réservations', 'Reservations', 'الحجوزات')}</strong>
+                <span>{signedContracts.length} {tx('confirmée(s)', 'confirmed', 'مؤكد')}</span>
               </button>
               <button type="button" className="pro-quick-btn" onClick={() => onNavigate('financials')}>
                 <CreditCard size={18} color="#2563eb" />
-                <strong>{fr ? 'Revenus & Dépenses' : 'Income & Expenses'}</strong>
-                <span>{fr ? 'Par logement' : 'By property'}</span>
+                <strong>{tx('Revenus & Dépenses', 'Income & Expenses', 'المداخيل والمصاريف')}</strong>
+                <span>{tx('Par logement', 'By property', 'حسب العقار')}</span>
               </button>
             </div>
           </div>
 
           <div className="pro-panel">
             <div className="pro-panel-head">
-              <h3>{fr ? 'Derniers messages invités' : 'Recent Guest Messages'}</h3>
+              <h3>{tx('Derniers messages invités', 'Recent Guest Messages', 'آخر رسائل الضيوف')}</h3>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => onNavigate('clients')}
+                aria-label={tx('Voir tous les messages', 'View all messages', 'عرض جميع الرسائل')}
               >
-                <ArrowRight size={14} />
+                <DirArrow size={14} />
               </button>
             </div>
             {messages.length === 0 ? (
               <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
-                {fr ? 'Aucun message récent.' : 'No guest messages yet.'}
+                {tx('Aucun message récent.', 'No guest messages yet.', 'لا توجد رسائل حديثة بعد.')}
               </div>
             ) : (
               messages.slice(0, 4).map((m) => (

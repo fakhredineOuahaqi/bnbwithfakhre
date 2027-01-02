@@ -13,6 +13,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import type { Language, MarrakechRestaurant } from '../types';
+import { getLangDir, tr } from '../utils/i18n';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 
 interface MarrakechMapShowcaseProps {
@@ -42,7 +43,7 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
   onUnlockClick,
   onShareClick,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const [selectedId, setSelectedId] = useState<string>(restaurants[0]?.id ?? '');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -54,6 +55,7 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
   const isUnlocked = selected.locationUnlocked !== false;
   const mapsUrl = isUnlocked ? safeExternalUrl(selected.googleMapsUrl) : null;
   const imgSrc = resolvePropertyImage(selected.imageUrl) || selected.imageUrl;
+  const selectedTipAr = (selected as MarrakechRestaurant & { tipAr?: string }).tipAr;
 
   const handleCopyLocation = async (rest: MarrakechRestaurant) => {
     const text = [
@@ -74,9 +76,11 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
 
   const handleWhatsAppTable = (rest: MarrakechRestaurant) => {
     const digits = hostPhone.replace(/[^0-9]/g, '');
-    const msg = fr
-      ? `Bonjour, je souhaite réserver une table à « ${rest.name} » (${rest.neighborhood}) et recevoir la localisation exacte.`
-      : `Hi! I would like to reserve a table at "${rest.name}" (${rest.neighborhood}) and get the exact location pin.`;
+    const msg = tx(
+      `Bonjour, je souhaite réserver une table à « ${rest.name} » (${rest.neighborhood}) et recevoir la localisation exacte.`,
+      `Hi! I would like to reserve a table at "${rest.name}" (${rest.neighborhood}) and get the exact location pin.`,
+      `مرحبًا، أود حجز طاولة في مطعم «${rest.name}» (${rest.neighborhood}) والحصول على الموقع الدقيق على الخريطة.`
+    );
     window.open(
       `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`,
       '_blank',
@@ -85,13 +89,18 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
   };
 
   return (
-    <div className={embedded ? 'mk-dining-band embedded' : ''}>
+    <div className={embedded ? 'mk-dining-band embedded' : ''} dir={getLangDir(language)}>
       <div className="mk-dining-grid">
         {/* Stylized Interactive Marrakech Neighborhood Pin Map */}
         <div
           className="mk-map-canvas"
+          dir="ltr"
           role="region"
-          aria-label={fr ? 'Carte des restaurants à Marrakech' : 'Marrakech restaurant map'}
+          aria-label={tx(
+            'Carte des restaurants à Marrakech',
+            'Marrakech restaurant map',
+            'خريطة المطاعم في مراكش'
+          )}
         >
           <svg
             className="mk-map-svg"
@@ -163,27 +172,31 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
             />
           </svg>
 
-          <div className="mk-map-badge">
+          <div className="mk-map-badge" dir={getLangDir(language)}>
             <Navigation size={13} color="#FF385C" />
             <span>
-              {fr ? 'Carte des adresses · Marrakech' : 'Curated Pin Map · Marrakech'}
+              {tx(
+                'Carte des adresses · Marrakech',
+                'Curated Pin Map · Marrakech',
+                'خريطة العناوين المختارة · مراكش'
+              )}
             </span>
           </div>
 
-          <span className="mk-map-label" style={{ top: '20%', left: '22%' }}>
-            Guéliz
+          <span className="mk-map-label" style={{ top: '20%', left: '22%' }} dir={getLangDir(language)}>
+            {tx('Guéliz', 'Guéliz', 'جليز')}
           </span>
-          <span className="mk-map-label" style={{ top: '34%', left: '49%' }}>
-            Médina
+          <span className="mk-map-label" style={{ top: '34%', left: '49%' }} dir={getLangDir(language)}>
+            {tx('Médina', 'Medina', 'المدينة القديمة')}
           </span>
-          <span className="mk-map-label" style={{ top: '16%', left: '72%' }}>
-            Palmeraie
+          <span className="mk-map-label" style={{ top: '16%', left: '72%' }} dir={getLangDir(language)}>
+            {tx('Palmeraie', 'Palmeraie', 'النخيل')}
           </span>
-          <span className="mk-map-label" style={{ top: '70%', left: '34%' }}>
-            Hivernage
+          <span className="mk-map-label" style={{ top: '70%', left: '34%' }} dir={getLangDir(language)}>
+            {tx('Hivernage', 'Hivernage', 'إيفرناج')}
           </span>
-          <span className="mk-map-label" style={{ top: '87%', left: '16%' }}>
-            Route d’Agafay
+          <span className="mk-map-label" style={{ top: '87%', left: '16%' }} dir={getLangDir(language)}>
+            {tx('Route d’Agafay', 'Agafay Road', 'طريق أكفاي')}
           </span>
 
           {restaurants.map((rest) => {
@@ -214,7 +227,7 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                 <span>{selected.cuisine}</span>
               </span>
               <span className="mk-glass-chip light">
-                {selected.priceTier} · {selected.neighborhood}
+                <span dir="ltr">{selected.priceTier}</span> · {selected.neighborhood}
               </span>
             </div>
           </div>
@@ -235,12 +248,12 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <Clock size={13} />
-                  {selected.hours}
+                  <span dir="ltr">{selected.hours}</span>
                 </span>
                 {isUnlocked && selected.phone && (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <Phone size={13} />
-                    {selected.phone}
+                    <span dir="ltr">{selected.phone}</span>
                   </span>
                 )}
               </div>
@@ -255,15 +268,25 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                   fontSize: 11,
                   fontWeight: 800,
                   textTransform: 'uppercase',
-                  letterSpacing: '0.08em',
+                  letterSpacing: language === 'ar' ? 0 : '0.08em',
                   color: '#FF385C',
                   marginBottom: 4,
                 }}
               >
                 <Sparkles size={12} />
-                <span>{fr ? 'Conseil MarrakechHost' : 'MarrakechHost Insider Tip'}</span>
+                <span>
+                  {tx(
+                    'Conseil MarrakechHost',
+                    'MarrakechHost Insider Tip',
+                    'نصيحة مراكش هوست'
+                  )}
+                </span>
               </div>
-              {fr ? selected.tipFr : selected.tipEn}
+              {tx(
+                selected.tipFr,
+                selected.tipEn,
+                selectedTipAr || selected.tipFr || selected.tipEn
+              )}
             </div>
 
             {selected.signatureDishes.length > 0 && (
@@ -294,9 +317,11 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                 <>
                   <Lock size={14} color="#c98a2e" />
                   <span>
-                    {fr
-                      ? 'Pin GPS exact débloqué dès votre réservation dans l’app.'
-                      : 'Exact GPS pin unlocked once you reserve inside the app.'}
+                    {tx(
+                      'Pin GPS exact débloqué dès votre réservation dans l’app.',
+                      'Exact GPS pin unlocked once you reserve inside the app.',
+                      'يُفتح الموقع الدقيق على خرائط Google فور إتمام حجزك داخل التطبيق.'
+                    )}
                   </span>
                 </>
               )}
@@ -318,7 +343,7 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                     }}
                   >
                     <MapPin size={14} />
-                    <span>{fr ? 'Ouvrir Google Maps' : 'Open Google Maps'}</span>
+                    <span>{tx('Ouvrir Google Maps', 'Open Google Maps', 'فتح خرائط Google')}</span>
                     <ExternalLink size={13} />
                   </a>
                   <button
@@ -335,7 +360,11 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                     onClick={() => void handleCopyLocation(selected)}
                   >
                     {copiedId === selected.id ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copiedId === selected.id ? (fr ? 'Copié' : 'Copied') : fr ? 'Copier' : 'Copy'}</span>
+                    <span>
+                      {copiedId === selected.id
+                        ? tx('Copié', 'Copied', 'تم النسخ')
+                        : tx('Copier', 'Copy', 'نسخ')}
+                    </span>
                   </button>
                 </>
               ) : onUnlockClick ? (
@@ -347,7 +376,11 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                 >
                   <Lock size={14} />
                   <span>
-                    {fr ? 'Réserver pour débloquer le pin' : 'Reserve to unlock GPS pin'}
+                    {tx(
+                      'Réserver pour débloquer le pin',
+                      'Reserve to unlock GPS pin',
+                      'احجز لفتح الموقع الدقيق'
+                    )}
                   </span>
                 </button>
               ) : null}
@@ -370,12 +403,8 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                 <MessageCircle size={14} />
                 <span>
                   {onShareClick
-                    ? fr
-                      ? 'Envoyer à un client'
-                      : 'Send to Guest'
-                    : fr
-                      ? 'Réserver via WhatsApp'
-                      : 'Book via WhatsApp'}
+                    ? tx('Envoyer à un client', 'Send to Guest', 'إرسال إلى ضيف')
+                    : tx('Réserver via WhatsApp', 'Book via WhatsApp', 'الحجز عبر واتساب')}
                 </span>
               </button>
             </div>
@@ -400,7 +429,7 @@ export const MarrakechMapShowcase: React.FC<MarrakechMapShowcaseProps> = ({
                   {rest.name}
                 </strong>
                 <small>
-                  {rest.neighborhood} · {rest.priceTier}
+                  {rest.neighborhood} · <span dir="ltr">{rest.priceTier}</span>
                 </small>
               </div>
               {rest.locationUnlocked === false ? (

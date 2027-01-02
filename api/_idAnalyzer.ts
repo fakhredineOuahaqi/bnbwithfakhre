@@ -930,7 +930,7 @@ export async function createDocupassSession(input: {
   fullName?: string;
   dob?: string;
   phone?: string;
-  language?: 'fr' | 'en';
+  language?: 'fr' | 'en' | 'ar';
 }): Promise<DocupassSessionResult | IdAnalyzerApiFailure> {
   const cfg = getIdAnalyzerConfig();
   if (!cfg.apiKey) {
@@ -950,7 +950,7 @@ export async function createDocupassSession(input: {
     contractGenerate: '',
     reusable: false,
     customData: `contract:${input.contractId}`,
-    language: input.language === 'en' ? 'en' : 'fr',
+    language: input.language === 'ar' ? 'ar' : input.language === 'en' ? 'en' : 'fr',
   };
   if (input.phone && input.phone.trim()) payload.userPhone = input.phone.trim().slice(0, 40);
   if (input.fullName && input.fullName.trim()) payload.verifyName = input.fullName.trim().slice(0, 120);

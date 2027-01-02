@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { Lease, LeaseType, OnboardingInvite, Property, Tenant } from '../types';
 import { useApp } from '../context/AppContext';
-import { getTranslations } from '../utils/i18n';
+import { getTranslations, tr } from '../utils/i18n';
 import { formatDate, formatMoney } from '../utils/currency';
 import { buildWhatsAppUrl } from '../utils/metrics';
 import { ReceiptModal } from './ReceiptModal';
@@ -123,6 +123,9 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
   const getInviteWhatsAppMessage = (invite: OnboardingInvite) => {
     const prop = state.properties.find((p) => p.id === invite.propertyId);
     const link = getShareUrl(invite.token);
+    if (lang === 'ar') {
+      return `مرحبًا ${invite.tenantName}،\n\nإليك رابطك الآمن عبر الهاتف لإتمام عقد إيجار « ${prop?.name ?? ''} » (${prop?.city ?? ''}):\n${link}\n\nيمكنك تأكيد بياناتك ورفع بطاقة الهوية الوطنية أو جواز السفر والتوقيع على العقد خلال دقيقتين.\n\nمع أطيب التحيات،\n${state.landlord.name}`;
+    }
     if (lang === 'fr') {
       return `Bonjour ${invite.tenantName},\n\nVoici votre lien sécurisé pour finaliser la location de « ${prop?.name ?? ''} » (${prop?.city ?? ''}) depuis votre téléphone :\n${link}\n\nVous pourrez y vérifier vos coordonnées, déposer votre CIN/Passeport et signer votre bail en 2 minutes.\n\nCordialement,\n${state.landlord.name}`;
     }
@@ -247,7 +250,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                       <tr key={lease.id}>
                         <td>
                           <div style={{ fontWeight: 600 }}>{tenant.fullName}</div>
-                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          <div dir="ltr" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                             {tenant.phone} · {tenant.email}
                           </div>
                         </td>
@@ -260,7 +263,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                           </div>
                         </td>
                         <td>
-                          <div className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                          <div className="mono" dir="ltr" style={{ fontSize: 12.5, fontWeight: 600 }}>
                             {tenant.idType.toUpperCase()} · {tenant.idNumber}
                           </div>
                           {tenant.onboardedViaLink && (
@@ -273,20 +276,20 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                         <td style={{ fontSize: 12.5 }}>
                           <div>{formatDate(lease.startDate, lang)}</div>
                           <div style={{ color: 'var(--text-muted)' }}>
-                            → {formatDate(lease.endDate, lang)}
+                            <span dir="ltr">→ {formatDate(lease.endDate, lang)}</span>
                           </div>
                         </td>
                         <td className="text-right num">
-                          <div style={{ fontWeight: 700 }}>
+                          <div dir="ltr" style={{ fontWeight: 700 }}>
                             {formatMoney(lease.baseRentMad + lease.syndicMad, cur, lang)}
                           </div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          <div dir="ltr" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                             {formatMoney(lease.baseRentMad, cur, lang)} +{' '}
                             {formatMoney(lease.syndicMad, cur, lang)}
                           </div>
                         </td>
                         <td>
-                          <div className="num" style={{ fontWeight: 600, fontSize: 12.5 }}>
+                          <div className="num" dir="ltr" style={{ fontWeight: 600, fontSize: 12.5 }}>
                             {formatMoney(lease.depositMad, cur, lang)}
                           </div>
                           <span
@@ -325,9 +328,12 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15 }}>
                 <Link2 size={17} color="var(--accent)" />
                 <span>
-                  {lang === 'fr'
-                    ? 'Onboarding locataire sans papier via WhatsApp'
-                    : 'Paperless Mobile Tenant Onboarding via WhatsApp'}
+                  {tr(
+                    lang,
+                    'Onboarding locataire sans papier via WhatsApp',
+                    'Paperless Mobile Tenant Onboarding via WhatsApp',
+                    'تسجيل المستأجرين رقميًا بدون ورق عبر واتساب'
+                  )}
                 </span>
               </div>
               <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: 13 }}>
@@ -365,14 +371,14 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, padding: '10px 12px', borderRadius: 10, background: 'var(--bg-subtle)' }}>
                     <div>
-                      <div className="prop-metric-label">{lang === 'fr' ? 'Loyer CC' : 'Rent'}</div>
-                      <div className="prop-metric-val num">
+                      <div className="prop-metric-label">{tr(lang, 'Loyer CC', 'Rent', 'الإيجار الشامل')}</div>
+                      <div className="prop-metric-val num" dir="ltr">
                         {formatMoney(invite.baseRentMad + invite.syndicMad, cur, lang)}
                       </div>
                     </div>
                     <div>
                       <div className="prop-metric-label">{t.properties.deposit}</div>
-                      <div className="prop-metric-val num">
+                      <div className="prop-metric-val num" dir="ltr">
                         {formatMoney(invite.depositMad, cur, lang)}
                       </div>
                     </div>
@@ -387,7 +393,12 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
                     {invite.token === 'generating' ? (
                       <span className="badge badge-neutral">
-                        {lang === 'fr' ? 'Génération du lien sécurisé...' : 'Generating secure link...'}
+                        {tr(
+                          lang,
+                          'Génération du lien sécurisé...',
+                          'Generating secure link...',
+                          'جاري إنشاء الرابط الآمن...'
+                        )}
                       </span>
                     ) : (
                       <>
@@ -419,7 +430,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                           className="btn btn-whatsapp btn-sm"
                         >
                           <MessageCircle size={13} />
-                          <span>WhatsApp</span>
+                          <span>{t.common.whatsapp}</span>
                         </a>
                       </>
                     )}
@@ -441,6 +452,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                 type="button"
                 className="icon-btn"
                 onClick={() => setInviteModalOpen(false)}
+                aria-label={t.common.close}
               >
                 <X size={16} />
               </button>
@@ -468,7 +480,12 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                     <input
                       className="input"
                       required
-                      placeholder="Ex : Yassine El Mansouri"
+                      placeholder={tr(
+                        lang,
+                        'Ex : Yassine El Mansouri',
+                        'e.g. Yassine El Mansouri',
+                        'مثال: ياسين المنصوري'
+                      )}
                       value={inviteForm.tenantName}
                       onChange={(e) =>
                         setInviteForm({ ...inviteForm, tenantName: e.target.value })
@@ -480,6 +497,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                     <label>{t.tenants.tenantPhone}</label>
                     <input
                       className="input"
+                      dir="ltr"
                       required
                       value={inviteForm.tenantPhone}
                       onChange={(e) =>
@@ -493,6 +511,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                     <input
                       type="email"
                       className="input"
+                      dir="ltr"
                       placeholder="nom@email.com"
                       value={inviteForm.tenantEmail}
                       onChange={(e) =>
@@ -506,6 +525,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                     <input
                       type="number"
                       className="input"
+                      dir="ltr"
                       value={inviteForm.baseRentMad}
                       onChange={(e) =>
                         setInviteForm({
@@ -521,6 +541,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                     <input
                       type="number"
                       className="input"
+                      dir="ltr"
                       value={inviteForm.syndicMad}
                       onChange={(e) =>
                         setInviteForm({
@@ -536,6 +557,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                     <input
                       type="number"
                       className="input"
+                      dir="ltr"
                       value={inviteForm.depositMad}
                       onChange={(e) =>
                         setInviteForm({
@@ -551,6 +573,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                     <input
                       type="date"
                       className="input"
+                      dir="ltr"
                       value={inviteForm.startDate}
                       onChange={(e) =>
                         setInviteForm({ ...inviteForm, startDate: e.target.value })
@@ -563,6 +586,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                     <input
                       type="number"
                       className="input"
+                      dir="ltr"
                       min={1}
                       max={120}
                       value={inviteForm.durationMonths}
@@ -576,7 +600,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                   </div>
 
                   <div className="form-field">
-                    <label>{lang === 'fr' ? 'Type de bail' : 'Lease type'}</label>
+                    <label>{tr(lang, 'Type de bail', 'Lease type', 'نوع العقد')}</label>
                     <select
                       className="select"
                       value={inviteForm.leaseType}
@@ -603,7 +627,7 @@ export const TenantsPage: React.FC<TenantsPageProps> = ({
                 </button>
                 <button type="submit" className="btn btn-primary">
                   <Link2 size={15} />
-                  <span>{lang === 'fr' ? 'Générer le lien' : 'Generate link'}</span>
+                  <span>{tr(lang, 'Générer le lien', 'Generate link', 'إنشاء الرابط')}</span>
                 </button>
               </div>
             </form>

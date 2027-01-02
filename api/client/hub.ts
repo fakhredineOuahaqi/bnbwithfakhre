@@ -555,7 +555,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           contractId,
           fullName: sanitizeText(cur.user_name || user.fullName, 120),
           phone: sanitizeText(cur.user_phone || user.phone, 40),
-          language: body.language === 'en' ? 'en' : 'fr',
+          language: body.language === 'ar' ? 'ar' : body.language === 'en' ? 'en' : 'fr',
         });
         if (!session.ok) {
           return sendJson(res, session.httpStatus === 503 ? 503 : session.httpStatus === 504 ? 504 : 502, {

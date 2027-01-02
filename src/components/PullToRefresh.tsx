@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import type { Language } from '../types';
 import { refreshPwaApp } from '../utils/pwa';
+import { tr } from '../utils/i18n';
 
 const TRIGGER_PX = 72;
 const MAX_PULL_PX = 108;
@@ -30,7 +31,6 @@ export const PullToRefresh: React.FC<{ language: Language; disabled?: boolean }>
   language,
   disabled = false,
 }) => {
-  const fr = language === 'fr';
   const [pullPx, setPullPx] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -133,10 +133,10 @@ export const PullToRefresh: React.FC<{ language: Language; disabled?: boolean }>
       />
       <span>
         {refreshing
-          ? fr ? 'Actualisation...' : 'Refreshing...'
+          ? tr(language, 'Actualisation...', 'Refreshing...', 'جارٍ التحديث...')
           : ready
-            ? fr ? 'Relâchez pour actualiser' : 'Release to refresh'
-            : fr ? 'Tirez pour actualiser' : 'Pull to refresh'}
+            ? tr(language, 'Relâchez pour actualiser', 'Release to refresh', 'أفلت للتحديث')
+            : tr(language, 'Tirez pour actualiser', 'Pull to refresh', 'اسحب للتحديث')}
       </span>
     </div>
   );

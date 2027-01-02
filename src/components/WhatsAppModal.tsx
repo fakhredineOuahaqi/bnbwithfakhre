@@ -70,9 +70,11 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             </div>
             <div>
               <h2>
-                {state.language === 'fr'
-                  ? 'Relance WhatsApp intelligente'
-                  : 'Smart WhatsApp Reminder'}
+                {state.language === 'ar'
+                  ? 'تذكير واتساب ذكي'
+                  : state.language === 'fr'
+                    ? 'Relance WhatsApp intelligente'
+                    : 'Smart WhatsApp Reminder'}
               </h2>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 {tenant.fullName} · {property.name} ·{' '}
@@ -90,7 +92,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              {state.language === 'fr' ? 'Ton du message :' : 'Message tone:'}
+              {state.language === 'ar' ? 'نبرة الرسالة:' : state.language === 'fr' ? 'Ton du message :' : 'Message tone:'}
             </span>
             <div className="segmented">
               <button
@@ -119,9 +121,11 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
 
           <div className="form-field">
             <label>
-              {state.language === 'fr'
-                ? `Destinataire : ${tenant.phone}`
-                : `Recipient: ${tenant.phone}`}
+              {state.language === 'ar'
+                ? `المستلم: ${tenant.phone}`
+                : state.language === 'fr'
+                  ? `Destinataire : ${tenant.phone}`
+                  : `Recipient: ${tenant.phone}`}
             </label>
             <textarea
               className="textarea"

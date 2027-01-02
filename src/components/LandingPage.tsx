@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FileCheck2,
-  Globe,
   Home,
   MapPin,
   Maximize2,
@@ -18,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AuthConfig, AuthUser, Language } from '../types';
+import { getLangDir, tr } from '../utils/i18n';
 import { MenzilLogo } from './MenzilLogo';
 import {
   PUBLIC_HOST,
@@ -40,8 +40,12 @@ const GALLERY_PHOTOS = [
     src: photo1,
     titleFr: 'Villa Contemporaine Palmeraie',
     titleEn: 'Contemporary Palmeraie Villa',
+    titleAr: 'فيلا عصرية في واحة النخيل',
     loc: 'Palmeraie, Marrakech',
+    locAr: 'النخيل، مراكش',
     price: '4 100 MAD / nuit',
+    priceEn: '4,100 MAD / night',
+    priceAr: '\u20664,100\u2069 د.م. / ليلة',
   },
   {
     id: 2,
@@ -49,8 +53,12 @@ const GALLERY_PHOTOS = [
     src: photo2,
     titleFr: 'Villa Les Palmiers · Piscine Chauffée',
     titleEn: 'Villa Les Palmiers · Heated Pool',
+    titleAr: 'فيلا النخيل · مسبح مُدفَّأ',
     loc: 'Hivernage, Marrakech',
+    locAr: 'إيفرناج، مراكش',
     price: '3 200 MAD / nuit',
+    priceEn: '3,200 MAD / night',
+    priceAr: '\u20663,200\u2069 د.م. / ليلة',
   },
   {
     id: 3,
@@ -58,8 +66,12 @@ const GALLERY_PHOTOS = [
     src: photo3,
     titleFr: 'Appartement Guéliz Prestige',
     titleEn: 'Guéliz Signature Apartment',
+    titleAr: 'شقة جليز الفاخرة',
     loc: 'Guéliz, Marrakech',
+    locAr: 'جليز، مراكش',
     price: '1 450 MAD / nuit',
+    priceEn: '1,450 MAD / night',
+    priceAr: '\u20661,450\u2069 د.م. / ليلة',
   },
   {
     id: 4,
@@ -67,8 +79,12 @@ const GALLERY_PHOTOS = [
     src: photo4,
     titleFr: 'Loft Moderne & Terrasse Ensoleillée',
     titleEn: 'Modern Sunlit Terrace Loft',
+    titleAr: 'لوفت عصري مع شرفة مشمسة',
     loc: 'Médina, Marrakech',
+    locAr: 'المدينة القديمة، مراكش',
     price: '1 050 MAD / nuit',
+    priceEn: '1,050 MAD / night',
+    priceAr: '\u20661,050\u2069 د.م. / ليلة',
   },
   {
     id: 5,
@@ -76,8 +92,12 @@ const GALLERY_PHOTOS = [
     src: photo5,
     titleFr: 'Suite Executive Avenue Mohammed VI',
     titleEn: 'Executive Suite · Mohammed VI',
+    titleAr: 'جناح تنفيذي · شارع محمد السادس',
     loc: 'Hivernage, Marrakech',
+    locAr: 'إيفرناج، مراكش',
     price: '1 850 MAD / nuit',
+    priceEn: '1,850 MAD / night',
+    priceAr: '\u20661,850\u2069 د.م. / ليلة',
   },
 ];
 
@@ -93,11 +113,17 @@ interface LandingPageProps {
   onClearAuthError?: () => void;
 }
 
-const STAY_FILTERS: { id: 'all' | 'villa' | 'apartment' | 'studio'; fr: string; en: string; icon: React.ReactNode }[] = [
-  { id: 'all', fr: 'Tous les biens', en: 'All Stays', icon: <Home size={14} /> },
-  { id: 'villa', fr: 'Villas', en: 'Villas', icon: <Sparkles size={14} /> },
-  { id: 'apartment', fr: 'Appartements', en: 'Apartments', icon: <Building2 size={14} /> },
-  { id: 'studio', fr: 'Chambres & Studios', en: 'Rooms & Studios', icon: <BedDouble size={14} /> },
+const STAY_FILTERS: {
+  id: 'all' | 'villa' | 'apartment' | 'studio';
+  fr: string;
+  en: string;
+  ar: string;
+  icon: React.ReactNode;
+}[] = [
+  { id: 'all', fr: 'Tous les biens', en: 'All Stays', ar: 'جميع الإقامات', icon: <Home size={14} /> },
+  { id: 'villa', fr: 'Villas', en: 'Villas', ar: 'الفيلات', icon: <Sparkles size={14} /> },
+  { id: 'apartment', fr: 'Appartements', en: 'Apartments', ar: 'الشقق', icon: <Building2 size={14} /> },
+  { id: 'studio', fr: 'Chambres & Studios', en: 'Rooms & Studios', ar: 'الغرف والاستوديوهات', icon: <BedDouble size={14} /> },
 ];
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -105,7 +131,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onChangeLanguage,
   onOpenAuth,
 }) => {
-  const fr = language === 'fr';
+  const ar = language === 'ar';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const [slideIdx, setSlideIdx] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -191,77 +218,116 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const marqueeItems = fr
+  const marqueeItems = ar
     ? [
-        'Villas, Appartements & Chambres à Marrakech',
-        'Réservation Directe Sur MarrakechHost',
-        'Hivernage · Palmeraie · Guéliz · Médina',
-        'Contrats Numériques Sécurisés (Loi 09-08)',
-        'Vérification d’Identité KYC Rapide',
-        'Localisation Google Maps Exacte',
-        'Signature Électronique Sur Mobile',
-        'Conciergerie MarrakechHost WhatsApp 7j/7',
+        'فيلات وشقق وغرف مختارة في مراكش',
+        'حجز مباشر عبر مراكش هوست',
+        'إيفرناج · النخيل · جليز · المدينة القديمة',
+        'عقود رقمية آمنة (القانون \u206609-08\u2069)',
+        'تحقق سريع من الهوية (KYC)',
+        'الموقع الدقيق على خرائط Google',
+        'توقيع إلكتروني من الهاتف خلال دقائق',
+        'خدمة كونسيرج مراكش هوست عبر واتساب طوال الأسبوع',
       ]
-    : [
-        'Villas, Apartments & Rooms in Marrakech',
-        'Direct Booking On MarrakechHost',
-        'Hivernage · Palmeraie · Guéliz · Medina',
-        'Secure Digital Contracts (Law 09-08)',
-        'Fast KYC Identity Verification',
-        'Exact Google Maps Location',
-        'Mobile E-Signature In Minutes',
-        'MarrakechHost Concierge WhatsApp 7/7',
-      ];
+    : language === 'fr'
+      ? [
+          'Villas, Appartements & Chambres à Marrakech',
+          'Réservation Directe Sur MarrakechHost',
+          'Hivernage · Palmeraie · Guéliz · Médina',
+          'Contrats Numériques Sécurisés (Loi 09-08)',
+          'Vérification d’Identité KYC Rapide',
+          'Localisation Google Maps Exacte',
+          'Signature Électronique Sur Mobile',
+          'Conciergerie MarrakechHost WhatsApp 7j/7',
+        ]
+      : [
+          'Villas, Apartments & Rooms in Marrakech',
+          'Direct Booking On MarrakechHost',
+          'Hivernage · Palmeraie · Guéliz · Medina',
+          'Secure Digital Contracts (Law 09-08)',
+          'Fast KYC Identity Verification',
+          'Exact Google Maps Location',
+          'Mobile E-Signature In Minutes',
+          'MarrakechHost Concierge WhatsApp 7/7',
+        ];
 
   const journeySteps = [
     {
       num: '01',
-      title: fr ? 'Choisissez votre villa, appartement ou chambre' : 'Pick your villa, apartment, or room',
-      desc: fr
-        ? 'Parcourez la sélection MarrakechHost à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et envoyez votre demande de séjour en quelques secondes.'
-        : 'Explore verified stays across Marrakech (Hivernage, Palmeraie, Guéliz, Medina) and send your booking request in seconds.',
+      title: tx(
+        'Choisissez votre villa, appartement ou chambre',
+        'Pick your villa, apartment, or room',
+        'اختر الفيلا أو الشقة أو الغرفة المناسبة'
+      ),
+      desc: tx(
+        'Parcourez la sélection MarrakechHost à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et envoyez votre demande de séjour en quelques secondes.',
+        'Explore verified stays across Marrakech (Hivernage, Palmeraie, Guéliz, Medina) and send your booking request in seconds.',
+        'تصفح إقامات مراكش هوست الموثّقة في إيفرناج والنخيل وجليز والمدينة القديمة وأرسل طلب الحجز خلال ثوانٍ.'
+      ),
     },
     {
       num: '02',
-      title: fr ? 'Recevez votre contrat sécurisé MarrakechHost' : 'Receive your official MarrakechHost contract',
-      desc: fr
-        ? 'Une fois la réservation confirmée, vous recevez votre lien sécurisé par WhatsApp ou email avec les dates et le règlement intérieur.'
-        : 'Once confirmed, you receive your secure link via WhatsApp or email with your stay dates and house rules.',
+      title: tx(
+        'Recevez votre contrat sécurisé MarrakechHost',
+        'Receive your official MarrakechHost contract',
+        'استلم عقدك الرسمي الآمن من مراكش هوست'
+      ),
+      desc: tx(
+        'Une fois la réservation confirmée, vous recevez votre lien sécurisé par WhatsApp ou email avec les dates et le règlement intérieur.',
+        'Once confirmed, you receive your secure link via WhatsApp or email with your stay dates and house rules.',
+        'بمجرد تأكيد الحجز، ستتلقى رابطًا آمنًا عبر واتساب أو البريد الإلكتروني يتضمن التواريخ والنظام الداخلي.'
+      ),
     },
     {
       num: '03',
-      title: fr ? 'Vérifiez votre CIN / Passeport et signez' : 'Verify your ID & e-sign from your phone',
-      desc: fr
-        ? 'Acceptez le règlement intérieur, complétez la vérification d’identité protégée (Loi 09-08) et signez directement depuis votre téléphone.'
-        : 'Accept the house rules, complete protected ID verification (Law 09-08), and e-sign straight from your phone.',
+      title: tx(
+        'Vérifiez votre CIN / Passeport et signez',
+        'Verify your ID & e-sign from your phone',
+        'تحقق من هويتك ووقّع إلكترونيًا من هاتفك'
+      ),
+      desc: tx(
+        'Acceptez le règlement intérieur, complétez la vérification d’identité protégée (Loi 09-08) et signez directement depuis votre téléphone.',
+        'Accept the house rules, complete protected ID verification (Law 09-08), and e-sign straight from your phone.',
+        'وافق على النظام الداخلي، وأتمم التحقق المحمي من الهوية (القانون \u206609-08\u2069)، ثم وقّع مباشرة من هاتفك.'
+      ),
     },
     {
       num: '04',
-      title: fr ? 'Accédez à l’adresse exacte & emménagez' : 'Get exact Google Maps access & check in',
-      desc: fr
-        ? 'Dès signature, votre contrat validé et la localisation Google Maps exacte de votre logement sont disponibles dans votre espace.'
-        : 'As soon as you sign, your validated contract and exact Google Maps directions are ready for check-in.',
+      title: tx(
+        'Accédez à l’adresse exacte & emménagez',
+        'Get exact Google Maps access & check in',
+        'احصل على العنوان الدقيق واستلم إقامتك'
+      ),
+      desc: tx(
+        'Dès signature, votre contrat validé et la localisation Google Maps exacte de votre logement sont disponibles dans votre espace.',
+        'As soon as you sign, your validated contract and exact Google Maps directions are ready for check-in.',
+        'فور التوقيع، يصبح عقدك المعتمد وموقع المسكن الدقيق على خرائط Google متاحَين في مساحتك الخاصة.'
+      ),
     },
   ];
 
   const formatStayPrice = (stay: PublicListing) => {
+    const unitCode = ar ? 'د.م.' : 'MAD';
     if (stay.nightlyRateMad && stay.nightlyRateMad > 0) {
       return {
-        amount: `${stay.nightlyRateMad.toLocaleString()} MAD`,
-        unit: fr ? '/ nuit' : '/ night',
+        amount: `${stay.nightlyRateMad.toLocaleString(ar ? 'ar-MA-u-nu-latn' : language === 'fr' ? 'fr-FR' : 'en-US')} ${unitCode}`,
+        unit: tx('/ nuit', '/ night', '/ ليلة'),
       };
     }
     return {
-      amount: `${stay.baseRentMad.toLocaleString()} MAD`,
-      unit: fr ? '/ mois' : '/ month',
+      amount: `${stay.baseRentMad.toLocaleString(ar ? 'ar-MA-u-nu-latn' : language === 'fr' ? 'fr-FR' : 'en-US')} ${unitCode}`,
+      unit: tx('/ mois', '/ month', '/ شهر'),
     };
   };
 
   return (
-    <div className="landing-page">
+    <div className="landing-page" dir={getLangDir(language)}>
       {/* Floating Pill Navbar */}
       <header className="pill-nav-shell">
-        <nav className="pill-navbar" aria-label={fr ? 'Navigation principale' : 'Primary navigation'}>
+        <nav
+          className="pill-navbar"
+          aria-label={tx('Navigation principale', 'Primary navigation', 'القائمة الرئيسية')}
+        >
           <a
             href="#hero"
             className="pill-nav-logo"
@@ -276,27 +342,48 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
           <div className="pill-nav-links">
             <a href="#stays" onClick={(e) => { e.preventDefault(); scrollTo('stays'); }}>
-              {fr ? 'Villas & Apparts' : 'Stays'}
+              {tx('Villas & Apparts', 'Stays', 'الإقامات')}
             </a>
             <a href="#journey" onClick={(e) => { e.preventDefault(); scrollTo('journey'); }}>
-              {fr ? 'Votre Contrat' : 'How It Works'}
+              {tx('Votre Contrat', 'How It Works', 'كيف يعمل')}
             </a>
             <a href="#faq" onClick={(e) => { e.preventDefault(); scrollTo('faq'); }}>
-              FAQ
+              {tx('FAQ', 'FAQ', 'الأسئلة الشائعة')}
             </a>
           </div>
 
           <div className="pill-nav-actions">
-            <button
-              type="button"
+            <div
               id="landing-lang-toggle"
-              className="pill-lang-btn"
-              onClick={() => onChangeLanguage(fr ? 'en' : 'fr')}
-              title={fr ? 'Switch to English' : 'Passer en français'}
+              className="lang-toggle-3"
+              role="group"
+              aria-label={tx('Langue', 'Language', 'اللغة')}
             >
-              <Globe size={15} />
-              <span>{fr ? 'FR Français' : 'EN English'}</span>
-            </button>
+              <button
+                type="button"
+                className={language === 'fr' ? 'active' : ''}
+                onClick={() => onChangeLanguage('fr')}
+                aria-label="Français"
+              >
+                FR
+              </button>
+              <button
+                type="button"
+                className={language === 'en' ? 'active' : ''}
+                onClick={() => onChangeLanguage('en')}
+                aria-label="English"
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                className={language === 'ar' ? 'active' : ''}
+                onClick={() => onChangeLanguage('ar')}
+                aria-label="العربية"
+              >
+                ع
+              </button>
+            </div>
 
             <a
               href="/login"
@@ -308,7 +395,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               }}
               style={{ textDecoration: 'none' }}
             >
-              {fr ? 'Connexion' : 'Sign in'}
+              {tx('Connexion', 'Sign in', 'دخول')}
             </a>
 
             <a
@@ -322,7 +409,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               style={{ textDecoration: 'none' }}
             >
               <Sparkles size={14} />
-              <span>{fr ? 'Réserver' : 'Book now'}</span>
+              <span>{tx('Réserver', 'Book now', 'احجز الآن')}</span>
             </a>
           </div>
         </nav>
@@ -336,12 +423,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <span className="mk-hero-eyebrow">
                 <MapPin size={13} />
                 <span>
-                  {fr ? 'MarrakechHost · Séjours à Marrakech' : 'MarrakechHost · Stays in Marrakech'}
+                  {tx(
+                    'MarrakechHost · Séjours à Marrakech',
+                    'MarrakechHost · Stays in Marrakech',
+                    'مراكش هوست · إقامات مختارة في مراكش'
+                  )}
                 </span>
               </span>
 
               <h1 className="mk-hero-title">
-                {fr ? (
+                {ar ? (
+                  <>
+                    فيلات، <span className="mk-hero-highlight">شقق</span> وغرف مختارة في مراكش
+                  </>
+                ) : language === 'fr' ? (
                   <>
                     Villas, <span className="mk-hero-highlight">Appartements</span> &amp; Chambres à Marrakech
                   </>
@@ -353,9 +448,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </h1>
 
               <p className="hero-sub">
-                {fr
-                  ? 'Réservez des villas, appartements et chambres sélectionnés à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et signez votre contrat numérique sécurisé en ligne en 2 minutes.'
-                  : 'Book curated villas, apartments, and rooms across Marrakech (Hivernage, Palmeraie, Guéliz, Medina) and sign your secure digital stay contract online in 2 minutes.'}
+                {tx(
+                  'Réservez des villas, appartements et chambres sélectionnés à Marrakech (Hivernage, Palmeraie, Guéliz, Médina) et signez votre contrat numérique sécurisé en ligne en 2 minutes.',
+                  'Book curated villas, apartments, and rooms across Marrakech (Hivernage, Palmeraie, Guéliz, Medina) and sign your secure digital stay contract online in 2 minutes.',
+                  'احجز فيلات وشققًا وغرفًا مختارة في أرقى أحياء مراكش (إيفرناج، النخيل، جليز، المدينة القديمة) ووقّع عقد إقامتك الرقمي الآمن عبر الإنترنت خلال دقيقتين.'
+                )}
               </p>
 
               <div className="hero-cta-row">
@@ -365,8 +462,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   className="btn-hero-primary"
                   onClick={() => scrollTo('stays')}
                 >
-                  <span>{fr ? 'Explorer les logements' : 'Browse Stays'}</span>
-                  <ArrowRight size={17} />
+                  <span>{tx('Explorer les logements', 'Browse Stays', 'استكشف الإقامات')}</span>
+                  <ArrowRight size={17} className="rtl-flip" />
                 </button>
                 <button
                   type="button"
@@ -374,31 +471,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   onClick={() => scrollTo('journey')}
                 >
                   <FileCheck2 size={17} />
-                  <span>{fr ? 'Comment ça marche' : 'How It Works'}</span>
+                  <span>{tx('Comment ça marche', 'How It Works', 'كيف يعمل')}</span>
                 </button>
               </div>
 
               <div className="hero-trust-line">
                 <ShieldCheck size={16} />
                 <span>
-                  {fr
-                    ? 'Réservation directe sur MarrakechHost · Contrats numériques Loi 09-08 · Concierge WhatsApp'
-                    : 'Direct booking on MarrakechHost · Law 09-08 digital contracts · WhatsApp concierge'}
+                  {tx(
+                    'Réservation directe sur MarrakechHost · Contrats numériques Loi 09-08 · Concierge WhatsApp',
+                    'Direct booking on MarrakechHost · Law 09-08 digital contracts · WhatsApp concierge',
+                    'حجز مباشر عبر مراكش هوست · عقود رقمية مطابقة للقانون \u206609-08\u2069 · كونسيرج واتساب'
+                  )}
                 </span>
               </div>
 
               <div className="hero-stats-strip">
                 <div>
-                  <strong>{stays.length}</strong>
-                  <span>{fr ? 'Logements vérifiés' : 'Curated Stays'}</span>
+                  <strong className="num">{stays.length}</strong>
+                  <span>{tx('Logements vérifiés', 'Curated Stays', 'إقامة موثّقة')}</span>
                 </div>
                 <div>
-                  <strong>4</strong>
-                  <span>{fr ? 'Quartiers clés' : 'Prime Districts'}</span>
+                  <strong className="num">4</strong>
+                  <span>{tx('Quartiers clés', 'Prime Districts', 'أحياء رئيسية')}</span>
                 </div>
                 <div>
-                  <strong>2 min</strong>
-                  <span>{fr ? 'Contrat & KYC' : 'Contract & KYC'}</span>
+                  <strong>{tx('2 min', '2 min', 'دقيقتان')}</strong>
+                  <span>{tx('Contrat & KYC', 'Contract & KYC', 'العقد والتحقق')}</span>
                 </div>
               </div>
             </div>
@@ -417,9 +516,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span className="mk-float-icon emerald">
                   <FileCheck2 size={16} />
                 </span>
-                <div style={{ textAlign: 'left' }}>
-                  <strong>{fr ? 'Contrat prêt' : 'Contract ready'}</strong>
-                  <small>{fr ? 'Vérifié & signé en ligne' : 'Verified & e-signed'}</small>
+                <div style={{ textAlign: 'start' }}>
+                  <strong>{tx('Contrat prêt', 'Contract ready', 'العقد جاهز')}</strong>
+                  <small>
+                    {tx(
+                      'Vérifié & signé en ligne',
+                      'Verified & e-signed',
+                      'موثَّق وموقَّع إلكترونيًا'
+                    )}
+                  </small>
                 </div>
               </button>
 
@@ -428,7 +533,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <img
                     key={item.id}
                     src={item.src}
-                    alt={`${fr ? item.titleFr : item.titleEn} — ${item.loc}`}
+                    alt={`${tx(item.titleFr, item.titleEn, item.titleAr)} — ${tx(item.loc, item.loc, item.locAr)}`}
                     className={`gallery-slide ${idx === slideIdx ? 'active' : ''}`}
                     loading={idx === 0 ? 'eager' : 'lazy'}
                     fetchPriority={idx === 0 ? 'high' : 'low'}
@@ -440,28 +545,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                 <div className="gallery-top-bar">
                   <span className="gallery-photo-tag">
-                    Marrakech · {slideIdx + 1} / {GALLERY_PHOTOS.length}
+                    {tx('Marrakech', 'Marrakech', 'مراكش')} ·{' '}
+                    <span className="num">
+                      {slideIdx + 1} / {GALLERY_PHOTOS.length}
+                    </span>
                   </span>
                   <div className="gallery-arrows">
                     <button
                       type="button"
-                      aria-label={fr ? 'Photo précédente' : 'Previous photo'}
+                      aria-label={tx('Photo précédente', 'Previous photo', 'الصورة السابقة')}
                       onClick={() =>
                         setSlideIdx(
                           (prev) => (prev - 1 + GALLERY_PHOTOS.length) % GALLERY_PHOTOS.length
                         )
                       }
                     >
-                      <ChevronLeft size={16} />
+                      <ChevronLeft size={16} className="rtl-flip" />
                     </button>
                     <button
                       type="button"
-                      aria-label={fr ? 'Photo suivante' : 'Next photo'}
+                      aria-label={tx('Photo suivante', 'Next photo', 'الصورة التالية')}
                       onClick={() =>
                         setSlideIdx((prev) => (prev + 1) % GALLERY_PHOTOS.length)
                       }
                     >
-                      <ChevronRight size={16} />
+                      <ChevronRight size={16} className="rtl-flip" />
                     </button>
                   </div>
                 </div>
@@ -469,20 +577,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="gallery-bottom-bar">
                   <div className="gallery-caption">
                     <div className="gallery-title">
-                      {fr ? currentPhoto.titleFr : currentPhoto.titleEn}
+                      {tx(currentPhoto.titleFr, currentPhoto.titleEn, currentPhoto.titleAr)}
                     </div>
                     <div className="gallery-meta">
-                      {currentPhoto.loc} · <strong>{currentPhoto.price}</strong>
+                      {tx(currentPhoto.loc, currentPhoto.loc, currentPhoto.locAr)} ·{' '}
+                      <strong>
+                        {tx(currentPhoto.price, currentPhoto.priceEn, currentPhoto.priceAr)}
+                      </strong>
                     </div>
                   </div>
 
-                  <div className="gallery-dots" role="tablist" aria-label={fr ? 'Galerie photos' : 'Photo gallery'}>
+                  <div
+                    className="gallery-dots"
+                    role="tablist"
+                    aria-label={tx('Galerie photos', 'Photo gallery', 'معرض الصور')}
+                  >
                     {GALLERY_PHOTOS.map((item, idx) => (
                       <button
                         key={item.id}
                         type="button"
                         role="tab"
-                        aria-label={fr ? item.titleFr : item.titleEn}
+                        aria-label={tx(item.titleFr, item.titleEn, item.titleAr)}
                         aria-selected={idx === slideIdx}
                         className={`gallery-dot ${idx === slideIdx ? 'active' : ''}`}
                         onClick={() => setSlideIdx(idx)}
@@ -504,10 +619,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </section>
 
         {/* INFINITE MARQUEE TICKER */}
-        <div className="mk-marquee-wrap" aria-hidden="true">
+        <div className="mk-marquee-wrap" dir="ltr" aria-hidden="true">
           <div className="mk-marquee-track">
             {[...marqueeItems, ...marqueeItems].map((item, idx) => (
-              <span key={`${item}-${idx}`} className="mk-marquee-item">
+              <span key={`${item}-${idx}`} className="mk-marquee-item" dir={getLangDir(language)}>
                 <span className="mk-marquee-dot" />
                 <span>{item}</span>
               </span>
@@ -521,17 +636,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="mk-section-head mk-reveal">
               <div>
                 <span className="section-eyebrow">
-                  {fr ? 'SÉLECTION MARRAKECHHOST · MARRAKECH' : 'MARRAKECHHOST COLLECTION · MARRAKECH'}
+                  {tx(
+                    'SÉLECTION MARRAKECHHOST · MARRAKECH',
+                    'MARRAKECHHOST COLLECTION · MARRAKECH',
+                    'مجموعة مراكش هوست المختارة · مراكش'
+                  )}
                 </span>
                 <h2>
-                  {fr
-                    ? 'Villas, appartements & chambres sélectionnés'
-                    : 'Book curated villas, apartments & rooms directly'}
+                  {tx(
+                    'Villas, appartements & chambres sélectionnés',
+                    'Book curated villas, apartments & rooms directly',
+                    'فيلات وشقق وغرف مختارة للحجز المباشر'
+                  )}
                 </h2>
                 <p>
-                  {fr
-                    ? 'Des logements vérifiés, propres et entretenus avec exigence pour vos séjours courte durée à Marrakech.'
-                    : 'Handpicked residences verified by MarrakechHost — ready for short-stay bookings across Marrakech.'}
+                  {tx(
+                    'Des logements vérifiés, propres et entretenus avec exigence pour vos séjours courte durée à Marrakech.',
+                    'Handpicked residences verified by MarrakechHost — ready for short-stay bookings across Marrakech.',
+                    'إقامات منتقاة بعناية وموثّقة من فريق مراكش هوست وجاهزة لحجز إقامتك القصيرة في مراكش.'
+                  )}
                 </p>
               </div>
               <button
@@ -539,8 +662,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="btn-hero-secondary"
                 onClick={() => openAuthModal('register')}
               >
-                <span>{fr ? 'Créer un compte invité' : 'Create Guest Account'}</span>
-                <ArrowRight size={15} />
+                <span>
+                  {tx('Créer un compte invité', 'Create Guest Account', 'إنشاء حساب ضيف')}
+                </span>
+                <ArrowRight size={15} className="rtl-flip" />
               </button>
             </div>
 
@@ -553,7 +678,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   onClick={() => setStayFilter(sf.id)}
                 >
                   {sf.icon}
-                  <span>{fr ? sf.fr : sf.en}</span>
+                  <span>{tx(sf.fr, sf.en, sf.ar)}</span>
                 </button>
               ))}
             </div>
@@ -562,6 +687,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               {filteredStays.map((stay, idx) => {
                 const imgSrc = resolvePropertyImage(stay.imageUrl) || stay.imageUrl;
                 const price = formatStayPrice(stay);
+                const staySummaryAr = (stay as PublicListing & { summaryAr?: string }).summaryAr;
                 return (
                   <article
                     key={stay.id}
@@ -579,8 +705,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           }}
                         >
                           {stay.available
-                            ? fr ? 'Disponible' : 'Available'
-                            : fr ? 'Sur demande' : 'On request'}
+                            ? tx('Disponible', 'Available', 'متاح')
+                            : tx('Sur demande', 'On request', 'حسب الطلب')}
                         </span>
                         <span className="mk-glass-chip light">
                           <MapPin size={11} color="#FF385C" />
@@ -592,29 +718,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <div className="mk-exp-body">
                       <div className="mk-exp-meta">
                         <span>
-                          <Maximize2 size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                          {stay.surfaceSqm} m² · {stay.rooms} {fr ? 'pièces' : 'rooms'}
+                          <Maximize2 size={12} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} />
+                          <span className="num">{stay.surfaceSqm}</span> {tx('m²', 'm²', 'م²')} ·{' '}
+                          <span className="num">{stay.rooms}</span> {tx('pièces', 'rooms', 'غرف')}
                         </span>
                         <span>
-                          <Users size={12} style={{ verticalAlign: 'middle', marginRight: 3 }} />
-                          {stay.maxGuests || 4} {fr ? 'pers.' : 'guests'}
+                          <Users size={12} style={{ verticalAlign: 'middle', marginInlineEnd: 3 }} />
+                          <span className="num">{stay.maxGuests || 4}</span> {tx('pers.', 'guests', 'ضيوف')}
                         </span>
                       </div>
 
                       <h3>{stay.name}</h3>
                       {stay.type === 'private_room' && (
                         <div style={{ fontSize: 11.5, fontWeight: 700, color: '#FF385C', marginTop: -2, marginBottom: 2 }}>
-                          {fr ? 'Chambre privée · Appartement partagé' : 'Private room · Shared apartment'}
+                          {tx(
+                            'Chambre privée · Appartement partagé',
+                            'Private room · Shared apartment',
+                            'غرفة خاصة · شقة مشتركة'
+                          )}
                         </div>
                       )}
                       <p>
-                        {(fr ? stay.summaryFr : stay.summaryEn) ||
-                          stay.amenities.slice(0, 4).join(' · ')}
+                        {tx(
+                          stay.summaryFr || '',
+                          stay.summaryEn || '',
+                          staySummaryAr || stay.summaryFr || stay.summaryEn || ''
+                        ) || stay.amenities.slice(0, 4).join(' · ')}
                       </p>
 
                       <div className="mk-exp-footer">
                         <div className="mk-price">
-                          <strong>{price.amount}</strong>
+                          <strong className="num">{price.amount}</strong>
                           <span>{price.unit}</span>
                         </div>
                         <button
@@ -625,8 +759,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             setSelectedStay(stay);
                           }}
                         >
-                          <span>{fr ? 'Réserver' : 'Reserve'}</span>
-                          <ArrowRight size={13} />
+                          <span>{tx('Réserver', 'Reserve', 'احجز')}</span>
+                          <ArrowRight size={13} className="rtl-flip" />
                         </button>
                       </div>
                     </div>
@@ -643,17 +777,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="mk-section-head mk-reveal">
               <div>
                 <span className="section-eyebrow">
-                  {fr ? 'SIMPLE, FLUIDE & SÉCURISÉ' : 'HOW STAYS & CONTRACTS WORK'}
+                  {tx(
+                    'SIMPLE, FLUIDE & SÉCURISÉ',
+                    'HOW STAYS & CONTRACTS WORK',
+                    'كيف تتم الإقامة والعقود الرقمية'
+                  )}
                 </span>
                 <h2>
-                  {fr
-                    ? 'Votre contrat transmis directement dans votre espace MarrakechHost'
-                    : 'Official contracts delivered straight to your portal'}
+                  {tx(
+                    'Votre contrat transmis directement dans votre espace MarrakechHost',
+                    'Official contracts delivered straight to your portal',
+                    'يُرسَل عقدك الرسمي مباشرة إلى بوابتك في مراكش هوست'
+                  )}
                 </h2>
                 <p>
-                  {fr
-                    ? 'Réservez votre villa, appartement ou chambre : l’équipe MarrakechHost vous transmet votre contrat prêt à vérifier et signer en ligne.'
-                    : 'Reserve any villa, apartment, or room — MarrakechHost delivers your official contract ready to verify and e-sign from mobile.'}
+                  {tx(
+                    'Réservez votre villa, appartement ou chambre : l’équipe MarrakechHost vous transmet votre contrat prêt à vérifier et signer en ligne.',
+                    'Reserve any villa, apartment, or room — MarrakechHost delivers your official contract ready to verify and e-sign from mobile.',
+                    'احجز فيلتك أو شقتك أو غرفتك وسيرسل لك فريق مراكش هوست العقد الرسمي جاهزًا للمراجعة والتوقيع من هاتفك.'
+                  )}
                 </p>
               </div>
             </div>
@@ -667,7 +809,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     className={`mk-step-item ${journeyStep === idx ? 'active' : ''}`}
                     onClick={() => setJourneyStep(idx as 0 | 1 | 2 | 3)}
                   >
-                    <span className="mk-step-num">{step.num}</span>
+                    <span className="mk-step-num num">{step.num}</span>
                     <div>
                       <h3>{step.title}</h3>
                       <p>{step.desc}</p>
@@ -679,41 +821,69 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="mk-preview-stage">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
                   <span style={{ fontSize: 13, fontWeight: 800, color: '#14110f' }}>
-                    {fr ? 'Aperçu du contrat reçu dans votre espace' : 'Sample contract inside your guest portal'}
+                    {tx(
+                      'Aperçu du contrat reçu dans votre espace',
+                      'Sample contract inside your guest portal',
+                      'معاينة العقد الذي سيصلك في بوابة الضيوف'
+                    )}
                   </span>
                   <span className="mk-glass-chip light" style={{ background: '#ecfdf5', color: '#047857' }}>
                     <CheckCircle2 size={12} />
-                    <span>{fr ? 'Émis via MarrakechHost' : 'Issued by MarrakechHost'}</span>
+                    <span>
+                      {tx('Émis via MarrakechHost', 'Issued by MarrakechHost', 'صادر عن مراكش هوست')}
+                    </span>
                   </span>
                 </div>
 
                 <div className="quittance-preview-mini" style={{ boxShadow: 'none', border: '1px solid rgba(20,17,15,0.08)' }}>
                   <div className="qpm-top">
                     <div>
-                      <strong>{fr ? 'CONTRAT DE SÉJOUR / LOCATION' : 'STAY RENTAL AGREEMENT'}</strong>
-                      <span>Villa Les Palmiers · Hivernage, Marrakech</span>
+                      <strong>
+                        {tx('CONTRAT DE SÉJOUR / LOCATION', 'STAY RENTAL AGREEMENT', 'عقد إقامة وكراء مؤقت')}
+                      </strong>
+                      <span>
+                        {tx(
+                          'Villa Les Palmiers · Hivernage, Marrakech',
+                          'Villa Les Palmiers · Hivernage, Marrakech',
+                          'فيلا النخيل · إيفرناج، مراكش'
+                        )}
+                      </span>
                     </div>
-                    <span className="qpm-num">N° MKH-2026-019</span>
+                    <span className="qpm-num mono" dir="ltr">
+                      N° MKH-2026-019
+                    </span>
                   </div>
                   <div className="qpm-row">
-                    <span>{fr ? 'Plateforme' : 'Platform'}</span>
+                    <span>{tx('Plateforme', 'Platform', 'المنصة')}</span>
                     <strong>{PUBLIC_HOST.name}</strong>
                   </div>
                   <div className="qpm-row">
-                    <span>{fr ? 'Document joint' : 'Attached file'}</span>
+                    <span>{tx('Document joint', 'Attached file', 'المستند المرفق')}</span>
                     <strong style={{ color: '#FF385C' }}>
-                      {fr ? 'Contrat PDF + règlement intérieur' : 'PDF Contract + House Rules'}
+                      {tx(
+                        'Contrat PDF + règlement intérieur',
+                        'PDF Contract + House Rules',
+                        'عقد PDF + النظام الداخلي'
+                      )}
                     </strong>
                   </div>
                   <div className="qpm-row">
-                    <span>{fr ? 'Vérification invité' : 'Guest verification'}</span>
+                    <span>{tx('Vérification invité', 'Guest verification', 'التحقق من هوية الضيف')}</span>
                     <strong style={{ color: '#047857' }}>
-                      {fr ? 'CIN / Passeport sécurisé' : 'CIN / Passport upload'}
+                      {tx(
+                        'CIN / Passeport sécurisé',
+                        'CIN / Passport upload',
+                        'رفع البطاقة الوطنية / جواز السفر بأمان'
+                      )}
                     </strong>
                   </div>
                   <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed rgba(20,17,15,0.14)' }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: '#6e635c', marginBottom: 4 }}>
-                      {fr ? 'VOTRE SIGNATURE ÉLECTRONIQUE' : 'YOUR E-SIGNATURE FROM MOBILE'}
+                      {tx(
+                        'VOTRE SIGNATURE ÉLECTRONIQUE',
+                        'YOUR E-SIGNATURE FROM MOBILE',
+                        'توقيعك الإلكتروني من الهاتف'
+                      )}
                     </div>
                     <svg key={`sig-${journeyStep}`} width="220" height="46" viewBox="0 0 220 46" aria-hidden="true">
                       <path
@@ -730,7 +900,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                 <div style={{ marginTop: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                   <span style={{ fontSize: 12.5, color: '#6e635c', fontWeight: 600 }}>
-                    {fr ? 'Disponible dans « Mon contrat » dès connexion.' : 'Ready inside "My Contract" once you sign in.'}
+                    {tx(
+                      'Disponible dans « Mon contrat » dès connexion.',
+                      'Ready inside "My Contract" once you sign in.',
+                      'متاح داخل قسم «عقدي» فور تسجيل الدخول.'
+                    )}
                   </span>
                   <button
                     type="button"
@@ -738,8 +912,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     style={{ padding: '10px 18px', fontSize: 13 }}
                     onClick={() => openAuthModal('register')}
                   >
-                    <span>{fr ? 'Accéder au portail' : 'Create guest account'}</span>
-                    <ArrowRight size={14} />
+                    <span>
+                      {tx('Accéder au portail', 'Create guest account', 'إنشاء حساب ضيف')}
+                    </span>
+                    <ArrowRight size={14} className="rtl-flip" />
                   </button>
                 </div>
               </div>
@@ -753,37 +929,55 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="mk-section-head mk-reveal" style={{ marginBottom: 20 }}>
               <div>
                 <span className="section-eyebrow">
-                  {fr ? 'QUESTIONS FRÉQUENTES · MARRAKECH' : 'FAQ · MARRAKECH'}
+                  {tx('QUESTIONS FRÉQUENTES · MARRAKECH', 'FAQ · MARRAKECH', 'الأسئلة الشائعة · مراكش')}
                 </span>
-                <h2>{fr ? 'Tout savoir avant votre séjour' : 'Questions before your stay'}</h2>
+                <h2>
+                  {tx(
+                    'Tout savoir avant votre séjour',
+                    'Questions before your stay',
+                    'كل ما تحتاج معرفته قبل إقامتك'
+                  )}
+                </h2>
               </div>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {[
                 {
-                  q: fr
-                    ? 'Quels types de logements sont disponibles à Marrakech ?'
-                    : 'What types of stays are available in Marrakech?',
-                  a: fr
-                    ? 'MarrakechHost propose des villas avec piscine, appartements et chambres courte durée situés dans les quartiers les plus recherchés : Hivernage, Palmeraie, Guéliz et Médina.'
-                    : 'MarrakechHost offers pool villas, apartments, and short-stay rooms across Hivernage, Palmeraie, Guéliz, and the Medina.',
+                  q: tx(
+                    'Quels types de logements sont disponibles à Marrakech ?',
+                    'What types of stays are available in Marrakech?',
+                    'ما هي أنواع الإقامات المتاحة في مراكش؟'
+                  ),
+                  a: tx(
+                    'MarrakechHost propose des villas avec piscine, appartements et chambres courte durée situés dans les quartiers les plus recherchés : Hivernage, Palmeraie, Guéliz et Médina.',
+                    'MarrakechHost offers pool villas, apartments, and short-stay rooms across Hivernage, Palmeraie, Guéliz, and the Medina.',
+                    'توفر مراكش هوست فيلات بمسبح، وشققًا، وغرفًا للإقامة القصيرة في أفضل الأحياء: إيفرناج، النخيل، جليز والمدينة القديمة.'
+                  ),
                 },
                 {
-                  q: fr
-                    ? 'Comment se déroule la signature du contrat de séjour ?'
-                    : 'How does signing the stay contract work?',
-                  a: fr
-                    ? 'Après confirmation de votre réservation, vous recevez un lien sécurisé pour consulter le contrat, accepter le règlement intérieur, vérifier votre pièce d’identité et signer électroniquement.'
-                    : 'After confirmation, you receive a secure link to review the contract, accept house rules, verify your ID, and e-sign from your phone.',
+                  q: tx(
+                    'Comment se déroule la signature du contrat de séjour ?',
+                    'How does signing the stay contract work?',
+                    'كيف تتم عملية توقيع عقد الإقامة؟'
+                  ),
+                  a: tx(
+                    'Après confirmation de votre réservation, vous recevez un lien sécurisé pour consulter le contrat, accepter le règlement intérieur, vérifier votre pièce d’identité et signer électroniquement.',
+                    'After confirmation, you receive a secure link to review the contract, accept house rules, verify your ID, and e-sign from your phone.',
+                    'بعد تأكيد حجزك، تتلقى رابطًا آمنًا لمراجعة العقد، والموافقة على النظام الداخلي، والتحقق من هويتك، ثم التوقيع الإلكتروني من هاتفك.'
+                  ),
                 },
                 {
-                  q: fr
-                    ? 'Mes données d’identité (CNIE / Passeport) sont-elles protégées ?'
-                    : 'Is my ID (Passport / National ID) data protected?',
-                  a: fr
-                    ? 'Oui. La vérification KYC s’effectue de façon sécurisée conformément à la loi marocaine n° 09-08. Aucune photo brute de pièce d’identité ni selfie n’est stockée sur la base de données MarrakechHost.'
-                    : 'Yes. KYC verification follows Moroccan Law 09-08 privacy standards. Zero raw ID document photos or selfies are stored on MarrakechHost servers.',
+                  q: tx(
+                    'Mes données d’identité (CNIE / Passeport) sont-elles protégées ?',
+                    'Is my ID (Passport / National ID) data protected?',
+                    'هل بيانات هويتي (البطاقة الوطنية / جواز السفر) محمية؟'
+                  ),
+                  a: tx(
+                    'Oui. La vérification KYC s’effectue de façon sécurisée conformément à la loi marocaine n° 09-08. Aucune photo brute de pièce d’identité ni selfie n’est stockée sur la base de données MarrakechHost.',
+                    'Yes. KYC verification follows Moroccan Law 09-08 privacy standards. Zero raw ID document photos or selfies are stored on MarrakechHost servers.',
+                    'نعم. تتم عملية التحقق من الهوية بشكل مشفر وفقًا لمقتضيات القانون المغربي رقم \u206609-08\u2069، ولا يتم تخزين أي صور خام لوثائق الهوية أو صور شخصية على خوادم مراكش هوست.'
+                  ),
                 },
               ].map((item) => (
                 <details
@@ -820,8 +1014,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   openAuthModal('login');
                 }}
               >
-                <span>{fr ? 'Se connecter' : 'Connect'}</span>
-                <ArrowRight size={20} />
+                <span>{tx('Se connecter', 'Connect', 'تسجيل الدخول')}</span>
+                <ArrowRight size={20} className="rtl-flip" />
               </a>
             </div>
           </div>
@@ -834,36 +1028,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="footer-brand">
             <MenzilLogo size="md" />
             <p>
-              {fr
-                ? 'Villas, appartements et chambres courte durée à Marrakech avec contrats numériques sécurisés.'
-                : 'Short-stay villas, apartments, and rooms in Marrakech with secure digital contracts.'}
+              {tx(
+                'Villas, appartements et chambres courte durée à Marrakech avec contrats numériques sécurisés.',
+                'Short-stay villas, apartments, and rooms in Marrakech with secure digital contracts.',
+                'فيلات وشقق وغرف للإقامة القصيرة في مراكش مع عقود رقمية آمنة.'
+              )}
             </p>
           </div>
 
           <div className="footer-cols">
             <div>
               <h2 style={{ fontSize: 13.5, fontWeight: 800, margin: '0 0 10px' }}>
-                {fr ? 'Explorer' : 'Explore'}
+                {tx('Explorer', 'Explore', 'استكشاف')}
               </h2>
               <a href="#stays" onClick={(e) => { e.preventDefault(); scrollTo('stays'); }}>
-                {fr ? 'Villas, Apparts & Chambres' : 'Villas, Apartments & Rooms'}
+                {tx(
+                  'Villas, Apparts & Chambres',
+                  'Villas, Apartments & Rooms',
+                  'الفيلات والشقق والغرف'
+                )}
               </a>
               <a href="#journey" onClick={(e) => { e.preventDefault(); scrollTo('journey'); }}>
-                {fr ? 'Contrats & Séjour' : 'How It Works'}
+                {tx('Contrats & Séjour', 'How It Works', 'العقود والإقامة')}
               </a>
               <a href="#faq" onClick={(e) => { e.preventDefault(); scrollTo('faq'); }}>
-                FAQ
+                {tx('FAQ', 'FAQ', 'الأسئلة الشائعة')}
               </a>
             </div>
             <div>
               <h2 style={{ fontSize: 13.5, fontWeight: 800, margin: '0 0 10px' }}>
-                {fr ? 'Conciergerie' : 'Concierge'}
+                {tx('Conciergerie', 'Concierge', 'خدمة الكونسيرج')}
               </h2>
               <a href="/login" onClick={(e) => { e.preventDefault(); openAuthModal('login'); }}>
-                {fr ? 'Connexion invité' : 'Guest Sign in'}
+                {tx('Connexion invité', 'Guest Sign in', 'دخول الضيوف')}
               </a>
               <a href="/register" onClick={(e) => { e.preventDefault(); openAuthModal('register'); }}>
-                {fr ? 'Créer un compte' : 'Register'}
+                {tx('Créer un compte', 'Register', 'إنشاء حساب')}
               </a>
               <a
                 href={`https://wa.me/${PUBLIC_HOST.phone.replace(/[^0-9]/g, '')}`}
@@ -872,15 +1072,28 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
               >
                 <MessageCircle size={13} />
-                {PUBLIC_HOST.phone}
+                <span dir="ltr">{PUBLIC_HOST.phone}</span>
               </a>
             </div>
           </div>
         </div>
 
         <div className="section-container footer-bottom">
-          <span>© 2026 MarrakechHost · Marrakech. {fr ? 'Tous droits réservés.' : 'All rights reserved.'}</span>
-          <span>Médina · Guéliz · Hivernage · Palmeraie</span>
+          <span>
+            <span dir="ltr">© 2026 MarrakechHost</span> ·{' '}
+            {tx(
+              'Marrakech. Tous droits réservés.',
+              'Marrakech. All rights reserved.',
+              'مراكش. جميع الحقوق محفوظة.'
+            )}
+          </span>
+          <span>
+            {tx(
+              'Médina · Guéliz · Hivernage · Palmeraie',
+              'Medina · Guéliz · Hivernage · Palmeraie',
+              'المدينة القديمة · جليز · إيفرناج · النخيل'
+            )}
+          </span>
         </div>
       </footer>
 
@@ -889,6 +1102,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="auth-modal-backdrop" onClick={() => setSelectedStay(null)}>
           <div
             className="mk-modal-card"
+            dir={getLangDir(language)}
             role="dialog"
             aria-modal="true"
             aria-label={selectedStay.name}
@@ -902,9 +1116,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 className="auth-modal-close"
-                style={{ top: 14, right: 14, background: 'rgba(20,17,15,0.72)', color: '#fff' }}
+                style={{ top: 14, insetInlineEnd: 14, background: 'rgba(20,17,15,0.72)', color: '#fff' }}
                 onClick={() => setSelectedStay(null)}
-                aria-label={fr ? 'Fermer' : 'Close'}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={18} />
               </button>
@@ -914,36 +1128,54 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <span>{selectedStay.neighborhood || selectedStay.city}</span>
                 </span>
                 <span className="mk-glass-chip light">
-                  {selectedStay.surfaceSqm} m² · {selectedStay.rooms} {fr ? 'pièces' : 'rooms'}
+                  <span className="num">{selectedStay.surfaceSqm}</span> {tx('m²', 'm²', 'م²')} ·{' '}
+                  <span className="num">{selectedStay.rooms}</span> {tx('pièces', 'rooms', 'غرف')}
                 </span>
               </div>
             </div>
 
             <div className="mk-modal-body">
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#FF385C', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                {fr
-                  ? selectedStay.type === 'apartment'
-                    ? 'Appartement'
-                    : selectedStay.type === 'private_room'
-                      ? 'Chambre privée · Appartement partagé'
-                      : selectedStay.type === 'villa'
-                        ? 'Villa'
-                        : selectedStay.type === 'studio'
-                          ? 'Chambre / Studio'
-                          : selectedStay.type
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: '#FF385C',
+                  textTransform: 'uppercase',
+                  letterSpacing: ar ? 0 : '0.08em',
+                }}
+              >
+                {selectedStay.type === 'apartment'
+                  ? tx('Appartement', 'Apartment', 'شقة')
                   : selectedStay.type === 'private_room'
-                    ? 'Private room · Shared apartment'
-                    : selectedStay.type}{' '}
+                    ? tx(
+                        'Chambre privée · Appartement partagé',
+                        'Private room · Shared apartment',
+                        'غرفة خاصة · شقة مشتركة'
+                      )
+                    : selectedStay.type === 'villa'
+                      ? tx('Villa', 'Villa', 'فيلا')
+                      : selectedStay.type === 'studio'
+                        ? tx('Chambre / Studio', 'Room / Studio', 'غرفة / ستوديو')
+                        : selectedStay.type}{' '}
                 · {selectedStay.city}
               </div>
-              <h2 style={{ margin: 0, fontSize: 23, fontWeight: 800, letterSpacing: '-0.025em' }}>
+              <h2 style={{ margin: 0, fontSize: 23, fontWeight: 800, letterSpacing: ar ? 0 : '-0.025em' }}>
                 {selectedStay.name}
               </h2>
               <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.55, color: '#5c524c' }}>
-                {(fr ? selectedStay.summaryFr : selectedStay.summaryEn) ||
-                  (fr
-                    ? 'Disponible en réservation directe sur MarrakechHost. Votre contrat vous sera transmis directement dans votre espace client.'
-                    : 'Available to book directly on MarrakechHost. Your official contract will be delivered straight to your guest portal.')}
+                {tx(
+                  selectedStay.summaryFr || '',
+                  selectedStay.summaryEn || '',
+                  (selectedStay as PublicListing & { summaryAr?: string }).summaryAr ||
+                    selectedStay.summaryFr ||
+                    selectedStay.summaryEn ||
+                    ''
+                ) ||
+                  tx(
+                    'Disponible en réservation directe sur MarrakechHost. Votre contrat vous sera transmis directement dans votre espace client.',
+                    'Available to book directly on MarrakechHost. Your official contract will be delivered straight to your guest portal.',
+                    'متاح للحجز المباشر عبر مراكش هوست. سيُرسَل عقدك الرسمي مباشرة إلى بوابة الضيوف الخاصة بك.'
+                  )}
               </p>
 
               <div className="mk-highlights-grid">
@@ -957,7 +1189,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingTop: 6, flexWrap: 'wrap' }}>
                 <div className="mk-price">
-                  <strong style={{ fontSize: 24 }}>{formatStayPrice(selectedStay).amount}</strong>
+                  <strong className="num" style={{ fontSize: 24 }}>
+                    {formatStayPrice(selectedStay).amount}
+                  </strong>
                   <span>{formatStayPrice(selectedStay).unit}</span>
                 </div>
                 <button
@@ -968,8 +1202,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     openAuthModal('register');
                   }}
                 >
-                  <span>{fr ? 'Réserver ce logement' : 'Reserve this stay'}</span>
-                  <ArrowRight size={16} />
+                  <span>{tx('Réserver ce logement', 'Reserve this stay', 'احجز هذه الإقامة')}</span>
+                  <ArrowRight size={16} className="rtl-flip" />
                 </button>
               </div>
             </div>

@@ -45,6 +45,7 @@ import {
   type PublicListing,
 } from '../data/publicListings';
 import { CURRENCY_META, formatDate, formatMoney } from '../utils/currency';
+import { getLangDir, tr } from '../utils/i18n';
 import { resolvePropertyImage } from '../utils/propertyAssets';
 import { MenzilLogo } from './MenzilLogo';
 import { ClientContractsTab } from './ClientContractsTab';
@@ -69,12 +70,12 @@ const TICKET_STEPS: ClientTicket['status'][] = [
 ];
 
 const REPAIR_CATEGORIES = [
-  { id: 'plumbing', fr: 'Plomberie', en: 'Plumbing', emoji: '🚿' },
-  { id: 'electrical', fr: 'Électricité', en: 'Electrical', emoji: '⚡' },
-  { id: 'hvac', fr: 'Climatisation', en: 'AC / Heating', emoji: '❄️' },
-  { id: 'wifi', fr: 'Wi-Fi / Fibre', en: 'Wi-Fi / Tech', emoji: '📶' },
-  { id: 'carpentry', fr: 'Serrure / Porte', en: 'Locks / Doors', emoji: '🔐' },
-  { id: 'general', fr: 'Autre', en: 'General', emoji: '🛠️' },
+  { id: 'plumbing', fr: 'Plomberie', en: 'Plumbing', ar: 'السباكة', emoji: '🚿' },
+  { id: 'electrical', fr: 'Électricité', en: 'Electrical', ar: 'الكهرباء', emoji: '⚡' },
+  { id: 'hvac', fr: 'Climatisation', en: 'AC / Heating', ar: 'التكييف والتدفئة', emoji: '❄️' },
+  { id: 'wifi', fr: 'Wi-Fi / Fibre', en: 'Wi-Fi / Tech', ar: 'الواي فاي / الإنترنت', emoji: '📶' },
+  { id: 'carpentry', fr: 'Serrure / Porte', en: 'Locks / Doors', ar: 'الأقفال والأبواب', emoji: '🔐' },
+  { id: 'general', fr: 'Autre', en: 'General', ar: 'أخرى', emoji: '🛠️' },
 ];
 
 interface ClientDashboardProps {
@@ -100,7 +101,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   onUserUpdate,
   onLogout,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const cur = currency;
   const toastApi = useToast();
   const confirm = useConfirm();
@@ -284,9 +285,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     e.preventDefault();
     if (!bookingProp) return;
     setSubmitting(true);
-    const tid = toastApi.loading(fr ? 'Envoi de votre demande...' : 'Sending reservation request...', {
-      variant: 'create',
-    });
+    const tid = toastApi.loading(
+      tx('Envoi de votre demande...', 'Sending reservation request...', 'جارٍ إرسال طلب الحجز...'),
+      { variant: 'create' }
+    );
     try {
       const amountMad = estimateBookingAmount(bookingProp);
       const res = await fetch('/api/client/hub', {
@@ -310,7 +312,12 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         toastApi.update(
           tid,
           'err',
-          data.message || (fr ? 'Erreur lors de la réservation.' : 'Could not save reservation.'),
+          data.message ||
+            tx(
+              'Erreur lors de la réservation.',
+              'Could not save reservation.',
+              'تعذّر حفظ طلب الحجز.'
+            ),
           { variant: 'create' }
         );
         return;
@@ -322,13 +329,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       toastApi.update(
         tid,
         'ok',
-        fr
-          ? 'Demande envoyée à MarrakechHost Concierge ! Suivez son statut ici.'
-          : 'Request sent to MarrakechHost Concierge! Track confirmation status here.',
+        tx(
+          'Demande envoyée à MarrakechHost Concierge ! Suivez son statut ici.',
+          'Request sent to MarrakechHost Concierge! Track confirmation status here.',
+          'تم إرسال الطلب إلى كونسيرج مراكش هوست! يمكنك متابعة حالة التأكيد هنا.'
+        ),
         { variant: 'create' }
       );
     } catch {
-      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'create' });
+      toastApi.update(tid, 'err', tx('Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'), {
+        variant: 'create',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -337,18 +348,25 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const handleCancelReservation = async (id: string) => {
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Annulation' : 'Cancel',
-      title: fr ? 'Annuler cette demande ?' : 'Cancel this reservation request?',
-      description: fr
-        ? 'Votre demande de réservation sera annulée et ne sera plus traitée.'
-        : 'Your reservation request will be cancelled and removed from review.',
-      confirmLabel: fr ? 'Oui, annuler' : 'Yes, cancel',
-      cancelLabel: fr ? 'Garder' : 'Keep',
+      badge: tx('Annulation', 'Cancel', 'إلغاء'),
+      title: tx(
+        'Annuler cette demande ?',
+        'Cancel this reservation request?',
+        'هل تريد إلغاء طلب الحجز هذا؟'
+      ),
+      description: tx(
+        'Votre demande de réservation sera annulée et ne sera plus traitée.',
+        'Your reservation request will be cancelled and removed from review.',
+        'سيتم إلغاء طلب الحجز وإزالته من المراجعة.'
+      ),
+      confirmLabel: tx('Oui, annuler', 'Yes, cancel', 'نعم، إلغاء'),
+      cancelLabel: tx('Garder', 'Keep', 'الاحتفاظ به'),
     });
     if (!ok) return;
-    const tid = toastApi.loading(fr ? 'Annulation en cours...' : 'Cancelling reservation...', {
-      variant: 'delete',
-    });
+    const tid = toastApi.loading(
+      tx('Annulation en cours...', 'Cancelling reservation...', 'جارٍ إلغاء الحجز...'),
+      { variant: 'delete' }
+    );
     try {
       const res = await fetch('/api/client/hub', {
         method: 'PATCH',
@@ -361,26 +379,39 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         setReservations((prev) =>
           prev.map((r) => (r.id === id ? (data.reservation as ClientReservation) : r))
         );
-        toastApi.update(tid, 'ok', fr ? 'Réservation annulée.' : 'Reservation cancelled.', { variant: 'delete' });
+        toastApi.update(
+          tid,
+          'ok',
+          tx('Réservation annulée.', 'Reservation cancelled.', 'تم إلغاء الحجز.'),
+          { variant: 'delete' }
+        );
       } else {
-        toastApi.update(tid, 'err', data.message || (fr ? 'Annulation impossible.' : 'Could not cancel.'), {
-          variant: 'delete',
-        });
+        toastApi.update(
+          tid,
+          'err',
+          data.message || tx('Annulation impossible.', 'Could not cancel.', 'تعذّر الإلغاء.'),
+          { variant: 'delete' }
+        );
       }
     } catch {
-      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'delete' });
+      toastApi.update(tid, 'err', tx('Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'), {
+        variant: 'delete',
+      });
     }
   };
 
   const handleCreateTicket = async () => {
     if (repairTitle.trim().length < 3) {
-      toastApi.err(fr ? 'Ajoutez un titre court.' : 'Please enter a short issue title.');
+      toastApi.err(
+        tx('Ajoutez un titre court.', 'Please enter a short issue title.', 'يرجى إدخال عنوان مختصر للمشكلة.')
+      );
       return;
     }
     setSubmitting(true);
-    const tid = toastApi.loading(fr ? 'Envoi de la demande...' : 'Submitting repair request...', {
-      variant: 'create',
-    });
+    const tid = toastApi.loading(
+      tx('Envoi de la demande...', 'Submitting repair request...', 'جارٍ إرسال طلب الصيانة...'),
+      { variant: 'create' }
+    );
     try {
       const res = await fetch('/api/client/hub', {
         method: 'POST',
@@ -398,7 +429,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toastApi.update(tid, 'err', data.message || 'Error', { variant: 'create' });
+        toastApi.update(tid, 'err', data.message || tx('Erreur.', 'Error.', 'حدث خطأ.'), {
+          variant: 'create',
+        });
         return;
       }
       setTickets((prev) => [data.ticket as ClientTicket, ...prev]);
@@ -407,18 +440,26 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       setRepairTitle('');
       setRepairDesc('');
       setTab('repairs');
-      toastApi.update(tid, 'ok', fr ? 'Demande d’intervention envoyée !' : 'Repair request submitted!', {
+      toastApi.update(
+        tid,
+        'ok',
+        tx('Demande d’intervention envoyée !', 'Repair request submitted!', 'تم إرسال طلب الصيانة بنجاح!'),
+        { variant: 'create' }
+      );
+    } catch {
+      toastApi.update(tid, 'err', tx('Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'), {
         variant: 'create',
       });
-    } catch {
-      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'create' });
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleRateTicket = async (id: string, rating: number) => {
-    const tid = toastApi.loading(fr ? 'Envoi de votre note...' : 'Saving rating...', { variant: 'save' });
+    const tid = toastApi.loading(
+      tx('Envoi de votre note...', 'Saving rating...', 'جارٍ حفظ التقييم...'),
+      { variant: 'save' }
+    );
     try {
       const res = await fetch('/api/client/hub', {
         method: 'PATCH',
@@ -429,14 +470,19 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ticket) {
         setTickets((prev) => prev.map((t) => (t.id === id ? (data.ticket as ClientTicket) : t)));
-        toastApi.update(tid, 'ok', fr ? 'Merci pour votre avis !' : 'Thanks for rating the repair!', {
-          variant: 'save',
-        });
+        toastApi.update(
+          tid,
+          'ok',
+          tx('Merci pour votre avis !', 'Thanks for rating the repair!', 'شكرًا على تقييمك!'),
+          { variant: 'save' }
+        );
       } else {
-        toastApi.update(tid, 'err', fr ? 'Erreur.' : 'Error.', { variant: 'save' });
+        toastApi.update(tid, 'err', tx('Erreur.', 'Error.', 'حدث خطأ.'), { variant: 'save' });
       }
     } catch {
-      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'save' });
+      toastApi.update(tid, 'err', tx('Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'), {
+        variant: 'save',
+      });
     }
   };
 
@@ -444,7 +490,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     e.preventDefault();
     const text = (overrideText ?? msgInput).trim();
     if (!text) return;
-    const tid = toastApi.loading(fr ? 'Envoi du message...' : 'Sending message...', { variant: 'sync' });
+    const tid = toastApi.loading(
+      tx('Envoi du message...', 'Sending message...', 'جارٍ إرسال الرسالة...'),
+      { variant: 'sync' }
+    );
     try {
       const res = await fetch('/api/client/hub', {
         method: 'POST',
@@ -456,19 +505,28 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       if (res.ok && data.message) {
         setMessages((prev) => [...prev, data.message as ClientMessage]);
         if (!overrideText) setMsgInput('');
-        toastApi.update(tid, 'ok', fr ? 'Message envoyé.' : 'Message sent.', { variant: 'sync' });
+        toastApi.update(tid, 'ok', tx('Message envoyé.', 'Message sent.', 'تم إرسال الرسالة.'), {
+          variant: 'sync',
+        });
         window.setTimeout(() => chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 40);
       } else {
-        toastApi.update(tid, 'err', data.message || 'Error', { variant: 'sync' });
+        toastApi.update(tid, 'err', data.message || tx('Erreur.', 'Error.', 'حدث خطأ.'), {
+          variant: 'sync',
+        });
       }
     } catch {
-      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'sync' });
+      toastApi.update(tid, 'err', tx('Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'), {
+        variant: 'sync',
+      });
     }
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const tid = toastApi.loading(fr ? 'Mise à jour du profil...' : 'Saving profile...', { variant: 'save' });
+    const tid = toastApi.loading(
+      tx('Mise à jour du profil...', 'Saving profile...', 'جارٍ تحديث الملف الشخصي...'),
+      { variant: 'save' }
+    );
     try {
       const res = await fetch('/api/client/hub', {
         method: 'PATCH',
@@ -484,12 +542,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.user) {
         onUserUpdate(data.user as AuthUser);
-        toastApi.update(tid, 'ok', fr ? 'Profil mis à jour.' : 'Profile updated.', { variant: 'save' });
+        toastApi.update(tid, 'ok', tx('Profil mis à jour.', 'Profile updated.', 'تم تحديث الملف الشخصي.'), {
+          variant: 'save',
+        });
       } else {
-        toastApi.update(tid, 'err', data.message || 'Error', { variant: 'save' });
+        toastApi.update(tid, 'err', data.message || tx('Erreur.', 'Error.', 'حدث خطأ.'), {
+          variant: 'save',
+        });
       }
     } catch {
-      toastApi.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'save' });
+      toastApi.update(tid, 'err', tx('Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'), {
+        variant: 'save',
+      });
     }
   };
 
@@ -497,9 +561,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     const digits = host.phone.replace(/[^0-9]/g, '');
     const text =
       customText ||
-      (fr
-        ? `Bonjour ${host.name}, c’est ${authUser.fullName} depuis mon espace client MarrakechHost.`
-        : `Hi ${host.name}, this is ${authUser.fullName} reaching out from my MarrakechHost Client Portal.`);
+      tx(
+        `Bonjour ${host.name}, c’est ${authUser.fullName} depuis mon espace client MarrakechHost.`,
+        `Hi ${host.name}, this is ${authUser.fullName} reaching out from my MarrakechHost Client Portal.`,
+        `مرحبًا ${host.name}، معك ${authUser.fullName} من بوابة الضيوف في مراكش هوست.`
+      );
     window.open(
       `https://wa.me/${digits}?text=${encodeURIComponent(text)}`,
       '_blank',
@@ -507,33 +573,53 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     );
   };
 
-  const navItems: { id: ClientTab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'home', label: fr ? 'Mon espace' : 'My Home', icon: <Home size={17} /> },
+  const navItems: {
+    id: ClientTab;
+    label: string;
+    shortLabel: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }[] = [
+    {
+      id: 'home',
+      label: tx('Mon espace', 'My Home', 'مساحتي'),
+      shortLabel: tx('Mon', 'Home', 'مساحتي'),
+      icon: <Home size={17} />,
+    },
     {
       id: 'reservations',
-      label: fr ? 'Réservations' : 'Reservations',
+      label: tx('Réservations', 'Reservations', 'الحجوزات'),
+      shortLabel: tx('Résas', 'Bookings', 'الحجوزات'),
       icon: <CalendarCheck2 size={17} />,
       badge: reservations.length || undefined,
     },
     {
       id: 'contract',
-      label: fr ? 'Mon contrat' : 'My Contract',
+      label: tx('Mon contrat', 'My Contract', 'عقدي'),
+      shortLabel: tx('Contrat', 'Contract', 'عقدي'),
       icon: <FileText size={17} />,
       badge: (contracts.length || confirmedReservations.length) || undefined,
     },
     {
       id: 'repairs',
-      label: fr ? 'Assistance' : 'Repairs',
+      label: tx('Assistance', 'Repairs', 'الصيانة'),
+      shortLabel: tx('Aide', 'Repairs', 'الصيانة'),
       icon: <Wrench size={17} />,
       badge: openTicketsCount || undefined,
     },
     {
       id: 'messages',
-      label: fr ? 'Contacter' : 'Messages',
+      label: tx('Contacter', 'Messages', 'الرسائل'),
+      shortLabel: tx('Messages', 'Messages', 'الرسائل'),
       icon: <MessageCircle size={17} />,
       badge: messages.length || undefined,
     },
-    { id: 'profile', label: fr ? 'Mon profil' : 'Profile', icon: <User size={17} /> },
+    {
+      id: 'profile',
+      label: tx('Mon profil', 'Profile', 'حسابي'),
+      shortLabel: tx('Profil', 'Profile', 'حسابي'),
+      icon: <User size={17} />,
+    },
   ];
 
   const heroImage =
@@ -543,33 +629,64 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     PUBLIC_LISTINGS[2].imageUrl;
 
   const statusLabel = (s: string) => {
-    if (fr) {
-      return (
-        {
-          pending: 'En attente',
-          confirmed: 'Confirmée',
-          cancelled: 'Annulée',
-          submitted: 'Envoyé',
-          assigned: 'Assigné',
-          scheduled: 'Planifié',
-          in_progress: 'En cours',
-          resolved: 'Résolu',
-        }[s] ?? s
-      );
+    switch (s) {
+      case 'pending':
+        return tx('En attente', 'Pending', 'قيد الانتظار');
+      case 'confirmed':
+        return tx('Confirmée', 'Confirmed', 'مؤكد');
+      case 'cancelled':
+        return tx('Annulée', 'Cancelled', 'ملغى');
+      case 'submitted':
+        return tx('Envoyé', 'Submitted', 'تم الإرسال');
+      case 'assigned':
+        return tx('Assigné', 'Assigned', 'تم التعيين');
+      case 'scheduled':
+        return tx('Planifié', 'Scheduled', 'مُجدوَل');
+      case 'in_progress':
+        return tx('En cours', 'In progress', 'قيد التنفيذ');
+      case 'resolved':
+        return tx('Résolu', 'Resolved', 'تم الحل');
+      default:
+        return s.replace('_', ' ');
     }
-    return s.replace('_', ' ');
+  };
+
+  const reservationTypeLabel = (type: string) => {
+    if (type === 'lease_request') return tx('Demande bail', 'Lease request', 'طلب كراء طويل');
+    if (type === 'short_stay') return tx('Séjour court', 'Short stay', 'إقامة قصيرة');
+    return tx('Visite', 'Viewing', 'زيارة');
+  };
+
+  const priorityLabel = (priority: string) => {
+    switch (priority) {
+      case 'low':
+        return tx('Basse', 'Low', 'منخفضة');
+      case 'medium':
+        return tx('Moyenne', 'Medium', 'متوسطة');
+      case 'high':
+        return tx('Haute', 'High', 'عالية');
+      case 'urgent':
+        return tx('Urgente', 'Urgent', 'عاجلة');
+      default:
+        return priority;
+    }
+  };
+
+  const categoryLabel = (categoryId: string) => {
+    const found = REPAIR_CATEGORIES.find((c) => c.id === categoryId);
+    return found ? tx(found.fr, found.en, found.ar) : categoryId;
   };
 
   return (
-    <div className="app-shell client-portal-shell">
+    <div className="app-shell client-portal-shell" dir={getLangDir(language)}>
       {/* Desktop Client Sidebar */}
-      <aside className="sidebar" aria-label="Client navigation">
+      <aside className="sidebar" aria-label={tx('Navigation client', 'Client navigation', 'قائمة الضيف')}>
         <div className="sidebar-brand" style={{ paddingBottom: 16 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <MenzilLogo size="md" />
             <span className="client-portal-chip">
               <Sparkles size={11} />
-              <span>{fr ? 'ESPACE CLIENT' : 'CLIENT PORTAL'}</span>
+              <span>{tx('ESPACE CLIENT', 'CLIENT PORTAL', 'بوابة الضيوف')}</span>
             </span>
           </div>
         </div>
@@ -588,7 +705,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <span>{item.label}</span>
               </span>
               {item.badge !== undefined && (
-                <span className="nav-badge neutral">{item.badge}</span>
+                <span className="nav-badge neutral num">{item.badge}</span>
               )}
             </button>
           ))}
@@ -602,7 +719,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             onClick={() => openWhatsAppHost()}
           >
             <MessageCircle size={14} />
-            <span>{fr ? 'WhatsApp Direct' : 'WhatsApp Host'}</span>
+            <span>{tx('WhatsApp Direct', 'WhatsApp Host', 'واتساب مباشر')}</span>
           </button>
 
           <div className="landlord-card">
@@ -621,7 +738,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <div className="landlord-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {authUser.fullName}
               </div>
-              <div className="landlord-city" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <div
+                className="landlord-city"
+                dir="ltr"
+                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'start' }}
+              >
                 {authUser.email}
               </div>
             </div>
@@ -634,8 +755,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             style={{ justifyContent: 'flex-start', width: '100%' }}
             onClick={onLogout}
           >
-            <LogOut size={13} />
-            <span>{fr ? 'Déconnexion' : 'Sign out'}</span>
+            <LogOut size={13} className="rtl-flip" />
+            <span>{tx('Déconnexion', 'Sign out', 'تسجيل الخروج')}</span>
           </button>
         </div>
       </aside>
@@ -648,14 +769,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <MenzilLogo size="sm" />
             </div>
             <div className="client-topbar-greeting">
-              {fr ? `Bonjour, ${firstName}` : `Welcome back, ${firstName}`}
+              {tx(`Bonjour, ${firstName}`, `Welcome back, ${firstName}`, `مرحبًا، ${firstName}`)}
             </div>
           </div>
 
           <div className="topbar-controls">
             <select
-              aria-label="Currency"
+              aria-label={tx('Devise', 'Currency', 'العملة')}
               className="control-select mono"
+              dir="ltr"
               value={currency}
               onChange={(e) => onChangeCurrency(e.target.value as Currency)}
             >
@@ -666,12 +788,30 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               ))}
             </select>
 
-            <div className="segmented" role="group" aria-label="Language">
-              <button type="button" className={fr ? 'active' : ''} onClick={() => onChangeLanguage('fr')}>
+            <div className="lang-toggle-3" role="group" aria-label={tx('Langue', 'Language', 'اللغة')}>
+              <button
+                type="button"
+                className={language === 'fr' ? 'active' : ''}
+                onClick={() => onChangeLanguage('fr')}
+                aria-label="Français"
+              >
                 FR
               </button>
-              <button type="button" className={!fr ? 'active' : ''} onClick={() => onChangeLanguage('en')}>
+              <button
+                type="button"
+                className={language === 'en' ? 'active' : ''}
+                onClick={() => onChangeLanguage('en')}
+                aria-label="English"
+              >
                 EN
+              </button>
+              <button
+                type="button"
+                className={language === 'ar' ? 'active' : ''}
+                onClick={() => onChangeLanguage('ar')}
+                aria-label="العربية"
+              >
+                ع
               </button>
             </div>
 
@@ -679,7 +819,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               type="button"
               className="icon-btn"
               onClick={onToggleTheme}
-              aria-label="Toggle theme"
+              aria-label={tx('Changer le thème', 'Toggle theme', 'تبديل المظهر')}
             >
               {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
             </button>
@@ -696,24 +836,30 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <div className="client-hero-content">
                   <span className="client-hero-pill">
                     {activeReservation
-                      ? `${fr ? 'RÉSERVATION' : 'RESERVATION'} · ${statusLabel(activeReservation.status).toUpperCase()}`
-                      : fr
-                        ? 'BIENVENUE CHEZ MARRAKECHHOST'
-                        : 'WELCOME TO MARRAKECHHOST'}
+                      ? `${tx('RÉSERVATION', 'RESERVATION', 'الحجز')} · ${statusLabel(activeReservation.status).toUpperCase()}`
+                      : tx(
+                          'BIENVENUE CHEZ MARRAKECHHOST',
+                          'WELCOME TO MARRAKECHHOST',
+                          'مرحبًا بك في مراكش هوست'
+                        )}
                   </span>
                   <h1>
                     {activeReservation
                       ? activeReservation.propertyName
-                      : fr
-                        ? 'Votre séjour, votre contrat et votre hôte au même endroit'
-                        : 'Your reservations, contract & host in one calm space'}
+                      : tx(
+                          'Votre séjour, votre contrat et votre hôte au même endroit',
+                          'Your reservations, contract & host in one calm space',
+                          'إقامتك وعقدك وفريق المضيف في مكان واحد هادئ'
+                        )}
                   </h1>
                   <p>
                     {activeReservation
-                      ? `${fr ? 'Arrivée prévue' : 'Check-in / Move-in'}: ${formatDate(activeReservation.checkIn, language)} · ${activeReservation.guests} ${fr ? 'personne(s)' : 'guest(s)'}`
-                      : fr
-                        ? 'Réservez un logement ou une visite, suivez votre contrat, signalez un besoin et contactez MarrakechHost Concierge directement.'
-                        : 'Book a viewing or stay, access your confirmed contract, submit repairs, and reach MarrakechHost Concierge directly anytime.'}
+                      ? `${tx('Arrivée prévue', 'Check-in / Move-in', 'تاريخ الوصول')}: ${formatDate(activeReservation.checkIn, language)} · ${activeReservation.guests} ${tx('personne(s)', 'guest(s)', 'ضيف / ضيوف')}`
+                      : tx(
+                          'Réservez un logement ou une visite, suivez votre contrat, signalez un besoin et contactez MarrakechHost Concierge directement.',
+                          'Book a viewing or stay, access your confirmed contract, submit repairs, and reach MarrakechHost Concierge directly anytime.',
+                          'احجز إقامة أو زيارة، وتابع عقدك المؤكد، وأبلغ عن أي احتياج، وتواصل مع كونسيرج مراكش هوست مباشرة في أي وقت.'
+                        )}
                   </p>
                   <div className="client-hero-ctas">
                     <button
@@ -724,12 +870,12 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     >
                       <span>
                         {activeReservation
-                          ? fr
-                            ? 'Voir ma réservation / contrat'
-                            : 'View booking / contract'
-                          : fr
-                            ? 'Réserver un bien'
-                            : 'Browse & Reserve'}
+                          ? tx(
+                              'Voir ma réservation / contrat',
+                              'View booking / contract',
+                              'عرض حجزي / عقدي'
+                            )
+                          : tx('Réserver un bien', 'Browse & Reserve', 'تصفح واحجز')}
                       </span>
                     </button>
                     <button
@@ -738,7 +884,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       onClick={() => setTab('messages')}
                     >
                       <MessageCircle size={15} />
-                      <span>{fr ? 'Contacter MarrakechHost Concierge' : 'Message Host'}</span>
+                      <span>
+                        {tx(
+                          'Contacter MarrakechHost Concierge',
+                          'Message Host',
+                          'مراسلة المضيف'
+                        )}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -747,7 +899,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <section className="kpi-grid" style={{ marginBottom: 0 }}>
                 <button type="button" className="kpi-card client-stat-btn" onClick={() => setTab('reservations')}>
                   <div className="kpi-top">
-                    <span className="kpi-label">{fr ? 'Mes réservations' : 'My Reservations'}</span>
+                    <span className="kpi-label">
+                      {tx('Mes réservations', 'My Reservations', 'حجوزاتي')}
+                    </span>
                     <span className="kpi-icon accent">
                       <CalendarCheck2 size={16} />
                     </span>
@@ -755,15 +909,19 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <div className="kpi-value num">{loading ? '—' : reservations.length}</div>
                   <div className="kpi-meta">
                     <span>
-                      {confirmedReservations.length} {fr ? 'confirmée(s)' : 'confirmed'} ·{' '}
-                      {reservations.filter((r) => r.status === 'pending').length} {fr ? 'en attente' : 'pending'}
+                      <span className="num">{confirmedReservations.length}</span>{' '}
+                      {tx('confirmée(s)', 'confirmed', 'مؤكدة')} ·{' '}
+                      <span className="num">
+                        {reservations.filter((r) => r.status === 'pending').length}
+                      </span>{' '}
+                      {tx('en attente', 'pending', 'قيد الانتظار')}
                     </span>
                   </div>
                 </button>
 
                 <button type="button" className="kpi-card client-stat-btn" onClick={() => setTab('contract')}>
                   <div className="kpi-top">
-                    <span className="kpi-label">{fr ? 'Mon contrat' : 'My Contract'}</span>
+                    <span className="kpi-label">{tx('Mon contrat', 'My Contract', 'عقدي')}</span>
                     <span className="kpi-icon info">
                       <FileText size={16} />
                     </span>
@@ -774,40 +932,43 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <div className="kpi-meta">
                     <span>
                       {confirmedReservations.length > 0
-                        ? fr
-                          ? 'Confirmation(s) active(s)'
-                          : 'Active confirmation(s)'
-                        : fr
-                          ? 'En attente de confirmation'
-                          : 'Pending confirmation'}
+                        ? tx('Confirmation(s) active(s)', 'Active confirmation(s)', 'تأكيدات نشطة')
+                        : tx('En attente de confirmation', 'Pending confirmation', 'بانتظار التأكيد')}
                     </span>
                   </div>
                 </button>
 
                 <button type="button" className="kpi-card client-stat-btn" onClick={() => setTab('repairs')}>
                   <div className="kpi-top">
-                    <span className="kpi-label">{fr ? 'Mes demandes' : 'Repairs & Support'}</span>
+                    <span className="kpi-label">
+                      {tx('Mes demandes', 'Repairs & Support', 'طلبات الصيانة')}
+                    </span>
                     <span className="kpi-icon warning">
                       <Wrench size={16} />
                     </span>
                   </div>
                   <div className="kpi-value num">{loading ? '—' : openTicketsCount}</div>
                   <div className="kpi-meta">
-                    <span>{fr ? 'ouvert(s) sur' : 'open of'} {tickets.length}</span>
+                    <span>
+                      {tx('ouvert(s) sur', 'open of', 'مفتوح من أصل')}{' '}
+                      <span className="num">{tickets.length}</span>
+                    </span>
                   </div>
                 </button>
 
                 <button type="button" className="kpi-card client-stat-btn" onClick={() => setTab('messages')}>
                   <div className="kpi-top">
-                    <span className="kpi-label">{fr ? 'Votre hôte' : 'Your Host'}</span>
+                    <span className="kpi-label">{tx('Votre hôte', 'Your Host', 'المضيف')}</span>
                     <span className="kpi-icon accent">
                       <ShieldCheck size={16} />
                     </span>
                   </div>
-                  <div className="kpi-value" style={{ fontSize: 19 }}>MarrakechHost Concierge</div>
+                  <div className="kpi-value" style={{ fontSize: 19 }}>
+                    {tx('MarrakechHost Concierge', 'MarrakechHost Concierge', 'كونسيرج مراكش هوست')}
+                  </div>
                   <div className="kpi-meta">
                     <span style={{ color: 'var(--success)', fontWeight: 600 }}>
-                      ● {fr ? 'Répond < 15 min' : 'Replies < 15 min'}
+                      ● {tx('Répond < 15 min', 'Replies < 15 min', 'يرد خلال أقل من 15 دقيقة')}
                     </span>
                   </div>
                 </button>
@@ -816,21 +977,30 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <div className="admin-two-col">
                 <div className="card card-pad">
                   <h2 className="card-title" style={{ marginBottom: 4 }}>
-                    {fr ? 'Actions rapides' : 'Quick Actions'}
+                    {tx('Actions rapides', 'Quick Actions', 'إجراءات سريعة')}
                   </h2>
                   <p className="card-subtitle" style={{ marginBottom: 14 }}>
-                    {fr ? 'Tout ce dont vous avez besoin en un clic.' : 'Everything for your stay in one tap.'}
+                    {tx(
+                      'Tout ce dont vous avez besoin en un clic.',
+                      'Everything for your stay in one tap.',
+                      'كل ما تحتاجه لإقامتك بنقرة واحدة.'
+                    )}
                   </p>
                   <div className="client-quick-grid">
                     <button type="button" className="admin-action-tile" onClick={() => setTab('reservations')}>
                       <Building2 size={18} color="var(--accent)" />
-                      <strong>{fr ? 'Réserver / Visiter' : 'Reserve / Visit'}</strong>
-                      <span>{listings.length} {fr ? 'biens présentés' : 'featured homes'}</span>
+                      <strong>{tx('Réserver / Visiter', 'Reserve / Visit', 'حجز / زيارة')}</strong>
+                      <span>
+                        <span className="num">{listings.length}</span>{' '}
+                        {tx('biens présentés', 'featured homes', 'عقارات معروضة')}
+                      </span>
                     </button>
                     <button type="button" className="admin-action-tile" onClick={() => setTab('contract')}>
                       <FileText size={18} color="var(--info)" />
-                      <strong>{fr ? 'Mon contrat' : 'My Contract'}</strong>
-                      <span>{fr ? 'Documents & reçus' : 'Docs & confirmations'}</span>
+                      <strong>{tx('Mon contrat', 'My Contract', 'عقدي')}</strong>
+                      <span>
+                        {tx('Documents & reçus', 'Docs & confirmations', 'المستندات والتأكيدات')}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -841,34 +1011,47 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       }}
                     >
                       <Wrench size={18} color="var(--warning)" />
-                      <strong>{fr ? 'Signaler un problème' : 'Report an Issue'}</strong>
-                      <span>{fr ? 'Suivi en direct' : 'Live tracking'}</span>
+                      <strong>{tx('Signaler un problème', 'Report an Issue', 'الإبلاغ عن مشكلة')}</strong>
+                      <span>{tx('Suivi en direct', 'Live tracking', 'متابعة مباشرة')}</span>
                     </button>
                     <button type="button" className="admin-action-tile" onClick={() => openWhatsAppHost()}>
                       <MessageCircle size={18} color="#15803d" />
-                      <strong>WhatsApp Direct</strong>
-                      <span>{host.phone}</span>
+                      <strong>{tx('WhatsApp Direct', 'WhatsApp Direct', 'واتساب مباشر')}</strong>
+                      <span dir="ltr">{host.phone}</span>
                     </button>
                   </div>
                 </div>
 
                 <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div>
-                    <h2 className="card-title">{fr ? 'Infos essentielles' : 'Stay Essentials'}</h2>
+                    <h2 className="card-title">
+                      {tx('Infos essentielles', 'Stay Essentials', 'معلومات الإقامة الأساسية')}
+                    </h2>
                     <p className="card-subtitle">
-                      {fr ? 'Contacts, accès et services utiles.' : 'Access info, Wi-Fi & host contact.'}
+                      {tx(
+                        'Contacts, accès et services utiles.',
+                        'Access info, Wi-Fi & host contact.',
+                        'معلومات الدخول والواي فاي ووسائل التواصل.'
+                      )}
                     </p>
                   </div>
 
                   <div className="client-essential-row">
                     <span className="client-essential-icon"><Wifi size={16} /></span>
                     <div style={{ flex: 1 }}>
-                      <strong>Wi-Fi · MarrakechHost_5G</strong>
-                      <small>{fr ? 'Partagé lors de la remise des clés' : 'Password shared at check-in'}</small>
+                      <strong dir="ltr" style={{ display: 'inline-block' }}>Wi-Fi · MarrakechHost_5G</strong>
+                      <small>
+                        {tx(
+                          'Partagé lors de la remise des clés',
+                          'Password shared at check-in',
+                          'تُشارَك كلمة المرور عند تسليم المفاتيح'
+                        )}
+                      </small>
                     </div>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
+                      aria-label={tx('Copier le Wi-Fi', 'Copy Wi-Fi name', 'نسخ اسم الشبكة')}
                       onClick={() => {
                         void navigator.clipboard?.writeText('MarrakechHost_5G');
                         setCopiedWifi(true);
@@ -882,8 +1065,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <div className="client-essential-row">
                     <span className="client-essential-icon"><KeyRound size={16} /></span>
                     <div style={{ flex: 1 }}>
-                      <strong>{fr ? 'Check-in / Remise des clés' : 'Check-in & Keys'}</strong>
-                      <small>{fr ? 'Flexible · 15h00 – 22h00 avec accueil personnalisé' : 'Flexible · 3:00 PM – 10:00 PM in-person'}</small>
+                      <strong>{tx('Check-in / Remise des clés', 'Check-in & Keys', 'تسجيل الدخول والمفاتيح')}</strong>
+                      <small>
+                        {tx(
+                          'Flexible · 15h00 – 22h00 avec accueil personnalisé',
+                          'Flexible · 3:00 PM – 10:00 PM in-person',
+                          'مرن · 15:00 – 22:00 مع استقبال شخصي'
+                        )}
+                      </small>
                     </div>
                   </div>
 
@@ -891,13 +1080,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <span className="client-essential-icon"><Phone size={16} /></span>
                     <div style={{ flex: 1 }}>
                       <strong>{host.name}</strong>
-                      <small>{host.phone} · {host.email}</small>
+                      <small>
+                        <span dir="ltr">{host.phone}</span> · <span dir="ltr">{host.email}</span>
+                      </small>
                     </div>
                     <a
                       href={`tel:${host.phone.replace(/\s+/g, '')}`}
                       className="btn btn-secondary btn-sm"
                     >
-                      {fr ? 'Appeler' : 'Call'}
+                      {tx('Appeler', 'Call', 'اتصال')}
                     </a>
                   </div>
                 </div>
@@ -910,25 +1101,40 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
               <div className="page-header" style={{ marginBottom: 0 }}>
                 <div>
-                  <h1>{fr ? 'Mes réservations & logements' : 'My Reservations & Explore'}</h1>
+                  <h1>
+                    {tx(
+                      'Mes réservations & logements',
+                      'My Reservations & Explore',
+                      'حجوزاتي واستكشاف الإقامات'
+                    )}
+                  </h1>
                   <p>
-                    {fr
-                      ? 'Suivez vos demandes confirmées ou réservez une visite / un séjour en toute transparence.'
-                      : 'Track confirmed bookings or request a viewing, short stay, or long-term lease with upfront pricing.'}
+                    {tx(
+                      'Suivez vos demandes confirmées ou réservez une visite / un séjour en toute transparence.',
+                      'Track confirmed bookings or request a viewing, short stay, or long-term lease with upfront pricing.',
+                      'تابع حجوزاتك المؤكدة أو اطلب زيارة أو إقامة قصيرة أو عقد كراء طويل بأسعار واضحة.'
+                    )}
                   </p>
                 </div>
               </div>
 
               <section className="card card-pad">
                 <h2 className="card-title" style={{ marginBottom: 12 }}>
-                  {fr ? 'Mes demandes & réservations' : 'Your Bookings & Requests'} ({reservations.length})
+                  {tx(
+                    'Mes demandes & réservations',
+                    'Your Bookings & Requests',
+                    'طلباتي وحجوزاتي'
+                  )}{' '}
+                  (<span className="num">{reservations.length}</span>)
                 </h2>
 
                 {reservations.length === 0 ? (
                   <div style={{ padding: '20px 8px', color: 'var(--text-muted)', fontSize: 13.5 }}>
-                    {fr
-                      ? 'Aucune réservation pour le moment. Choisissez un bien ci-dessous pour réserver une visite ou un séjour !'
-                      : 'No reservations yet. Pick a home below to request a viewing or book your stay!'}
+                    {tx(
+                      'Aucune réservation pour le moment. Choisissez un bien ci-dessous pour réserver une visite ou un séjour !',
+                      'No reservations yet. Pick a home below to request a viewing or book your stay!',
+                      'لا توجد حجوزات بعد. اختر عقارًا أدناه لطلب زيارة أو حجز إقامتك!'
+                    )}
                   </div>
                 ) : (
                   <div className="client-res-list">
@@ -949,17 +1155,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               {statusLabel(r.status)}
                             </span>
                             <span className="badge badge-neutral">
-                              {r.reservationType === 'lease_request'
-                                ? fr ? 'Demande bail' : 'Lease request'
-                                : r.reservationType === 'short_stay'
-                                  ? fr ? 'Séjour court' : 'Short stay'
-                                  : fr ? 'Visite' : 'Viewing'}
+                              {reservationTypeLabel(r.reservationType)}
                             </span>
                           </div>
                           <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
                             {formatDate(r.checkIn, language)}
-                            {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''} ·{' '}
-                            {r.guests} {fr ? 'personne(s)' : 'guest(s)'}
+                            {r.checkOut ? ` ${language === 'ar' ? '←' : '→'} ${formatDate(r.checkOut, language)}` : ''} ·{' '}
+                            <span className="num">{r.guests}</span> {tx('personne(s)', 'guest(s)', 'ضيف / ضيوف')}
                             {r.amountMad > 0 && (
                               <>
                                 {' · '}
@@ -981,7 +1183,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               onClick={() => setSummaryRes(r)}
                             >
                               <FileText size={13} />
-                              <span>{fr ? 'Confirmation' : 'Summary'}</span>
+                              <span>{tx('Confirmation', 'Summary', 'التأكيد')}</span>
                             </button>
                           )}
                           <button
@@ -990,15 +1192,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             onClick={() => {
                               setMsgTopic('reservation');
                               setMsgInput(
-                                fr
-                                  ? `Bonjour MarrakechHost Concierge, concernant ma demande pour « ${r.propertyName} » (${r.checkIn}) : `
-                                  : `Hi MarrakechHost Concierge, regarding my request for "${r.propertyName}" (${r.checkIn}): `
+                                tx(
+                                  `Bonjour MarrakechHost Concierge, concernant ma demande pour « ${r.propertyName} » (${r.checkIn}) : `,
+                                  `Hi MarrakechHost Concierge, regarding my request for "${r.propertyName}" (${r.checkIn}): `,
+                                  `مرحبًا كونسيرج مراكش هوست، بخصوص طلبي للعقار «${r.propertyName}» (${r.checkIn}): `
+                                )
                               );
                               setTab('messages');
                             }}
                           >
                             <MessageCircle size={13} />
-                            <span>{fr ? 'Écrire' : 'Message'}</span>
+                            <span>{tx('Écrire', 'Message', 'مراسلة')}</span>
                           </button>
                           {r.status !== 'cancelled' && (
                             <button
@@ -1006,7 +1210,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               className="btn btn-danger-soft btn-sm"
                               onClick={() => void handleCancelReservation(r.id)}
                             >
-                              {fr ? 'Annuler' : 'Cancel'}
+                              {tx('Annuler', 'Cancel', 'إلغاء')}
                             </button>
                           )}
                         </div>
@@ -1019,11 +1223,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <section>
                 <div className="toolbar">
                   <h2 className="card-title" style={{ fontSize: 17 }}>
-                    {fr ? 'Biens disponibles à réserver' : 'Featured Properties to Reserve'}
+                    {tx(
+                      'Biens disponibles à réserver',
+                      'Featured Properties to Reserve',
+                      'العقارات المتاحة للحجز'
+                    )}
                   </h2>
                   <div className="segmented">
                     <button type="button" className={cityFilter === 'all' ? 'active' : ''} onClick={() => setCityFilter('all')}>
-                      {fr ? 'Toutes' : 'All'}
+                      {tx('Toutes', 'All', 'الكل')}
                     </button>
                     {cities.map((c) => (
                       <button key={c} type="button" className={cityFilter === c ? 'active' : ''} onClick={() => setCityFilter(c)}>
@@ -1052,8 +1260,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             style={{ background: 'var(--bg-surface)' }}
                           >
                             {prop.available
-                              ? fr ? 'Disponible' : 'Available now'
-                              : fr ? 'Sur demande' : 'On request'}
+                              ? tx('Disponible', 'Available now', 'متاح الآن')
+                              : tx('Sur demande', 'On request', 'حسب الطلب')}
                           </span>
                         </div>
                       </div>
@@ -1063,7 +1271,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           <h3 className="property-title">{prop.name}</h3>
                           <div className="property-loc">
                             <MapPin size={12.5} />
-                            <span>{prop.neighborhood} · {prop.surfaceSqm} m²</span>
+                            <span>
+                              {prop.neighborhood} · <span className="num">{prop.surfaceSqm}</span> {tx('m²', 'm²', 'م²')}
+                            </span>
                           </div>
                         </div>
 
@@ -1079,11 +1289,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               {formatMoney(prop.baseRentMad + prop.syndicMad, cur, language)}
                             </strong>
                             <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                              {' '}/ {fr ? 'mois CC' : 'mo incl.'}
+                              {' '}/ {tx('mois CC', 'mo incl.', 'شهريًا شاملًا')}
                             </span>
                           </div>
                           <span style={{ color: 'var(--accent)', fontWeight: 700 }}>
-                            {fr ? 'Réserver →' : 'Reserve →'}
+                            {tx('Réserver →', 'Reserve →', 'احجز ←')}
                           </span>
                         </div>
                       </div>
@@ -1099,11 +1309,19 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
               <div className="page-header" style={{ marginBottom: 0 }}>
                 <div>
-                  <h1>{fr ? 'Mes contrats & confirmations' : 'My Contracts & Confirmations'}</h1>
+                  <h1>
+                    {tx(
+                      'Mes contrats & confirmations',
+                      'My Contracts & Confirmations',
+                      'عقودي وتأكيداتي'
+                    )}
+                  </h1>
                   <p>
-                    {fr
-                      ? 'Téléchargez les contrats envoyés par MarrakechHost Concierge, déposez votre CIN/Passeport et signez en ligne.'
-                      : 'Download contracts sent by MarrakechHost Concierge, upload your CIN/Passport, and e-sign securely.'}
+                    {tx(
+                      'Téléchargez les contrats envoyés par MarrakechHost Concierge, déposez votre CIN/Passeport et signez en ligne.',
+                      'Download contracts sent by MarrakechHost Concierge, upload your CIN/Passport, and e-sign securely.',
+                      'حمّل العقود المرسلة من كونسيرج مراكش هوست، وارفع بطاقتك الوطنية أو جواز سفرك، ووقّع إلكترونيًا بأمان.'
+                    )}
                   </p>
                 </div>
               </div>
@@ -1126,20 +1344,27 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <div>
                         <span className="badge badge-success" style={{ marginBottom: 6 }}>
                           <CheckCircle2 size={12} />
-                          <span>{fr ? 'Validé par le propriétaire' : 'Confirmed by host'}</span>
+                          <span>
+                            {tx('Validé par le propriétaire', 'Confirmed by host', 'معتمد من المضيف')}
+                          </span>
                         </span>
                         <h2 style={{ margin: '2px 0', fontSize: 20 }}>{r.propertyName}</h2>
                         <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                           {formatDate(r.checkIn, language)}
-                          {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''} ·{' '}
-                          {r.guests} {fr ? 'personne(s)' : 'guest(s)'}
-                          {r.amountMad > 0 && ` · ${formatMoney(r.amountMad, cur, language)}`}
+                          {r.checkOut ? ` ${language === 'ar' ? '←' : '→'} ${formatDate(r.checkOut, language)}` : ''} ·{' '}
+                          <span className="num">{r.guests}</span> {tx('personne(s)', 'guest(s)', 'ضيف / ضيوف')}
+                          {r.amountMad > 0 && (
+                            <>
+                              {' · '}
+                              <span className="num">{formatMoney(r.amountMad, cur, language)}</span>
+                            </>
+                          )}
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button type="button" className="btn btn-primary" onClick={() => setSummaryRes(r)}>
                           <Printer size={15} />
-                          <span>{fr ? 'Voir / Imprimer' : 'View / Print'}</span>
+                          <span>{tx('Voir / Imprimer', 'View / Print', 'عرض / طباعة')}</span>
                         </button>
                       </div>
                     </div>
@@ -1154,11 +1379,19 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               <div className="page-header" style={{ marginBottom: 0 }}>
                 <div>
-                  <h1>{fr ? 'Assistance & interventions' : 'Repairs & Support Tracker'}</h1>
+                  <h1>
+                    {tx(
+                      'Assistance & interventions',
+                      'Repairs & Support Tracker',
+                      'الصيانة وتتبع الدعم'
+                    )}
+                  </h1>
                   <p>
-                    {fr
-                      ? 'Signalez un incident en 3 étapes et suivez sa résolution en temps réel.'
-                      : 'Submit a repair request in 3 quick steps and track progress live.'}
+                    {tx(
+                      'Signalez un incident en 3 étapes et suivez sa résolution en temps réel.',
+                      'Submit a repair request in 3 quick steps and track progress live.',
+                      'أبلغ عن أي عطل في 3 خطوات بسيطة وتابع حالة المعالجة لحظة بلحظة.'
+                    )}
                   </p>
                 </div>
                 <button
@@ -1170,7 +1403,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   }}
                 >
                   <Plus size={15} />
-                  <span>{fr ? 'Nouvelle demande' : 'Report an issue'}</span>
+                  <span>{tx('Nouvelle demande', 'Report an issue', 'طلب صيانة جديد')}</span>
                 </button>
               </div>
 
@@ -1178,9 +1411,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <div className="card card-pad" style={{ textAlign: 'center', padding: 44, color: 'var(--text-muted)' }}>
                   <Wrench size={28} style={{ marginBottom: 8, opacity: 0.55 }} />
                   <div>
-                    {fr
-                      ? 'Tout est parfait — aucune demande d’intervention ouverte.'
-                      : 'All good — you have no open repair requests.'}
+                    {tx(
+                      'Tout est parfait — aucune demande d’intervention ouverte.',
+                      'All good — you have no open repair requests.',
+                      'كل شيء على ما يرام — لا توجد لديك طلبات صيانة مفتوحة.'
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1195,8 +1430,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               <span className={`badge ${tkt.status === 'resolved' ? 'badge-success' : 'badge-info'}`}>
                                 {statusLabel(tkt.status)}
                               </span>
-                              <span className="badge badge-neutral">{tkt.priority}</span>
-                              <span className="badge badge-neutral">{tkt.category}</span>
+                              <span className="badge badge-neutral">{priorityLabel(tkt.priority)}</span>
+                              <span className="badge badge-neutral">{categoryLabel(tkt.category)}</span>
                             </div>
                             <h3 style={{ margin: 0, fontSize: 16 }}>{tkt.title}</h3>
                             <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -1210,8 +1445,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           </div>
                           <span className="badge badge-neutral">
                             {tkt.allowEntry
-                              ? fr ? 'Accès autorisé' : 'Entry OK'
-                              : fr ? 'Sur RDV uniquement' : 'Only when home'}
+                              ? tx('Accès autorisé', 'Entry OK', 'الدخول مسموح')
+                              : tx('Sur RDV uniquement', 'Only when home', 'بحضوري فقط')}
                           </span>
                         </div>
 
@@ -1221,7 +1456,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               key={st}
                               className={`client-step-node ${idx <= stepIdx ? 'done' : ''} ${idx === stepIdx ? 'current' : ''}`}
                             >
-                              <div className="client-step-dot">{idx < stepIdx ? '✓' : idx + 1}</div>
+                              <div className="client-step-dot num">{idx < stepIdx ? '✓' : idx + 1}</div>
                               <span>{statusLabel(st)}</span>
                             </div>
                           ))}
@@ -1231,7 +1466,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           <div className="admin-banner ok">
                             <ShieldCheck size={14} />
                             <span>
-                              <strong>{fr ? 'Note de MarrakechHost Concierge :' : 'Host update:'}</strong>{' '}
+                              <strong>
+                                {tx(
+                                  'Note de MarrakechHost Concierge :',
+                                  'Host update:',
+                                  'تحديث من كونسيرج مراكش هوست:'
+                                )}
+                              </strong>{' '}
                               {tkt.adminNote}
                             </span>
                           </div>
@@ -1240,13 +1481,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         {tkt.status === 'resolved' && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
                             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                              {fr ? 'Votre note :' : 'Rate this repair:'}
+                              {tx('Votre note :', 'Rate this repair:', 'قيّم هذه الخدمة:')}
                             </span>
                             <div style={{ display: 'flex', gap: 4 }}>
                               {[1, 2, 3, 4, 5].map((n) => (
                                 <button
                                   key={n}
                                   type="button"
+                                  aria-label={tx(`${n} étoile(s)`, `${n} star(s)`, `${n} نجوم`)}
                                   style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 2 }}
                                   onClick={() => void handleRateTicket(tkt.id, n)}
                                 >
@@ -1278,7 +1520,12 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <div>
                       <div style={{ fontWeight: 700, fontSize: 14.5 }}>{host.name}</div>
                       <div style={{ fontSize: 12, color: 'var(--success)' }}>
-                        ● {fr ? 'Propriétaire vérifié · Répond vite' : 'Verified Host · Replies < 15 min'}
+                        ●{' '}
+                        {tx(
+                          'Propriétaire vérifié · Répond vite',
+                          'Verified Host · Replies < 15 min',
+                          'مضيف موثَّق · يرد خلال أقل من 15 دقيقة'
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1287,9 +1534,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 <div className="chat-messages">
                   {messages.length === 0 ? (
                     <div className="chat-bubble assistant">
-                      {fr
-                        ? `Bonjour ${firstName} ! Écrivez-moi directement ici pour toute question sur votre réservation, votre contrat, un paiement ou une arrivée.`
-                        : `Hi ${firstName}! Message me directly here about your reservation, contract, payment, or check-in anytime.`}
+                      {tx(
+                        `Bonjour ${firstName} ! Écrivez-moi directement ici pour toute question sur votre réservation, votre contrat, un paiement ou une arrivée.`,
+                        `Hi ${firstName}! Message me directly here about your reservation, contract, payment, or check-in anytime.`,
+                        `مرحبًا ${firstName}! راسلنا مباشرة هنا لأي استفسار حول حجزك أو عقدك أو الدفع أو ترتيبات الوصول.`
+                      )}
                     </div>
                   ) : (
                     messages.map((m) => (
@@ -1298,7 +1547,16 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         className={`chat-bubble ${m.senderRole === 'client' ? 'user' : 'assistant'}`}
                       >
                         <div style={{ fontSize: 11, opacity: 0.75, marginBottom: 3 }}>
-                          {m.senderName} · {new Date(m.createdAt).toLocaleString()}
+                          {m.senderName} ·{' '}
+                          <span dir="ltr">
+                            {new Date(m.createdAt).toLocaleString(
+                              language === 'ar'
+                                ? 'ar-MA-u-nu-latn'
+                                : language === 'fr'
+                                  ? 'fr-FR'
+                                  : 'en-US'
+                            )}
+                          </span>
                         </div>
                         <div>{m.body}</div>
                       </div>
@@ -1308,19 +1566,26 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 </div>
 
                 <div className="chat-suggestions">
-                  {(fr
+                  {(language === 'ar'
                     ? [
-                        'Où en est ma réservation ?',
-                        'Pouvez-vous m’envoyer mon contrat ?',
-                        'Je souhaite planifier une visite',
-                        'Comment récupérer les clés ?',
+                        'ما هي حالة حجزي؟',
+                        'هل يمكنكم إرسال عقد الإقامة؟',
+                        'أرغب في تحديد موعد لزيارة',
+                        'كيف يتم تسجيل الدخول واستلام المفاتيح؟',
                       ]
-                    : [
-                        'What is my reservation status?',
-                        'Can you share my lease contract?',
-                        'I would like to schedule a viewing',
-                        'How do check-in and keys work?',
-                      ]
+                    : language === 'fr'
+                      ? [
+                          'Où en est ma réservation ?',
+                          'Pouvez-vous m’envoyer mon contrat ?',
+                          'Je souhaite planifier une visite',
+                          'Comment récupérer les clés ?',
+                        ]
+                      : [
+                          'What is my reservation status?',
+                          'Can you share my lease contract?',
+                          'I would like to schedule a viewing',
+                          'How do check-in and keys work?',
+                        ]
                   ).map((q) => (
                     <button
                       key={q}
@@ -1337,15 +1602,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <input
                     type="text"
                     className="input"
-                    placeholder={
-                      fr ? `Écrire un message à ${host.name}...` : `Write a message to ${host.name}...`
-                    }
+                    placeholder={tx(
+                      `Écrire un message à ${host.name}...`,
+                      `Write a message to ${host.name}...`,
+                      `اكتب رسالة إلى ${host.name}...`
+                    )}
                     value={msgInput}
                     onChange={(e) => setMsgInput(e.target.value)}
                   />
                   <button type="submit" className="btn btn-primary" disabled={!msgInput.trim()}>
-                    <Send size={15} />
-                    <span>{fr ? 'Envoyer' : 'Send'}</span>
+                    <Send size={15} className="rtl-flip" />
+                    <span>{tx('Envoyer', 'Send', 'إرسال')}</span>
                   </button>
                 </form>
               </section>
@@ -1361,7 +1628,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12.5, color: 'var(--success)', fontWeight: 600 }}>
                   <Clock size={14} />
-                  <span>{fr ? 'Temps de réponse moyen : < 15 min' : 'Typical reply time: < 15 min'}</span>
+                  <span>
+                    {tx(
+                      'Temps de réponse moyen : < 15 min',
+                      'Typical reply time: < 15 min',
+                      'متوسط وقت الرد: أقل من 15 دقيقة'
+                    )}
+                  </span>
                 </div>
 
                 <button
@@ -1371,18 +1644,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   onClick={() => openWhatsAppHost()}
                 >
                   <MessageCircle size={17} />
-                  <span>{fr ? 'Ouvrir WhatsApp' : 'Chat on WhatsApp'}</span>
+                  <span>{tx('Ouvrir WhatsApp', 'Chat on WhatsApp', 'المحادثة عبر واتساب')}</span>
                   <ExternalLink size={14} />
                 </button>
 
                 <a href={`tel:${host.phone.replace(/\s+/g, '')}`} className="btn btn-secondary btn-lg" style={{ width: '100%' }}>
                   <Phone size={16} />
-                  <span>{host.phone}</span>
+                  <span dir="ltr">{host.phone}</span>
                 </a>
 
                 <a href={`mailto:${host.email}`} className="btn btn-secondary btn-lg" style={{ width: '100%' }}>
                   <Mail size={16} />
-                  <span>{host.email}</span>
+                  <span dir="ltr">{host.email}</span>
                 </a>
 
                 <div style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)', fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.5 }}>
@@ -1397,47 +1670,57 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div className="admin-two-col">
               <form className="card card-pad" onSubmit={(e) => void handleSaveProfile(e)}>
                 <h2 className="card-title" style={{ marginBottom: 14 }}>
-                  {fr ? 'Informations personnelles' : 'Personal Information'}
+                  {tx('Informations personnelles', 'Personal Information', 'المعلومات الشخصية')}
                 </h2>
                 <div className="form-grid">
                   <div className="form-field full">
-                    <label>{fr ? 'Nom complet' : 'Full name'}</label>
+                    <label>{tx('Nom complet', 'Full name', 'الاسم الكامل')}</label>
                     <input className="input" value={profName} onChange={(e) => setProfName(e.target.value)} required />
                   </div>
                   <div className="form-field full">
-                    <label>Email</label>
-                    <input className="input" value={authUser.email} disabled />
+                    <label>{tx('Email', 'Email', 'البريد الإلكتروني')}</label>
+                    <input className="input" dir="ltr" value={authUser.email} disabled />
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Indicatif' : 'Country code'}</label>
-                    <input className="input mono" value={profCode} onChange={(e) => setProfCode(e.target.value)} />
+                    <label>{tx('Indicatif', 'Country code', 'رمز الدولة')}</label>
+                    <input className="input mono" dir="ltr" value={profCode} onChange={(e) => setProfCode(e.target.value)} />
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Téléphone / WhatsApp' : 'Phone / WhatsApp'}</label>
-                    <input className="input" value={profPhone} onChange={(e) => setProfPhone(e.target.value)} />
+                    <label>{tx('Téléphone / WhatsApp', 'Phone / WhatsApp', 'الهاتف / واتساب')}</label>
+                    <input className="input" type="tel" dir="ltr" value={profPhone} onChange={(e) => setProfPhone(e.target.value)} />
                   </div>
                   <div className="form-field full">
                     <button type="submit" className="btn btn-primary">
-                      {fr ? 'Enregistrer' : 'Save changes'}
+                      {tx('Enregistrer', 'Save changes', 'حفظ التغييرات')}
                     </button>
                   </div>
                 </div>
               </form>
 
               <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <h2 className="card-title">{fr ? 'Sécurité du compte' : 'Account Security'}</h2>
+                <h2 className="card-title">{tx('Sécurité du compte', 'Account Security', 'أمان الحساب')}</h2>
                 <div className="client-essential-row">
                   <span className="client-essential-icon"><ShieldCheck size={16} /></span>
                   <div>
-                    <strong>{fr ? 'Méthode de connexion' : 'Sign-in provider'}</strong>
-                    <small>{authUser.authProvider ?? 'password'}</small>
+                    <strong>{tx('Méthode de connexion', 'Sign-in provider', 'طريقة تسجيل الدخول')}</strong>
+                    <small>
+                      {authUser.authProvider === 'google'
+                        ? 'Google'
+                        : tx('Mot de passe', 'Password', 'البريد الإلكتروني وكلمة المرور')}
+                    </small>
                   </div>
                 </div>
                 <div className="client-essential-row">
                   <span className="client-essential-icon"><User size={16} /></span>
                   <div>
-                    <strong>{fr ? 'Type de compte' : 'Account type'}</strong>
-                    <small>{fr ? 'Client MarrakechHost' : 'MarrakechHost Client Account'}</small>
+                    <strong>{tx('Type de compte', 'Account type', 'نوع الحساب')}</strong>
+                    <small>
+                      {tx(
+                        'Client MarrakechHost',
+                        'MarrakechHost Client Account',
+                        'حساب ضيف في مراكش هوست'
+                      )}
+                    </small>
                   </div>
                 </div>
               </div>
@@ -1447,7 +1730,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="mobile-bottom-nav" aria-label="Mobile client navigation">
+      <nav
+        className="mobile-bottom-nav"
+        aria-label={tx('Navigation mobile client', 'Mobile client navigation', 'قائمة الجوال للضيف')}
+      >
         {navItems.map((item) => (
           <button
             key={item.id}
@@ -1456,7 +1742,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             onClick={() => setTab(item.id)}
           >
             {item.icon}
-            <span>{item.label.split(' ')[0]}</span>
+            <span>{item.shortLabel}</span>
           </button>
         ))}
       </nav>
@@ -1472,7 +1758,12 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   {bookingProp.city} · {bookingProp.neighborhood}
                 </div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setBookingProp(null)}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setBookingProp(null)}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -1480,48 +1771,52 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <div className="modal-body">
                 <div className="form-grid">
                   <div className="form-field full">
-                    <label>{fr ? 'Type de demande' : 'Request type'}</label>
+                    <label>{tx('Type de demande', 'Request type', 'نوع الطلب')}</label>
                     <div className="segmented" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
                       <button type="button" className={bookType === 'viewing' ? 'active' : ''} onClick={() => setBookType('viewing')}>
-                        {fr ? 'Visite' : 'Viewing'}
+                        {tx('Visite', 'Viewing', 'زيارة')}
                       </button>
                       <button type="button" className={bookType === 'lease_request' ? 'active' : ''} onClick={() => setBookType('lease_request')}>
-                        {fr ? 'Bail long' : 'Lease'}
+                        {tx('Bail long', 'Lease', 'عقد طويل')}
                       </button>
                       <button type="button" className={bookType === 'short_stay' ? 'active' : ''} onClick={() => setBookType('short_stay')}>
-                        {fr ? 'Séjour court' : 'Short stay'}
+                        {tx('Séjour court', 'Short stay', 'إقامة قصيرة')}
                       </button>
                     </div>
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Date d’arrivée / visite' : 'Move-in / Check-in'}</label>
+                    <label>{tx('Date d’arrivée / visite', 'Move-in / Check-in', 'تاريخ الوصول / الزيارة')}</label>
                     <input type="date" className="input" required value={bookCheckIn} onChange={(e) => setBookCheckIn(e.target.value)} />
                   </div>
                   {bookType === 'short_stay' && (
                     <div className="form-field">
-                      <label>{fr ? 'Date de départ' : 'Check-out'}</label>
+                      <label>{tx('Date de départ', 'Check-out', 'تاريخ المغادرة')}</label>
                       <input type="date" className="input" required value={bookCheckOut} onChange={(e) => setBookCheckOut(e.target.value)} />
                     </div>
                   )}
                   <div className="form-field">
-                    <label>{fr ? 'Occupants' : 'Guests / Occupants'}</label>
+                    <label>{tx('Occupants', 'Guests / Occupants', 'عدد الضيوف')}</label>
                     <input type="number" min={1} max={12} className="input" value={bookGuests} onChange={(e) => setBookGuests(Number(e.target.value))} />
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Message pour MarrakechHost Concierge' : 'Note to host'}</label>
+                    <label>{tx('Message pour MarrakechHost Concierge', 'Note to host', 'ملاحظة للمضيف')}</label>
                     <textarea
                       className="textarea"
-                      placeholder={fr ? 'Ex : Visite samedi matin...' : 'e.g. Saturday morning visit...'}
+                      placeholder={tx(
+                        'Ex : Visite samedi matin...',
+                        'e.g. Saturday morning visit...',
+                        'مثال: زيارة صباح يوم السبت...'
+                      )}
                       value={bookNotes}
                       onChange={(e) => setBookNotes(e.target.value)}
                     />
                   </div>
                   <div className="form-field full">
                     <div className="client-price-summary">
-                      <span>{fr ? 'Estimation transparente' : 'Transparent total estimate'}</span>
+                      <span>{tx('Estimation transparente', 'Transparent total estimate', 'التقدير الإجمالي التقريبي')}</span>
                       <strong className="num">
                         {estimateBookingAmount(bookingProp) === 0
-                          ? fr ? 'Gratuit (Visite)' : 'Free (Viewing)'
+                          ? tx('Gratuit (Visite)', 'Free (Viewing)', 'مجانية (زيارة)')
                           : formatMoney(estimateBookingAmount(bookingProp), cur, language)}
                       </strong>
                     </div>
@@ -1530,11 +1825,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setBookingProp(null)}>
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={submitting}>
                   {submitting && <Loader2 size={14} className="spin" />}
-                  <span>{submitting ? (fr ? 'Envoi...' : 'Sending...') : fr ? 'Envoyer la demande' : 'Send Request'}</span>
+                  <span>
+                    {submitting
+                      ? tx('Envoi...', 'Sending...', 'جارٍ الإرسال...')
+                      : tx('Envoyer la demande', 'Send Request', 'إرسال الطلب')}
+                  </span>
                 </button>
               </div>
             </form>
@@ -1547,8 +1846,16 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         <div className="modal-backdrop" onClick={() => setRepairOpen(false)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{fr ? 'Signaler un problème' : 'Report a Repair'} ({repairStep}/3)</h2>
-              <button type="button" className="icon-btn" onClick={() => setRepairOpen(false)}>
+              <h2>
+                {tx('Signaler un problème', 'Report a Repair', 'الإبلاغ عن مشكلة')} (
+                <span className="num">{repairStep}/3</span>)
+              </h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setRepairOpen(false)}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -1563,7 +1870,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       onClick={() => setRepairCat(c.id)}
                     >
                       <span style={{ fontSize: 22 }}>{c.emoji}</span>
-                      <strong>{fr ? c.fr : c.en}</strong>
+                      <strong>{tx(c.fr, c.en, c.ar)}</strong>
                     </button>
                   ))}
                 </div>
@@ -1571,7 +1878,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               {repairStep === 2 && (
                 <div className="form-grid">
                   <div className="form-field full">
-                    <label>{fr ? 'Logement concerné' : 'Property'}</label>
+                    <label>{tx('Logement concerné', 'Property', 'العقار المعني')}</label>
                     <input
                       className="input"
                       placeholder={activeReservation?.propertyName || 'MarrakechHost Residence'}
@@ -1580,25 +1887,29 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     />
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Résumé du problème' : 'Issue summary'}</label>
+                    <label>{tx('Résumé du problème', 'Issue summary', 'ملخص المشكلة')}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Ex : Fuite sous le lavabo' : 'e.g. Kitchen sink leak'}
+                      placeholder={tx(
+                        'Ex : Fuite sous le lavabo',
+                        'e.g. Kitchen sink leak',
+                        'مثال: تسرب مياه تحت حوض المطبخ'
+                      )}
                       value={repairTitle}
                       onChange={(e) => setRepairTitle(e.target.value)}
                     />
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Urgence' : 'Priority'}</label>
+                    <label>{tx('Urgence', 'Priority', 'الأولوية')}</label>
                     <select className="select" value={repairPriority} onChange={(e) => setRepairPriority(e.target.value as ClientTicket['priority'])}>
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="urgent">Urgent</option>
+                      <option value="low">{priorityLabel('low')}</option>
+                      <option value="medium">{priorityLabel('medium')}</option>
+                      <option value="high">{priorityLabel('high')}</option>
+                      <option value="urgent">{priorityLabel('urgent')}</option>
                     </select>
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Détails supplémentaires' : 'Additional details'}</label>
+                    <label>{tx('Détails supplémentaires', 'Additional details', 'تفاصيل إضافية')}</label>
                     <textarea className="textarea" value={repairDesc} onChange={(e) => setRepairDesc(e.target.value)} />
                   </div>
                 </div>
@@ -1608,12 +1919,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <input type="checkbox" checked={repairAllowEntry} onChange={(e) => setRepairAllowEntry(e.target.checked)} />
                   <div>
                     <strong>
-                      {fr
-                        ? 'Autoriser le technicien à entrer si je suis absent(e)'
-                        : 'Permission for technician to enter if I am not home'}
+                      {tx(
+                        'Autoriser le technicien à entrer si je suis absent(e)',
+                        'Permission for technician to enter if I am not home',
+                        'السماح للفني بالدخول في حال غيابي عن المسكن'
+                      )}
                     </strong>
                     <small>
-                      {fr ? 'Nous vous prévenons toujours avant toute intervention.' : 'We always confirm scheduling beforehand.'}
+                      {tx(
+                        'Nous vous prévenons toujours avant toute intervention.',
+                        'We always confirm scheduling beforehand.',
+                        'نُنسّق معك دائمًا قبل أي موعد تدخل.'
+                      )}
                     </small>
                   </div>
                 </label>
@@ -1622,17 +1939,21 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div className="modal-footer">
               {repairStep > 1 && (
                 <button type="button" className="btn btn-secondary" onClick={() => setRepairStep((s) => (s === 3 ? 2 : 1))}>
-                  {fr ? 'Retour' : 'Back'}
+                  {tx('Retour', 'Back', 'رجوع')}
                 </button>
               )}
               {repairStep < 3 ? (
                 <button type="button" className="btn btn-primary" onClick={() => setRepairStep((s) => (s === 1 ? 2 : 3))}>
-                  {fr ? 'Continuer' : 'Next'}
+                  {tx('Continuer', 'Next', 'التالي')}
                 </button>
               ) : (
                 <button type="button" className="btn btn-primary" disabled={submitting} onClick={() => void handleCreateTicket()}>
                   {submitting && <Loader2 size={14} className="spin" />}
-                  <span>{submitting ? (fr ? 'Envoi...' : 'Submitting...') : fr ? 'Envoyer la demande' : 'Submit Repair'}</span>
+                  <span>
+                    {submitting
+                      ? tx('Envoi...', 'Submitting...', 'جارٍ الإرسال...')
+                      : tx('Envoyer la demande', 'Submit Repair', 'إرسال الطلب')}
+                  </span>
                 </button>
               )}
             </div>
@@ -1645,68 +1966,95 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         <div className="modal-backdrop" onClick={() => setSummaryRes(null)}>
           <div className="modal-dialog wide" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>{fr ? 'Confirmation de réservation' : 'Reservation Confirmation'}</h2>
+              <h2>
+                {tx(
+                  'Confirmation de réservation',
+                  'Reservation Confirmation',
+                  'تأكيد الحجز'
+                )}
+              </h2>
               <div style={{ display: 'flex', gap: 8 }}>
                 <PdfExportButton
                   targetSelector=".receipt-sheet.printable-document"
                   filename={`Reservation-${summaryRes.id.slice(0, 8).toUpperCase()}`}
-                  title={fr ? 'Confirmation de réservation' : 'Reservation Confirmation'}
-                  label={fr ? 'Imprimer / PDF' : 'Print / PDF'}
+                  title={tx(
+                    'Confirmation de réservation',
+                    'Reservation Confirmation',
+                    'تأكيد الحجز'
+                  )}
+                  label={tx('Imprimer / PDF', 'Print / PDF', 'طباعة / PDF')}
                   iconSize={14}
                 />
-                <button type="button" className="icon-btn" onClick={() => setSummaryRes(null)}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setSummaryRes(null)}
+                  aria-label={tx('Fermer', 'Close', 'إغلاق')}
+                >
                   <X size={16} />
                 </button>
               </div>
             </div>
             <div className="modal-body">
-              <div className="receipt-sheet printable-document">
+              <div className="receipt-sheet printable-document" dir={getLangDir(language)}>
                 <div className="receipt-top">
                   <div>
                     <div style={{ fontSize: 19, fontWeight: 800 }}>
-                      {fr ? 'CONFIRMATION MARRAKECHHOST' : 'MARRAKECHHOST RESERVATION CONFIRMATION'}
+                      {tx(
+                        'CONFIRMATION MARRAKECHHOST',
+                        'MARRAKECHHOST RESERVATION CONFIRMATION',
+                        'تأكيد حجز مراكش هوست'
+                      )}
                     </div>
                     <div style={{ fontSize: 12.5, color: '#475569' }}>{summaryRes.propertyName}</div>
                   </div>
-                  <div className="mono" style={{ fontSize: 11.5, color: '#475569' }}>
+                  <div className="mono" dir="ltr" style={{ fontSize: 11.5, color: '#475569' }}>
                     REF-{summaryRes.id.slice(0, 8).toUpperCase()}
                   </div>
                 </div>
                 <div className="receipt-grid">
                   <div className="receipt-box">
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>CLIENT</div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
+                      {tx('CLIENT', 'CLIENT', 'الضيف')}
+                    </div>
                     <strong>{authUser.fullName}</strong>
-                    <div>{authUser.email}</div>
-                    <div>{authUser.phone}</div>
+                    <div dir="ltr" style={{ textAlign: 'start' }}>{authUser.email}</div>
+                    <div dir="ltr" style={{ textAlign: 'start' }}>{authUser.phone}</div>
                   </div>
                   <div className="receipt-box">
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>HOST</div>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#64748b', marginBottom: 4 }}>
+                      {tx('HÔTE', 'HOST', 'المضيف')}
+                    </div>
                     <strong>{host.name}</strong>
                     <div>{host.company}</div>
-                    <div>{host.phone}</div>
+                    <div dir="ltr" style={{ textAlign: 'start' }}>{host.phone}</div>
                   </div>
                 </div>
                 <table className="receipt-table">
                   <tbody>
                     <tr>
-                      <td>{fr ? 'Type' : 'Type'}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{summaryRes.reservationType}</td>
-                    </tr>
-                    <tr>
-                      <td>{fr ? 'Dates' : 'Dates'}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        {formatDate(summaryRes.checkIn, language)}
-                        {summaryRes.checkOut ? ` → ${formatDate(summaryRes.checkOut, language)}` : ''}
+                      <td>{tx('Type', 'Type', 'النوع')}</td>
+                      <td style={{ textAlign: 'end', fontWeight: 600 }}>
+                        {reservationTypeLabel(summaryRes.reservationType)}
                       </td>
                     </tr>
                     <tr>
-                      <td>{fr ? 'Occupants' : 'Guests'}</td>
-                      <td style={{ textAlign: 'right' }}>{summaryRes.guests}</td>
+                      <td>{tx('Dates', 'Dates', 'التواريخ')}</td>
+                      <td style={{ textAlign: 'end' }}>
+                        {formatDate(summaryRes.checkIn, language)}
+                        {summaryRes.checkOut
+                          ? ` ${language === 'ar' ? '←' : '→'} ${formatDate(summaryRes.checkOut, language)}`
+                          : ''}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td>{tx('Occupants', 'Guests', 'الضيوف')}</td>
+                      <td className="num" style={{ textAlign: 'end' }}>{summaryRes.guests}</td>
                     </tr>
                     {summaryRes.amountMad > 0 && (
                       <tr className="total-row">
-                        <td>{fr ? 'Montant estimé' : 'Total amount'}</td>
-                        <td className="num" style={{ textAlign: 'right', color: '#ff385c' }}>
+                        <td>{tx('Montant estimé', 'Total amount', 'المبلغ الإجمالي التقديري')}</td>
+                        <td className="num" style={{ textAlign: 'end', color: '#ff385c' }}>
                           {formatMoney(summaryRes.amountMad, cur, language)}
                         </td>
                       </tr>

@@ -19,6 +19,7 @@ import type {
   MarrakechRestaurant,
 } from '../types';
 import { formatDate } from '../utils/currency';
+import { tr } from '../utils/i18n';
 import { AdminMarrakechPanel } from './AdminMarrakechPanel';
 import { useToast } from './ToastSystem';
 
@@ -30,6 +31,49 @@ const TICKET_STATUSES: ClientTicket['status'][] = [
   'resolved',
 ];
 
+function reservationStatusLabel(status: ClientReservation['status'], language: Language): string {
+  switch (status) {
+    case 'confirmed':
+      return tr(language, 'Confirmée', 'Confirmed', 'مؤكد');
+    case 'cancelled':
+      return tr(language, 'Annulée', 'Cancelled', 'ملغى');
+    case 'pending':
+      return tr(language, 'En attente', 'Pending', 'قيد الانتظار');
+    default:
+      return status;
+  }
+}
+
+function reservationTypeLabel(type: ClientReservation['reservationType'], language: Language): string {
+  switch (type) {
+    case 'short_stay':
+      return tr(language, 'Séjour court', 'Short stay', 'إقامة قصيرة');
+    case 'lease_request':
+      return tr(language, 'Demande de bail', 'Lease request', 'طلب إيجار');
+    case 'viewing':
+      return tr(language, 'Visite', 'Viewing', 'معاينة');
+    default:
+      return type;
+  }
+}
+
+function ticketStatusLabel(status: ClientTicket['status'], language: Language): string {
+  switch (status) {
+    case 'submitted':
+      return tr(language, 'Soumis', 'Submitted', 'مُقدَّم');
+    case 'assigned':
+      return tr(language, 'Assigné', 'Assigned', 'مُعيَّن');
+    case 'scheduled':
+      return tr(language, 'Planifié', 'Scheduled', 'مُجدوَل');
+    case 'in_progress':
+      return tr(language, 'En cours', 'In progress', 'قيد التنفيذ');
+    case 'resolved':
+      return tr(language, 'Résolu', 'Resolved', 'تم الحل');
+    default:
+      return status;
+  }
+}
+
 interface AdminClientHubPanelProps {
   language: Language;
 }
@@ -37,7 +81,6 @@ interface AdminClientHubPanelProps {
 export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
   language,
 }) => {
-  const fr = language === 'fr';
   const toast = useToast();
   const [section, setSection] = useState<
     'reservations' | 'exp_bookings' | 'experiences' | 'restaurants' | 'tickets' | 'messages'
@@ -77,11 +120,18 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
         setActiveClientId(loadedMsgs[0].userId);
       }
     } catch {
-      toast.err(fr ? 'Erreur chargement hub client.' : 'Failed to load client hub.');
+      toast.err(
+        tr(
+          language,
+          'Erreur chargement hub client.',
+          'Failed to load client hub.',
+          'تعذّر تحميل مركز العملاء.'
+        )
+      );
     } finally {
       setLoading(false);
     }
-  }, [fr, activeClientId, toast]);
+  }, [language, activeClientId, toast]);
 
   useEffect(() => {
     void loadData();
@@ -92,7 +142,7 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
     for (const m of [...messages].reverse()) {
       const existing = map.get(m.userId) ?? {
         userId: m.userId,
-        name: m.clientName || m.senderName || 'Client',
+        name: m.clientName || m.senderName || tr(language, 'Client', 'Client', 'العميل'),
         email: m.clientEmail || '',
         msgs: [],
       };
@@ -100,14 +150,22 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
       map.set(m.userId, existing);
     }
     return Array.from(map.values());
-  }, [messages]);
+  }, [messages, language]);
 
   const updateResStatus = async (id: string, status: ClientReservation['status']) => {
     if (busyKey) return;
     setBusyKey(`res:${id}`);
-    const tid = toast.loading(fr ? 'Mise à jour de la réservation...' : 'Updating reservation...', {
-      variant: 'update',
-    });
+    const tid = toast.loading(
+      tr(
+        language,
+        'Mise à jour de la réservation...',
+        'Updating reservation...',
+        'جاري تحديث الحجز...'
+      ),
+      {
+        variant: 'update',
+      }
+    );
     try {
       const res = await fetch('/api/admin/clients', {
         method: 'PATCH',
@@ -117,12 +175,28 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
       });
       if (res.ok) {
         setReservations((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
-        toast.update(tid, 'ok', fr ? `Réservation → ${status}` : `Reservation → ${status}`, { variant: 'update' });
+        const label = reservationStatusLabel(status, language);
+        toast.update(
+          tid,
+          'ok',
+          tr(language, `Réservation → ${label}`, `Reservation → ${label}`, `الحجز ← ${label}`),
+          { variant: 'update' }
+        );
       } else {
-        toast.update(tid, 'err', fr ? 'Échec de mise à jour.' : 'Update failed.', { variant: 'update' });
+        toast.update(
+          tid,
+          'err',
+          tr(language, 'Échec de mise à jour.', 'Update failed.', 'فشل التحديث.'),
+          { variant: 'update' }
+        );
       }
     } catch {
-      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+      toast.update(
+        tid,
+        'err',
+        tr(language, 'Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'),
+        { variant: 'update' }
+      );
     } finally {
       setBusyKey(null);
     }
@@ -131,9 +205,12 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
   const updateTicket = async (id: string, status: ClientTicket['status'], adminNote: string) => {
     if (busyKey) return;
     setBusyKey(`tkt:${id}`);
-    const tid = toast.loading(fr ? 'Sauvegarde du ticket...' : 'Updating ticket...', {
-      variant: 'update',
-    });
+    const tid = toast.loading(
+      tr(language, 'Sauvegarde du ticket...', 'Updating ticket...', 'جاري حفظ التذكرة...'),
+      {
+        variant: 'update',
+      }
+    );
     try {
       const res = await fetch('/api/admin/clients', {
         method: 'PATCH',
@@ -143,12 +220,28 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
       });
       if (res.ok) {
         setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, status, adminNote } : t)));
-        toast.update(tid, 'ok', fr ? `Ticket → ${status}` : `Ticket → ${status}`, { variant: 'update' });
+        const label = ticketStatusLabel(status, language);
+        toast.update(
+          tid,
+          'ok',
+          tr(language, `Ticket → ${label}`, `Ticket → ${label}`, `التذكرة ← ${label}`),
+          { variant: 'update' }
+        );
       } else {
-        toast.update(tid, 'err', fr ? 'Échec de sauvegarde.' : 'Update failed.', { variant: 'update' });
+        toast.update(
+          tid,
+          'err',
+          tr(language, 'Échec de sauvegarde.', 'Update failed.', 'فشل الحفظ.'),
+          { variant: 'update' }
+        );
       }
     } catch {
-      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'update' });
+      toast.update(
+        tid,
+        'err',
+        tr(language, 'Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'),
+        { variant: 'update' }
+      );
     } finally {
       setBusyKey(null);
     }
@@ -158,9 +251,12 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
     e.preventDefault();
     if (!activeClientId || !replyText.trim() || busyKey) return;
     setBusyKey('msg:send');
-    const tid = toast.loading(fr ? 'Envoi de la réponse...' : 'Sending reply...', {
-      variant: 'sync',
-    });
+    const tid = toast.loading(
+      tr(language, 'Envoi de la réponse...', 'Sending reply...', 'جاري إرسال الرد...'),
+      {
+        variant: 'sync',
+      }
+    );
     try {
       const res = await fetch('/api/admin/clients', {
         method: 'POST',
@@ -172,12 +268,27 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
       if (res.ok && data.message) {
         setMessages((prev) => [data.message as ClientMessage, ...prev]);
         setReplyText('');
-        toast.update(tid, 'ok', fr ? 'Réponse envoyée.' : 'Reply sent.', { variant: 'sync' });
+        toast.update(
+          tid,
+          'ok',
+          tr(language, 'Réponse envoyée.', 'Reply sent.', 'تم إرسال الرد.'),
+          { variant: 'sync' }
+        );
       } else {
-        toast.update(tid, 'err', fr ? 'Envoi impossible.' : 'Failed to send reply.', { variant: 'sync' });
+        toast.update(
+          tid,
+          'err',
+          tr(language, 'Envoi impossible.', 'Failed to send reply.', 'تعذّر إرسال الرد.'),
+          { variant: 'sync' }
+        );
       }
     } catch {
-      toast.update(tid, 'err', fr ? 'Erreur réseau.' : 'Network error.', { variant: 'sync' });
+      toast.update(
+        tid,
+        'err',
+        tr(language, 'Erreur réseau.', 'Network error.', 'خطأ في الشبكة.'),
+        { variant: 'sync' }
+      );
     } finally {
       setBusyKey(null);
     }
@@ -195,7 +306,9 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
             onClick={() => setSection('reservations')}
           >
             <CalendarCheck2 size={14} />
-            <span>{fr ? 'Réservations' : 'Stays'} ({reservations.length})</span>
+            <span>
+              {tr(language, 'Réservations', 'Stays', 'الحجوزات')} ({reservations.length})
+            </span>
           </button>
           <button
             type="button"
@@ -203,7 +316,9 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
             onClick={() => setSection('exp_bookings')}
           >
             <Compass size={14} />
-            <span>{fr ? 'Résas Tours' : 'Tour Bookings'} ({expBookings.length})</span>
+            <span>
+              {tr(language, 'Résas Tours', 'Tour Bookings', 'حجوزات الجولات')} ({expBookings.length})
+            </span>
           </button>
           <button
             type="button"
@@ -211,7 +326,9 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
             onClick={() => setSection('experiences')}
           >
             <Compass size={14} />
-            <span>{fr ? 'Tours & Events' : 'Tours & Events'} ({experiences.length})</span>
+            <span>
+              {tr(language, 'Tours & Events', 'Tours & Events', 'الجولات والفعاليات')} ({experiences.length})
+            </span>
           </button>
           <button
             type="button"
@@ -219,7 +336,9 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
             onClick={() => setSection('restaurants')}
           >
             <UtensilsCrossed size={14} />
-            <span>{fr ? 'Restaurants & Pins' : 'Dining Pins'} ({restaurants.length})</span>
+            <span>
+              {tr(language, 'Restaurants & Pins', 'Dining Pins', 'المطاعم والدبابيس')} ({restaurants.length})
+            </span>
           </button>
           <button
             type="button"
@@ -227,7 +346,9 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
             onClick={() => setSection('tickets')}
           >
             <Wrench size={14} />
-            <span>{fr ? 'Tickets' : 'Tickets'} ({tickets.length})</span>
+            <span>
+              {tr(language, 'Tickets', 'Tickets', 'التذاكر')} ({tickets.length})
+            </span>
           </button>
           <button
             type="button"
@@ -235,7 +356,9 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
             onClick={() => setSection('messages')}
           >
             <MessageCircle size={14} />
-            <span>{fr ? 'Messages' : 'Inbox'} ({threads.length})</span>
+            <span>
+              {tr(language, 'Messages', 'Inbox', 'الرسائل')} ({threads.length})
+            </span>
           </button>
         </div>
 
@@ -246,7 +369,11 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
           disabled={loading}
         >
           <RefreshCw size={13} className={loading ? 'spin' : undefined} />
-          <span>{loading ? (fr ? 'Chargement...' : 'Loading...') : fr ? 'Actualiser' : 'Refresh'}</span>
+          <span>
+            {loading
+              ? tr(language, 'Chargement...', 'Loading...', 'جاري التحميل...')
+              : tr(language, 'Actualiser', 'Refresh', 'تحديث')}
+          </span>
         </button>
       </div>
 
@@ -269,19 +396,24 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Client</th>
-                  <th>{fr ? 'Bien' : 'Property'}</th>
-                  <th>Type</th>
-                  <th>Dates</th>
-                  <th>Statut</th>
-                  <th className="text-right">Actions</th>
+                  <th>{tr(language, 'Client', 'Client', 'العميل')}</th>
+                  <th>{tr(language, 'Bien', 'Property', 'العقار')}</th>
+                  <th>{tr(language, 'Type', 'Type', 'النوع')}</th>
+                  <th>{tr(language, 'Dates', 'Dates', 'التواريخ')}</th>
+                  <th>{tr(language, 'Statut', 'Status', 'الحالة')}</th>
+                  <th className="text-right">{tr(language, 'Actions', 'Actions', 'إجراءات')}</th>
                 </tr>
               </thead>
               <tbody>
                 {reservations.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
-                      {fr ? 'Aucune réservation client reçue.' : 'No client reservations yet.'}
+                      {tr(
+                        language,
+                        'Aucune réservation client reçue.',
+                        'No client reservations yet.',
+                        'لا توجد حجوزات عملاء بعد.'
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -291,25 +423,48 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
                       <tr key={r.id} className={busy ? 'mh-item-busy' : undefined}>
                         <td>
                           <div style={{ fontWeight: 600 }}>{r.userName}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{r.userEmail}</div>
+                          <div dir="ltr" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            {r.userEmail}
+                          </div>
                         </td>
                         <td style={{ fontWeight: 600 }}>{r.propertyName}</td>
-                        <td><span className="badge badge-neutral">{r.reservationType}</span></td>
-                        <td style={{ fontSize: 12 }}>{formatDate(r.checkIn, language)}{r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}</td>
                         <td>
-                          <span className={`badge ${r.status === 'confirmed' ? 'badge-success' : r.status === 'cancelled' ? 'badge-danger' : 'badge-warning'}`}>
-                            {r.status}
+                          <span className="badge badge-neutral">
+                            {reservationTypeLabel(r.reservationType, language)}
+                          </span>
+                        </td>
+                        <td style={{ fontSize: 12 }}>
+                          <span dir="ltr">
+                            {formatDate(r.checkIn, language)}
+                            {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`badge ${
+                              r.status === 'confirmed'
+                                ? 'badge-success'
+                                : r.status === 'cancelled'
+                                  ? 'badge-danger'
+                                  : 'badge-warning'
+                            }`}
+                          >
+                            {reservationStatusLabel(r.status, language)}
                           </span>
                         </td>
                         <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            style={{ marginRight: 5 }}
+                            style={{ marginInlineEnd: 5 }}
                             disabled={busy}
                             onClick={() => void updateResStatus(r.id, 'confirmed')}
                           >
-                            {busy ? <Loader2 size={12} className="spin" /> : 'Confirm'}
+                            {busy ? (
+                              <Loader2 size={12} className="spin" />
+                            ) : (
+                              tr(language, 'Confirmer', 'Confirm', 'تأكيد')
+                            )}
                           </button>
                           <button
                             type="button"
@@ -317,7 +472,7 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
                             disabled={busy}
                             onClick={() => void updateResStatus(r.id, 'cancelled')}
                           >
-                            Cancel
+                            {tr(language, 'Annuler', 'Cancel', 'إلغاء')}
                           </button>
                         </td>
                       </tr>
@@ -334,7 +489,7 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {tickets.length === 0 ? (
             <div className="card card-pad" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
-              {fr ? 'Aucun ticket client.' : 'No client repair tickets yet.'}
+              {tr(language, 'Aucun ticket client.', 'No client repair tickets yet.', 'لا توجد تذاكر صيانة من العملاء بعد.')}
             </div>
           ) : (
             tickets.map((tkt) => {
@@ -347,9 +502,19 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                     <div>
-                      <strong>{tkt.title}</strong> · <span style={{ color: 'var(--text-muted)' }}>{tkt.userEmail}</span>
+                      <strong>{tkt.title}</strong> ·{' '}
+                      <span dir="ltr" style={{ color: 'var(--text-muted)' }}>
+                        {tkt.userEmail}
+                      </span>
                       <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                        {tkt.propertyName} · {tkt.category} · {tkt.priority}
+                        {tkt.propertyName} · {tkt.category} ·{' '}
+                        {tkt.priority === 'urgent'
+                          ? tr(language, 'Urgente', 'Urgent', 'عاجلة')
+                          : tkt.priority === 'high'
+                            ? tr(language, 'Haute', 'High', 'عالية')
+                            : tkt.priority === 'medium'
+                              ? tr(language, 'Moyenne', 'Medium', 'متوسطة')
+                              : tr(language, 'Basse', 'Low', 'منخفضة')}
                       </div>
                     </div>
                     <select
@@ -365,14 +530,21 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
                       }
                     >
                       {TICKET_STATUSES.map((s) => (
-                        <option key={s} value={s}>{s}</option>
+                        <option key={s} value={s}>
+                          {ticketStatusLabel(s, language)}
+                        </option>
                       ))}
                     </select>
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
                       className="input"
-                      placeholder={fr ? 'Note visible par le client...' : 'Update note visible to client...'}
+                      placeholder={tr(
+                        language,
+                        'Note visible par le client...',
+                        'Update note visible to client...',
+                        'ملاحظة ظاهرة للعميل...'
+                      )}
                       value={noteDrafts[tkt.id] ?? tkt.adminNote}
                       onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [tkt.id]: e.target.value }))}
                     />
@@ -382,7 +554,11 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
                       disabled={busy}
                       onClick={() => void updateTicket(tkt.id, tkt.status, noteDrafts[tkt.id] ?? tkt.adminNote)}
                     >
-                      {busy ? <Loader2 size={12} className="spin" /> : 'Save'}
+                      {busy ? (
+                        <Loader2 size={12} className="spin" />
+                      ) : (
+                        tr(language, 'Enregistrer', 'Save', 'حفظ')
+                      )}
                     </button>
                   </div>
                 </div>
@@ -395,10 +571,12 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
       {section === 'messages' && (
         <div className="admin-two-col">
           <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <h3 className="card-title">{fr ? 'Conversations clients' : 'Client Threads'}</h3>
+            <h3 className="card-title">
+              {tr(language, 'Conversations clients', 'Client Threads', 'محادثات العملاء')}
+            </h3>
             {threads.length === 0 ? (
               <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-                {fr ? 'Aucun message client.' : 'No messages yet.'}
+                {tr(language, 'Aucun message client.', 'No messages yet.', 'لا توجد رسائل بعد.')}
               </p>
             ) : (
               threads.map((th) => (
@@ -410,7 +588,9 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
                 >
                   <div>
                     <div style={{ fontWeight: 700 }}>{th.name}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{th.email}</div>
+                    <div dir="ltr" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      {th.email}
+                    </div>
                   </div>
                   <span className="nav-badge neutral">{th.msgs.length}</span>
                 </button>
@@ -436,13 +616,22 @@ export const AdminClientHubPanel: React.FC<AdminClientHubPanelProps> = ({
               <form className="chat-input-bar" onSubmit={(e) => void sendReply(e)}>
                 <input
                   className="input"
-                  placeholder={fr ? `Répondre à ${selectedThread.name}...` : `Reply to ${selectedThread.name}...`}
+                  placeholder={tr(
+                    language,
+                    `Répondre à ${selectedThread.name}...`,
+                    `Reply to ${selectedThread.name}...`,
+                    `الرد على ${selectedThread.name}...`
+                  )}
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
                 />
                 <button type="submit" className="btn btn-primary" disabled={!replyText.trim() || busyKey === 'msg:send'}>
                   {busyKey === 'msg:send' ? <Loader2 size={14} className="spin" /> : <Send size={14} />}
-                  <span>{busyKey === 'msg:send' ? (fr ? 'Envoi...' : 'Sending...') : fr ? 'Répondre' : 'Reply'}</span>
+                  <span>
+                    {busyKey === 'msg:send'
+                      ? tr(language, 'Envoi...', 'Sending...', 'جاري الإرسال...')
+                      : tr(language, 'Répondre', 'Reply', 'رد')}
+                  </span>
                 </button>
               </form>
             )}

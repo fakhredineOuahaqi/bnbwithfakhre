@@ -18,6 +18,7 @@ import {
 import type { ClientContract, Currency, Language } from '../types';
 import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
+import { getLangDir, tr } from '../utils/i18n';
 import { readAndOptimizeIdFile } from '../utils/imageCompress';
 import {
   LegalContractDocument,
@@ -42,7 +43,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
   onUpdated,
   onNotify,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const legalPlatform: PlatformLegalInfo = platform ?? {
     company: 'MarrakechHost',
     city: 'Marrakech',
@@ -73,23 +74,39 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
 
   const scanKyc = async (c: ClientContract) => {
     if (!scanDocChoice) {
-      setKycError(fr ? 'Veuillez d’abord sélectionner CNIE ou Passeport.' : 'Please select CNIE or Passport first.');
+      setKycError(
+        tx(
+          'Veuillez d’abord sélectionner CNIE ou Passeport.',
+          'Please select CNIE or Passport first.',
+          'يرجى اختيار البطاقة الوطنية أو جواز السفر أولًا.'
+        )
+      );
       return;
     }
     const selectedDocType: 'cin' | 'passport' = scanDocChoice;
     if (kycBusy || !idDocDataUrl || (selectedDocType === 'cin' && !idBackDataUrl)) {
       if (!idDocDataUrl) {
         setKycError(
-          fr
-            ? selectedDocType === 'passport'
-              ? 'Ajoutez d’abord la page photo de votre Passeport.'
-              : 'Ajoutez d’abord la photo recto de votre CNIE.'
-            : selectedDocType === 'passport'
-              ? 'Please attach the photo page of your Passport first.'
-              : 'Please attach the front photo of your CNIE first.'
+          selectedDocType === 'passport'
+            ? tx(
+                'Ajoutez d’abord la page photo de votre Passeport.',
+                'Please attach the photo page of your Passport first.',
+                'يرجى إرفاق صفحة الصورة من جواز السفر أولًا.'
+              )
+            : tx(
+                'Ajoutez d’abord la photo recto de votre CNIE.',
+                'Please attach the front photo of your CNIE first.',
+                'يرجى إرفاق صورة الوجه الأمامي للبطاقة الوطنية أولًا.'
+              )
         );
       } else if (selectedDocType === 'cin' && !idBackDataUrl) {
-        setKycError(fr ? 'Pour une CNIE, le recto ET le verso sont obligatoires.' : 'For a CNIE, both front and back sides are required.');
+        setKycError(
+          tx(
+            'Pour une CNIE, le recto ET le verso sont obligatoires.',
+            'For a CNIE, both front and back sides are required.',
+            'بالنسبة للبطاقة الوطنية، يجب إرفاق الوجه الأمامي والوجه الخلفي معًا.'
+          )
+        );
       }
       return;
     }
@@ -104,9 +121,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     });
     if (payloadStr.length > 3.8 * 1024 * 1024) {
       setKycError(
-        fr
-          ? 'Les photos sont trop volumineuses. Reprenez-les directement avec votre appareil photo.'
-          : 'Photos are too large. Retake directly with your camera.'
+        tx(
+          'Les photos sont trop volumineuses. Reprenez-les directement avec votre appareil photo.',
+          'Photos are too large. Retake directly with your camera.',
+          'حجم الصور كبير جدًا. يرجى إعادة التقاطها مباشرة بالكاميرا.'
+        )
       );
       setKycBusy(false);
       return;
@@ -139,16 +158,35 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
         }
       }
       if (!res) {
-        setKycError(fr ? 'Connexion coupée pendant l’envoi. Réessayez.' : 'Connection dropped. Please retry.');
+        setKycError(
+          tx(
+            'Connexion coupée pendant l’envoi. Réessayez.',
+            'Connection dropped. Please retry.',
+            'انقطع الاتصال أثناء الإرسال. يرجى إعادة المحاولة.'
+          )
+        );
         return;
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 413) {
-          setKycError(fr ? 'Photos trop volumineuses. Reprenez une photo standard.' : 'Photos are too large.');
+          setKycError(
+            tx(
+              'Photos trop volumineuses. Reprenez une photo standard.',
+              'Photos are too large.',
+              'حجم الصور كبير جدًا. يرجى التقاط صورة قياسية.'
+            )
+          );
           return;
         }
-        setKycError(data.message || (fr ? 'Vérification du document impossible.' : 'Could not verify document.'));
+        setKycError(
+          data.message ||
+            tx(
+              'Vérification du document impossible.',
+              'Could not verify document.',
+              'تعذّر التحقق من الوثيقة.'
+            )
+        );
         return;
       }
       if (data.contract) {
@@ -182,7 +220,10 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
         onUpdated(updated);
         if (updated.kycDocNumberMasked) setIdNumber(updated.kycDocNumberMasked);
       } else if (!silent) {
-        setKycError(data.message || (fr ? 'Actualisation impossible.' : 'Could not refresh status.'));
+        setKycError(
+          data.message ||
+            tx('Actualisation impossible.', 'Could not refresh status.', 'تعذّر تحديث الحالة.')
+        );
       }
     } finally {
       if (!silent) setKycBusy(false);
@@ -302,12 +343,24 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       onNotify(
         'err',
         code === 'heic_unsupported'
-          ? fr ? 'Format HEIC non accepté. Prenez une photo directe ou JPG.' : 'HEIC not supported. Use camera or JPG.'
+          ? tx(
+              'Format HEIC non accepté. Prenez une photo directe ou JPG.',
+              'HEIC not supported. Use camera or JPG.',
+              'صيغة HEIC غير مدعومة. التقط صورة مباشرة أو بصيغة JPG.'
+            )
           : code === 'unsupported_type'
-            ? fr ? 'Formats autorisés : PNG, JPG, WEBP ou PDF.' : 'Allowed: PNG, JPG, WEBP, or PDF only.'
+            ? tx(
+                'Formats autorisés : PNG, JPG, WEBP ou PDF.',
+                'Allowed: PNG, JPG, WEBP, or PDF only.',
+                'الصيغ المسموح بها: PNG أو JPG أو WEBP أو PDF فقط.'
+              )
             : code === 'pdf_too_large'
-              ? fr ? 'PDF max : 3 Mo.' : 'Max PDF: 3 MB.'
-              : fr ? 'Fichier illisible (max 20 Mo).' : 'Could not read file (max 20 MB).'
+              ? tx('PDF max : 3 Mo.', 'Max PDF: 3 MB.', 'الحد الأقصى لملف PDF هو 3 ميغابايت.')
+              : tx(
+                  'Fichier illisible (max 20 Mo).',
+                  'Could not read file (max 20 MB).',
+                  'تعذّرت قراءة الملف (الحد الأقصى 20 ميغابايت).'
+                )
       );
       e.target.value = '';
     }
@@ -329,7 +382,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
-        onNotify('err', data.message || (fr ? 'Refus impossible.' : 'Could not record refusal.'));
+        onNotify(
+          'err',
+          data.message ||
+            tx('Refus impossible.', 'Could not record refusal.', 'تعذّر تسجيل الرفض.')
+        );
         return;
       }
       const updated = data.contract as ClientContract;
@@ -338,9 +395,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       setShowDeclineBox(false);
       onNotify(
         'err',
-        fr
-          ? 'Règlement refusé. Sans acceptation, MarrakechHost ne peut pas héberger ce séjour.'
-          : 'House rules declined. MarrakechHost cannot host this stay without acceptance.'
+        tx(
+          'Règlement refusé. Sans acceptation, MarrakechHost ne peut pas héberger ce séjour.',
+          'House rules declined. MarrakechHost cannot host this stay without acceptance.',
+          'تم رفض النظام الداخلي. لا يمكن لمراكش هوست استضافة هذه الإقامة دون الموافقة عليه.'
+        )
       );
     } finally {
       setDeclining(false);
@@ -355,23 +414,34 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
     if (hasRules && !rulesAccepted) {
       onNotify(
         'err',
-        fr
-          ? 'Vous devez accepter le règlement intérieur pour pouvoir séjourner.'
-          : 'You must accept the house rules before signing.'
+        tx(
+          'Vous devez accepter le règlement intérieur pour pouvoir séjourner.',
+          'You must accept the house rules before signing.',
+          'يجب الموافقة على النظام الداخلي قبل توقيع العقد.'
+        )
       );
       return;
     }
     if (!privacyConsent) {
       onNotify(
         'err',
-        fr
-          ? 'Veuillez confirmer la notice de protection des données CIN / Passeport.'
-          : 'Please acknowledge the CIN / Passport data protection notice.'
+        tx(
+          'Veuillez confirmer la notice de protection des données CIN / Passeport.',
+          'Please acknowledge the CIN / Passport data protection notice.',
+          'يرجى تأكيد الموافقة على إشعار حماية بيانات الهوية.'
+        )
       );
       return;
     }
     if (!hasStroke) {
-      onNotify('err', fr ? 'Veuillez signer dans la zone prévue.' : 'Please draw your signature first.');
+      onNotify(
+        'err',
+        tx(
+          'Veuillez signer dans la zone prévue.',
+          'Please draw your signature first.',
+          'يرجى رسم توقيعك داخل الإطار أولًا.'
+        )
+      );
       return;
     }
     const kycCleared = active.kycStatus === 'approved';
@@ -379,17 +449,28 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       onNotify(
         'err',
         active.kycStatus === 'review'
-          ? fr
-            ? 'Nous vérifions vos documents. Vous recevrez un message dès leur acceptation pour pouvoir signer.'
-            : 'We are reviewing your documents. You will receive a message once accepted so you can sign.'
-          : fr
-            ? 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.'
-            : 'Please scan your ID or Passport before signing.'
+          ? tx(
+              'Nous vérifions vos documents. Vous recevrez un message dès leur acceptation pour pouvoir signer.',
+              'We are reviewing your documents. You will receive a message once accepted so you can sign.',
+              'نحن نراجع وثائقك حاليًا. ستتلقى رسالة فور اعتمادها لتتمكن من التوقيع.'
+            )
+          : tx(
+              'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.',
+              'Please scan your ID or Passport before signing.',
+              'يرجى رفع وثيقة الهوية (البطاقة الوطنية أو جواز السفر) قبل التوقيع.'
+            )
       );
       return;
     }
     if (!kycCleared && idNumber.trim().length < 3) {
-      onNotify('err', fr ? 'Veuillez vérifier votre identité ou saisir votre numéro CIN / Passeport.' : 'Verify your identity or enter your CIN / Passport number.');
+      onNotify(
+        'err',
+        tx(
+          'Veuillez vérifier votre identité ou saisir votre numéro CIN / Passeport.',
+          'Verify your identity or enter your CIN / Passport number.',
+          'يرجى التحقق من هويتك أو إدخال رقم البطاقة الوطنية / جواز السفر.'
+        )
+      );
       return;
     }
 
@@ -414,7 +495,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
-        onNotify('err', data.message || (fr ? 'Signature impossible.' : 'Could not sign contract.'));
+        onNotify(
+          'err',
+          data.message ||
+            tx('Signature impossible.', 'Could not sign contract.', 'تعذّر توقيع العقد.')
+        );
         return;
       }
       const updated = data.contract as ClientContract;
@@ -422,9 +507,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
       setActive(updated);
       onNotify(
         'ok',
-        fr
-          ? 'Contrat signé ! Règlement validé et équipe MarrakechHost notifiée.'
-          : 'Contract signed! House rules confirmed and MarrakechHost notified.'
+        tx(
+          'Contrat signé ! Règlement validé et équipe MarrakechHost notifiée.',
+          'Contract signed! House rules confirmed and MarrakechHost notified.',
+          'تم توقيع العقد بنجاح! تم تأكيد النظام الداخلي وإشعار فريق مراكش هوست.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -433,22 +520,32 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
 
   if (contracts.length === 0) {
     return (
-      <div className="card card-pad" style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
+      <div
+        className="card card-pad"
+        dir={getLangDir(language)}
+        style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}
+      >
         <FileSignature size={30} style={{ marginBottom: 8, opacity: 0.55 }} />
         <div style={{ fontWeight: 700, marginBottom: 4, color: 'var(--text-primary)' }}>
-          {fr ? 'Aucun contrat reçu pour le moment' : 'No contract sent yet'}
+          {tx(
+            'Aucun contrat reçu pour le moment',
+            'No contract sent yet',
+            'لا يوجد أي عقد مرسَل حاليًا'
+          )}
         </div>
         <p style={{ margin: 0, fontSize: 13.5 }}>
-          {fr
-            ? 'Dès confirmation de votre réservation, votre contrat officiel MarrakechHost apparaîtra ici pour téléchargement et signature.'
-            : 'Once your reservation is confirmed, your official MarrakechHost contract will appear here ready to download and e-sign.'}
+          {tx(
+            'Dès confirmation de votre réservation, votre contrat officiel MarrakechHost apparaîtra ici pour téléchargement et signature.',
+            'Once your reservation is confirmed, your official MarrakechHost contract will appear here ready to download and e-sign.',
+            'بمجرد تأكيد حجزك، سيظهر عقد مراكش هوست الرسمي هنا جاهزًا للتحميل والتوقيع الإلكتروني.'
+          )}
         </p>
       </div>
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }} dir={getLangDir(language)}>
       {contracts.map((c) => {
         const ruleCount = (c.houseRules?.length ?? 0) + (c.customHouseRules?.trim() ? 1 : 0);
         return (
@@ -457,8 +554,8 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
               <div>
                 <div style={{ fontSize: 16.5, fontWeight: 800 }}>{c.title}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {c.propertyName || 'Marrakech'} · {c.startDate ? formatDate(c.startDate, language) : ''}
-                  {c.endDate ? ` → ${formatDate(c.endDate, language)}` : ''}
+                  {c.propertyName || tx('Marrakech', 'Marrakech', 'مراكش')} · {c.startDate ? formatDate(c.startDate, language) : ''}
+                  {c.endDate ? ` ${language === 'ar' ? '←' : '→'} ${formatDate(c.endDate, language)}` : ''}
                 </div>
               </div>
               <span
@@ -472,12 +569,12 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
               >
                 <span className="status-dot" />
                 {c.status === 'signed'
-                  ? fr ? 'Signé' : 'Signed'
+                  ? tx('Signé', 'Signed', 'موقَّع')
                   : c.status === 'declined'
-                    ? fr ? 'Refusé' : 'Declined'
+                    ? tx('Refusé', 'Declined', 'مرفوض')
                     : c.status === 'cancelled'
-                      ? fr ? 'Annulé' : 'Cancelled'
-                      : fr ? 'À signer' : 'Action Needed'}
+                      ? tx('Annulé', 'Cancelled', 'ملغى')
+                      : tx('À signer', 'Action Needed', 'بانتظار التوقيع')}
               </span>
             </div>
 
@@ -485,29 +582,31 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
               <div className="pro-declined-banner">
                 <Ban size={15} style={{ flexShrink: 0, marginTop: 1 }} />
                 <span>
-                  {fr
-                    ? 'Règlement refusé — Sans acceptation, MarrakechHost ne peut pas héberger ce séjour.'
-                    : 'House rules declined — MarrakechHost cannot host this stay without acceptance.'}
+                  {tx(
+                    'Règlement refusé — Sans acceptation, MarrakechHost ne peut pas héberger ce séjour.',
+                    'House rules declined — MarrakechHost cannot host this stay without acceptance.',
+                    'تم رفض النظام الداخلي — لا يمكن لمراكش هوست استضافة هذه الإقامة دون الموافقة عليه.'
+                  )}
                 </span>
               </div>
             )}
 
             <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13, alignItems: 'center' }}>
-              <span><strong>{formatMoney(c.rentMad, currency, language)}</strong></span>
+              <span><strong className="num">{formatMoney(c.rentMad, currency, language)}</strong></span>
               {c.depositMad > 0 && (
                 <span style={{ color: 'var(--text-muted)' }}>
-                  {fr ? 'Caution :' : 'Deposit:'} {formatMoney(c.depositMad, currency, language)}
+                  {tx('Caution :', 'Deposit:', 'الضمان المالي:')} <span className="num">{formatMoney(c.depositMad, currency, language)}</span>
                 </span>
               )}
               {ruleCount > 0 && (
                 <span className="badge badge-neutral">
                   <ShieldCheck size={11} />
-                  {ruleCount} {fr ? 'règle(s)' : 'rule(s)'}
+                  <span className="num">{ruleCount}</span> {tx('règle(s)', 'rule(s)', 'قواعد')}
                 </span>
               )}
               {c.documentName && (
                 <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
-                  <FileText size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                  <FileText size={13} style={{ verticalAlign: 'middle', marginInlineEnd: 4 }} />
                   {c.documentName}
                 </span>
               )}
@@ -522,10 +621,10 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                 <FileSignature size={14} />
                 <span>
                   {c.status === 'signed'
-                    ? fr ? 'Consulter / Télécharger' : 'View / Download'
+                    ? tx('Consulter / Télécharger', 'View / Download', 'عرض / تحميل')
                     : c.status === 'declined'
-                      ? fr ? 'Voir le détail' : 'View Details'
-                      : fr ? 'Lire règles & Signer' : 'Review Rules & Sign'}
+                      ? tx('Voir le détail', 'View Details', 'عرض التفاصيل')
+                      : tx('Lire règles & Signer', 'Review Rules & Sign', 'مراجعة القواعد والتوقيع')}
                 </span>
               </button>
               {c.documentDataUrl && (
@@ -536,7 +635,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   style={{ textDecoration: 'none' }}
                 >
                   <Download size={14} />
-                  <span>{fr ? 'Télécharger PDF' : 'Download File'}</span>
+                  <span>{tx('Télécharger PDF', 'Download File', 'تحميل الملف')}</span>
                 </a>
               )}
             </div>
@@ -549,12 +648,13 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
         <div className="auth-modal-backdrop" onClick={() => setActive(null)}>
           <div
             className="mk-modal-card printable-document"
+            dir={getLangDir(language)}
             style={{ padding: 24, maxWidth: 820, maxHeight: '92vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-secondary)' }}>
-                {fr ? 'Aperçu officiel du contrat' : 'Official Contract Document'}
+                {tx('Aperçu officiel du contrat', 'Official Contract Document', 'المعاينة الرسمية للعقد')}
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 {active.documentDataUrl && (
@@ -565,17 +665,22 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     style={{ textDecoration: 'none' }}
                   >
                     <Download size={13} />
-                    <span>{fr ? 'Pièce jointe' : 'Attachment'}</span>
+                    <span>{tx('Pièce jointe', 'Attachment', 'المرفق')}</span>
                   </a>
                 )}
                 <PdfExportButton
                   targetSelector=".printable-document .legal-doc"
                   filename={`Contrat-${active.id.slice(0, 8).toUpperCase()}`}
                   title={active.title}
-                  label={fr ? 'Imprimer / PDF' : 'Print / PDF'}
+                  label={tx('Imprimer / PDF', 'Print / PDF', 'طباعة / PDF')}
                   className="btn btn-secondary btn-sm"
                 />
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActive(null)}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setActive(null)}
+                  aria-label={tx('Fermer', 'Close', 'إغلاق')}
+                >
                   <X size={16} />
                 </button>
               </div>
@@ -602,7 +707,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 800, fontSize: 13.5, color: '#047857' }}>
                     <MapPin size={16} />
                     <span>
-                      {fr ? 'Adresse exacte & lien Google Maps (débloqué)' : 'Exact Address & Google Maps (unlocked)'}
+                      {tx(
+                        'Adresse exacte & lien Google Maps (débloqué)',
+                        'Exact Address & Google Maps (unlocked)',
+                        'العنوان الدقيق ورابط خرائط Google (مفتوح)'
+                      )}
                     </span>
                   </div>
                   {active.propertyAddress && (
@@ -620,7 +729,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                         style={{ textDecoration: 'none' }}
                       >
                         <ExternalLink size={13} />
-                        <span>{fr ? 'Ouvrir Google Maps' : 'Open Google Maps'}</span>
+                        <span>{tx('Ouvrir Google Maps', 'Open Google Maps', 'فتح خرائط Google')}</span>
                       </a>
                     </div>
                   )}
@@ -658,9 +767,11 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                       style={{ marginTop: 3 }}
                     />
                     <span>
-                      {fr
-                        ? 'J’accepte l’intégralité du règlement intérieur (sans acceptation, MarrakechHost ne pourra pas m’héberger).'
-                        : 'I accept all house rules above (without acceptance, MarrakechHost cannot host this stay).'}
+                      {tx(
+                        'J’accepte l’intégralité du règlement intérieur (sans acceptation, MarrakechHost ne pourra pas m’héberger).',
+                        'I accept all house rules above (without acceptance, MarrakechHost cannot host this stay).',
+                        'أوافق على جميع بنود النظام الداخلي أعلاه (بدون الموافقة لا يمكن لمراكش هوست استضافتي).'
+                      )}
                     </span>
                   </label>
                 )}
@@ -670,9 +781,19 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     <ShieldCheck size={17} />
                   </div>
                   <div style={{ fontSize: 12, lineHeight: 1.45 }}>
-                    <strong>{fr ? DATA_PROTECTION_NOTICE.titleFr : DATA_PROTECTION_NOTICE.titleEn}</strong>
+                    <strong>
+                      {tx(
+                        DATA_PROTECTION_NOTICE.titleFr,
+                        DATA_PROTECTION_NOTICE.titleEn,
+                        DATA_PROTECTION_NOTICE.titleAr
+                      )}
+                    </strong>
                     <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
-                      {fr ? DATA_PROTECTION_NOTICE.bodyFr : DATA_PROTECTION_NOTICE.bodyEn}
+                      {tx(
+                        DATA_PROTECTION_NOTICE.bodyFr,
+                        DATA_PROTECTION_NOTICE.bodyEn,
+                        DATA_PROTECTION_NOTICE.bodyAr
+                      )}
                     </div>
                   </div>
                 </div>
@@ -693,11 +814,29 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   >
                     <CheckCircle2 size={16} />
                     <span>
-                      <strong>{fr ? 'Identité vérifiée (ID Analyzer)' : 'Identity verified (ID Analyzer)'}</strong>
-                      {active.kycDocNumberMasked ? ` · ${active.kycDocNumberMasked}` : ''}
-                      {active.kycFaceMatch !== null && active.kycFaceMatch !== undefined
-                        ? ` · ${Math.round(active.kycFaceMatch)}%`
-                        : ''}
+                      <strong>
+                        {tx(
+                          'Identité vérifiée (ID Analyzer)',
+                          'Identity verified (ID Analyzer)',
+                          'تم التحقق من الهوية (ID Analyzer)'
+                        )}
+                      </strong>
+                      {active.kycDocNumberMasked ? (
+                        <>
+                          {' · '}
+                          <span className="mono" dir="ltr">
+                            {active.kycDocNumberMasked}
+                          </span>
+                        </>
+                      ) : null}
+                      {active.kycFaceMatch !== null && active.kycFaceMatch !== undefined ? (
+                        <>
+                          {' · '}
+                          <span className="num" dir="ltr">
+                            {Math.round(active.kycFaceMatch)}%
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                   </div>
                 ) : active.kycStatus === 'review' ? (
@@ -716,17 +855,27 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   >
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                       <ShieldCheck size={15} />
-                      {fr ? 'Documents en cours de vérification par l’hôte' : 'Documents under host review'}
+                      {tx(
+                        'Documents en cours de vérification par l’hôte',
+                        'Documents under host review',
+                        'الوثائق قيد المراجعة من قِبل المضيف'
+                      )}
                     </strong>
                     <span style={{ fontSize: 12, lineHeight: 1.45 }}>
-                      {fr
-                        ? 'Nous allons vérifier vos documents et vous envoyer un message dès qu’ils seront acceptés pour que vous puissiez signer le contrat.'
-                        : 'We will review your documents and send you a message as soon as they are accepted so you can sign the contract.'}
+                      {tx(
+                        'Nous allons vérifier vos documents et vous envoyer un message dès qu’ils seront acceptés pour que vous puissiez signer le contrat.',
+                        'We will review your documents and send you a message as soon as they are accepted so you can sign the contract.',
+                        'سنراجع وثائقك وسنرسل لك إشعارًا فور اعتمادها لتتمكن من توقيع العقد.'
+                      )}
                     </span>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                       {active.kycDocNumberMasked ? (
-                        <span style={{ fontSize: 11.8 }} className="mono">{active.kycDocNumberMasked}</span>
-                      ) : <span />}
+                        <span style={{ fontSize: 11.8 }} className="mono" dir="ltr">
+                          {active.kycDocNumberMasked}
+                        </span>
+                      ) : (
+                        <span />
+                      )}
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -734,7 +883,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                         onClick={() => void syncKycStatus(active)}
                       >
                         <RefreshCw size={12} className={kycBusy ? 'spin' : undefined} />
-                        <span>{kycBusy ? '...' : fr ? 'Actualiser' : 'Refresh'}</span>
+                        <span>{kycBusy ? '...' : tx('Actualiser', 'Refresh', 'تحديث')}</span>
                       </button>
                     </div>
                   </div>
@@ -756,12 +905,18 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                       >
                         <strong style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                           <AlertTriangle size={15} />
-                          {fr ? 'Documents refusés — merci d’envoyer de nouvelles photos' : 'Documents rejected — please upload new photos'}
+                          {tx(
+                            'Documents refusés — merci d’envoyer de nouvelles photos',
+                            'Documents rejected — please upload new photos',
+                            'تم رفض الوثائق — يرجى إرسال صور جديدة واضحة'
+                          )}
                         </strong>
                         <span style={{ fontSize: 12, lineHeight: 1.45 }}>
-                          {fr
-                            ? 'Votre pièce d’identité a été refusée. Merci de reprendre une photo nette (4 coins visibles, sans reflet) et de la renvoyer.'
-                            : 'Your ID document was rejected. Please retake a clear photo (all 4 corners visible, no glare) and submit again.'}
+                          {tx(
+                            'Votre pièce d’identité a été refusée. Merci de reprendre une photo nette (4 coins visibles, sans reflet) et de la renvoyer.',
+                            'Your ID document was rejected. Please retake a clear photo (all 4 corners visible, no glare) and submit again.',
+                            'تم رفض وثيقة الهوية. يرجى إعادة التقاط صورة واضحة (بظهور الزوايا الأربع ودون انعكاس) وإعادة إرسالها.'
+                          )}
                         </span>
                       </div>
                     )}
@@ -779,7 +934,7 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                       >
                         <label style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: 0 }}>
                           <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)' }}>
-                            {fr ? '1. Type de document *' : '1. Document type *'}
+                            {tx('1. Type de document *', '1. Document type *', '1. نوع الوثيقة *')}
                           </span>
                           <select
                             className="select"
@@ -796,13 +951,21 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                             }}
                           >
                             <option value="">
-                              {fr ? '— Choisir CNIE ou Passeport —' : '— Select CNIE or Passport —'}
+                              {tx(
+                                '— Choisir CNIE ou Passeport —',
+                                '— Select CNIE or Passport —',
+                                '— اختر البطاقة الوطنية أو جواز السفر —'
+                              )}
                             </option>
                             <option value="cin">
-                              {fr ? 'CNIE (Carte Nationale)' : 'CNIE (National ID Card)'}
+                              {tx(
+                                'CNIE (Carte Nationale)',
+                                'CNIE (National ID Card)',
+                                'البطاقة الوطنية للتعريف (CNIE)'
+                              )}
                             </option>
                             <option value="passport">
-                              {fr ? 'Passeport' : 'Passport'}
+                              {tx('Passeport', 'Passport', 'جواز السفر')}
                             </option>
                           </select>
                         </label>
@@ -810,48 +973,64 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                         {scanDocChoice === 'cin' && (
                           <>
                             <div style={{ fontSize: 11.8, color: 'var(--text-muted)' }}>
-                              {fr
-                                ? 'CNIE sélectionnée : merci d’ajouter le recto et le verso.'
-                                : 'CNIE selected: please upload both front and back sides.'}
+                              {tx(
+                                'CNIE sélectionnée : merci d’ajouter le recto et le verso.',
+                                'CNIE selected: please upload both front and back sides.',
+                                'تم اختيار البطاقة الوطنية: يرجى إرفاق الوجه الأمامي والخلفي معًا.'
+                              )}
                             </div>
                             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                              {fr ? '2. Recto de la CNIE *' : '2. CNIE front side *'}
+                              {tx('2. Recto de la CNIE *', '2. CNIE front side *', '2. الوجه الأمامي للبطاقة الوطنية *')}
                             </div>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
                                 <Camera size={14} />
-                                <span>{fr ? 'Prendre recto' : 'Take front'}</span>
+                                <span>{tx('Prendre recto', 'Take front', 'تصوير الوجه الأمامي')}</span>
                                 <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
                               </label>
                               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
                                 <UploadCloud size={14} />
-                                <span>{idDocName || (fr ? 'Importer recto / PDF' : 'Upload front / PDF')}</span>
+                                <span>
+                                  {idDocName ||
+                                    tx(
+                                      'Importer recto / PDF',
+                                      'Upload front / PDF',
+                                      'رفع الأمامي / PDF'
+                                    )}
+                                </span>
                                 <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
                               </label>
                             </div>
                             {idDocName && (
-                              <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }}>
+                              <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }} dir="ltr">
                                 ✓ {idDocName}
                               </div>
                             )}
 
                             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                              {fr ? '3. Verso de la CNIE *' : '3. CNIE back side *'}
+                              {tx('3. Verso de la CNIE *', '3. CNIE back side *', '3. الوجه الخلفي للبطاقة الوطنية *')}
                             </div>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
                                 <Camera size={14} />
-                                <span>{fr ? 'Prendre verso' : 'Take back'}</span>
+                                <span>{tx('Prendre verso', 'Take back', 'تصوير الوجه الخلفي')}</span>
                                 <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('back', e)} />
                               </label>
                               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
                                 <UploadCloud size={14} />
-                                <span>{idBackName || (fr ? 'Importer verso / PDF' : 'Upload back / PDF')}</span>
+                                <span>
+                                  {idBackName ||
+                                    tx(
+                                      'Importer verso / PDF',
+                                      'Upload back / PDF',
+                                      'رفع الخلفي / PDF'
+                                    )}
+                                </span>
                                 <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('back', e)} />
                               </label>
                             </div>
                             {idBackName && (
-                              <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }}>
+                              <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }} dir="ltr">
                                 ✓ {idBackName}
                               </div>
                             )}
@@ -861,27 +1040,40 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                         {scanDocChoice === 'passport' && (
                           <>
                             <div style={{ fontSize: 11.8, color: 'var(--text-muted)' }}>
-                              {fr
-                                ? 'Passeport sélectionné : ajoutez uniquement la page photo.'
-                                : 'Passport selected: upload the photo page only.'}
+                              {tx(
+                                'Passeport sélectionné : ajoutez uniquement la page photo.',
+                                'Passport selected: upload the photo page only.',
+                                'تم اختيار جواز السفر: يرجى إرفاق صفحة الصورة فقط.'
+                              )}
                             </div>
                             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                              {fr ? '2. Page photo du Passeport *' : '2. Passport photo page *'}
+                              {tx(
+                                '2. Page photo du Passeport *',
+                                '2. Passport photo page *',
+                                '2. صفحة الصورة من جواز السفر *'
+                              )}
                             </div>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
                                 <Camera size={14} />
-                                <span>{fr ? 'Prendre photo' : 'Take photo'}</span>
+                                <span>{tx('Prendre photo', 'Take photo', 'التقاط صورة')}</span>
                                 <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
                               </label>
                               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', flex: '1 1 150px', justifyContent: 'center' }}>
                                 <UploadCloud size={14} />
-                                <span>{idDocName || (fr ? 'Importer photo / PDF' : 'Upload photo / PDF')}</span>
+                                <span>
+                                  {idDocName ||
+                                    tx(
+                                      'Importer photo / PDF',
+                                      'Upload photo / PDF',
+                                      'رفع صورة / PDF'
+                                    )}
+                                </span>
                                 <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
                               </label>
                             </div>
                             {idDocName && (
-                              <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }}>
+                              <div style={{ fontSize: 11.8, color: '#047857', fontWeight: 600 }} dir="ltr">
                                 ✓ {idDocName}
                               </div>
                             )}
@@ -900,10 +1092,14 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                               <ShieldCheck size={13} />
                               <span>
                                 {kycBusy
-                                  ? fr ? 'Envoi...' : 'Sending...'
+                                  ? tx('Envoi...', 'Sending...', 'جارٍ الإرسال...')
                                   : scanDocChoice === 'passport'
-                                    ? fr ? 'Envoyer le Passeport' : 'Send Passport'
-                                    : fr ? 'Envoyer la CNIE (Recto + Verso)' : 'Send CNIE (Front + Back)'}
+                                    ? tx('Envoyer le Passeport', 'Send Passport', 'إرسال جواز السفر')
+                                    : tx(
+                                        'Envoyer la CNIE (Recto + Verso)',
+                                        'Send CNIE (Front + Back)',
+                                        'إرسال البطاقة الوطنية (الأمامي + الخلفي)'
+                                      )}
                               </span>
                             </button>
                           </div>
@@ -915,16 +1111,29 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                       <>
                         <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 10 }}>
                           <label className="form-group" style={{ margin: 0 }}>
-                            <span className="label">{fr ? 'Type pièce' : 'ID Type'}</span>
+                            <span className="label">{tx('Type pièce', 'ID Type', 'نوع الوثيقة')}</span>
                             <select className="select" value={idType} onChange={(e) => setIdType(e.target.value as 'cin' | 'passport' | 'rc')}>
-                              <option value="cin">CIN</option>
-                              <option value="passport">Passport</option>
-                              <option value="rc">RC</option>
+                              <option value="cin">{tx('CIN', 'CIN', 'البطاقة الوطنية')}</option>
+                              <option value="passport">{tx('Passeport', 'Passport', 'جواز السفر')}</option>
+                              <option value="rc">{tx('RC', 'RC', 'السجل التجاري')}</option>
                             </select>
                           </label>
                           <label className="form-group" style={{ margin: 0 }}>
-                            <span className="label">{fr ? 'Numéro CIN / Passeport *' : 'ID Number *'}</span>
-                            <input className="input" required placeholder="EE123456" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} />
+                            <span className="label">
+                              {tx(
+                                'Numéro CIN / Passeport *',
+                                'ID Number *',
+                                'رقم البطاقة الوطنية / جواز السفر *'
+                              )}
+                            </span>
+                            <input
+                              className="input mono"
+                              dir="ltr"
+                              required
+                              placeholder="EE123456"
+                              value={idNumber}
+                              onChange={(e) => setIdNumber(e.target.value)}
+                            />
                           </label>
                         </div>
 
@@ -944,7 +1153,12 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                         >
                           <UploadCloud size={17} color="#FF385C" />
                           <span>
-                            {idDocName || (fr ? 'Déposer photo CIN / Passeport (PNG, JPG, PDF · max 4 Mo)' : 'Upload ID photo / PDF (max 4 MB)')}
+                            {idDocName ||
+                              tx(
+                                'Déposer photo CIN / Passeport (PNG, JPG, PDF · max 4 Mo)',
+                                'Upload ID photo / PDF (max 4 MB)',
+                                'رفع صورة الهوية أو ملف PDF (بحد أقصى 4 ميغابايت)'
+                              )}
                           </span>
                           <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style={{ display: 'none' }} onChange={(e) => void handleIdUpload('front', e)} />
                         </label>
@@ -960,17 +1174,23 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                     onChange={(e) => setPrivacyConsent(e.target.checked)}
                     style={{ marginTop: 3 }}
                   />
-                  <span>{fr ? DATA_PROTECTION_NOTICE.consentFr : DATA_PROTECTION_NOTICE.consentEn}</span>
+                  <span>
+                    {tx(
+                      DATA_PROTECTION_NOTICE.consentFr,
+                      DATA_PROTECTION_NOTICE.consentEn,
+                      DATA_PROTECTION_NOTICE.consentAr
+                    )}
+                  </span>
                 </label>
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                     <span className="label" style={{ margin: 0 }}>
-                      {fr ? 'Signez ci-dessous *' : 'Draw your signature below *'}
+                      {tx('Signez ci-dessous *', 'Draw your signature below *', 'وقّع داخل الإطار أدناه *')}
                     </span>
                     <button type="button" className="btn btn-ghost btn-sm" onClick={clearCanvas}>
                       <Eraser size={13} />
-                      <span>{fr ? 'Effacer' : 'Clear'}</span>
+                      <span>{tx('Effacer', 'Clear', 'مسح')}</span>
                     </button>
                   </div>
                   <canvas
@@ -1002,7 +1222,15 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                   }
                 >
                   <FileSignature size={15} />
-                  <span>{submitting ? '...' : fr ? 'Valider & Signer le contrat' : 'Submit & Sign Contract'}</span>
+                  <span>
+                    {submitting
+                      ? '...'
+                      : tx(
+                          'Valider & Signer le contrat',
+                          'Submit & Sign Contract',
+                          'اعتماد وتوقيع العقد'
+                        )}
+                  </span>
                 </button>
 
                 {((active.houseRules?.length ?? 0) > 0 || Boolean(active.customHouseRules?.trim())) && (
@@ -1014,26 +1242,42 @@ export const ClientContractsTab: React.FC<ClientContractsTabProps> = ({
                       onClick={() => setShowDeclineBox(true)}
                     >
                       <Ban size={13} />
-                      <span>{fr ? 'Je refuse ce règlement intérieur' : 'Decline house rules'}</span>
+                      <span>
+                        {tx(
+                          'Je refuse ce règlement intérieur',
+                          'Decline house rules',
+                          'أرفض هذا النظام الداخلي'
+                        )}
+                      </span>
                     </button>
                   ) : (
                     <div style={{ padding: 12, borderRadius: 12, background: 'rgba(220,38,38,0.06)', border: '1px solid rgba(220,38,38,0.28)', display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <div style={{ fontSize: 12.5, fontWeight: 700, color: '#991b1b', display: 'flex', gap: 6, alignItems: 'center' }}>
                         <AlertTriangle size={14} />
-                        <span>{fr ? 'Sans acceptation, MarrakechHost ne pourra pas vous héberger.' : 'Without acceptance, MarrakechHost cannot host this stay.'}</span>
+                        <span>
+                          {tx(
+                            'Sans acceptation, MarrakechHost ne pourra pas vous héberger.',
+                            'Without acceptance, MarrakechHost cannot host this stay.',
+                            'بدون الموافقة على النظام الداخلي، لا يمكن لمراكش هوست استضافتك.'
+                          )}
+                        </span>
                       </div>
                       <input
                         className="input"
-                        placeholder={fr ? 'Motif optionnel...' : 'Optional reason...'}
+                        placeholder={tx(
+                          'Motif optionnel...',
+                          'Optional reason...',
+                          'السبب (اختياري)...'
+                        )}
                         value={declineReason}
                         onChange={(e) => setDeclineReason(e.target.value)}
                       />
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button type="button" className="btn btn-danger-soft btn-sm" disabled={declining} onClick={() => void handleDecline()}>
-                          {declining ? '...' : fr ? 'Confirmer le refus' : 'Confirm refusal'}
+                          {declining ? '...' : tx('Confirmer le refus', 'Confirm refusal', 'تأكيد الرفض')}
                         </button>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowDeclineBox(false)}>
-                          {fr ? 'Annuler' : 'Cancel'}
+                          {tx('Annuler', 'Cancel', 'إلغاء')}
                         </button>
                       </div>
                     </div>

@@ -695,7 +695,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         const fullName = sanitizeText(body.fullName || storedFullName || cur.user_name, 120);
         const dob = sanitizeText(body.dob || cur.guest_dob, 16);
         const phone = sanitizeText(body.phone || cur.user_phone, 40);
-        const lang = body.language === 'en' ? 'en' : 'fr';
+        const lang = body.language === 'ar' ? 'ar' : body.language === 'en' ? 'en' : 'fr';
         const session = await createDocupassSession({
           contractId: String(cur.id),
           fullName,

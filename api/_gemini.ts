@@ -179,8 +179,23 @@ const NAV_LABELS_EN: Record<string, string> = {
   clients: 'Client Messages',
   financials: 'Financials & Income',
   wallet: 'My Wallet',
+  caisse: 'Caisse & Exchange',
   maintenance: 'Maintenance',
   admin: 'My Profile',
+};
+const NAV_LABELS_AR: Record<string, string> = {
+  overview: 'لوحة التحكم',
+  properties: 'عقاراتي',
+  calendar: 'التقويم والخريطة الحرارية',
+  reservations: 'الحجوزات',
+  contracts: 'عقود النزلاء',
+  tenants: 'النزلاء',
+  clients: 'رسائل العملاء',
+  financials: 'المالية والمداخيل',
+  wallet: 'أموالي',
+  caisse: 'الصندوق والصرف',
+  maintenance: 'الصيانة',
+  admin: 'ملفي الشخصي',
 };
 
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
@@ -274,7 +289,7 @@ function findContractConflict(
 async function buildPortfolioContext(
   sql: ReturnType<typeof getSql>,
   ownerId: string,
-  language: 'fr' | 'en',
+  language: 'fr' | 'en' | 'ar',
   currentTab: string
 ): Promise<{ systemInstruction: string; lookups: LookupBundle }> {
   const [
@@ -631,7 +646,7 @@ async function buildPortfolioContext(
     `You understand the entire MarrakechHost platform, every page/workflow, and the host's live account data.`,
     `Today's UTC date: ${today}. Current page the host is viewing: "${currentTab || 'overview'}".`,
     `Host brand: ${String(landlord.company || 'MarrakechHost')} (${String(landlord.name || 'Host')}), City: ${String(landlord.city || 'Marrakech')}, Default currency: ${String(landlord.currency || 'MAD')}, Address set: ${landlord.address ? 'yes' : 'no'}, ICE set: ${landlord.ice ? 'yes' : 'no'}.`,
-    `Language: Reply in the user's language (default: ${language === 'fr' ? 'French' : 'English'}). Be sharp, friendly, concise, action-oriented, and well-formatted with Markdown (compact tables/bullets/bold numbers). Avoid rambling.`,
+    `Language: Reply in the user's language (default: ${language === 'ar' ? 'Arabic (Modern Standard Arabic, concise and natural)' : language === 'fr' ? 'French' : 'English'}). Be sharp, friendly, concise, action-oriented, and well-formatted with Markdown (compact tables/bullets/bold numbers). Avoid rambling.`,
     ``,
     `=== FULL MARRAKECHHOST PLATFORM KNOWLEDGE ===`,
     `- **Navigation tabs & subtabs** (you can jump the host directly with a \`navigate\` action!):`,
@@ -783,7 +798,7 @@ function resolveAccount(rawIdOrName: unknown, accounts: LookupAccount[], exclude
 function validateSingleAction(
   raw: Record<string, unknown>,
   lookups: LookupBundle,
-  language: 'fr' | 'en'
+  language: 'fr' | 'en' | 'ar'
 ): ProposedCopilotAction | null {
   const kind = String(raw.kind || '').trim();
   const today = new Date().toISOString().slice(0, 10);
@@ -792,7 +807,7 @@ function validateSingleAction(
     const tab = String(raw.tab || '').trim();
     if (!(VALID_NAV_TABS as readonly string[]).includes(tab)) return null;
     const subTab = sanitizeText(raw.subTab, 32) || undefined;
-    const fallbackLabel = (language === 'fr' ? NAV_LABELS_FR : NAV_LABELS_EN)[tab] || tab;
+    const fallbackLabel = (language === 'ar' ? NAV_LABELS_AR : language === 'fr' ? NAV_LABELS_FR : NAV_LABELS_EN)[tab] || tab;
     return {
       kind: 'navigate',
       tab,
@@ -843,7 +858,13 @@ function validateSingleAction(
       contractType,
       title:
         sanitizeText(raw.title, 160) ||
-        (prop ? (language === 'fr' ? `Contrat de séjour — ${prop.name}` : `Stay Agreement — ${prop.name}`) : undefined),
+        (prop
+          ? language === 'ar'
+            ? `عقد إقامة — ${prop.name}`
+            : language === 'fr'
+              ? `Contrat de séjour — ${prop.name}`
+              : `Stay Agreement — ${prop.name}`
+          : undefined),
       hasConflict: Boolean(conflict),
       conflictSummary: conflict
         ? `${conflict.guestName} (${conflict.startDate} → ${conflict.endDate}, ${conflict.status})`
@@ -1013,7 +1034,7 @@ function validateSingleAction(
 function extractProposedActions(
   rawReply: string,
   lookups: LookupBundle,
-  language: 'fr' | 'en'
+  language: 'fr' | 'en' | 'ar'
 ): { cleanReply: string; proposedActions: ProposedCopilotAction[] } {
   const re = /```mh_action\s*([\s\S]*?)```/gi;
   const actions: ProposedCopilotAction[] = [];
@@ -1104,20 +1125,23 @@ async function callGeminiEndpoint(
 export async function askGeminiWithPortfolioContext(params: {
   sql: ReturnType<typeof getSql>;
   ownerId: string;
-  language: 'fr' | 'en';
+  language: 'fr' | 'en' | 'ar';
   message: string;
   history: unknown;
   currentTab?: string;
 }): Promise<GeminiChatResult | GeminiChatError> {
+  const t = (fr: string, en: string, ar: string) =>
+    params.language === 'ar' ? ar : params.language === 'fr' ? fr : en;
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return {
       ok: false,
       code: 'not_configured',
-      message:
-        params.language === 'fr'
-          ? 'Ajoutez la variable GEMINI_API_KEY sur Vercel (clé gratuite sur aistudio.google.com) pour activer Gemini IA.'
-          : 'Add GEMINI_API_KEY in Vercel environment variables (free key from aistudio.google.com) to enable Gemini AI.',
+      message: t(
+        'Ajoutez la variable GEMINI_API_KEY sur Vercel (clé gratuite sur aistudio.google.com) pour activer Gemini IA.',
+        'Add GEMINI_API_KEY in Vercel environment variables (free key from aistudio.google.com) to enable Gemini AI.',
+        'أضف متغير البيئة GEMINI_API_KEY على Vercel (مفتاح مجاني من aistudio.google.com) لتفعيل مساعد Gemini الذكي.'
+      ),
     };
   }
 
@@ -1126,7 +1150,11 @@ export async function askGeminiWithPortfolioContext(params: {
     return {
       ok: false,
       code: 'bad_request',
-      message: params.language === 'fr' ? 'Le message ne peut pas être vide.' : 'Message cannot be empty.',
+      message: t(
+        'Le message ne peut pas être vide.',
+        'Message cannot be empty.',
+        'لا يمكن إرسال رسالة فارغة.'
+      ),
     };
   }
 
@@ -1138,9 +1166,9 @@ export async function askGeminiWithPortfolioContext(params: {
       sanitizeText(params.currentTab, 40)
     );
     const turns = sanitizeHistory(params.history, cleanMsg);
-    const contents = turns.map((t) => ({
-      role: t.role,
-      parts: [{ text: t.text }],
+    const contents = turns.map((turn) => ({
+      role: turn.role,
+      parts: [{ text: turn.text }],
     }));
 
     const primaryModel = getGeminiModel();
@@ -1168,7 +1196,15 @@ export async function askGeminiWithPortfolioContext(params: {
           const { cleanReply, proposedActions } = extractProposedActions(rawReply, lookups, params.language);
           return {
             ok: true,
-            reply: cleanReply || (proposedActions.length > 0 ? (params.language === 'fr' ? 'Voici ce que j’ai préparé pour vous :' : 'Here is what I prepared for you:') : rawReply),
+            reply:
+              cleanReply ||
+              (proposedActions.length > 0
+                ? t(
+                    'Voici ce que j’ai préparé pour vous :',
+                    'Here is what I prepared for you:',
+                    'إليك ما قمت بإعداده لك:'
+                  )
+                : rawReply),
             model,
             proposedAction: proposedActions[0] ?? null,
             proposedActions,
@@ -1177,10 +1213,11 @@ export async function askGeminiWithPortfolioContext(params: {
         return {
           ok: false,
           code: 'provider_error',
-          message:
-            params.language === 'fr'
-              ? 'Gemini n’a retourné aucune réponse exploitable. Reformulez votre question.'
-              : 'Gemini returned an empty response. Please rephrase your question.',
+          message: t(
+            'Gemini n’a retourné aucune réponse exploitable. Reformulez votre question.',
+            'Gemini returned an empty response. Please rephrase your question.',
+            'لم يُرجع Gemini إجابة صالحة. يرجى إعادة صياغة سؤالك.'
+          ),
         };
       }
 
@@ -1191,10 +1228,11 @@ export async function askGeminiWithPortfolioContext(params: {
         return {
           ok: false,
           code: 'invalid_key',
-          message:
-            params.language === 'fr'
-              ? 'Clé GEMINI_API_KEY invalide ou non autorisée. Vérifiez votre clé Google AI Studio sur Vercel.'
-              : 'GEMINI_API_KEY is invalid or unauthorized. Verify your Google AI Studio key on Vercel.',
+          message: t(
+            'Clé GEMINI_API_KEY invalide ou non autorisée. Vérifiez votre clé Google AI Studio sur Vercel.',
+            'GEMINI_API_KEY is invalid or unauthorized. Verify your Google AI Studio key on Vercel.',
+            'مفتاح GEMINI_API_KEY غير صالح أو غير مصرح به. يرجى التحقق منه على Vercel.'
+          ),
         };
       }
 
@@ -1208,10 +1246,11 @@ export async function askGeminiWithPortfolioContext(params: {
       return {
         ok: false,
         code: 'rate_limited',
-        message:
-          params.language === 'fr'
-            ? 'Limite gratuite Gemini atteinte momentanément. Réessayez dans quelques secondes.'
-            : 'Gemini rate limit reached temporarily. Please retry in a few seconds.',
+        message: t(
+          'Limite gratuite Gemini atteinte momentanément. Réessayez dans quelques secondes.',
+          'Gemini rate limit reached temporarily. Please retry in a few seconds.',
+          'تم بلوغ الحد المجاني لـ Gemini مؤقتًا. يرجى المحاولة بعد ثوانٍ.'
+        ),
       };
     }
 
@@ -1219,10 +1258,11 @@ export async function askGeminiWithPortfolioContext(params: {
     return {
       ok: false,
       code: 'provider_error',
-      message:
-        params.language === 'fr'
-          ? `Erreur Gemini (HTTP ${lastStatus || 502}). Réessayez.`
-          : `Gemini API error (HTTP ${lastStatus || 502}). Please retry.`,
+      message: t(
+        `Erreur Gemini (HTTP ${lastStatus || 502}). Réessayez.`,
+        `Gemini API error (HTTP ${lastStatus || 502}). Please retry.`,
+        `حدث خطأ في Gemini (HTTP ${lastStatus || 502}). يرجى المحاولة مجددًا.`
+      ),
     };
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
@@ -1231,12 +1271,16 @@ export async function askGeminiWithPortfolioContext(params: {
       ok: false,
       code: isAbort ? 'timeout' : 'provider_error',
       message: isAbort
-        ? params.language === 'fr'
-          ? 'Gemini a mis trop de temps à répondre. Réessayez.'
-          : 'Gemini timed out. Please retry.'
-        : params.language === 'fr'
-          ? 'Impossible de contacter Gemini pour le moment.'
-          : 'Could not reach Gemini right now.',
+        ? t(
+            'Gemini a mis trop de temps à répondre. Réessayez.',
+            'Gemini timed out. Please retry.',
+            'استغرق Gemini وقتًا أطول من المتوقع. يرجى المحاولة مجددًا.'
+          )
+        : t(
+            'Impossible de contacter Gemini pour le moment.',
+            'Could not reach Gemini right now.',
+            'تعذّر الاتصال بـ Gemini في الوقت الحالي.'
+          ),
     };
   }
 }

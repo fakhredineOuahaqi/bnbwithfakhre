@@ -14,10 +14,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { ClientContract, ClientReservation, Currency } from '../types';
+import type { ClientContract, ClientReservation, Currency, Language } from '../types';
 import { useApp } from '../context/AppContext';
 import { formatDate, formatMoney, formatMonthLabel } from '../utils/currency';
 import { computeNightsCount, getContractNetPayout } from '../utils/contractMath';
+import { tr } from '../utils/i18n';
 
 interface CalendarHeatmapPageProps {
   contracts?: ClientContract[];
@@ -34,6 +35,7 @@ interface CalendarHeatmapPageProps {
 interface PeakEventInfo {
   labelFr: string;
   labelEn: string;
+  labelAr: string;
   upliftPct: number;
   tone: 'hot' | 'peak';
 }
@@ -42,19 +44,19 @@ function getMarrakechDemandForDate(iso: string): PeakEventInfo | null {
   const mmdd = iso.slice(5, 10);
   const month = Number(iso.slice(5, 7));
   if (mmdd >= '12-23' || mmdd <= '01-04') {
-    return { labelFr: 'Réveillon & Nouvel An', labelEn: 'New Year Peak', upliftPct: 45, tone: 'hot' };
+    return { labelFr: 'Réveillon & Nouvel An', labelEn: 'New Year Peak', labelAr: 'ذروة رأس السنة', upliftPct: 45, tone: 'hot' };
   }
   if (mmdd >= '11-24' && mmdd <= '12-08') {
-    return { labelFr: 'Festival du Film (FIFM)', labelEn: 'Film Festival', upliftPct: 30, tone: 'hot' };
+    return { labelFr: 'Festival du Film (FIFM)', labelEn: 'Film Festival', labelAr: 'مهرجان مراكش للفيلم', upliftPct: 30, tone: 'hot' };
   }
   if (mmdd >= '04-01' && mmdd <= '04-28') {
-    return { labelFr: 'Haute saison Printemps', labelEn: 'Spring Peak', upliftPct: 25, tone: 'peak' };
+    return { labelFr: 'Haute saison Printemps', labelEn: 'Spring Peak', labelAr: 'ذروة فصل الربيع', upliftPct: 25, tone: 'peak' };
   }
   if (month === 10 || (mmdd >= '11-01' && mmdd <= '11-15')) {
-    return { labelFr: 'Haute saison Automne', labelEn: 'Autumn Peak', upliftPct: 20, tone: 'peak' };
+    return { labelFr: 'Haute saison Automne', labelEn: 'Autumn Peak', labelAr: 'ذروة فصل الخريف', upliftPct: 20, tone: 'peak' };
   }
   if (mmdd >= '07-15' && mmdd <= '08-25') {
-    return { labelFr: 'Vacances d’été', labelEn: 'Summer Demand', upliftPct: 15, tone: 'peak' };
+    return { labelFr: 'Vacances d’été', labelEn: 'Summer Demand', labelAr: 'ذروة عطلة الصيف', upliftPct: 15, tone: 'peak' };
   }
   return null;
 }
@@ -80,11 +82,12 @@ function isWeekendIso(iso: string): boolean {
   return dow === 5 || dow === 6; // Fri & Sat nights = Marrakech weekend peak
 }
 
-function dayShortLabel(iso: string, fr: boolean): string {
+function dayShortLabel(iso: string, lang: Language): string {
   const dow = new Date(`${iso}T00:00:00Z`).getUTCDay();
   const frDays = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
   const enDays = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-  return fr ? frDays[dow] : enDays[dow];
+  const arDays = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'];
+  return tr(lang, frDays[dow], enDays[dow], arDays[dow]);
 }
 
 function addDaysIso(iso: string, days: number): string {
@@ -110,7 +113,8 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
 }) => {
   const { state } = useApp();
   const lang = state.language;
-  const fr = lang === 'fr';
+  const ar = lang === 'ar';
+  const tx = (f: string, e: string, a: string) => tr(lang, f, e, a);
   const cur: Currency = state.currency;
 
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
@@ -625,11 +629,13 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
       {/* Page Header */}
       <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
-          <h1>{fr ? 'Calendrier & Heatmap Marrakech' : 'Marrakech Calendar & Heatmap'}</h1>
+          <h1>{tx('Calendrier & Heatmap Marrakech', 'Marrakech Calendar & Heatmap', 'التقويم والخريطة الحرارية · مراكش')}</h1>
           <p>
-            {fr
-              ? 'Occupation multi-logements, rotations ménage, tarifs par nuit et alertes haute saison.'
-              : 'Multi-property occupancy, turnover windows, nightly rates, and high-season demand alerts.'}
+            {tx(
+              'Occupation multi-logements, rotations ménage, tarifs par nuit et alertes haute saison.',
+              'Multi-property occupancy, turnover windows, nightly rates, and high-season demand alerts.',
+              'نسبة الإشغال لجميع العقارات، مواعيد التنظيف والمغادرة، الأسعار الليلية وتنبيهات موسم الذروة.'
+            )}
           </p>
         </div>
         <div className="mh-hm-head-month-nav" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -637,25 +643,25 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
             type="button"
             className="icon-btn"
             onClick={() => goToMonth(shiftMonth(activeMonth, -1))}
-            aria-label={fr ? 'Mois précédent' : 'Previous month'}
+            aria-label={tx('Mois précédent', 'Previous month', 'الشهر السابق')}
           >
-            <ChevronLeft size={16} />
+            {ar ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </button>
           <span className="mh-hm-month-pill">{formatMonthLabel(activeMonth, lang)}</span>
           <button
             type="button"
             className="icon-btn"
             onClick={() => goToMonth(shiftMonth(activeMonth, 1))}
-            aria-label={fr ? 'Mois suivant' : 'Next month'}
+            aria-label={tx('Mois suivant', 'Next month', 'الشهر التالي')}
           >
-            <ChevronRight size={16} />
+            {ar ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
           </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => goToMonth(todayIso.slice(0, 7))}
           >
-            {fr ? 'Aujourd’hui' : 'Today'}
+            {tx('Aujourd’hui', 'Today', 'اليوم')}
           </button>
         </div>
       </div>
@@ -663,38 +669,38 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
       {/* KPI Row */}
       <div className="mw-mini-kpis four">
         <div className="card mw-mini-kpi">
-          <span>{fr ? 'Taux d’occupation' : 'Occupancy rate'}</span>
-          <strong className="num" style={{ color: globalStats.occupancyPct >= 60 ? '#059669' : '#2563EB' }}>
+          <span>{tx('Taux d’occupation', 'Occupancy rate', 'نسبة الإشغال')}</span>
+          <strong className="num" dir="ltr" style={{ color: globalStats.occupancyPct >= 60 ? '#059669' : '#2563EB' }}>
             {globalStats.occupancyPct}%
           </strong>
           <small>
-            {globalStats.totalBooked} {fr ? 'nuits confirmées' : 'booked nights'}
-            {globalStats.totalPending > 0 ? ` · ${globalStats.totalPending} ${fr ? 'en attente' : 'pending'}` : ''}
+            {globalStats.totalBooked} {tx('nuits confirmées', 'booked nights', 'ليلة مؤكدة')}
+            {globalStats.totalPending > 0 ? ` · ${globalStats.totalPending} ${tx('en attente', 'pending', 'قيد الانتظار')}` : ''}
           </small>
         </div>
         <div className="card mw-mini-kpi">
-          <span>{fr ? 'Revenu net estimé' : 'Confirmed net rev.'}</span>
-          <strong className="num" style={{ color: '#059669' }}>
+          <span>{tx('Revenu net estimé', 'Confirmed net rev.', 'صافي الدخل المؤكد')}</span>
+          <strong className="num" dir="ltr" style={{ color: '#059669' }}>
             {formatMoney(globalStats.totalRevenue, cur, lang)}
           </strong>
           <small>{formatMonthLabel(activeMonth, lang)}</small>
         </div>
         <div className="card mw-mini-kpi">
-          <span>{fr ? 'Nuits peak libres' : 'Open peak nights'}</span>
-          <strong className="num" style={{ color: '#d97706' }}>
+          <span>{tx('Nuits peak libres', 'Open peak nights', 'ليالي الذروة المتاحة')}</span>
+          <strong className="num" dir="ltr" style={{ color: '#d97706' }}>
             {globalStats.openHighDemand}
           </strong>
-          <small>{fr ? 'Week-ends & pics Marrakech' : 'Weekends & Marrakech peaks'}</small>
+          <small>{tx('Week-ends & pics Marrakech', 'Weekends & Marrakech peaks', 'عطلات نهاية الأسبوع ومواسم الذروة')}</small>
         </div>
         <div className="card mw-mini-kpi">
-          <span>{fr ? 'Alertes tarifaires' : 'Price gap alerts'}</span>
-          <strong className="num" style={{ color: globalStats.alerts > 0 ? '#e11d48' : '#059669' }}>
+          <span>{tx('Alertes tarifaires', 'Price gap alerts', 'تنبيهات التسعير')}</span>
+          <strong className="num" dir="ltr" style={{ color: globalStats.alerts > 0 ? '#e11d48' : '#059669' }}>
             {globalStats.alerts}
           </strong>
           <small>
             {globalStats.alerts > 0
-              ? fr ? 'Hausse de prix conseillée' : 'Consider raising rate'
-              : fr ? 'Tarifs cohérents' : 'Rates look aligned'}
+              ? tx('Hausse de prix conseillée', 'Consider raising rate', 'يُنصح برفع السعر')
+              : tx('Tarifs cohérents', 'Rates look aligned', 'الأسعار متوازنة')}
           </small>
         </div>
       </div>
@@ -705,18 +711,20 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           <Flame size={16} color="#FF385C" style={{ flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <strong>
-              {fr ? 'Période à forte demande à Marrakech : ' : 'High-demand Marrakech window: '}
-              {monthPeakSummary.map((p) => (fr ? p.labelFr : p.labelEn)).join(' · ')}
+              {tx('Période à forte demande à Marrakech : ', 'High-demand Marrakech window: ', 'فترة طلب مرتفع في مراكش: ')}
+              {monthPeakSummary.map((p) => tr(lang, p.labelFr, p.labelEn, p.labelAr)).join(' · ')}
             </strong>
             <span>
-              {fr
-                ? ` — Recommandation tarifaire : +${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}% sur vos nuits libres Airbnb.`
-                : ` — Pricing tip: test +${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}% on open Airbnb nights.`}
+              {tx(
+                ` — Recommandation tarifaire : +${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}% sur vos nuits libres Airbnb.`,
+                ` — Pricing tip: test +${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}% on open Airbnb nights.`,
+                ` — توصية تسعير: جرّب رفع السعر بنسبة +${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}% لليالي المتاحة على Airbnb.`
+              )}
             </span>
           </div>
           {onOpenProperties && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenProperties}>
-              {fr ? 'Ajuster prix' : 'Adjust rates'}
+              {tx('Ajuster prix', 'Adjust rates', 'تعديل الأسعار')}
             </button>
           )}
         </div>
@@ -724,16 +732,18 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
 
       {/* Legend */}
       <div className="mh-hm-legend">
-        <span><i className="dot signed" /> {fr ? 'Signé / Confirmé' : 'Signed / Booked'}</span>
-        <span><i className="dot pending" /> {fr ? 'Contrat en attente' : 'Pending contract'}</span>
-        <span><i className="dot turnover" /> {fr ? 'Rotation / Ménage' : 'Turnover / Clean'}</span>
-        <span><i className="dot peak" /> {fr ? 'Pic / Week-end libre' : 'Peak / Weekend open'}</span>
+        <span><i className="dot signed" /> {tx('Signé / Confirmé', 'Signed / Booked', 'موقّع / محجوز')}</span>
+        <span><i className="dot pending" /> {tx('Contrat en attente', 'Pending contract', 'عقد معلّق')}</span>
+        <span><i className="dot turnover" /> {tx('Rotation / Ménage', 'Turnover / Clean', 'تبديل / تنظيف')}</span>
+        <span><i className="dot peak" /> {tx('Pic / Week-end libre', 'Peak / Weekend open', 'ذروة / نهاية أسبوع متاحة')}</span>
         <span className="mh-hm-drag-hint">
           <MousePointerClick size={13} color="#FF385C" />
           <span>
-            {fr
-              ? 'Glissez de l’arrivée au départ (départ non inclus, comme Airbnb)'
-              : 'Drag check-in to check-out (check-out excluded, like Airbnb)'}
+            {tx(
+              'Glissez de l’arrivée au départ (départ non inclus, comme Airbnb)',
+              'Drag check-in to check-out (check-out excluded, like Airbnb)',
+              'اسحب من تاريخ الوصول إلى تاريخ المغادرة (يوم المغادرة غير محتسب، كما في Airbnb)'
+            )}
           </span>
         </span>
       </div>
@@ -741,38 +751,48 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
       {properties.length === 0 ? (
         <div className="card mw-empty-hero">
           <div className="mw-empty-icon"><CalendarDays size={26} /></div>
-          <h2>{fr ? 'Ajoutez vos logements pour activer le calendrier' : 'Add properties to unlock the calendar'}</h2>
+          <h2>
+            {tx(
+              'Ajoutez vos logements pour activer le calendrier',
+              'Add properties to unlock the calendar',
+              'أضف عقاراتك لتفعيل التقويم'
+            )}
+          </h2>
           {onOpenProperties && (
             <button type="button" className="btn btn-primary btn-sm" onClick={onOpenProperties}>
               <Building2 size={14} />
-              <span>{fr ? 'Voir mes logements' : 'Go to properties'}</span>
+              <span>{tx('Voir mes logements', 'Go to properties', 'عرض عقاراتي')}</span>
             </button>
           )}
         </div>
       ) : (
         <>
-          {/* Desktop Multi-Property Timeline Heatmap */}
+          {/* Desktop Multi-Property Timeline Heatmap (LTR grid keeps sticky left property column aligned) */}
           <div className="card mh-hm-timeline-card">
-            <div className="mh-hm-scroll">
+            <div className="mh-hm-scroll" dir="ltr">
               <div
                 className={`mh-hm-grid ${rangeSel?.isDragging ? 'dragging' : ''}`}
                 style={{ ['--days' as string]: days.length }}
               >
                 {/* Header row */}
-                <div className="mh-hm-sticky-head">
-                  {fr ? 'Logement & perf.' : 'Property & perf.'}
+                <div className="mh-hm-sticky-head" dir={ar ? 'rtl' : 'ltr'}>
+                  {tx('Logement & perf.', 'Property & perf.', 'العقار والأداء')}
                 </div>
                 {days.map((iso) => {
                   const isToday = iso === todayIso;
                   const wk = isWeekendIso(iso);
                   const peak = getMarrakechDemandForDate(iso);
+                  const localizedDate = new Date(`${iso}T00:00:00Z`).toLocaleDateString(
+                    ar ? 'ar-MA-u-nu-latn' : lang === 'fr' ? 'fr-FR' : 'en-US',
+                    { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }
+                  );
                   return (
                     <div
                       key={iso}
                       className={`mh-hm-day-head ${isToday ? 'today' : ''} ${wk ? 'wk' : ''} ${peak ? 'peak' : ''}`}
-                      title={peak ? (fr ? peak.labelFr : peak.labelEn) : iso}
+                      title={peak ? `${localizedDate} · ${tr(lang, peak.labelFr, peak.labelEn, peak.labelAr)}` : localizedDate}
                     >
-                      <span className="dow">{dayShortLabel(iso, fr)}</span>
+                      <span className="dow">{dayShortLabel(iso, lang)}</span>
                       <span className="num">{Number(iso.slice(8, 10))}</span>
                       {peak && <i className={`peak-dot ${peak.tone}`} />}
                     </div>
@@ -782,19 +802,28 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                 {/* Property rows */}
                 {rows.map((row) => (
                   <React.Fragment key={row.prop.id}>
-                    <div className="mh-hm-sticky-prop">
+                    <div className="mh-hm-sticky-prop" dir={ar ? 'rtl' : 'ltr'}>
                       <div className="mh-hm-prop-name" title={row.prop.name}>{row.prop.name}</div>
                       <div className="mh-hm-prop-meta">
-                        <span className="num">{formatMoney(row.prop.baseRentMad || 0, cur, lang)}/{fr ? 'nuit' : 'nt'}</span>
-                        <span className={`mh-hm-occ ${row.occupancyPct >= 60 ? 'high' : row.occupancyPct > 0 ? 'mid' : ''}`}>
+                        <span className="num" dir="ltr">
+                          {formatMoney(row.prop.baseRentMad || 0, cur, lang)}/{tx('nuit', 'nt', 'ليلة')}
+                        </span>
+                        <span className={`mh-hm-occ ${row.occupancyPct >= 60 ? 'high' : row.occupancyPct > 0 ? 'mid' : ''}`} dir="ltr">
                           {row.occupancyPct}%
                         </span>
                       </div>
                       <div className="mh-hm-prop-sub">
-                        RevPAN {formatMoney(row.revPanMad, cur, lang)}
+                        <span dir="ltr">RevPAN {formatMoney(row.revPanMad, cur, lang)}</span>
                         {row.priceGapAlert && (
-                          <span className="mh-hm-gap-badge" title={fr ? 'Tarif bas pour une période de pointe' : 'Rate looks low for peak season'}>
-                            <AlertTriangle size={10} /> {fr ? 'Sous-tarifé' : 'Low rate'}
+                          <span
+                            className="mh-hm-gap-badge"
+                            title={tx(
+                              'Tarif bas pour une période de pointe',
+                              'Rate looks low for peak season',
+                              'السعر منخفض مقارنة بفترة الذروة'
+                            )}
+                          >
+                            <AlertTriangle size={10} /> {tx('Sous-tarifé', 'Low rate', 'سعر منخفض')}
                           </span>
                         )}
                       </div>
@@ -838,10 +867,13 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                       ]
                         .filter(Boolean)
                         .join(' ');
+                      const guestFallback = tx('client', 'guest', 'ضيف');
                       const coLabel = cell.checkoutContract
-                        ? fr
-                          ? `Départ ${cell.checkoutContract.userName || 'client'} (12h)`
-                          : `Check-out ${cell.checkoutContract.userName || 'guest'} (12:00)`
+                        ? tx(
+                            `Départ ${cell.checkoutContract.userName || guestFallback} (12h)`,
+                            `Check-out ${cell.checkoutContract.userName || guestFallback} (12:00)`,
+                            `مغادرة ${cell.checkoutContract.userName || guestFallback} (12:00)`
+                          )
                         : '';
                       return (
                         <button
@@ -850,20 +882,26 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                           className={cls}
                           title={
                             isSelCheckout
-                              ? fr
-                                ? `${iso} — Départ 12h (nuit non incluse · libre pour nouvelle arrivée)`
-                                : `${iso} — Check-out 12:00 (night excluded · free for next check-in)`
+                              ? tx(
+                                  `${iso} — Départ 12h (nuit non incluse · libre pour nouvelle arrivée)`,
+                                  `${iso} — Check-out 12:00 (night excluded · free for next check-in)`,
+                                  `${iso} — مغادرة 12:00 (الليلة غير محتسبة · متاح لوصول جديد)`
+                                )
                               : cell.contract && coLabel
-                                ? `${coLabel} · ${fr ? 'Arrivée' : 'Check-in'} ${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
+                                ? `${coLabel} · ${tx('Arrivée', 'Check-in', 'وصول')} ${cell.contract.userName || guestFallback} (${cell.contract.startDate} → ${cell.contract.endDate})`
                                 : cell.contract
-                                  ? `${cell.contract.userName || 'Guest'} (${cell.contract.startDate} → ${cell.contract.endDate})`
+                                  ? `${cell.contract.userName || guestFallback} (${cell.contract.startDate} → ${cell.contract.endDate})`
                                   : coLabel
-                                    ? fr
-                                      ? `${coLabel} · Libre pour nouvelle arrivée (15h)`
-                                      : `${coLabel} · Open for next check-in (15:00)`
-                                    : fr
-                                      ? `${row.prop.name} · ${iso} — glissez jusqu’au jour de départ`
-                                      : `${row.prop.name} · ${iso} — drag to check-out day`
+                                    ? tx(
+                                        `${coLabel} · Libre pour nouvelle arrivée (15h)`,
+                                        `${coLabel} · Open for next check-in (15:00)`,
+                                        `${coLabel} · متاح لوصول ضيف جديد (15:00)`
+                                      )
+                                    : tx(
+                                        `${row.prop.name} · ${iso} — glissez jusqu’au jour de départ`,
+                                        `${row.prop.name} · ${iso} — drag to check-out day`,
+                                        `${row.prop.name} · ${iso} — اسحب حتى يوم المغادرة`
+                                      )
                           }
                           onPointerDown={(e) => {
                             if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -874,7 +912,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                           onDragStart={(e) => e.preventDefault()}
                         >
                           {inSel && isSelEnd && selBounds ? (
-                            <span className="mh-hm-sel-tag">{selBounds.nights}n</span>
+                            <span className="mh-hm-sel-tag" dir="ltr">{selBounds.nights}n</span>
                           ) : cell.status === 'signed' && cell.contract ? (
                             <span className={`mh-hm-dot ${cell.contract.bookingSource === 'airbnb' ? 'airbnb' : 'direct'}`} />
                           ) : cell.status === 'pending' ? (
@@ -893,14 +931,14 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
 
           {/* Mobile Stacked Heatmap Cards (native finger drag-select + tap-range!) */}
           <div ref={mobileCardsRef} className={`mh-hm-mobile-cards ${selBounds ? 'has-selection' : ''}`}>
-            <div className="mh-hm-mobile-monthbar" role="region" aria-label={fr ? 'Changer de mois' : 'Change month'}>
+            <div className="mh-hm-mobile-monthbar" role="region" aria-label={tx('Changer de mois', 'Change month', 'تغيير الشهر')}>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => goToMonth(shiftMonth(activeMonth, -1))}
-                aria-label={fr ? 'Mois précédent' : 'Previous month'}
+                aria-label={tx('Mois précédent', 'Previous month', 'الشهر السابق')}
               >
-                <ChevronLeft size={16} />
+                {ar ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
               </button>
               <div className="mh-hm-mobile-month-mid">
                 <span className="mh-hm-mobile-month-lbl">{formatMonthLabel(activeMonth, lang)}</span>
@@ -910,7 +948,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                     className="mh-hm-mobile-today-btn"
                     onClick={() => goToMonth(todayIso.slice(0, 7))}
                   >
-                    {fr ? 'Aujourd’hui' : 'Today'}
+                    {tx('Aujourd’hui', 'Today', 'اليوم')}
                   </button>
                 )}
               </div>
@@ -918,9 +956,9 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                 type="button"
                 className="icon-btn"
                 onClick={() => goToMonth(shiftMonth(activeMonth, 1))}
-                aria-label={fr ? 'Mois suivant' : 'Next month'}
+                aria-label={tx('Mois suivant', 'Next month', 'الشهر التالي')}
               >
-                <ChevronRight size={16} />
+                {ar ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
               </button>
             </div>
 
@@ -930,12 +968,14 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                   <div style={{ minWidth: 0 }}>
                     <div className="mh-hm-prop-name">{row.prop.name}</div>
                     <div className="mh-hm-prop-meta">
-                      <span className="num">{formatMoney(row.prop.baseRentMad || 0, cur, lang)}/{fr ? 'nuit' : 'nt'}</span>
+                      <span className="num" dir="ltr">
+                        {formatMoney(row.prop.baseRentMad || 0, cur, lang)}/{tx('nuit', 'nt', 'ليلة')}
+                      </span>
                       <span>·</span>
-                      <span>RevPAN {formatMoney(row.revPanMad, cur, lang)}</span>
+                      <span dir="ltr">RevPAN {formatMoney(row.revPanMad, cur, lang)}</span>
                     </div>
                   </div>
-                  <span className={`mh-hm-occ lg ${row.occupancyPct >= 60 ? 'high' : row.occupancyPct > 0 ? 'mid' : ''}`}>
+                  <span className={`mh-hm-occ lg ${row.occupancyPct >= 60 ? 'high' : row.occupancyPct > 0 ? 'mid' : ''}`} dir="ltr">
                     {row.occupancyPct}%
                   </span>
                 </div>
@@ -944,9 +984,11 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                   <div className="mh-hm-m-alert">
                     <AlertTriangle size={12} />
                     <span>
-                      {fr
-                        ? `Tarif conseillé en hausse (+${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}%) sur ${row.openPeakNights} nuit(s) peak libre(s).`
-                        : `Consider raising rate (+${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}%) on ${row.openPeakNights} open peak nights.`}
+                      {tx(
+                        `Tarif conseillé en hausse (+${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}%) sur ${row.openPeakNights} nuit(s) peak libre(s).`,
+                        `Consider raising rate (+${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}%) on ${row.openPeakNights} open peak nights.`,
+                        `يُنصح برفع السعر (+${Math.max(...monthPeakSummary.map((p) => p.upliftPct))}%) على ${row.openPeakNights} ليالي ذروة متاحة.`
+                      )}
                     </span>
                   </div>
                 )}
@@ -954,14 +996,21 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                 <div className="mh-hm-mini-hint">
                   <MousePointerClick size={11} color="#FF385C" />
                   <span>
-                    {fr
-                      ? 'Glissez (ou maintenez) pour sélectionner des dates'
-                      : 'Swipe (or hold & drag) across free nights'}
+                    {tx(
+                      'Glissez (ou maintenez) pour sélectionner des dates',
+                      'Swipe (or hold & drag) across free nights',
+                      'اسحب (أو اضغط مطولًا) لتحديد الليالي المتاحة'
+                    )}
                   </span>
                 </div>
 
                 <div className="mh-hm-mini-dow">
-                  {(fr ? ['L', 'M', 'M', 'J', 'V', 'S', 'D'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S']).map((l, i) => (
+                  {tr(
+                    lang,
+                    ['L', 'M', 'M', 'J', 'V', 'S', 'D'],
+                    ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+                    ['إثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت', 'أحد']
+                  ).map((l, i) => (
                     <span key={i}>{l}</span>
                   ))}
                 </div>
@@ -1012,7 +1061,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                         data-hm-status={cell.status}
                         onClick={() => handleMobileNightClick(row, iso, cell)}
                       >
-                        {Number(iso.slice(8, 10))}
+                        <span dir="ltr">{Number(iso.slice(8, 10))}</span>
                       </button>
                     );
                   })}
@@ -1025,39 +1074,43 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
 
       {/* Floating Bottom Action Bar when Nights are Selected */}
       {selBounds && (
-        <div className="mh-hm-drag-bar" role="region" aria-label={fr ? 'Sélection de dates' : 'Selected dates'}>
+        <div className="mh-hm-drag-bar" role="region" aria-label={tx('Sélection de dates', 'Selected dates', 'التواريخ المحدّدة')}>
           <div className="mh-hm-drag-bar-info">
             <div className="mh-hm-drag-bar-title">{selBounds.propertyName}</div>
             <div className="mh-hm-drag-bar-meta">
-              <span className="mh-hm-drag-cta-full">
+              <span className="mh-hm-drag-cta-full" dir="ltr">
                 {formatDate(selBounds.startDate, lang)} → {formatDate(selBounds.endDate, lang)}
               </span>
-              <span className="mh-hm-drag-cta-short">
+              <span className="mh-hm-drag-cta-short" dir="ltr">
                 {formatDate(selBounds.startDate, lang).replace(/,?\s+\d{4}$/, '')} → {formatDate(selBounds.endDate, lang).replace(/,?\s+\d{4}$/, '')}
               </span>
               <span>·</span>
               <span className="mh-hm-drag-cta-full">
-                {selBounds.nights} {fr ? (selBounds.nights > 1 ? 'nuits' : 'nuit') : selBounds.nights > 1 ? 'nights' : 'night'}
+                {selBounds.nights} {tx(selBounds.nights > 1 ? 'nuits' : 'nuit', selBounds.nights > 1 ? 'nights' : 'night', selBounds.nights === 1 ? 'ليلة' : 'ليالٍ')}
               </span>
-              <span className="mh-hm-drag-cta-short">{selBounds.nights}n</span>
+              <span className="mh-hm-drag-cta-short" dir="ltr">{selBounds.nights}n</span>
               {selBounds.estimatedMad > 0 && (
                 <>
                   <span>·</span>
-                  <strong className="num">~{formatMoney(selBounds.estimatedMad, cur, lang)}</strong>
+                  <strong className="num" dir="ltr">~{formatMoney(selBounds.estimatedMad, cur, lang)}</strong>
                 </>
               )}
             </div>
             {selBounds.hitConflict ? (
               <div className="mh-hm-drag-bar-warn">
-                {fr
-                  ? 'Sélection arrêtée à la date de départ avant le prochain client.'
-                  : 'Selection stopped at check-out before the next guest.'}
+                {tx(
+                  'Sélection arrêtée à la date de départ avant le prochain client.',
+                  'Selection stopped at check-out before the next guest.',
+                  'توقف التحديد عند تاريخ المغادرة قبل وصول الضيف التالي.'
+                )}
               </div>
             ) : selBounds.nights === 1 ? (
               <div className="mh-hm-drag-tip" style={{ fontSize: 11, color: 'rgba(248,250,252,0.68)' }}>
-                {fr
-                  ? 'Astuce : glissez jusqu’au jour de départ (ex. 26 → 28 = 2 nuits).'
-                  : 'Tip: drag to check-out day (e.g. 26 → 28 = 2 nights).'}
+                {tx(
+                  'Astuce : glissez jusqu’au jour de départ (ex. 26 → 28 = 2 nuits).',
+                  'Tip: drag to check-out day (e.g. 26 → 28 = 2 nights).',
+                  'تلميح: اسحب حتى يوم المغادرة (مثال: 26 ← 28 = ليلتان).'
+                )}
               </div>
             ) : null}
           </div>
@@ -1067,10 +1120,10 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
               className="btn btn-secondary btn-sm mh-hm-drag-clear-btn"
               style={{ background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.2)', color: '#fff' }}
               onClick={() => setRangeSel(null)}
-              aria-label={fr ? 'Annuler' : 'Clear'}
+              aria-label={tx('Annuler', 'Clear', 'إلغاء')}
             >
               <X size={14} />
-              <span className="mh-hm-drag-clear-lbl">{fr ? 'Annuler' : 'Clear'}</span>
+              <span className="mh-hm-drag-clear-lbl">{tx('Annuler', 'Clear', 'إلغاء')}</span>
             </button>
             <button
               type="button"
@@ -1078,8 +1131,8 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
               onClick={handleLaunchContractFromRange}
             >
               <Plus size={14} />
-              <span className="mh-hm-drag-cta-full">{fr ? 'Créer ce contrat' : 'Create contract'}</span>
-              <span className="mh-hm-drag-cta-short">{fr ? 'Contrat' : 'Contract'}</span>
+              <span className="mh-hm-drag-cta-full">{tx('Créer ce contrat', 'Create contract', 'إنشاء هذا العقد')}</span>
+              <span className="mh-hm-drag-cta-short">{tx('Contrat', 'Contract', 'عقد')}</span>
             </button>
           </div>
         </div>
@@ -1091,42 +1144,53 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
             <div className="modal-header">
               <div>
-                <h2>{selectedStay.userName || (fr ? 'Séjour' : 'Stay')}</h2>
+                <h2>{selectedStay.userName || tx('Séjour', 'Stay', 'إقامة')}</h2>
                 <div style={{ fontSize: 12.2, color: 'var(--text-muted)' }}>{selectedStay.propertyName}</div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setSelectedStay(null)}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setSelectedStay(null)}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
+              >
                 <X size={16} />
               </button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <span className={`badge ${selectedStay.status === 'signed' ? 'badge-success' : 'badge-warning'}`}>
-                  {selectedStay.status === 'signed' ? (fr ? 'Signé' : 'Signed') : fr ? 'En attente' : 'Pending'}
+                  {selectedStay.status === 'signed' ? tx('Signé', 'Signed', 'موقّع') : tx('En attente', 'Pending', 'قيد الانتظار')}
                 </span>
                 <span className="badge badge-neutral">
-                  {selectedStay.bookingSource === 'airbnb' ? 'Airbnb' : 'Direct'}
+                  {selectedStay.bookingSource === 'airbnb' ? 'Airbnb' : tx('Direct', 'Direct', 'مباشر')}
                 </span>
                 <span className="badge badge-neutral">
                   <Users size={11} /> {selectedStay.guestsCount || 1}
-                  {selectedStay.childrenCount ? ` (${selectedStay.childrenCount} enf.)` : ''}
+                  {selectedStay.childrenCount
+                    ? tx(
+                        ` (${selectedStay.childrenCount} enf.)`,
+                        ` (${selectedStay.childrenCount} minor${selectedStay.childrenCount > 1 ? 's' : ''})`,
+                        ` (${selectedStay.childrenCount} أطفال)`
+                      )
+                    : ''}
                 </span>
               </div>
               <div className="mh-fin-mcard-grid">
                 <div>
-                  <span>{fr ? 'Arrivée' : 'Check-in'}</span>
+                  <span>{tx('Arrivée', 'Check-in', 'الوصول')}</span>
                   <strong>{formatDate(selectedStay.startDate, lang)}</strong>
                 </div>
                 <div>
-                  <span>{fr ? 'Départ' : 'Check-out'}</span>
+                  <span>{tx('Départ', 'Check-out', 'المغادرة')}</span>
                   <strong>{formatDate(selectedStay.endDate, lang)}</strong>
                 </div>
                 <div>
-                  <span>{fr ? 'Nuits' : 'Nights'}</span>
-                  <strong>{computeNightsCount(selectedStay.startDate, selectedStay.endDate)}</strong>
+                  <span>{tx('Nuits', 'Nights', 'الليالي')}</span>
+                  <strong dir="ltr">{computeNightsCount(selectedStay.startDate, selectedStay.endDate)}</strong>
                 </div>
                 <div>
-                  <span>{fr ? 'Revenu net' : 'Net payout'}</span>
-                  <strong className="num" style={{ color: '#059669' }}>
+                  <span>{tx('Revenu net', 'Net payout', 'صافي الدخل')}</span>
+                  <strong className="num" dir="ltr" style={{ color: '#059669' }}>
                     {formatMoney(getContractNetPayout(selectedStay), cur, lang)}
                   </strong>
                 </div>
@@ -1134,7 +1198,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
             </div>
             <div className="modal-footer">
               <button type="button" className="btn btn-secondary" onClick={() => setSelectedStay(null)}>
-                {fr ? 'Fermer' : 'Close'}
+                {tx('Fermer', 'Close', 'إغلاق')}
               </button>
               {onOpenContracts && (
                 <button
@@ -1146,7 +1210,7 @@ export const CalendarHeatmapPage: React.FC<CalendarHeatmapPageProps> = ({
                   }}
                 >
                   <CheckCircle2 size={14} />
-                  <span>{fr ? 'Voir dans Contrats' : 'Open Contracts'}</span>
+                  <span>{tx('Voir dans Contrats', 'Open Contracts', 'عرض في العقود')}</span>
                 </button>
               )}
             </div>

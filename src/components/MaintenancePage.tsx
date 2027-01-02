@@ -18,7 +18,7 @@ import type {
   MaintenanceTicket,
 } from '../types';
 import { useApp } from '../context/AppContext';
-import { getTranslations } from '../utils/i18n';
+import { getTranslations, tr } from '../utils/i18n';
 import { formatDate, formatMoney } from '../utils/currency';
 
 interface MaintenancePageProps {
@@ -221,7 +221,8 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
           <div className="kpi-value num">{openCount}</div>
           <div className="kpi-meta">
             <span>
-              {state.maintenance.length} {lang === 'fr' ? 'au total' : 'total logged'}
+              {state.maintenance.length}{' '}
+              {tr(lang, 'au total', 'total logged', 'إجمالي الطلبات')}
             </span>
           </div>
         </div>
@@ -236,7 +237,14 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
             {urgentCount}
           </div>
           <div className="kpi-meta">
-            <span>{lang === 'fr' ? 'Action prioritaire requise' : 'Requires priority action'}</span>
+            <span>
+              {tr(
+                lang,
+                'Action prioritaire requise',
+                'Requires priority action',
+                'يتطلب إجراءً عاجلاً'
+              )}
+            </span>
           </div>
         </div>
         <div className="kpi-card">
@@ -246,7 +254,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
               <Wrench size={16} />
             </span>
           </div>
-          <div className="kpi-value num">
+          <div className="kpi-value num" dir="ltr">
             {formatMoney(totalCostMad, cur, lang)}
           </div>
           <div className="kpi-meta">
@@ -342,7 +350,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                       )}
                       {ticket.technicianPhone && (
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <Phone size={12} /> {ticket.technicianPhone}
+                          <Phone size={12} /> <span dir="ltr">{ticket.technicianPhone}</span>
                         </span>
                       )}
                       <span>
@@ -353,16 +361,14 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
-                    <div style={{ textAlign: 'right' }}>
+                    <div style={{ textAlign: 'end' }}>
                       <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {lang === 'fr' ? 'Coût imputé' : 'Logged cost'}
+                        {tr(lang, 'Coût imputé', 'Logged cost', 'التكلفة المسجّلة')}
                       </div>
-                      <div className="num" style={{ fontSize: 18, fontWeight: 700 }}>
+                      <div className="num" dir={ticket.costMad > 0 ? 'ltr' : undefined} style={{ fontSize: 18, fontWeight: 700 }}>
                         {ticket.costMad > 0
                           ? formatMoney(ticket.costMad, cur, lang)
-                          : lang === 'fr'
-                            ? 'Devis en attente'
-                            : 'Quote pending'}
+                          : tr(lang, 'Devis en attente', 'Quote pending', 'بانتظار عرض السعر')}
                       </div>
                     </div>
 
@@ -404,6 +410,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                         disabled={deleting}
                         onClick={() => openEditModal(ticket)}
                         title={t.common.edit}
+                        aria-label={t.common.edit}
                       >
                         <Edit3 size={13} />
                       </button>
@@ -414,6 +421,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                         disabled={deleting}
                         onClick={() => void deleteMaintenanceTicket(ticket.id)}
                         title={t.common.delete}
+                        aria-label={t.common.delete}
                       >
                         {deleting ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}
                       </button>
@@ -436,6 +444,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                 type="button"
                 className="icon-btn"
                 onClick={() => setModalOpen(false)}
+                aria-label={t.common.close}
               >
                 <X size={16} />
               </button>
@@ -464,7 +473,12 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                     <input
                       className="input"
                       required
-                      placeholder="Ex : Remplacement chauffe-eau salle de bain"
+                      placeholder={tr(
+                        lang,
+                        'Ex : Remplacement chauffe-eau salle de bain',
+                        'e.g. Bathroom water heater replacement',
+                        'مثال: استبدال سخان المياه في الحمام'
+                      )}
                       value={form.title}
                       onChange={(e) => setForm({ ...form, title: e.target.value })}
                     />
@@ -531,6 +545,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                     <input
                       type="number"
                       className="input"
+                      dir="ltr"
                       min={0}
                       value={form.costMad}
                       onChange={(e) =>
@@ -542,7 +557,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                     <label>{t.maintenance.technician}</label>
                     <input
                       className="input"
-                      placeholder="Nom ou entreprise"
+                      placeholder={tr(lang, 'Nom ou entreprise', 'Name or company', 'الاسم أو الشركة')}
                       value={form.technicianName}
                       onChange={(e) =>
                         setForm({ ...form, technicianName: e.target.value })
@@ -553,6 +568,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                     <label>{t.maintenance.technicianPhone}</label>
                     <input
                       className="input"
+                      dir="ltr"
                       value={form.technicianPhone}
                       onChange={(e) =>
                         setForm({ ...form, technicianPhone: e.target.value })
@@ -564,6 +580,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
                     <input
                       type="date"
                       className="input"
+                      dir="ltr"
                       value={form.scheduledDate}
                       onChange={(e) =>
                         setForm({ ...form, scheduledDate: e.target.value })

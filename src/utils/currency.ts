@@ -42,6 +42,11 @@ export function convertFromMad(amountMad: number, currency: Currency): number {
   return amountMad * MAD_TO_CURRENCY[currency];
 }
 
+function getIntlLocale(language: Language): string {
+  if (language === 'ar') return 'ar-MA-u-nu-latn';
+  return language === 'fr' ? 'fr-FR' : 'en-US';
+}
+
 export function formatMoney(
   amountMad: number,
   currency: Currency,
@@ -50,7 +55,7 @@ export function formatMoney(
 ): string {
   const converted = convertFromMad(amountMad, currency);
   const decimals = options?.decimals ?? 0;
-  const locale = language === 'fr' ? 'fr-FR' : 'en-US';
+  const locale = getIntlLocale(language);
 
   const formattedNumber = new Intl.NumberFormat(locale, {
     minimumFractionDigits: decimals,
@@ -58,7 +63,7 @@ export function formatMoney(
   }).format(converted);
 
   if (currency === 'MAD') {
-    return `${formattedNumber} MAD`;
+    return language === 'ar' ? `${formattedNumber} د.م.` : `${formattedNumber} MAD`;
   }
   if (currency === 'EUR') {
     return language === 'fr' ? `${formattedNumber} €` : `€${formattedNumber}`;
@@ -86,7 +91,7 @@ export function formatCompactMoney(
     shortNum = `${Math.round(abs)}`;
   }
 
-  if (currency === 'MAD') return `${sign}${shortNum} MAD`;
+  if (currency === 'MAD') return language === 'ar' ? `${sign}${shortNum} د.م.` : `${sign}${shortNum} MAD`;
   if (currency === 'EUR') return language === 'fr' ? `${sign}${shortNum} €` : `${sign}€${shortNum}`;
   if (currency === 'USD') return `${sign}$${shortNum}`;
   return `${sign}£${shortNum}`;
@@ -97,20 +102,20 @@ export function formatMonthLabel(monthStr: string, language: Language): string {
   const year = Number(yearStr);
   const monthIndex = Number(monthNumStr) - 1;
   const date = new Date(year, monthIndex, 1);
-  const label = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-US', {
+  const label = new Intl.DateTimeFormat(getIntlLocale(language), {
     month: 'long',
     year: 'numeric',
   }).format(date);
-  return label.charAt(0).toUpperCase() + label.slice(1);
+  return language === 'ar' ? label : label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export function formatShortMonth(monthStr: string, language: Language): string {
   const [yearStr, monthNumStr] = monthStr.split('-');
   const date = new Date(Number(yearStr), Number(monthNumStr) - 1, 1);
-  const label = new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-US', {
+  const label = new Intl.DateTimeFormat(getIntlLocale(language), {
     month: 'short',
   }).format(date);
-  return label.charAt(0).toUpperCase() + label.slice(1).replace('.', '');
+  return language === 'ar' ? label : label.charAt(0).toUpperCase() + label.slice(1).replace('.', '');
 }
 
 export function formatDate(dateStr: string | undefined, language: Language): string {
@@ -118,7 +123,7 @@ export function formatDate(dateStr: string | undefined, language: Language): str
   const parts = dateStr.split('T')[0].split('-');
   if (parts.length !== 3) return dateStr;
   const date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-  return new Intl.DateTimeFormat(language === 'fr' ? 'fr-FR' : 'en-US', {
+  return new Intl.DateTimeFormat(getIntlLocale(language), {
     day: '2-digit',
     month: 'short',
     year: 'numeric',

@@ -3,7 +3,7 @@ import { Download, ExternalLink, FileText, Share2, X } from 'lucide-react';
 import type { PdfReadyDetail } from '../utils/exportPdf';
 
 interface PdfShareSheetProps {
-  language?: 'fr' | 'en';
+  language?: 'fr' | 'en' | 'ar';
 }
 
 /**
@@ -12,7 +12,9 @@ interface PdfShareSheetProps {
  * synchronous user activation so Share Sheet (Save to Files, WhatsApp, AirPrint) works 100%.
  */
 export const PdfShareSheet: React.FC<PdfShareSheetProps> = ({ language = 'fr' }) => {
+  const ar = language === 'ar';
   const fr = language === 'fr';
+  const t = (frText: string, enText: string, arText: string) => (ar ? arText : fr ? frText : enText);
   const [detail, setDetail] = useState<PdfReadyDetail | null>(null);
 
   useEffect(() => {
@@ -72,29 +74,31 @@ export const PdfShareSheet: React.FC<PdfShareSheetProps> = ({ language = 'fr' })
             </span>
             <div>
               <h2 style={{ margin: 0, fontSize: 16.5 }}>
-                {fr ? 'PDF A4 prêt !' : 'A4 PDF ready!'}
+                {t('PDF A4 prêt !', 'A4 PDF ready!', 'ملف PDF جاهز!')}
               </h2>
-              <div style={{ fontSize: 11.8, color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: 11.8, color: 'var(--text-muted)' }} dir="ltr">
                 {detail.filename}
               </div>
             </div>
           </div>
-          <button type="button" className="icon-btn" onClick={close} aria-label={fr ? 'Fermer' : 'Close'}>
+          <button type="button" className="icon-btn" onClick={close} aria-label={t('Fermer', 'Close', 'إغلاق')}>
             <X size={16} />
           </button>
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-            {fr
-              ? 'Partagez pour enregistrer dans Fichiers, envoyer sur WhatsApp ou imprimer via AirPrint.'
-              : 'Share to save to Files, send on WhatsApp, or print with AirPrint.'}
+            {t(
+              'Partagez pour enregistrer dans Fichiers, envoyer sur WhatsApp ou imprimer via AirPrint.',
+              'Share to save to Files, send on WhatsApp, or print with AirPrint.',
+              'شارك الملف لحفظه، أو إرساله عبر واتساب، أو طباعته عبر AirPrint.'
+            )}
           </p>
 
           {canShareFiles && (
             <button type="button" className="btn btn-primary" style={{ justifyContent: 'center' }} onClick={() => void handleShare()}>
               <Share2 size={15} />
-              <span>{fr ? 'Partager / Imprimer (AirPrint)' : 'Share / Print (AirPrint)'}</span>
+              <span>{t('Partager / Imprimer (AirPrint)', 'Share / Print (AirPrint)', 'مشاركة / طباعة (AirPrint)')}</span>
             </button>
           )}
 
@@ -105,7 +109,7 @@ export const PdfShareSheet: React.FC<PdfShareSheetProps> = ({ language = 'fr' })
             style={{ justifyContent: 'center', textDecoration: 'none' }}
           >
             <Download size={15} />
-            <span>{fr ? 'Télécharger le PDF' : 'Download PDF'}</span>
+            <span>{t('Télécharger le PDF', 'Download PDF', 'تحميل ملف PDF')}</span>
           </a>
 
           <a
@@ -116,7 +120,7 @@ export const PdfShareSheet: React.FC<PdfShareSheetProps> = ({ language = 'fr' })
             style={{ justifyContent: 'center', textDecoration: 'none' }}
           >
             <ExternalLink size={14} />
-            <span>{fr ? 'Ouvrir dans un nouvel onglet' : 'Open PDF preview'}</span>
+            <span>{t('Ouvrir dans un nouvel onglet', 'Open PDF preview', 'فتح المعاينة في تبويب جديد')}</span>
           </a>
         </div>
       </div>

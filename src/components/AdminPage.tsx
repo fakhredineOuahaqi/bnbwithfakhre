@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { AuthConfig, AuthUser, LandlordProfile, NavTab } from '../types';
 import { useApp } from '../context/AppContext';
+import { tr } from '../utils/i18n';
 
 interface AdminPageProps {
   authUser: AuthUser;
@@ -36,7 +37,7 @@ const PROFILE_FIELDS: (keyof LandlordProfile)[] = [
 
 export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
   const { state, updateLandlord } = useApp();
-  const fr = state.language === 'fr';
+  const lang = state.language;
 
   const [draft, setDraft] = useState<LandlordProfile>(() => ({ ...state.landlord }));
   const [saving, setSaving] = useState(false);
@@ -86,8 +87,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
     authUser.authProvider === 'google'
       ? 'Google'
       : authUser.authProvider === 'both'
-        ? fr ? 'Google & Email' : 'Google & Email'
-        : fr ? 'Email & mot de passe' : 'Email & password';
+        ? tr(lang, 'Google & Email', 'Google & Email', 'Google والبريد الإلكتروني')
+        : tr(lang, 'Email & mot de passe', 'Email & password', 'البريد الإلكتروني وكلمة المرور');
 
   return (
     <div className="mh-profile-page">
@@ -95,13 +96,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
       <div className="mh-guests-header">
         <div>
           <span className="mh-eyebrow">
-            {fr ? 'MON COMPTE HÔTE' : 'HOST ACCOUNT'}
+            {tr(lang, 'MON COMPTE HÔTE', 'HOST ACCOUNT', 'حساب المضيف')}
           </span>
-          <h1>{fr ? 'Mon profil' : 'My Profile'}</h1>
+          <h1>{tr(lang, 'Mon profil', 'My Profile', 'ملفي الشخصي')}</h1>
           <p>
-            {fr
-              ? 'Modifiez vos informations personnelles, votre adresse et vos coordonnées légales utilisées sur vos contrats.'
-              : 'Update your personal details, contact info, and legal details printed on your contracts.'}
+            {tr(
+              lang,
+              'Modifiez vos informations personnelles, votre adresse et vos coordonnées légales utilisées sur vos contrats.',
+              'Update your personal details, contact info, and legal details printed on your contracts.',
+              'حدّث بياناتك الشخصية ومعلومات التواصل والبيانات القانونية المستخدمة في عقودك.'
+            )}
           </p>
         </div>
       </div>
@@ -126,18 +130,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
                 <h2>{displayName}</h2>
                 <span className="mh-profile-badge">
                   <ShieldCheck size={12} />
-                  <span>{fr ? 'Hôte Admin' : 'Host Admin'}</span>
+                  <span>{tr(lang, 'Hôte Admin', 'Host Admin', 'مضيف مشرف')}</span>
                 </span>
               </div>
               <div className="mh-profile-meta">
                 <span>
                   <Mail size={13} />
-                  {activeDraft.email || authUser.email}
+                  <span dir="ltr">{activeDraft.email || authUser.email}</span>
                 </span>
                 {activeDraft.phone && (
                   <span>
                     <Phone size={13} />
-                    {activeDraft.phone}
+                    <span dir="ltr">{activeDraft.phone}</span>
                   </span>
                 )}
                 {activeDraft.city && (
@@ -152,8 +156,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
 
           <div className="mh-profile-completion">
             <div className="mh-profile-comp-head">
-              <span>{fr ? 'Profil complété' : 'Profile completeness'}</span>
-              <strong className="num">{completionPct}%</strong>
+              <span>{tr(lang, 'Profil complété', 'Profile completeness', 'اكتمال الملف')}</span>
+              <strong className="num" dir="ltr">{completionPct}%</strong>
             </div>
             <div className="mh-profile-comp-track">
               <div
@@ -163,8 +167,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
             </div>
             <div className="mh-profile-comp-hint">
               {completionPct === 100
-                ? fr ? 'Prêt pour vos contrats & reçus.' : 'Ready for all contracts & receipts.'
-                : fr ? 'Complétez vos infos pour vos contrats officiels.' : 'Fill remaining details for your official contracts.'}
+                ? tr(
+                    lang,
+                    'Prêt pour vos contrats & reçus.',
+                    'Ready for all contracts & receipts.',
+                    'جاهز لجميع العقود والإيصالات.'
+                  )
+                : tr(
+                    lang,
+                    'Complétez vos infos pour vos contrats officiels.',
+                    'Fill remaining details for your official contracts.',
+                    'أكمل البيانات المتبقية لإصدار عقودك الرسمية.'
+                  )}
             </div>
           </div>
         </div>
@@ -180,28 +194,31 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
                 <User size={16} />
               </div>
               <div>
-                <h3>{fr ? 'Informations personnelles' : 'Personal information'}</h3>
+                <h3>{tr(lang, 'Informations personnelles', 'Personal information', 'المعلومات الشخصية')}</h3>
                 <p>
-                  {fr
-                    ? 'Votre identité et vos coordonnées visibles par vos voyageurs.'
-                    : 'Your identity and contact details shown to guests.'}
+                  {tr(
+                    lang,
+                    'Votre identité et vos coordonnées visibles par vos voyageurs.',
+                    'Your identity and contact details shown to guests.',
+                    'هويتك وبيانات التواصل الظاهرة لضيوفك.'
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="mh-profile-fields">
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Nom complet' : 'Full name'}</span>
+                <span className="label">{tr(lang, 'Nom complet', 'Full name', 'الاسم الكامل')}</span>
                 <input
                   className="input"
                   value={activeDraft.name}
                   onChange={(e) => updateField('name', e.target.value)}
-                  placeholder="Fakhredine..."
+                  placeholder={tr(lang, 'Fakhredine...', 'Fakhredine...', 'فخر الدين...')}
                 />
               </label>
 
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Marque / Entreprise' : 'Brand / Company'}</span>
+                <span className="label">{tr(lang, 'Marque / Entreprise', 'Brand / Company', 'العلامة / الشركة')}</span>
                 <input
                   className="input"
                   value={activeDraft.company}
@@ -211,9 +228,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
               </label>
 
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Téléphone' : 'Phone'}</span>
+                <span className="label">{tr(lang, 'Téléphone', 'Phone', 'الهاتف')}</span>
                 <input
                   className="input"
+                  dir="ltr"
                   value={activeDraft.phone}
                   onChange={(e) => updateField('phone', e.target.value)}
                   placeholder="+212 6 ..."
@@ -221,20 +239,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
               </label>
 
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Ville' : 'City'}</span>
+                <span className="label">{tr(lang, 'Ville', 'City', 'المدينة')}</span>
                 <input
                   className="input"
                   value={activeDraft.city}
                   onChange={(e) => updateField('city', e.target.value)}
-                  placeholder="Marrakech"
+                  placeholder={tr(lang, 'Marrakech', 'Marrakech', 'مراكش')}
                 />
               </label>
 
               <label className="form-group mh-span-2" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Email de contact' : 'Contact email'}</span>
+                <span className="label">{tr(lang, 'Email de contact', 'Contact email', 'البريد الإلكتروني للتواصل')}</span>
                 <input
                   className="input"
                   type="email"
+                  dir="ltr"
                   value={activeDraft.email}
                   onChange={(e) => updateField('email', e.target.value)}
                   placeholder="contact@marrakechhost.com"
@@ -242,12 +261,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
               </label>
 
               <label className="form-group mh-span-2" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Adresse' : 'Address'}</span>
+                <span className="label">{tr(lang, 'Adresse', 'Address', 'العنوان')}</span>
                 <input
                   className="input"
                   value={activeDraft.address}
                   onChange={(e) => updateField('address', e.target.value)}
-                  placeholder={fr ? 'Guéliz, Marrakech, Maroc' : 'Gueliz, Marrakech, Morocco'}
+                  placeholder={tr(
+                    lang,
+                    'Guéliz, Marrakech, Maroc',
+                    'Gueliz, Marrakech, Morocco',
+                    'جيليز، مراكش، المغرب'
+                  )}
                 />
               </label>
             </div>
@@ -260,18 +284,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
                 <Building2 size={16} />
               </div>
               <div>
-                <h3>{fr ? 'Informations légales & paiement' : 'Legal & bank details'}</h3>
+                <h3>{tr(lang, 'Informations légales & paiement', 'Legal & bank details', 'البيانات القانونية والبنكية')}</h3>
                 <p>
-                  {fr
-                    ? 'Optionnel — utilisé sur vos contrats et quittances.'
-                    : 'Optional — displayed on your contracts and receipts.'}
+                  {tr(
+                    lang,
+                    'Optionnel — utilisé sur vos contrats et quittances.',
+                    'Optional — displayed on your contracts and receipts.',
+                    'اختياري — يُعرض في عقودك وإيصالاتك.'
+                  )}
                 </p>
               </div>
             </div>
 
             <div className="mh-profile-fields">
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Nom légal (Auto-Entrepreneur)' : 'Legal name'}</span>
+                <span className="label">{tr(lang, 'Nom légal (Auto-Entrepreneur)', 'Legal name', 'الاسم القانوني (مقاول ذاتي)')}</span>
                 <input
                   className="input"
                   value={activeDraft.legalName || ''}
@@ -280,36 +307,40 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
               </label>
 
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'N° Auto-Entrepreneur' : 'Auto-Entrepreneur No.'}</span>
+                <span className="label">{tr(lang, 'N° Auto-Entrepreneur', 'Auto-Entrepreneur No.', 'رقم المقاول الذاتي')}</span>
                 <input
                   className="input mono"
+                  dir="ltr"
                   value={activeDraft.aeNumber || ''}
                   onChange={(e) => updateField('aeNumber', e.target.value)}
                 />
               </label>
 
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">ICE</span>
+                <span className="label">{tr(lang, 'ICE', 'ICE', 'المعرف الموحد للمقاولة (ICE)')}</span>
                 <input
                   className="input mono"
+                  dir="ltr"
                   value={activeDraft.ice}
                   onChange={(e) => updateField('ice', e.target.value)}
                 />
               </label>
 
               <label className="form-group" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Identifiant Fiscal (IF)' : 'Tax ID (IF)'}</span>
+                <span className="label">{tr(lang, 'Identifiant Fiscal (IF)', 'Tax ID (IF)', 'التعريف الضريبي (IF)')}</span>
                 <input
                   className="input mono"
+                  dir="ltr"
                   value={activeDraft.taxId || ''}
                   onChange={(e) => updateField('taxId', e.target.value)}
                 />
               </label>
 
               <label className="form-group mh-span-2" style={{ margin: 0 }}>
-                <span className="label">{fr ? 'Taxe Professionnelle (TP)' : 'Business Tax (TP)'}</span>
+                <span className="label">{tr(lang, 'Taxe Professionnelle (TP)', 'Business Tax (TP)', 'الضريبة المهنية (TP)')}</span>
                 <input
                   className="input mono"
+                  dir="ltr"
                   value={activeDraft.businessTax || ''}
                   onChange={(e) => updateField('businessTax', e.target.value)}
                 />
@@ -318,10 +349,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
               <label className="form-group mh-span-2" style={{ margin: 0 }}>
                 <span className="label" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   <CreditCard size={12} />
-                  {fr ? 'RIB bancaire' : 'Bank RIB'}
+                  {tr(lang, 'RIB bancaire', 'Bank RIB', 'رقم الحساب البنكي (RIB)')}
                 </span>
                 <input
                   className="input mono"
+                  dir="ltr"
                   value={activeDraft.rib}
                   onChange={(e) => updateField('rib', e.target.value)}
                   placeholder="000 000 0000000000000000 00"
@@ -336,12 +368,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
           <div className="mh-profile-save-status">
             {isDirty ? (
               <span className="mh-dirty-pill">
-                {fr ? 'Modifications non enregistrées' : 'Unsaved changes'}
+                {tr(lang, 'Modifications non enregistrées', 'Unsaved changes', 'تغييرات غير محفوظة')}
               </span>
             ) : (
               <span className="mh-clean-pill">
                 <CheckCircle2 size={14} />
-                {fr ? 'Profil à jour' : 'Profile up to date'}
+                {tr(lang, 'Profil à jour', 'Profile up to date', 'الملف محدّث')}
               </span>
             )}
           </div>
@@ -354,7 +386,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
                 disabled={saving}
               >
                 <RotateCcw size={14} />
-                <span>{fr ? 'Annuler' : 'Reset'}</span>
+                <span>{tr(lang, 'Annuler', 'Reset', 'إلغاء التعديلات')}</span>
               </button>
             )}
             <button
@@ -365,8 +397,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
               <Save size={14} />
               <span>
                 {saving
-                  ? fr ? 'Enregistrement...' : 'Saving...'
-                  : fr ? 'Enregistrer mon profil' : 'Save profile'}
+                  ? tr(lang, 'Enregistrement...', 'Saving...', 'جاري الحفظ...')
+                  : tr(lang, 'Enregistrer mon profil', 'Save profile', 'حفظ ملفي الشخصي')}
               </span>
             </button>
           </div>
@@ -378,8 +410,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <ShieldCheck size={16} color="#059669" />
           <div style={{ fontSize: 13, color: 'var(--text-secondary)', minWidth: 0 }}>
-            {fr ? 'Connecté avec' : 'Signed in as'}{' '}
-            <strong style={{ color: 'var(--text-primary)' }}>{authUser.email}</strong>
+            {tr(lang, 'Connecté avec', 'Signed in as', 'مسجّل الدخول باسم')}{' '}
+            <strong dir="ltr" style={{ color: 'var(--text-primary)' }}>{authUser.email}</strong>
             {' · '}
             <span>{providerLabel}</span>
           </div>
@@ -391,7 +423,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ authUser, onLogout }) => {
             onClick={onLogout}
           >
             <LogOut size={14} />
-            <span>{fr ? 'Déconnexion' : 'Sign out'}</span>
+            <span>{tr(lang, 'Déconnexion', 'Sign out', 'تسجيل الخروج')}</span>
           </button>
         )}
       </div>

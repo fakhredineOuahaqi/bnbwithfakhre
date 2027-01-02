@@ -34,7 +34,9 @@ export const CfoBriefCard: React.FC<CfoBriefCardProps> = ({
 }) => {
   const { state } = useApp();
   const lang = state.language;
+  const ar = lang === 'ar';
   const fr = lang === 'fr';
+  const tx = (f: string, e: string, a: string) => (ar ? a : fr ? f : e);
   const cur = state.currency;
   const [todayIso] = useState(() => new Date().toISOString().slice(0, 10));
   const thisMonth = todayIso.slice(0, 7);
@@ -93,9 +95,9 @@ export const CfoBriefCard: React.FC<CfoBriefCardProps> = ({
 
     // Top personal spend category this month
     const catTotals = new Map<string, number>();
-    for (const tx of txs) {
-      if (tx.type !== 'expense' || tx.month !== thisMonth) continue;
-      catTotals.set(tx.category, (catTotals.get(tx.category) || 0) + (tx.amountMad || 0));
+    for (const txItem of txs) {
+      if (txItem.type !== 'expense' || txItem.month !== thisMonth) continue;
+      catTotals.set(txItem.category, (catTotals.get(txItem.category) || 0) + (txItem.amountMad || 0));
     }
     const topCatEntry = [...catTotals.entries()].sort((a, b) => b[1] - a[1])[0] || null;
 
@@ -106,21 +108,29 @@ export const CfoBriefCard: React.FC<CfoBriefCardProps> = ({
     // One sharp actionable move
     let actionMove: string;
     if (overduePayoutCount > 0) {
-      actionMove = fr
-        ? `Vérifiez vos ${overduePayoutCount} versement(s) Airbnb en attente depuis >5j (${formatMoney(overduePayoutMad, cur, lang)}) et passez-les en « Reçu » dès l’arrivée sur CIH.`
-        : `Check your ${overduePayoutCount} pending Airbnb payout(s) older than 5 days (${formatMoney(overduePayoutMad, cur, lang)}) and mark them Paid once landed.`;
+      actionMove = ar
+        ? `تحقّق من ${overduePayoutCount} تحويل(ات) Airbnb معلّقة منذ أكثر من 5 أيام (${formatMoney(overduePayoutMad, cur, lang)}) وحدّدها كـ «مُستلم» فور وصولها إلى الحساب.`
+        : fr
+          ? `Vérifiez vos ${overduePayoutCount} versement(s) Airbnb en attente depuis >5j (${formatMoney(overduePayoutMad, cur, lang)}) et passez-les en « Reçu » dès l’arrivée sur CIH.`
+          : `Check your ${overduePayoutCount} pending Airbnb payout(s) older than 5 days (${formatMoney(overduePayoutMad, cur, lang)}) and mark them Paid once landed.`;
     } else if (urgentBills.length > 0) {
-      actionMove = fr
-        ? `Réservez ${formatMoney(urgentBillsMad, cur, lang)} pour ${urgentBills.length} échéance(s) dans les 7 prochains jours (${urgentBills[0].name}...).`
-        : `Set aside ${formatMoney(urgentBillsMad, cur, lang)} for ${urgentBills.length} bill(s) due within 7 days (${urgentBills[0].name}...).`;
+      actionMove = ar
+        ? `خصّص مبلغ ${formatMoney(urgentBillsMad, cur, lang)} لـ ${urgentBills.length} فاتورة/فواتير تستحق خلال 7 أيام (${urgentBills[0].name}...).`
+        : fr
+          ? `Réservez ${formatMoney(urgentBillsMad, cur, lang)} pour ${urgentBills.length} échéance(s) dans les 7 prochains jours (${urgentBills[0].name}...).`
+          : `Set aside ${formatMoney(urgentBillsMad, cur, lang)} for ${urgentBills.length} bill(s) due within 7 days (${urgentBills[0].name}...).`;
     } else if (topCatEntry && topCatEntry[1] > 1000) {
-      actionMove = fr
-        ? `Votre premier poste de dépense ce mois est « ${topCatEntry[0]} » (${formatMoney(topCatEntry[1], cur, lang)}) — fixez un plafond dans Budgets pour protéger votre cashflow.`
-        : `Your top personal spend this month is "${topCatEntry[0]}" (${formatMoney(topCatEntry[1], cur, lang)}) — cap it inside Budgets to protect cashflow.`;
+      actionMove = ar
+        ? `أعلى بند مصاريف لك هذا الشهر هو «${topCatEntry[0]}» (${formatMoney(topCatEntry[1], cur, lang)}) — حدّد له سقفًا في الميزانيات لحماية التدفق النقدي.`
+        : fr
+          ? `Votre premier poste de dépense ce mois est « ${topCatEntry[0]} » (${formatMoney(topCatEntry[1], cur, lang)}) — fixez un plafond dans Budgets pour protéger votre cashflow.`
+          : `Your top personal spend this month is "${topCatEntry[0]}" (${formatMoney(topCatEntry[1], cur, lang)}) — cap it inside Budgets to protect cashflow.`;
     } else {
-      actionMove = fr
-        ? 'Votre trésorerie est propre. Transférez l’excédent vers CIH BANK EPARGNE ou vérifiez les week-ends libres dans le Calendrier Marrakech.'
-        : 'Cashflow looks clean. Move surplus cash to savings or optimize open peak weekends in the Calendar tab.';
+      actionMove = ar
+        ? 'السيولة النقدية في وضع ممتاز. حوّل الفائض إلى حساب الادّخار أو تحقّق من عطلات نهاية الأسبوع الشاغرة في تقويم مراكش.'
+        : fr
+          ? 'Votre trésorerie est propre. Transférez l’excédent vers CIH BANK EPARGNE ou vérifiez les week-ends libres dans le Calendrier Marrakech.'
+          : 'Cashflow looks clean. Move surplus cash to savings or optimize open peak weekends in the Calendar tab.';
     }
 
     return {
@@ -133,18 +143,20 @@ export const CfoBriefCard: React.FC<CfoBriefCardProps> = ({
       urgentBillsMad,
       actionMove,
     };
-  }, [contracts, state.moneyTransactions, state.moneyBills, state.extraIncomes, state.properties, state.expenses, todayIso, thisMonth, cur, lang, fr]);
+  }, [contracts, state.moneyTransactions, state.moneyBills, state.extraIncomes, state.properties, state.expenses, todayIso, thisMonth, cur, lang, fr, ar]);
 
-  const geminiPrompt = fr
-    ? 'Fais-moi mon Brief CFO de la semaine complet : rentabilité par logement, versements Airbnb en attente, factures à venir, où je dépense le plus en personnel, et 3 actions concrètes pour gagner ou économiser plus cette semaine.'
-    : 'Give me my full Weekly CFO Brief: profit per apartment, pending Airbnb payouts, upcoming bills, top personal spending leaks, and 3 concrete moves to earn or save more this week.';
+  const geminiPrompt = tx(
+    'Fais-moi mon Brief CFO de la semaine complet : rentabilité par logement, versements Airbnb en attente, factures à venir, où je dépense le plus en personnel, et 3 actions concrètes pour gagner ou économiser plus cette semaine.',
+    'Give me my full Weekly CFO Brief: profit per apartment, pending Airbnb payouts, upcoming bills, top personal spending leaks, and 3 concrete moves to earn or save more this week.',
+    'أعدّ لي الملخص المالي الأسبوعي الكامل (CFO): ربحية كل عقار، تحويلات Airbnb قيد الانتظار، الفواتير القادمة، أعلى بنود المصاريف الشخصية، و3 خطوات عملية لزيادة الدخل أو التوفير هذا الأسبوع.'
+  );
 
   return (
     <div className={`mw-cfo-card ${compact ? 'compact' : ''}`}>
       <div className="mw-cfo-head">
         <div className="mw-cfo-badge">
           <Sparkles size={14} />
-          <span>{fr ? 'Brief CFO de la semaine' : 'Weekly CFO Brief'}</span>
+          <span>{tx('Brief CFO de la semaine', 'Weekly CFO Brief', 'الملخص المالي الأسبوعي')}</span>
         </div>
         {onAskGemini && (
           <button
@@ -152,14 +164,14 @@ export const CfoBriefCard: React.FC<CfoBriefCardProps> = ({
             className="mw-cfo-cta"
             onClick={() => onAskGemini(geminiPrompt)}
           >
-            <span>{fr ? 'Analyse Gemini' : 'Ask Gemini'}</span>
-            <ArrowRight size={13} />
+            <span>{tx('Analyse Gemini', 'Ask Gemini', 'تحليل Gemini')}</span>
+            <ArrowRight size={13} className="rtl-flip" />
           </button>
         )}
         {!onAskGemini && onOpenWallet && (
           <button type="button" className="mw-cfo-cta" onClick={onOpenWallet}>
-            <span>{fr ? 'Mon Argent' : 'My Wallet'}</span>
-            <ArrowRight size={13} />
+            <span>{tx('Mon Argent', 'My Wallet', 'أموالي')}</span>
+            <ArrowRight size={13} className="rtl-flip" />
           </button>
         )}
       </div>
@@ -167,39 +179,43 @@ export const CfoBriefCard: React.FC<CfoBriefCardProps> = ({
       <div className="mw-cfo-grid">
         <div className="mw-cfo-stat">
           <span className="mw-cfo-lbl">
-            <Building2 size={12} /> {fr ? 'Meilleur bien' : 'Top property'}
+            <Building2 size={12} /> {tx('Meilleur bien', 'Top property', 'أفضل عقار')}
           </span>
           <strong className="num">
             {brief.bestProp ? formatMoney(brief.bestProp.profit, cur, lang) : '—'}
           </strong>
-          <small>{brief.bestProp ? brief.bestProp.name : fr ? 'Aucun logement' : 'No listings'}</small>
+          <small>{brief.bestProp ? brief.bestProp.name : tx('Aucun logement', 'No listings', 'لا توجد عقارات')}</small>
         </div>
 
         <div className="mw-cfo-stat">
           <span className="mw-cfo-lbl">
-            <AlertTriangle size={12} /> {fr ? 'Airbnb en attente' : 'Pending payouts'}
+            <AlertTriangle size={12} /> {tx('Airbnb en attente', 'Pending payouts', 'تحويلات قيد الانتظار')}
           </span>
           <strong className="num" style={{ color: brief.overduePayoutCount > 0 ? '#fbbf24' : '#6ee7b7' }}>
             {formatMoney(brief.totalPendingMad, cur, lang)}
           </strong>
           <small>
             {brief.overduePayoutCount > 0
-              ? fr ? `${brief.overduePayoutCount} > 5 jours` : `${brief.overduePayoutCount} > 5 days`
-              : fr ? 'Aucun retard' : 'None overdue'}
+              ? ar
+                ? `${brief.overduePayoutCount} متأخر لأكثر من 5 أيام`
+                : fr
+                  ? `${brief.overduePayoutCount} > 5 jours`
+                  : `${brief.overduePayoutCount} > 5 days`
+              : tx('Aucun retard', 'None overdue', 'لا يوجد تأخير')}
           </small>
         </div>
 
         <div className="mw-cfo-stat">
           <span className="mw-cfo-lbl">
-            <CalendarClock size={12} /> {fr ? 'Factures ≤ 7j' : 'Bills ≤ 7d'}
+            <CalendarClock size={12} /> {tx('Factures ≤ 7j', 'Bills ≤ 7d', 'فواتير خلال 7 أيام')}
           </span>
           <strong className="num" style={{ color: brief.urgentBillsCount > 0 ? '#fda4af' : '#6ee7b7' }}>
             {brief.urgentBillsCount > 0 ? formatMoney(brief.urgentBillsMad, cur, lang) : '0'}
           </strong>
           <small>
             {brief.urgentBillsCount > 0
-              ? `${brief.urgentBillsCount} ${fr ? 'à payer' : 'due soon'}`
-              : fr ? 'Rien d’urgent' : 'All clear'}
+              ? `${brief.urgentBillsCount} ${tx('à payer', 'due soon', 'مستحق قريبًا')}`
+              : tx('Rien d’urgent', 'All clear', 'لا توجد فواتير عاجلة')}
           </small>
         </div>
       </div>

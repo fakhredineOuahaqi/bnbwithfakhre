@@ -7,6 +7,7 @@ import {
   getBlockingContractsForProperty,
 } from '../utils/contractMath';
 import { formatDate } from '../utils/currency';
+import { tr } from '../utils/i18n';
 
 interface ContractAvailabilityCalendarProps {
   language: Language;
@@ -50,7 +51,8 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
   endDate,
   onSelectRange,
 }) => {
-  const fr = language === 'fr';
+  const ar = language === 'ar';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const [viewYm, setViewYm] = useState<{ year: number; month: number }>(() => parseYm(startDate));
   const [pickingEnd, setPickingEnd] = useState(false);
 
@@ -77,16 +79,20 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
 
   const monthLabel = useMemo(() => {
     const d = new Date(Date.UTC(viewYm.year, viewYm.month, 15));
-    return d.toLocaleDateString(fr ? 'fr-FR' : 'en-US', {
+    const locale = ar ? 'ar-MA-u-nu-latn' : language === 'fr' ? 'fr-FR' : 'en-US';
+    return d.toLocaleDateString(locale, {
       month: 'long',
       year: 'numeric',
       timeZone: 'UTC',
     });
-  }, [viewYm, fr]);
+  }, [viewYm, ar, language]);
 
-  const weekdays = fr
-    ? ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
-    : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const weekdays = tr(
+    language,
+    ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'],
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    ['إثن', 'ثلا', 'أرب', 'خمي', 'جمع', 'سبت', 'أحد']
+  );
 
   const shiftMonth = (delta: number) => {
     setViewYm((prev) => {
@@ -135,11 +141,11 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
       <div className="mh-cal-head">
         <div className="mh-cal-title">
           <Calendar size={14} color="#FF385C" />
-          <span>{fr ? 'Disponibilité du logement' : 'Property Availability'}</span>
+          <span>{tx('Disponibilité du logement', 'Property Availability', 'توفّر العقار')}</span>
           {blockers.length > 0 && (
             <span className="badge badge-danger" style={{ fontSize: 10.5 }}>
               <Lock size={10} />
-              {blockers.length} {fr ? 'réservation(s)' : 'blocked'}
+              {blockers.length} {tx('réservation(s)', 'blocked', 'حجز')}
             </span>
           )}
         </div>
@@ -148,18 +154,18 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
             type="button"
             className="mh-cal-nav-btn"
             onClick={() => shiftMonth(-1)}
-            aria-label={fr ? 'Mois précédent' : 'Previous month'}
+            aria-label={tx('Mois précédent', 'Previous month', 'الشهر السابق')}
           >
-            <ChevronLeft size={14} />
+            {ar ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
           </button>
           <span className="mh-cal-month">{monthLabel}</span>
           <button
             type="button"
             className="mh-cal-nav-btn"
             onClick={() => shiftMonth(1)}
-            aria-label={fr ? 'Mois suivant' : 'Next month'}
+            aria-label={tx('Mois suivant', 'Next month', 'الشهر التالي')}
           >
-            <ChevronRight size={14} />
+            {ar ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
           </button>
         </div>
       </div>
@@ -186,19 +192,25 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
           const disabled = Boolean(blocker && !allowableCheckout);
 
           const tooltip = allowableCheckout
-            ? fr
-              ? `Départ 12h possible (le prochain client arrive à 15h)`
-              : `Check-out 12:00 available (next guest checks in at 15:00)`
+            ? tx(
+                'Départ 12h possible (le prochain client arrive à 15h)',
+                'Check-out 12:00 available (next guest checks in at 15:00)',
+                'المغادرة الساعة 12:00 متاحة (وصول الضيف التالي الساعة 15:00)'
+              )
             : blocker
-              ? `${fr ? 'Bloqué' : 'Blocked'}: ${blocker.userName || 'Guest'} (${formatDate(blocker.startDate, language)} → ${formatDate(blocker.endDate, language)}) · ${
+              ? `${tx('Bloqué', 'Blocked', 'محجوز')}: ${blocker.userName || tx('Client', 'Guest', 'ضيف')} (${formatDate(blocker.startDate, language)} ${ar ? '←' : '→'} ${formatDate(blocker.endDate, language)}) · ${
                   blocker.status === 'signed'
-                    ? fr ? 'Signé' : 'Signed'
-                    : fr ? 'En attente' : 'Pending'
+                    ? tx('Signé', 'Signed', 'موقّع')
+                    : tx('En attente', 'Pending', 'قيد الانتظار')
                 }`
               : isCheckoutMorning
-                ? fr ? 'Départ le matin 12h (libre pour le prochain voyageur)' : 'Check-out morning 12:00 (free for next guest)'
+                ? tx(
+                    'Départ le matin 12h (libre pour le prochain voyageur)',
+                    'Check-out morning 12:00 (free for next guest)',
+                    'صباح المغادرة 12:00 (متاح لوصول الضيف التالي)'
+                  )
                 : isStart || isLastNight || isInRange
-                  ? fr ? 'Nuit sélectionnée (facturée)' : 'Selected night (billed)'
+                  ? tx('Nuit sélectionnée (facturée)', 'Selected night (billed)', 'ليلة محدّدة (محتسبة)')
                   : undefined;
 
           return (
@@ -221,18 +233,18 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
                 .filter(Boolean)
                 .join(' ')}
             >
-              <span>{dayNum}</span>
+              <span dir="ltr">{dayNum}</span>
             </button>
           );
         })}
       </div>
 
       <div className="mh-cal-legend">
-        <span><i className="mh-dot free" />{fr ? 'Libre' : 'Free'}</span>
-        <span><i className="mh-dot signed" />{fr ? 'Bloqué (Signé)' : 'Blocked (Signed)'}</span>
-        <span><i className="mh-dot pending" />{fr ? 'Bloqué (Envoyé)' : 'Held (Sent)'}</span>
-        <span><i className="mh-dot sel" />{fr ? 'Nuits sélectionnées' : 'Selected nights'}</span>
-        <span><i className="mh-dot checkout" />{fr ? 'Départ matin' : 'Check-out'}</span>
+        <span><i className="mh-dot free" />{tx('Libre', 'Free', 'متاح')}</span>
+        <span><i className="mh-dot signed" />{tx('Bloqué (Signé)', 'Blocked (Signed)', 'محجوز (موقّع)')}</span>
+        <span><i className="mh-dot pending" />{tx('Bloqué (Envoyé)', 'Held (Sent)', 'محجوز (مُرسَل)')}</span>
+        <span><i className="mh-dot sel" />{tx('Nuits sélectionnées', 'Selected nights', 'الليالي المحدّدة')}</span>
+        <span><i className="mh-dot checkout" />{tx('Départ matin', 'Check-out', 'صباح المغادرة')}</span>
       </div>
 
       {blockers.length > 0 && (
@@ -241,7 +253,7 @@ export const ContractAvailabilityCalendar: React.FC<ContractAvailabilityCalendar
             <div key={b.id} className={`mh-cal-blockpill ${b.status === 'signed' ? 'signed' : 'pending'}`}>
               <Lock size={11} />
               <span>
-                <strong>{formatDate(b.startDate, language)} → {formatDate(b.endDate, language)}</strong> · {b.userName || 'Client'} ({b.status === 'signed' ? (fr ? 'Signé' : 'Signed') : fr ? 'Envoyé' : 'Sent'})
+                <strong dir="ltr">{formatDate(b.startDate, language)} → {formatDate(b.endDate, language)}</strong> · {b.userName || tx('Client', 'Guest', 'ضيف')} ({b.status === 'signed' ? tx('Signé', 'Signed', 'موقّع') : tx('Envoyé', 'Sent', 'مُرسَل')})
               </span>
             </div>
           ))}

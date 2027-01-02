@@ -14,10 +14,10 @@ interface PendingConfirm {
 
 function renderToneIcon(tone: ConfirmTone, title: string) {
   const lower = title.toLowerCase();
-  if (tone === 'danger' && (lower.includes('supprim') || lower.includes('delete'))) {
+  if (tone === 'danger' && (lower.includes('supprim') || lower.includes('delete') || lower.includes('حذف'))) {
     return <Trash2 size={22} strokeWidth={2.2} />;
   }
-  if (tone === 'danger' && (lower.includes('annul') || lower.includes('cancel'))) {
+  if (tone === 'danger' && (lower.includes('annul') || lower.includes('cancel') || lower.includes('إلغاء'))) {
     return <Ban size={22} strokeWidth={2.2} />;
   }
   if (tone === 'success') {
@@ -86,7 +86,13 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
               type="button"
               className="mh-confirm-close"
               onClick={() => settle(false)}
-              aria-label="Close"
+              aria-label={
+                typeof document !== 'undefined' && document.documentElement.lang === 'ar'
+                  ? 'إغلاق'
+                  : typeof document !== 'undefined' && document.documentElement.lang === 'fr'
+                    ? 'Fermer'
+                    : 'Close'
+              }
             >
               <X size={16} />
             </button>
@@ -138,7 +144,12 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 className="mh-confirm-btn cancel"
                 onClick={() => settle(false)}
               >
-                {pending.options.cancelLabel || 'Annuler'}
+                {pending.options.cancelLabel ||
+                  (typeof document !== 'undefined' && document.documentElement.lang === 'ar'
+                    ? 'إلغاء'
+                    : typeof document !== 'undefined' && document.documentElement.lang === 'en'
+                      ? 'Cancel'
+                      : 'Annuler')}
               </button>
               <button
                 type="button"

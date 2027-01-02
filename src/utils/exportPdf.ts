@@ -72,7 +72,19 @@ function buildOffscreenA4Clone(sourceEl: HTMLElement): {
   host.style.setProperty('--border-strong', '#94a3b8');
   host.style.setProperty('--border', '#e2e8f0');
 
+  const targetDir = sourceEl.getAttribute('dir') || document.documentElement.dir || 'ltr';
+  const targetLang = sourceEl.getAttribute('lang') || document.documentElement.lang || 'fr';
+  host.setAttribute('dir', targetDir);
+  host.setAttribute('lang', targetLang);
+  if (targetDir === 'rtl') {
+    host.style.direction = 'rtl';
+    host.style.textAlign = 'right';
+    host.style.fontFamily = "'IBM Plex Sans Arabic', 'Cairo', sans-serif";
+  }
+
   const clone = sourceEl.cloneNode(true) as HTMLElement;
+  clone.setAttribute('dir', targetDir);
+  clone.setAttribute('lang', targetLang);
   clone.style.width = '100%';
   clone.style.maxWidth = 'none';
   clone.style.maxHeight = 'none';
@@ -97,7 +109,7 @@ function buildOffscreenA4Clone(sourceEl: HTMLElement): {
   });
 
   // Preserve A4 header/party horizontal grid even when generated on narrow mobile screen
-  clone.querySelectorAll<HTMLElement>('.legal-parties, .legal-sig-grid').forEach((el) => {
+  clone.querySelectorAll<HTMLElement>('.legal-parties, .legal-sig-grid, .legal-parties-grid, .legal-signatures-grid').forEach((el) => {
     el.style.display = 'grid';
     el.style.gridTemplateColumns = '1fr 1fr';
   });
@@ -114,7 +126,7 @@ function buildOffscreenA4Clone(sourceEl: HTMLElement): {
   const hostRect = host.getBoundingClientRect();
   const avoidBreaksPx: number[] = [];
   const blockNodes = host.querySelectorAll<HTMLElement>(
-    '.legal-header, .legal-section, .legal-party-box, .legal-sig-box, .legal-sig-grid, .legal-terms, .legal-summary-grid, .legal-footer, tr'
+    '.legal-header, .legal-section, .legal-party-box, .legal-sig-box, .legal-sig-grid, .legal-signatures-grid, .legal-terms, .legal-summary-grid, .legal-footer, tr'
   );
   blockNodes.forEach((node) => {
     const r = node.getBoundingClientRect();
@@ -167,9 +179,16 @@ export async function exportElementToPdf(
   const { host, avoidBreaksPx } = buildOffscreenA4Clone(targetEl);
 
   try {
-    // Allow fonts & cloned images (signatures, logos) to settle
+    // Allow fonts (incl. Arabic webfonts for RTL contracts) & cloned images to settle
     if ('fonts' in document) {
       try {
+        if (targetEl.getAttribute('dir') === 'rtl' || targetEl.classList.contains('legal-contract-rtl')) {
+          await Promise.allSettled([
+            document.fonts.load('400 14px "IBM Plex Sans Arabic"'),
+            document.fonts.load('700 14px "IBM Plex Sans Arabic"'),
+            document.fonts.load('700 20px "Cairo"'),
+          ]);
+        }
         await document.fonts.ready;
       } catch {
         // ignore font wait errors

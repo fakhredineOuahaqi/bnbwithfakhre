@@ -18,6 +18,7 @@ import type { MoneyRecurringBill } from '../types';
 import { useApp } from '../context/AppContext';
 import { formatDate, formatMoney } from '../utils/currency';
 import { addDaysIso } from '../utils/contractMath';
+import { tr } from '../utils/i18n';
 
 const SNOOZE_OPTIONS = [1, 2, 4, 7] as const;
 
@@ -47,7 +48,7 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
 }) => {
   const { state, payMoneyBill, updateMoneyBill } = useApp();
   const lang = state.language;
-  const fr = lang === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(lang, f, e, a);
   const cur = state.currency;
 
   const activeAccounts = useMemo(
@@ -153,7 +154,7 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
               type="button"
               className="mh-due-close"
               onClick={onCloseSnooze}
-              aria-label={fr ? 'Fermer' : 'Close'}
+              aria-label={tx('Fermer', 'Close', 'إغلاق')}
             >
               <X size={16} />
             </button>
@@ -166,31 +167,37 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="mh-due-eyebrow">
                 {allCleared
-                  ? fr ? 'Bravo · Tout est réglé' : 'All caught up'
+                  ? tx('Bravo · Tout est réglé', 'All caught up', 'أحسنت · تم تسوية الكل')
                   : overdueCount > 0
-                    ? fr ? 'Action requise · Échéance dépassée' : 'Action required · Overdue'
-                    : fr ? 'Action requise · À payer aujourd’hui' : 'Action required · Due today'}
+                    ? tx('Action requise · Échéance dépassée', 'Action required · Overdue', 'إجراء مطلوب · فاتورة متأخرة')
+                    : tx('Action requise · À payer aujourd’hui', 'Action required · Due today', 'إجراء مطلوب · مستحقة اليوم')}
               </div>
               <h2 id="due-bills-modal-title" className="mh-due-title">
                 {allCleared
-                  ? fr
-                    ? `${paidCountSession > 0 ? `${paidCountSession} facture(s) payée(s)` : 'Aucune facture due'} !`
-                    : `${paidCountSession > 0 ? `${paidCountSession} bill(s) paid` : 'No bills due'}!`
+                  ? tx(
+                      `${paidCountSession > 0 ? `${paidCountSession} facture(s) payée(s)` : 'Aucune facture due'} !`,
+                      `${paidCountSession > 0 ? `${paidCountSession} bill(s) paid` : 'No bills due'}!`,
+                      `${paidCountSession > 0 ? `تم دفع ${paidCountSession} فاتورة` : 'لا توجد فواتير مستحقة'}!`
+                    )
                   : dueBills.length === 1
-                    ? fr
-                      ? '1 facture à régler pour continuer'
-                      : '1 bill to mark paid'
-                    : fr
-                      ? `${dueBills.length} factures à régler pour continuer`
-                      : `${dueBills.length} bills to mark paid`}
+                    ? tx(
+                        '1 facture à régler pour continuer',
+                        '1 bill to mark paid',
+                        'فاتورة واحدة مستحقة للمتابعة'
+                      )
+                    : tx(
+                        `${dueBills.length} factures à régler pour continuer`,
+                        `${dueBills.length} bills to mark paid`,
+                        `${dueBills.length} فواتير مستحقة للمتابعة`
+                      )}
               </h2>
             </div>
           </div>
 
           {!allCleared && (
             <div className="mh-due-total-bar">
-              <span>{fr ? 'Total à régler maintenant' : 'Total due now'}</span>
-              <strong className="num">{formatMoney(totalDueMad, cur, lang)}</strong>
+              <span>{tx('Total à régler maintenant', 'Total due now', 'الإجمالي المستحق الآن')}</span>
+              <strong className="num" dir="ltr">{formatMoney(totalDueMad, cur, lang)}</strong>
             </div>
           )}
         </div>
@@ -201,22 +208,26 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
             <div className="mh-due-cleared">
               <CheckCircle2 size={38} color="#059669" />
               <p>
-                {fr
-                  ? 'Vos soldes bancaires et vos prochaines échéances ont été mis à jour automatiquement.'
-                  : 'Your bank balances and next due dates have been updated automatically.'}
+                {tx(
+                  'Vos soldes bancaires et vos prochaines échéances ont été mis à jour automatiquement.',
+                  'Your bank balances and next due dates have been updated automatically.',
+                  'تم تحديث أرصدتك البنكية وتواريخ الاستحقاق القادمة تلقائيًا.'
+                )}
               </p>
             </div>
           ) : activeAccounts.length === 0 ? (
             <div className="mh-due-cleared">
               <Wallet size={32} color="#FF385C" />
               <p>
-                {fr
-                  ? 'Créez d’abord un compte bancaire (ex : CIH Bank Principal) pour régler vos factures en 1 clic.'
-                  : 'Create a bank account first so you can pay bills in one click.'}
+                {tx(
+                  'Créez d’abord un compte bancaire (ex : CIH Bank Principal) pour régler vos factures en 1 clic.',
+                  'Create a bank account first so you can pay bills in one click.',
+                  'أنشئ حسابًا بنكيًا أولًا (مثل CIH Bank) لتسديد فواتيرك بنقرة واحدة.'
+                )}
               </p>
               <button type="button" className="btn btn-primary btn-sm" onClick={onAddAccount}>
                 <Landmark size={14} />
-                <span>{fr ? 'Créer un compte' : 'Create account'}</span>
+                <span>{tx('Créer un compte', 'Create account', 'إنشاء حساب')}</span>
               </button>
             </div>
           ) : (
@@ -242,12 +253,12 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                             {isOverdue ? <AlertTriangle size={10} /> : <Clock size={10} />}
                             <span>
                               {isOverdue
-                                ? fr
-                                  ? `En retard ${Math.abs(days)}j`
-                                  : `Overdue ${Math.abs(days)}d`
-                                : fr
-                                  ? 'Aujourd’hui'
-                                  : 'Today'}
+                                ? tx(
+                                    `En retard ${Math.abs(days)}j`,
+                                    `Overdue ${Math.abs(days)}d`,
+                                    `متأخرة ${Math.abs(days)} يوم`
+                                  )
+                                : tx('Aujourd’hui', 'Today', 'اليوم')}
                             </span>
                           </span>
                           <span>{formatDate(bill.nextDueDate, lang)}</span>
@@ -260,13 +271,13 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                         </div>
                       </div>
                       <div className="mh-due-item-amt num">
-                        <strong>{formatMoney(bill.amountMad, cur, lang)}</strong>
+                        <strong dir="ltr">{formatMoney(bill.amountMad, cur, lang)}</strong>
                         <span>
                           {bill.frequency === 'weekly'
-                            ? fr ? '/ sem.' : '/ wk'
+                            ? tx('/ sem.', '/ wk', '/ أسبوع')
                             : bill.frequency === 'yearly'
-                              ? fr ? '/ an' : '/ yr'
-                              : fr ? '/ mois' : '/ mo'}
+                              ? tx('/ an', '/ yr', '/ سنة')
+                              : tx('/ mois', '/ mo', '/ شهر')}
                         </span>
                       </div>
                     </div>
@@ -280,7 +291,7 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                           onChange={(e) =>
                             setSelectedAccounts((prev) => ({ ...prev, [bill.id]: e.target.value }))
                           }
-                          aria-label={fr ? 'Compte à débiter' : 'Account to debit'}
+                          aria-label={tx('Compte à débiter', 'Account to debit', 'الحساب المخصوم منه')}
                           disabled={isPaying || Boolean(snoozingKey)}
                         >
                           {activeAccounts.map((a) => (
@@ -304,8 +315,8 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                         )}
                         <span>
                           {isPaying
-                            ? fr ? 'Paiement...' : 'Paying...'
-                            : fr ? 'Payer maintenant' : 'Pay now'}
+                            ? tx('Paiement...', 'Paying...', 'جارٍ الدفع...')
+                            : tx('Payer maintenant', 'Pay now', 'ادفع الآن')}
                         </span>
                       </button>
                     </div>
@@ -320,9 +331,11 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                           }
                         />
                         <span>
-                          {fr
-                            ? `Compter aussi comme dépense de « ${prop.name} »`
-                            : `Also log as expense for "${prop.name}"`}
+                          {tx(
+                            `Compter aussi comme dépense de « ${prop.name} »`,
+                            `Also log as expense for "${prop.name}"`,
+                            `احتسابها أيضًا كمصروف لـ «${prop.name}»`
+                          )}
                         </span>
                       </label>
                     )}
@@ -331,7 +344,11 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                       <div className="mh-due-snooze-head">
                         <AlarmClock size={12} />
                         <span>
-                          {fr ? 'Pas encore payée ? Me rappeler dans :' : 'Not paid yet? Remind me in:'}
+                          {tx(
+                            'Pas encore payée ? Me rappeler dans :',
+                            'Not paid yet? Remind me in:',
+                            'لم تُدفع بعد؟ ذكّرني بعد:'
+                          )}
                         </span>
                       </div>
                       <div className="mh-due-snooze-row">
@@ -345,17 +362,17 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                               className="mh-due-snooze-btn"
                               disabled={isPaying || Boolean(snoozingKey)}
                               onClick={() => void handleSnooze(bill, days)}
-                              title={
-                                fr
-                                  ? `Reporter au ${formatDate(target, lang)}`
-                                  : `Remind on ${formatDate(target, lang)}`
-                              }
+                              title={tx(
+                                `Reporter au ${formatDate(target, lang)}`,
+                                `Remind on ${formatDate(target, lang)}`,
+                                `التذكير بتاريخ ${formatDate(target, lang)}`
+                              )}
                             >
                               {isBusy && <Loader2 size={12} className="spin" />}
                               <span>
                                 {days === 1
-                                  ? fr ? 'Demain' : '1 day'
-                                  : fr ? `${days} jours` : `${days} days`}
+                                  ? tx('Demain', '1 day', 'غدًا')
+                                  : tx(`${days} jours`, `${days} days`, `${days} أيام`)}
                               </span>
                             </button>
                           );
@@ -375,17 +392,17 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
             <>
               <button type="button" className="btn btn-secondary btn-sm" onClick={onViewAllBills}>
                 <Sparkles size={13} />
-                <span>{fr ? 'Voir toutes les factures' : 'View all bills'}</span>
+                <span>{tx('Voir toutes les factures', 'View all bills', 'عرض جميع الفواتير')}</span>
               </button>
               <button type="button" className="btn btn-primary btn-sm" onClick={onCloseSnooze}>
-                {fr ? 'Fermer' : 'Done'}
+                {tx('Fermer', 'Done', 'تم')}
               </button>
             </>
           ) : dueBills.length > 1 ? (
             <div className="mh-due-foot-snooze-all">
               <span>
                 <AlarmClock size={13} />
-                {fr ? 'Tout reporter :' : 'Snooze all:'}
+                {tx('Tout reporter :', 'Snooze all:', 'تأجيل الكل:')}
               </span>
               <div className="mh-due-foot-snooze-btns">
                 {([2, 4, 7] as const).map((days) => {
@@ -399,7 +416,11 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
                       disabled={Boolean(payingId) || Boolean(snoozingKey)}
                       onClick={() => void handleSnoozeAll(days)}
                     >
-                      {isBusy ? <Loader2 size={12} className="spin" /> : `+${days}${fr ? 'j' : 'd'}`}
+                      {isBusy ? (
+                        <Loader2 size={12} className="spin" />
+                      ) : (
+                        <span dir="ltr">{`+${days}${tx('j', 'd', ' ي')}`}</span>
+                      )}
                     </button>
                   );
                 })}
@@ -409,9 +430,11 @@ export const BillDueReminderModal: React.FC<BillDueReminderModalProps> = ({
             <div className="mh-due-foot-note">
               <AlarmClock size={13} style={{ flexShrink: 0, color: '#d97706' }} />
               <span>
-                {fr
-                  ? 'Payez maintenant ou choisissez un rappel (Demain, 2j, 4j, 7j) pour continuer.'
-                  : 'Pay now or pick a reminder (1d, 2d, 4d, 7d) to continue.'}
+                {tx(
+                  'Payez maintenant ou choisissez un rappel (Demain, 2j, 4j, 7j) pour continuer.',
+                  'Pay now or pick a reminder (1d, 2d, 4d, 7d) to continue.',
+                  'ادفع الآن أو اختر تذكيرًا (غدًا، 2، 4، 7 أيام) للمتابعة.'
+                )}
               </span>
             </div>
           )}

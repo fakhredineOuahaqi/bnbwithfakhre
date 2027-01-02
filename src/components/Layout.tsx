@@ -31,7 +31,7 @@ import type { AuthUser, Currency, NavTab } from '../types';
 import { useApp } from '../context/AppContext';
 import { usePwa } from '../hooks/usePwa';
 import { refreshPwaApp } from '../utils/pwa';
-import { getTranslations } from '../utils/i18n';
+import { getLangDir, getTranslations, tr } from '../utils/i18n';
 import { CURRENCY_META, formatMonthLabel } from '../utils/currency';
 import { MenzilLogo } from './MenzilLogo';
 
@@ -95,7 +95,7 @@ export const Layout: React.FC<LayoutProps> = ({
   ).length;
 
   const isAdmin = authUser.role === 'admin';
-  const fr = state.language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(state.language, f, e, a);
 
   const navGroups: {
     label: string;
@@ -110,24 +110,24 @@ export const Layout: React.FC<LayoutProps> = ({
     }[];
   }[] = [
     {
-      label: 'MARRAKECH',
+      label: tx('MARRAKECH', 'MARRAKECH', 'مراكش'),
       items: [
-        { id: 'overview', label: fr ? 'Tableau de bord' : 'Dashboard', icon: <LayoutDashboard size={17} /> },
+        { id: 'overview', label: tx('Tableau de bord', 'Dashboard', 'لوحة التحكم'), icon: <LayoutDashboard size={17} /> },
         {
           id: 'properties',
-          label: fr ? 'Villas & Apparts' : 'Stays & Villas',
+          label: tx('Villas & Apparts', 'Stays & Villas', 'الفيلات والشقق'),
           icon: <Building2 size={17} />,
           badge: state.properties.length,
           badgeNeutral: true,
         },
         {
           id: 'calendar',
-          label: fr ? 'Calendrier' : 'Calendar',
+          label: tx('Calendrier', 'Calendar', 'التقويم'),
           icon: <CalendarDays size={17} />,
         },
         {
           id: 'reservations',
-          label: fr ? 'Réservations' : 'Reservations',
+          label: tx('Réservations', 'Reservations', 'الحجوزات'),
           icon: <CalendarCheck2 size={17} />,
           badge: reservationsBadge && reservationsBadge > 0 ? reservationsBadge : undefined,
           badgeNeutral: true,
@@ -135,51 +135,51 @@ export const Layout: React.FC<LayoutProps> = ({
       ],
     },
     {
-      label: fr ? 'CONTRATS & INVITÉS' : 'CONTRACTS & GUESTS',
+      label: tx('CONTRATS & INVITÉS', 'CONTRACTS & GUESTS', 'العقود والضيوف'),
       items: [
         {
           id: 'contracts',
-          label: fr ? 'Contrats Clients' : 'Contracts',
+          label: tx('Contrats Clients', 'Contracts', 'عقود الضيوف'),
           icon: <FileSignature size={17} />,
           badge: kycReviewBadge > 0 ? kycReviewBadge : contractsBadge && contractsBadge > 0 ? contractsBadge : undefined,
           badgeUrgent: kycReviewBadge > 0,
         },
         {
           id: 'tenants',
-          label: fr ? 'Voyageurs' : 'Guests',
+          label: tx('Voyageurs', 'Guests', 'الضيوف'),
           icon: <Users size={17} />,
           badge: guestsBadge && guestsBadge > 0 ? guestsBadge : undefined,
           badgeNeutral: true,
         },
-        { id: 'clients', label: fr ? 'Inbox & Tickets' : 'Inbox & Tickets', icon: <MessageCircle size={17} /> },
+        { id: 'clients', label: tx('Inbox & Tickets', 'Inbox & Tickets', 'الرسائل والطلبات'), icon: <MessageCircle size={17} /> },
       ],
     },
     {
-      label: fr ? 'FINANCES & OPS' : 'FINANCE & OPS',
+      label: tx('FINANCES & OPS', 'FINANCE & OPS', 'المالية والعمليات'),
       items: [
         {
           id: 'financials',
-          label: fr ? 'Revenus & Dépenses' : 'Income & Expenses',
+          label: tx('Revenus & Dépenses', 'Income & Expenses', 'الإيرادات والمصاريف'),
           icon: <CreditCard size={17} />,
           badge: overdueOrPendingCount > 0 ? overdueOrPendingCount : undefined,
         },
         {
           id: 'wallet',
-          label: fr ? 'Mon Argent' : 'My Wallet',
+          label: tx('Mon Argent', 'My Wallet', 'محفظتي'),
           icon: <Wallet size={17} />,
           badge: dueBillsBadge > 0 ? dueBillsBadge : undefined,
           badgeUrgent: dueBillsBadge > 0,
         },
         {
           id: 'pockets',
-          label: 'Pockets',
+          label: tx('Pockets', 'Pockets', 'الأظرف'),
           icon: <PiggyBank size={17} />,
           badge: (state.moneyGoals?.length ?? 0) > 0 ? state.moneyGoals?.length : undefined,
           badgeNeutral: true,
         },
         {
           id: 'caisse',
-          label: 'Caisse',
+          label: tx('Caisse', 'Cashbox', 'الصندوق'),
           icon: <Banknote size={17} />,
           badge: (state.caisseEntries?.length ?? 0) > 0 ? state.caisseEntries?.length : undefined,
           badgeNeutral: true,
@@ -194,14 +194,14 @@ export const Layout: React.FC<LayoutProps> = ({
       ],
     },
     {
-      label: fr ? 'MON COMPTE' : 'ACCOUNT',
+      label: tx('MON COMPTE', 'ACCOUNT', 'حسابي'),
       items: [
         { id: 'assistant', label: t.nav.assistant, icon: <Sparkles size={17} /> },
         ...(isAdmin
           ? [
               {
                 id: 'admin' as NavTab,
-                label: fr ? 'Mon profil' : 'My Profile',
+                label: tx('Mon profil', 'My Profile', 'ملفي الشخصي'),
                 icon: <UserCircle size={17} />,
                 isAdmin: true,
               },
@@ -233,8 +233,8 @@ export const Layout: React.FC<LayoutProps> = ({
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <MenzilLogo size="md" />
-          <div className="brand-sub" style={{ paddingLeft: 2 }}>
-            Host Console · Marrakech
+          <div className="brand-sub" style={{ paddingInlineStart: 2 }}>
+            {tx('Console Hôte · Marrakech', 'Host Console · Marrakech', 'لوحة المضيف · مراكش')}
           </div>
         </div>
         {onClose && (
@@ -242,7 +242,7 @@ export const Layout: React.FC<LayoutProps> = ({
             type="button"
             className="icon-btn"
             onClick={onClose}
-            aria-label={fr ? 'Fermer le menu' : 'Close menu'}
+            aria-label={tx('Fermer le menu', 'Close menu', 'إغلاق القائمة')}
           >
             <X size={18} />
           </button>
@@ -267,12 +267,20 @@ export const Layout: React.FC<LayoutProps> = ({
                 </span>
                 {item.badge !== undefined && (
                   <span
-                    className={`nav-badge ${item.badgeUrgent ? 'urgent' : item.badgeNeutral ? 'neutral' : ''}`}
+                    className={`nav-badge num ${item.badgeUrgent ? 'urgent' : item.badgeNeutral ? 'neutral' : ''}`}
                     title={
                       item.badgeUrgent
-                        ? fr
-                          ? `${item.badge} document(s) KYC à vérifier`
-                          : `${item.badge} KYC document(s) to review`
+                        ? item.id === 'wallet'
+                          ? tx(
+                              `${item.badge} facture(s) à payer aujourd’hui`,
+                              `${item.badge} bill(s) due today`,
+                              `${item.badge} فاتورة مستحقة اليوم`
+                            )
+                          : tx(
+                              `${item.badge} document(s) KYC à vérifier`,
+                              `${item.badge} KYC document(s) to review`,
+                              `${item.badge} وثيقة هوية بانتظار المراجعة`
+                            )
                         : undefined
                     }
                   >
@@ -291,7 +299,7 @@ export const Layout: React.FC<LayoutProps> = ({
           className="landlord-card"
           style={{
             width: '100%',
-            textAlign: 'left',
+            textAlign: 'start',
             cursor: isAdmin ? 'pointer' : 'default',
             border: '1px solid transparent',
             background: 'var(--bg-subtle)',
@@ -299,7 +307,7 @@ export const Layout: React.FC<LayoutProps> = ({
           onClick={() => {
             if (isAdmin) handleSelectNav('admin');
           }}
-          title={isAdmin ? (fr ? 'Mon profil' : 'My Profile') : undefined}
+          title={isAdmin ? tx('Mon profil', 'My Profile', 'ملفي الشخصي') : undefined}
         >
           {authUser.avatarUrl ? (
             <img
@@ -326,12 +334,13 @@ export const Layout: React.FC<LayoutProps> = ({
                 {displayName}
               </span>
               {authUser.role === 'admin' && (
-                <span className="mini-role-pill">ADMIN</span>
+                <span className="mini-role-pill">{tx('ADMIN', 'ADMIN', 'مشرف')}</span>
               )}
             </div>
             <div
               className="landlord-city"
-              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              dir="ltr"
+              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'start' }}
             >
               {authUser.email}
             </div>
@@ -350,7 +359,7 @@ export const Layout: React.FC<LayoutProps> = ({
             }}
           >
             <Download size={13} color="#FF385C" />
-            <span>{fr ? 'Installer l’application' : 'Install App'}</span>
+            <span>{tx('Installer l’application', 'Install App', 'تثبيت التطبيق')}</span>
           </button>
         )}
 
@@ -364,17 +373,17 @@ export const Layout: React.FC<LayoutProps> = ({
             onLogout();
           }}
         >
-          <LogOut size={13} />
-          <span>{fr ? 'Déconnexion' : 'Sign out'}</span>
+          <LogOut size={13} className="rtl-flip" />
+          <span>{tx('Déconnexion', 'Sign out', 'تسجيل الخروج')}</span>
         </button>
       </div>
     </>
   );
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" dir={getLangDir(state.language)}>
       {/* Desktop Sidebar */}
-      <aside className="sidebar" aria-label="Main navigation">
+      <aside className="sidebar" aria-label={tx('Navigation principale', 'Main navigation', 'القائمة الرئيسية')}>
         {renderSidebarBody()}
       </aside>
 
@@ -385,7 +394,7 @@ export const Layout: React.FC<LayoutProps> = ({
           onClick={() => setMobileMenuOpen(false)}
           role="dialog"
           aria-modal="true"
-          aria-label={fr ? 'Menu de navigation' : 'Navigation menu'}
+          aria-label={tx('Menu de navigation', 'Navigation menu', 'قائمة التنقل')}
         >
           <aside
             className="mh-mobile-drawer"
@@ -405,7 +414,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 type="button"
                 className="icon-btn"
                 onClick={() => setMobileMenuOpen(true)}
-                aria-label={fr ? 'Ouvrir le menu' : 'Open menu'}
+                aria-label={tx('Ouvrir le menu', 'Open menu', 'فتح القائمة')}
               >
                 <Menu size={18} />
               </button>
@@ -420,19 +429,19 @@ export const Layout: React.FC<LayoutProps> = ({
                   type="button"
                   className="icon-btn mh-bell-btn mh-bill-bell-btn"
                   onClick={() => (onOpenDueBills ? onOpenDueBills() : handleSelectNav('wallet'))}
-                  title={
-                    fr
-                      ? `${dueBillsBadge} facture(s) à payer aujourd’hui`
-                      : `${dueBillsBadge} bill(s) due today`
-                  }
-                  aria-label={
-                    fr
-                      ? `${dueBillsBadge} facture(s) à payer`
-                      : `${dueBillsBadge} bill(s) due`
-                  }
+                  title={tx(
+                    `${dueBillsBadge} facture(s) à payer aujourd’hui`,
+                    `${dueBillsBadge} bill(s) due today`,
+                    `${dueBillsBadge} فاتورة مستحقة اليوم`
+                  )}
+                  aria-label={tx(
+                    `${dueBillsBadge} facture(s) à payer`,
+                    `${dueBillsBadge} bill(s) due`,
+                    `${dueBillsBadge} فاتورة مستحقة`
+                  )}
                 >
                   <CalendarClock size={16} />
-                  <span className="mh-bell-count">{dueBillsBadge > 9 ? '9+' : dueBillsBadge}</span>
+                  <span className="mh-bell-count num">{dueBillsBadge > 9 ? '9+' : dueBillsBadge}</span>
                 </button>
               )}
 
@@ -443,19 +452,19 @@ export const Layout: React.FC<LayoutProps> = ({
                   type="button"
                   className="icon-btn mh-bell-btn mh-checkout-bell-btn"
                   onClick={() => (onOpenTomorrowCheckouts ? onOpenTomorrowCheckouts() : handleSelectNav('reservations'))}
-                  title={
-                    fr
-                      ? `${tomorrowCheckoutsBadge} départ(s) prévu(s) demain à 12h`
-                      : `${tomorrowCheckoutsBadge} check-out(s) tomorrow at 12:00`
-                  }
-                  aria-label={
-                    fr
-                      ? `${tomorrowCheckoutsBadge} départ(s) demain`
-                      : `${tomorrowCheckoutsBadge} check-out(s) tomorrow`
-                  }
+                  title={tx(
+                    `${tomorrowCheckoutsBadge} départ(s) prévu(s) demain à 12h`,
+                    `${tomorrowCheckoutsBadge} check-out(s) tomorrow at 12:00`,
+                    `${tomorrowCheckoutsBadge} مغادرة متوقعة غدًا الساعة 12:00`
+                  )}
+                  aria-label={tx(
+                    `${tomorrowCheckoutsBadge} départ(s) demain`,
+                    `${tomorrowCheckoutsBadge} check-out(s) tomorrow`,
+                    `${tomorrowCheckoutsBadge} مغادرة غدًا`
+                  )}
                 >
-                  <LogOut size={15} />
-                  <span className="mh-bell-count">{tomorrowCheckoutsBadge > 9 ? '9+' : tomorrowCheckoutsBadge}</span>
+                  <LogOut size={15} className="rtl-flip" />
+                  <span className="mh-bell-count num">{tomorrowCheckoutsBadge > 9 ? '9+' : tomorrowCheckoutsBadge}</span>
                 </button>
               )}
 
@@ -468,26 +477,30 @@ export const Layout: React.FC<LayoutProps> = ({
                   onClick={() => (onOpenKycReview ? onOpenKycReview() : handleSelectNav('contracts'))}
                   title={
                     kycReviewBadge > 0
-                      ? fr
-                        ? `${kycReviewBadge} document(s) KYC reçu(s) à vérifier`
-                        : `${kycReviewBadge} submitted KYC document(s) to review`
-                      : fr
-                        ? 'Aucune validation KYC en attente'
-                        : 'No pending KYC reviews'
+                      ? tx(
+                          `${kycReviewBadge} document(s) KYC reçu(s) à vérifier`,
+                          `${kycReviewBadge} submitted KYC document(s) to review`,
+                          `${kycReviewBadge} وثيقة هوية مرسلة بانتظار المراجعة`
+                        )
+                      : tx(
+                          'Aucune validation KYC en attente',
+                          'No pending KYC reviews',
+                          'لا توجد وثائق هوية بانتظار المراجعة'
+                        )
                   }
                   aria-label={
                     kycReviewBadge > 0
-                      ? fr
-                        ? `${kycReviewBadge} document(s) KYC à vérifier`
-                        : `${kycReviewBadge} KYC document(s) to review`
-                      : fr
-                        ? 'Notifications KYC'
-                        : 'KYC notifications'
+                      ? tx(
+                          `${kycReviewBadge} document(s) KYC à vérifier`,
+                          `${kycReviewBadge} KYC document(s) to review`,
+                          `${kycReviewBadge} وثيقة هوية بانتظار المراجعة`
+                        )
+                      : tx('Notifications KYC', 'KYC notifications', 'إشعارات التحقق من الهوية')
                   }
                 >
                   <Bell size={16} />
                   {kycReviewBadge > 0 && (
-                    <span className="mh-bell-count">{kycReviewBadge > 9 ? '9+' : kycReviewBadge}</span>
+                    <span className="mh-bell-count num">{kycReviewBadge > 9 ? '9+' : kycReviewBadge}</span>
                   )}
                 </button>
               )}
@@ -503,8 +516,8 @@ export const Layout: React.FC<LayoutProps> = ({
                   const ok = await refreshPwaApp();
                   if (!ok) setRefreshing(false);
                 }}
-                title={fr ? 'Actualiser la page' : 'Refresh page'}
-                aria-label={fr ? 'Actualiser la page' : 'Refresh page'}
+                title={tx('Actualiser la page', 'Refresh page', 'تحديث الصفحة')}
+                aria-label={tx('Actualiser la page', 'Refresh page', 'تحديث الصفحة')}
               >
                 <RefreshCw size={15} className={refreshing ? 'spin' : undefined} />
               </button>
@@ -544,21 +557,22 @@ export const Layout: React.FC<LayoutProps> = ({
                 id="btn-command-palette"
                 className="cmd-trigger-btn"
                 onClick={onOpenCommandPalette}
-                title="Quick Actions (Ctrl+K)"
+                title={tx('Actions rapides (Ctrl+K)', 'Quick Actions (Ctrl+K)', 'إجراءات سريعة (Ctrl+K)')}
               >
                 <Search size={14} />
-                <span>{fr ? 'Actions rapides...' : 'Quick actions...'}</span>
-                <kbd>Ctrl K</kbd>
+                <span>{tx('Actions rapides...', 'Quick actions...', 'إجراءات سريعة...')}</span>
+                <kbd dir="ltr">Ctrl K</kbd>
               </button>
             )}
 
             {/* Currency Switcher */}
             <select
               id="currency-selector"
-              aria-label="Currency"
+              aria-label={tx('Devise', 'Currency', 'العملة')}
               className="control-select mono topbar-currency-select"
               value={state.currency}
               onChange={(e) => setCurrency(e.target.value as Currency)}
+              dir="ltr"
             >
               {(Object.keys(CURRENCY_META) as Currency[]).map((code) => (
                 <option key={code} value={code}>
@@ -567,13 +581,18 @@ export const Layout: React.FC<LayoutProps> = ({
               ))}
             </select>
 
-            {/* FR / EN Toggle */}
-            <div className="segmented topbar-lang-toggle" role="group" aria-label="Language">
+            {/* FR / EN / AR Toggle */}
+            <div
+              className="segmented topbar-lang-toggle lang-toggle-3"
+              role="group"
+              aria-label={tx('Langue', 'Language', 'اللغة')}
+            >
               <button
                 id="lang-fr"
                 type="button"
                 className={state.language === 'fr' ? 'active' : ''}
                 onClick={() => setLanguage('fr')}
+                aria-label="Français"
               >
                 FR
               </button>
@@ -582,8 +601,18 @@ export const Layout: React.FC<LayoutProps> = ({
                 type="button"
                 className={state.language === 'en' ? 'active' : ''}
                 onClick={() => setLanguage('en')}
+                aria-label="English"
               >
                 EN
+              </button>
+              <button
+                id="lang-ar"
+                type="button"
+                className={state.language === 'ar' ? 'active' : ''}
+                onClick={() => setLanguage('ar')}
+                aria-label="العربية"
+              >
+                ع
               </button>
             </div>
           </div>
@@ -593,13 +622,13 @@ export const Layout: React.FC<LayoutProps> = ({
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+      <nav className="mobile-bottom-nav" aria-label={tx('Navigation mobile', 'Mobile navigation', 'قائمة الجوال')}>
         {[
-          { id: 'overview' as NavTab, label: fr ? 'Accueil' : 'Home', icon: <LayoutDashboard size={17} /> },
-          { id: 'properties' as NavTab, label: fr ? 'Biens' : 'Stays', icon: <Building2 size={17} /> },
-          { id: 'reservations' as NavTab, label: fr ? 'Résas' : 'Bookings', icon: <CalendarCheck2 size={17} /> },
-          { id: 'contracts' as NavTab, label: fr ? 'Contrats' : 'Contracts', icon: <FileSignature size={17} /> },
-          { id: 'financials' as NavTab, label: fr ? 'Finances' : 'Finance', icon: <CreditCard size={17} /> },
+          { id: 'overview' as NavTab, label: tx('Accueil', 'Home', 'الرئيسية'), icon: <LayoutDashboard size={17} /> },
+          { id: 'properties' as NavTab, label: tx('Biens', 'Stays', 'العقارات'), icon: <Building2 size={17} /> },
+          { id: 'reservations' as NavTab, label: tx('Résas', 'Bookings', 'الحجوزات'), icon: <CalendarCheck2 size={17} /> },
+          { id: 'contracts' as NavTab, label: tx('Contrats', 'Contracts', 'العقود'), icon: <FileSignature size={17} /> },
+          { id: 'financials' as NavTab, label: tx('Finances', 'Finance', 'المالية'), icon: <CreditCard size={17} /> },
         ].map((item) => (
           <button
             key={item.id}
@@ -628,10 +657,10 @@ export const Layout: React.FC<LayoutProps> = ({
               : ''
           }`}
           onClick={() => setMobileMenuOpen(true)}
-          aria-label={fr ? 'Plus de menus & Profil' : 'More & Profile'}
+          aria-label={tx('Plus de menus & Profil', 'More & Profile', 'المزيد والملف الشخصي')}
         >
           <Menu size={17} />
-          <span>{fr ? 'Plus' : 'More'}</span>
+          <span>{tx('Plus', 'More', 'المزيد')}</span>
         </button>
       </nav>
 
@@ -639,26 +668,33 @@ export const Layout: React.FC<LayoutProps> = ({
         <div className="modal-backdrop" onClick={() => setIosGuideOpen(false)}>
           <div className="modal-dialog mh-ios-guide-dialog" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 380 }}>
             <div className="modal-header">
-              <h2 style={{ margin: 0, fontSize: 16 }}>{fr ? 'Installer sur iPhone' : 'Install on iPhone'}</h2>
-              <button type="button" className="icon-btn" onClick={() => setIosGuideOpen(false)}>
+              <h2 style={{ margin: 0, fontSize: 16 }}>
+                {tx('Installer sur iPhone', 'Install on iPhone', 'التثبيت على iPhone')}
+              </h2>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setIosGuideOpen(false)}
+                aria-label={t.common.close}
+              >
                 <X size={16} />
               </button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className="mh-ios-step">
-                <span className="mh-ios-step-num">1</span>
+                <span className="mh-ios-step-num num">1</span>
                 <Share size={17} color="#FF385C" />
-                <span>{fr ? 'Appuyez sur Partager dans Safari.' : 'Tap Share in Safari.'}</span>
+                <span>{tx('Appuyez sur Partager dans Safari.', 'Tap Share in Safari.', 'اضغط على «مشاركة» في Safari.')}</span>
               </div>
               <div className="mh-ios-step">
-                <span className="mh-ios-step-num">2</span>
+                <span className="mh-ios-step-num num">2</span>
                 <PlusSquare size={17} color="#FF385C" />
-                <span>{fr ? 'Choisissez « Sur l’écran d’accueil ».' : 'Select “Add to Home Screen”.'}</span>
+                <span>{tx('Choisissez « Sur l’écran d’accueil ».', 'Select “Add to Home Screen”.', 'اختر «إضافة إلى الشاشة الرئيسية».')}</span>
               </div>
             </div>
             <div className="modal-footer">
               <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={() => setIosGuideOpen(false)}>
-                {fr ? 'Compris' : 'Got it'}
+                {tx('Compris', 'Got it', 'حسنًا')}
               </button>
             </div>
           </div>

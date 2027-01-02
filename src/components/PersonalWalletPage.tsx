@@ -48,6 +48,7 @@ import {
 import type {
   ClientContract,
   Currency,
+  Language,
   MoneyAccount,
   MoneyAccountType,
   MoneyCategory,
@@ -79,13 +80,13 @@ interface PersonalWalletPageProps {
   onOpenPockets?: () => void;
 }
 
-const ACCOUNT_TYPES: { id: MoneyAccountType; fr: string; en: string }[] = [
-  { id: 'bank', fr: 'Compte bancaire', en: 'Bank account' },
-  { id: 'cash', fr: 'Espèces / Cash', en: 'Cash wallet' },
-  { id: 'savings', fr: 'Épargne', en: 'Savings' },
-  { id: 'card', fr: 'Carte bancaire', en: 'Card / Credit' },
-  { id: 'wallet', fr: 'Portefeuille en ligne', en: 'Digital wallet' },
-  { id: 'investment', fr: 'Investissement', en: 'Investment' },
+const ACCOUNT_TYPES: { id: MoneyAccountType; fr: string; en: string; ar: string }[] = [
+  { id: 'bank', fr: 'Compte bancaire', en: 'Bank account', ar: 'حساب بنكي' },
+  { id: 'cash', fr: 'Espèces / Cash', en: 'Cash wallet', ar: 'نقدًا / كاش' },
+  { id: 'savings', fr: 'Épargne', en: 'Savings', ar: 'حساب ادّخار' },
+  { id: 'card', fr: 'Carte bancaire', en: 'Card / Credit', ar: 'بطاقة بنكية' },
+  { id: 'wallet', fr: 'Portefeuille en ligne', en: 'Digital wallet', ar: 'محفظة إلكترونية' },
+  { id: 'investment', fr: 'Investissement', en: 'Investment', ar: 'استثمار' },
 ];
 
 const ACCOUNT_COLORS = [
@@ -129,28 +130,28 @@ const INCOME_CATEGORIES: MoneyCategory[] = [
 
 const CATEGORY_META: Record<
   MoneyCategory,
-  { fr: string; en: string; color: string; bg: string }
+  { fr: string; en: string; ar: string; color: string; bg: string }
 > = {
-  housing: { fr: 'Logement & Loyer', en: 'Housing & Rent', color: '#6366F1', bg: 'rgba(99,102,241,0.14)' },
-  groceries: { fr: 'Courses & Alimentation', en: 'Groceries', color: '#10B981', bg: 'rgba(16,185,129,0.14)' },
-  dining: { fr: 'Restaurants & Cafés', en: 'Dining & Cafés', color: '#F59E0B', bg: 'rgba(245,158,11,0.14)' },
-  transport: { fr: 'Transport & Essence', en: 'Transport & Fuel', color: '#0EA5E9', bg: 'rgba(14,165,233,0.14)' },
-  bills: { fr: 'Factures & Télécom', en: 'Bills & Telecom', color: '#8B5CF6', bg: 'rgba(139,92,246,0.14)' },
-  shopping: { fr: 'Shopping & Lifestyle', en: 'Shopping', color: '#EC4899', bg: 'rgba(236,72,153,0.14)' },
-  health: { fr: 'Santé & Sport', en: 'Health & Fitness', color: '#EF4444', bg: 'rgba(239,68,68,0.14)' },
-  subscriptions: { fr: 'Abonnements & SaaS', en: 'Subscriptions', color: '#14B8A6', bg: 'rgba(20,184,166,0.14)' },
-  taxes: { fr: 'Impôts & Taxes', en: 'Taxes & Fees', color: '#64748B', bg: 'rgba(100,116,139,0.14)' },
-  family: { fr: 'Famille & Cadeaux', en: 'Family & Gifts', color: '#F43F5E', bg: 'rgba(244,63,94,0.14)' },
-  travel: { fr: 'Voyages & Sorties', en: 'Travel & Leisure', color: '#2563EB', bg: 'rgba(37,99,235,0.14)' },
-  business: { fr: 'Business / Pro', en: 'Business', color: '#0F172A', bg: 'rgba(15,23,42,0.1)' },
-  marrakechhost: { fr: 'Revenus MarrakechHost', en: 'MarrakechHost Payout', color: '#FF385C', bg: 'rgba(255,56,92,0.14)' },
-  salary: { fr: 'Salaire / Honoraires', en: 'Salary / Income', color: '#059669', bg: 'rgba(5,150,105,0.14)' },
-  freelance: { fr: 'Freelance / Mission', en: 'Freelance', color: '#0891B2', bg: 'rgba(8,145,178,0.14)' },
-  refund: { fr: 'Remboursement', en: 'Refund', color: '#16A34A', bg: 'rgba(22,163,74,0.14)' },
-  investment: { fr: 'Investissement / Div.', en: 'Investment', color: '#7C3AED', bg: 'rgba(124,58,237,0.14)' },
-  gift: { fr: 'Cadeau / Autre entrée', en: 'Gift / Bonus', color: '#D97706', bg: 'rgba(217,119,6,0.14)' },
-  transfer: { fr: 'Virement interne', en: 'Transfer', color: '#4F46E5', bg: 'rgba(79,70,229,0.14)' },
-  other: { fr: 'Autre', en: 'Other', color: '#64748B', bg: 'rgba(100,116,139,0.14)' },
+  housing: { fr: 'Logement & Loyer', en: 'Housing & Rent', ar: 'السكن والإيجار', color: '#6366F1', bg: 'rgba(99,102,241,0.14)' },
+  groceries: { fr: 'Courses & Alimentation', en: 'Groceries', ar: 'التسوّق والمواد الغذائية', color: '#10B981', bg: 'rgba(16,185,129,0.14)' },
+  dining: { fr: 'Restaurants & Cafés', en: 'Dining & Cafés', ar: 'المطاعم والمقاهي', color: '#F59E0B', bg: 'rgba(245,158,11,0.14)' },
+  transport: { fr: 'Transport & Essence', en: 'Transport & Fuel', ar: 'النقل والوقود', color: '#0EA5E9', bg: 'rgba(14,165,233,0.14)' },
+  bills: { fr: 'Factures & Télécom', en: 'Bills & Telecom', ar: 'الفواتير والاتصالات', color: '#8B5CF6', bg: 'rgba(139,92,246,0.14)' },
+  shopping: { fr: 'Shopping & Lifestyle', en: 'Shopping', ar: 'التسوّق والمشتريات', color: '#EC4899', bg: 'rgba(236,72,153,0.14)' },
+  health: { fr: 'Santé & Sport', en: 'Health & Fitness', ar: 'الصحة والرياضة', color: '#EF4444', bg: 'rgba(239,68,68,0.14)' },
+  subscriptions: { fr: 'Abonnements & SaaS', en: 'Subscriptions', ar: 'الاشتراكات والخدمات', color: '#14B8A6', bg: 'rgba(20,184,166,0.14)' },
+  taxes: { fr: 'Impôts & Taxes', en: 'Taxes & Fees', ar: 'الضرائب والرسوم', color: '#64748B', bg: 'rgba(100,116,139,0.14)' },
+  family: { fr: 'Famille & Cadeaux', en: 'Family & Gifts', ar: 'العائلة والهدايا', color: '#F43F5E', bg: 'rgba(244,63,94,0.14)' },
+  travel: { fr: 'Voyages & Sorties', en: 'Travel & Leisure', ar: 'السفر والترفيه', color: '#2563EB', bg: 'rgba(37,99,235,0.14)' },
+  business: { fr: 'Business / Pro', en: 'Business', ar: 'الأعمال والعمل', color: '#0F172A', bg: 'rgba(15,23,42,0.1)' },
+  marrakechhost: { fr: 'Revenus MarrakechHost', en: 'MarrakechHost Payout', ar: 'مداخيل MarrakechHost', color: '#FF385C', bg: 'rgba(255,56,92,0.14)' },
+  salary: { fr: 'Salaire / Honoraires', en: 'Salary / Income', ar: 'الراتب / الأتعاب', color: '#059669', bg: 'rgba(5,150,105,0.14)' },
+  freelance: { fr: 'Freelance / Mission', en: 'Freelance', ar: 'عمل حر / مهام', color: '#0891B2', bg: 'rgba(8,145,178,0.14)' },
+  refund: { fr: 'Remboursement', en: 'Refund', ar: 'استرداد', color: '#16A34A', bg: 'rgba(22,163,74,0.14)' },
+  investment: { fr: 'Investissement / Div.', en: 'Investment', ar: 'استثمار / أرباح', color: '#7C3AED', bg: 'rgba(124,58,237,0.14)' },
+  gift: { fr: 'Cadeau / Autre entrée', en: 'Gift / Bonus', ar: 'هدية / مدخول إضافي', color: '#D97706', bg: 'rgba(217,119,6,0.14)' },
+  transfer: { fr: 'Virement interne', en: 'Transfer', ar: 'تحويل داخلي', color: '#4F46E5', bg: 'rgba(79,70,229,0.14)' },
+  other: { fr: 'Autre', en: 'Other', ar: 'أخرى', color: '#64748B', bg: 'rgba(100,116,139,0.14)' },
 };
 
 function renderCategoryIcon(cat: MoneyCategory, size = 16) {
@@ -229,28 +230,29 @@ function getRecentMonths(baseMonth: string, count = 6): string[] {
   return out;
 }
 
-function formatShortMonth(ym: string, lang: 'fr' | 'en'): string {
+function formatShortMonth(ym: string, lang: Language): string {
   const [y, m] = ym.split('-').map(Number);
   const d = new Date(y, (m || 1) - 1, 1);
-  return d.toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-US', { month: 'short' }).replace('.', '');
+  const locale = lang === 'ar' ? 'ar-MA-u-nu-latn' : lang === 'fr' ? 'fr-FR' : 'en-US';
+  return d.toLocaleDateString(locale, { month: 'short' }).replace('.', '');
 }
 
-function formatDayGroupLabel(iso: string, todayIso: string, fr: boolean, lang: 'fr' | 'en'): string {
-  if (iso === todayIso) return fr ? "Aujourd'hui" : 'Today';
+function formatDayGroupLabel(iso: string, todayIso: string, lang: Language): string {
+  if (iso === todayIso) return lang === 'ar' ? 'اليوم' : lang === 'fr' ? "Aujourd'hui" : 'Today';
   const [ty, tm, td] = todayIso.split('-').map(Number);
   const yest = new Date(Date.UTC(ty, tm - 1, td - 1)).toISOString().slice(0, 10);
-  if (iso === yest) return fr ? 'Hier' : 'Yesterday';
+  if (iso === yest) return lang === 'ar' ? 'أمس' : lang === 'fr' ? 'Hier' : 'Yesterday';
   return formatDate(iso, lang);
 }
 
-function formatNativeAmount(amount: number, currency: Currency, lang: 'fr' | 'en'): string {
-  const locale = lang === 'fr' ? 'fr-FR' : 'en-US';
+function formatNativeAmount(amount: number, currency: Currency, lang: Language): string {
+  const locale = lang === 'ar' ? 'ar-MA-u-nu-latn' : lang === 'fr' ? 'fr-FR' : 'en-US';
   const formatted = new Intl.NumberFormat(locale, {
     minimumFractionDigits: Math.abs(amount) % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   }).format(amount);
-  if (currency === 'MAD') return `${formatted} DH`;
-  if (currency === 'EUR') return `${formatted} €`;
+  if (currency === 'MAD') return lang === 'ar' ? `${formatted} د.م.` : `${formatted} DH`;
+  if (currency === 'EUR') return lang === 'fr' ? `${formatted} €` : `€${formatted}`;
   if (currency === 'USD') return `$${formatted}`;
   return `£${formatted}`;
 }
@@ -302,7 +304,17 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   } = useApp();
   const confirm = useConfirm();
   const lang = state.language;
+  const ar = lang === 'ar';
   const fr = lang === 'fr';
+  const tx = (f: string, e: string, a: string) => (ar ? a : fr ? f : e);
+  const catName = (cat: MoneyCategory) => {
+    const m = CATEGORY_META[cat] || CATEGORY_META.other;
+    return ar ? m.ar : fr ? m.fr : m.en;
+  };
+  const accTypeName = (type?: MoneyAccountType) => {
+    const t = ACCOUNT_TYPES.find((x) => x.id === type);
+    return t ? (ar ? t.ar : fr ? t.fr : t.en) : '';
+  };
   const cur = state.currency;
 
   const rates: Record<Currency, number> = useMemo(
@@ -672,28 +684,29 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       .filter((tx) => (typeFilter === 'all' ? true : tx.type === typeFilter))
       .filter((tx) => (categoryFilter === 'all' ? true : tx.category === categoryFilter))
       .filter((tx) => (statusFilter === 'all' ? true : tx.status === statusFilter))
-      .filter((tx) => {
+      .filter((txItem) => {
         if (!q) return true;
-        const accName = accountById.get(tx.accountId)?.name || '';
-        const catLabel = fr ? CATEGORY_META[tx.category].fr : CATEGORY_META[tx.category].en;
+        const accName = accountById.get(txItem.accountId)?.name || '';
+        const catMeta = CATEGORY_META[txItem.category];
+        const catLabel = catMeta ? (ar ? catMeta.ar : fr ? catMeta.fr : catMeta.en) : txItem.category;
         return (
-          tx.title.toLowerCase().includes(q) ||
-          (tx.merchant || '').toLowerCase().includes(q) ||
-          (tx.notes || '').toLowerCase().includes(q) ||
+          txItem.title.toLowerCase().includes(q) ||
+          (txItem.merchant || '').toLowerCase().includes(q) ||
+          (txItem.notes || '').toLowerCase().includes(q) ||
           accName.toLowerCase().includes(q) ||
           catLabel.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [periodTransactions, typeFilter, categoryFilter, statusFilter, searchQuery, accountById, fr]);
+  }, [periodTransactions, typeFilter, categoryFilter, statusFilter, searchQuery, accountById, fr, ar]);
 
   // Grouped by date for smooth banking-app mobile view
   const groupedTransactions = useMemo(() => {
     const map = new Map<string, MoneyTransaction[]>();
-    for (const tx of filteredTransactions) {
-      const arr = map.get(tx.date) || [];
-      arr.push(tx);
-      map.set(tx.date, arr);
+    for (const txItem of filteredTransactions) {
+      const arr = map.get(txItem.date) || [];
+      arr.push(txItem);
+      map.set(txItem.date, arr);
     }
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [filteredTransactions]);
@@ -707,7 +720,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       const pct = Math.max(0, Math.min(100, Number(p.ownerCommissionPct ?? 0)));
       const hostShare = Math.round(amount * (pct / 100) * 100) / 100;
       const ownerShare = Math.round((amount - hostShare) * 100) / 100;
-      return { hostShare, ownerShare, label: p.ownerLabel || (fr ? 'Propriétaire' : 'Owner') };
+      return { hostShare, ownerShare, label: p.ownerLabel || (ar ? 'المالك' : fr ? 'Propriétaire' : 'Owner') };
     };
     const extraIncs = Array.isArray(state.extraIncomes) ? state.extraIncomes : [];
     const ownerTrans = Array.isArray(state.ownerTransfers) ? state.ownerTransfers : [];
@@ -716,8 +729,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     let pendingMad = 0;
     const ownerReceivedByProp = new Map<string, { amount: number; label: string }>();
     const ownerSentByProp = new Map<string, number>();
-    for (const tr of ownerTrans) {
-      ownerSentByProp.set(tr.propertyId, (ownerSentByProp.get(tr.propertyId) || 0) + (tr.amountMad || 0));
+    for (const trItem of ownerTrans) {
+      ownerSentByProp.set(trItem.propertyId, (ownerSentByProp.get(trItem.propertyId) || 0) + (trItem.amountMad || 0));
     }
     for (const c of signed) {
       const net = getContractNetPayout(c);
@@ -752,9 +765,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       receivedMad: Math.round(receivedMad * 100) / 100,
       pendingMad: Math.round(pendingMad * 100) / 100,
       ownerReservedMad: Math.round(ownerReservedMad * 100) / 100,
-      ownerReservedLabel: [...ownerLabels].join(' / ') || (fr ? 'tiers' : 'owner'),
+      ownerReservedLabel: [...ownerLabels].join(' / ') || (ar ? 'المالك' : fr ? 'tiers' : 'owner'),
     };
-  }, [contracts, state.extraIncomes, state.ownerTransfers, state.properties, fr]);
+  }, [contracts, state.extraIncomes, state.ownerTransfers, state.properties, fr, ar]);
 
   const bills = useMemo(() => (Array.isArray(state.moneyBills) ? state.moneyBills : []), [state.moneyBills]);
 
@@ -829,9 +842,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
   const budgetMonth = periodFilter === 'all' ? thisMonth : periodFilter;
   const budgetRows = useMemo(() => {
     const spentMap = new Map<MoneyCategory, number>();
-    for (const tx of personalTransactions) {
-      if (tx.type !== 'expense' || tx.month !== budgetMonth) continue;
-      spentMap.set(tx.category, (spentMap.get(tx.category) || 0) + (tx.amountMad || 0));
+    for (const txItem of personalTransactions) {
+      if (txItem.type !== 'expense' || txItem.month !== budgetMonth) continue;
+      spentMap.set(txItem.category, (spentMap.get(txItem.category) || 0) + (txItem.amountMad || 0));
     }
     return budgets
       .map((b) => {
@@ -929,24 +942,24 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     setTxModalOpen(true);
   };
 
-  const openEditTx = (tx: MoneyTransaction) => {
-    setEditingTxId(tx.id);
+  const openEditTx = (txItem: MoneyTransaction) => {
+    setEditingTxId(txItem.id);
     const capSrc =
-      tx.sourceType === 'investment_out' || tx.sourceType === 'investment_in'
-        ? tx.sourceType
+      txItem.sourceType === 'investment_out' || txItem.sourceType === 'investment_in'
+        ? txItem.sourceType
         : '';
     setTxForm({
-      type: tx.type,
-      accountId: tx.accountId,
-      toAccountId: tx.toAccountId || '',
-      category: tx.category,
+      type: txItem.type,
+      accountId: txItem.accountId,
+      toAccountId: txItem.toAccountId || '',
+      category: txItem.category,
       sourceType: capSrc,
-      title: tx.title,
-      amount: String(tx.amount),
-      status: tx.status,
-      date: tx.date,
-      merchant: tx.merchant || '',
-      notes: tx.notes || '',
+      title: txItem.title,
+      amount: String(txItem.amount),
+      status: txItem.status,
+      date: txItem.date,
+      merchant: txItem.merchant || '',
+      notes: txItem.notes || '',
     });
     setTxModalOpen(true);
   };
@@ -995,13 +1008,15 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     const st = accountStats.get(acc.id);
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Suppression' : 'Delete',
-      title: fr ? `Supprimer « ${acc.name} » ?` : `Delete "${acc.name}"?`,
-      description: fr
-        ? `Ce compte${st?.txCount ? ` et ses ${st.txCount} transaction(s) liée(s)` : ''} seront définitivement supprimés.`
-        : `This account${st?.txCount ? ` and its ${st.txCount} linked transaction(s)` : ''} will be permanently deleted.`,
-      confirmLabel: fr ? 'Supprimer' : 'Delete',
-      cancelLabel: fr ? 'Annuler' : 'Cancel',
+      badge: tx('Suppression', 'Delete', 'حذف'),
+      title: tx(`Supprimer « ${acc.name} » ?`, `Delete "${acc.name}"?`, `حذف الحساب «${acc.name}»؟`),
+      description: tx(
+        `Ce compte${st?.txCount ? ` et ses ${st.txCount} transaction(s) liée(s)` : ''} seront définitivement supprimés.`,
+        `This account${st?.txCount ? ` and its ${st.txCount} linked transaction(s)` : ''} will be permanently deleted.`,
+        `سيتم حذف هذا الحساب${st?.txCount ? ` و${st.txCount} معاملة مرتبطة به` : ''} نهائيًا.`
+      ),
+      confirmLabel: tx('Supprimer', 'Delete', 'حذف'),
+      cancelLabel: tx('Annuler', 'Cancel', 'إلغاء'),
     });
     if (!ok) return;
     const done = await deleteMoneyAccount(acc.id);
@@ -1026,19 +1041,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       txForm.title.trim() ||
       (isCapital
         ? txForm.sourceType === 'investment_in'
-          ? fr
-            ? 'Retour capital Change'
-            : 'Exchange capital return'
-          : fr
-            ? 'Capital Change'
-            : 'Exchange capital'
+          ? tx('Retour capital Change', 'Exchange capital return', 'استرجاع رأس مال الصرف')
+          : tx('Capital Change', 'Exchange capital', 'رأس مال الصرف')
         : txForm.type === 'transfer'
-          ? fr
-            ? 'Virement interne'
-            : 'Internal transfer'
-          : fr
-            ? CATEGORY_META[txForm.category].fr
-            : CATEGORY_META[txForm.category].en);
+          ? tx('Virement interne', 'Internal transfer', 'تحويل داخلي')
+          : catName(txForm.category));
 
     setSavingTx(true);
     try {
@@ -1072,19 +1079,21 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     }
   };
 
-  const handleDeleteTx = async (tx: MoneyTransaction) => {
+  const handleDeleteTx = async (txItem: MoneyTransaction) => {
     const ok = await confirm({
       tone: 'danger',
-      badge: fr ? 'Suppression' : 'Delete',
-      title: fr ? 'Supprimer cette transaction ?' : 'Delete this transaction?',
-      description: fr
-        ? `« ${tx.title} » (${formatNativeAmount(tx.amount, tx.currency, lang)}) sera retirée et les soldes seront recalculés.`
-        : `"${tx.title}" (${formatNativeAmount(tx.amount, tx.currency, lang)}) will be removed and balances recalculated.`,
-      confirmLabel: fr ? 'Supprimer' : 'Delete',
-      cancelLabel: fr ? 'Annuler' : 'Cancel',
+      badge: tx('Suppression', 'Delete', 'حذف'),
+      title: tx('Supprimer cette transaction ?', 'Delete this transaction?', 'حذف هذه المعاملة؟'),
+      description: tx(
+        `« ${txItem.title} » (${formatNativeAmount(txItem.amount, txItem.currency, lang)}) sera retirée et les soldes seront recalculés.`,
+        `"${txItem.title}" (${formatNativeAmount(txItem.amount, txItem.currency, lang)}) will be removed and balances recalculated.`,
+        `ستُحذف «${txItem.title}» (${formatNativeAmount(txItem.amount, txItem.currency, lang)}) وتُعاد تسوية الأرصدة.`
+      ),
+      confirmLabel: tx('Supprimer', 'Delete', 'حذف'),
+      cancelLabel: tx('Annuler', 'Cancel', 'إلغاء'),
     });
     if (!ok) return;
-    await deleteMoneyTransaction(tx.id);
+    await deleteMoneyTransaction(txItem.id);
   };
 
   const handleSaveBudget = async (e: React.FormEvent) => {
@@ -1102,39 +1111,39 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
   const handleExportCsv = () => {
     const header = [
-      'Date',
-      fr ? 'Type' : 'Type',
-      fr ? 'Titre' : 'Title',
-      fr ? 'Catégorie' : 'Category',
-      fr ? 'Compte' : 'Account',
-      fr ? 'Vers' : 'To',
-      fr ? 'Bénéficiaire' : 'Merchant',
-      fr ? 'Montant' : 'Amount',
-      fr ? 'Devise' : 'Currency',
+      tx('Date', 'Date', 'التاريخ'),
+      tx('Type', 'Type', 'النوع'),
+      tx('Titre', 'Title', 'العنوان'),
+      tx('Catégorie', 'Category', 'الفئة'),
+      tx('Compte', 'Account', 'الحساب'),
+      tx('Vers', 'To', 'إلى'),
+      tx('Bénéficiaire', 'Merchant', 'المستفيد'),
+      tx('Montant', 'Amount', 'المبلغ'),
+      tx('Devise', 'Currency', 'العملة'),
       'MAD',
-      fr ? 'Statut' : 'Status',
-      'Notes',
+      tx('Statut', 'Status', 'الحالة'),
+      tx('Notes', 'Notes', 'ملاحظات'),
     ];
     const escape = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [
       header.map(escape).join(','),
-      ...filteredTransactions.map((tx) => {
-        const src = accountById.get(tx.accountId)?.name || '';
-        const dst = tx.toAccountId ? accountById.get(tx.toAccountId)?.name || '' : '';
-        const catLabel = fr ? CATEGORY_META[tx.category].fr : CATEGORY_META[tx.category].en;
+      ...filteredTransactions.map((txItem) => {
+        const src = accountById.get(txItem.accountId)?.name || '';
+        const dst = txItem.toAccountId ? accountById.get(txItem.toAccountId)?.name || '' : '';
+        const catLabel = catName(txItem.category);
         return [
-          tx.date,
-          tx.type,
-          tx.title,
+          txItem.date,
+          txItem.type,
+          txItem.title,
           catLabel,
           src,
           dst,
-          tx.merchant || '',
-          tx.type === 'expense' ? -tx.amount : tx.amount,
-          tx.currency,
-          tx.type === 'expense' ? -tx.amountMad : tx.amountMad,
-          tx.status,
-          tx.notes || '',
+          txItem.merchant || '',
+          txItem.type === 'expense' ? -txItem.amount : txItem.amount,
+          txItem.currency,
+          txItem.type === 'expense' ? -txItem.amountMad : txItem.amountMad,
+          txItem.status,
+          txItem.notes || '',
         ]
           .map(escape)
           .join(',');
@@ -1178,7 +1187,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
     const accentColor = isIncome ? '#059669' : '#e11d48';
 
     return (
-      <section className="card mw-cat-panel" aria-label={isIncome ? (fr ? 'Revenus par catégorie' : 'Revenue by category') : fr ? 'Dépenses par catégorie' : 'Expenses by category'}>
+      <section
+        className="card mw-cat-panel"
+        aria-label={isIncome
+          ? tx('Revenus par catégorie', 'Revenue by category', 'المداخيل حسب الفئة')
+          : tx('Dépenses par catégorie', 'Expenses by category', 'المصاريف حسب الفئة')}
+      >
         <div className="mw-cat-panel-head">
           <div className="mw-cat-panel-title">
             <span className={`mw-cat-panel-ico ${kind}`} aria-hidden="true">
@@ -1187,13 +1201,17 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div style={{ minWidth: 0 }}>
               <strong>
                 {isIncome
-                  ? fr ? 'Revenus par catégorie' : 'Revenue by category'
-                  : fr ? 'Dépenses par catégorie' : 'Expenses by category'}
+                  ? tx('Revenus par catégorie', 'Revenue by category', 'المداخيل حسب الفئة')
+                  : tx('Dépenses par catégorie', 'Expenses by category', 'المصاريف حسب الفئة')}
               </strong>
               <small>
-                {data.items.length} {fr ? 'cat.' : 'cat.'} · {data.txCount} {fr ? 'op.' : 'tx'}
+                <span className="num">{data.items.length}</span> {tx('cat.', 'cat.', 'فئة')} · <span className="num">{data.txCount}</span> {tx('op.', 'tx', 'معاملة')}
                 {data.pendingMad > 0
-                  ? fr ? ` · ${fmtMoney(data.pendingMad)} en attente` : ` · ${fmtMoney(data.pendingMad)} pending`
+                  ? ar
+                    ? <> · <span className="num">{fmtMoney(data.pendingMad)}</span> قيد الانتظار</>
+                    : fr
+                      ? ` · ${fmtMoney(data.pendingMad)} en attente`
+                      : ` · ${fmtMoney(data.pendingMad)} pending`
                   : ''}
               </small>
             </div>
@@ -1206,8 +1224,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               type="button"
               className="mh-ct-ico-btn"
               onClick={() => openCreateTx(kind)}
-              title={isIncome ? (fr ? 'Ajouter un revenu' : 'Add revenue') : fr ? 'Ajouter une dépense' : 'Add expense'}
-              aria-label={isIncome ? (fr ? 'Ajouter un revenu' : 'Add revenue') : fr ? 'Ajouter une dépense' : 'Add expense'}
+              title={isIncome ? tx('Ajouter un revenu', 'Add revenue', 'إضافة مدخول') : tx('Ajouter une dépense', 'Add expense', 'إضافة مصروف')}
+              aria-label={isIncome ? tx('Ajouter un revenu', 'Add revenue', 'إضافة مدخول') : tx('Ajouter une dépense', 'Add expense', 'إضافة مصروف')}
             >
               <Plus size={14} />
             </button>
@@ -1218,12 +1236,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mw-empty-mini">
             <p>
               {isIncome
-                ? fr ? 'Aucun revenu enregistré sur cette période.' : 'No revenue recorded for this period.'
-                : fr ? 'Aucune dépense enregistrée sur cette période.' : 'No expenses recorded for this period.'}
+                ? tx('Aucun revenu enregistré sur cette période.', 'No revenue recorded for this period.', 'لا توجد مداخيل مسجّلة في هذه الفترة.')
+                : tx('Aucune dépense enregistrée sur cette période.', 'No expenses recorded for this period.', 'لا توجد مصاريف مسجّلة في هذه الفترة.')}
             </p>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openCreateTx(kind)}>
               <Plus size={13} />
-              <span>{isIncome ? (fr ? 'Ajouter un revenu' : 'Add revenue') : fr ? 'Ajouter une dépense' : 'Add expense'}</span>
+              <span>{isIncome ? tx('Ajouter un revenu', 'Add revenue', 'إضافة مدخول') : tx('Ajouter une dépense', 'Add expense', 'إضافة مصروف')}</span>
             </button>
           </div>
         ) : (
@@ -1238,7 +1256,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       key={item.category}
                       className="mw-cat-stackseg"
                       style={{ width: `${Math.max(1.5, share)}%`, background: meta.color }}
-                      title={`${fr ? meta.fr : meta.en}: ${fmtMoney(item.amountMad)} (${item.pct}%)`}
+                      title={`${catName(item.category)}: ${fmtMoney(item.amountMad)} (${item.pct}%)`}
                     />
                   );
                 })}
@@ -1263,12 +1281,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       </span>
                       <div className="mw-cat-acc-mid">
                         <div className="mw-cat-acc-line">
-                          <span className="mw-cat-acc-name">{fr ? meta.fr : meta.en}</span>
-                          <span className="mw-cat-acc-count num">
-                            {item.count} {fr ? 'op.' : 'tx'}
+                          <span className="mw-cat-acc-name">{catName(item.category)}</span>
+                          <span className="mw-cat-acc-count">
+                            <span className="num">{item.count}</span> {tx('op.', 'tx', 'معاملة')}
                           </span>
                           {item.pendingCount > 0 && (
-                            <span className="mw-cat-acc-pend">
+                            <span className="mw-cat-acc-pend num">
                               <Clock size={10} />
                               {item.pendingCount}
                             </span>
@@ -1294,27 +1312,27 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
                     {isOpen && (
                       <div className="mw-cat-acc-body">
-                        {item.txs.map((tx) => {
-                          const accName = accountById.get(tx.accountId)?.name || '';
-                          const isAuto = Boolean(tx.sourceType);
-                          const hasForeign = tx.currency !== 'MAD';
+                        {item.txs.map((txItem) => {
+                          const accName = accountById.get(txItem.accountId)?.name || '';
+                          const isAuto = Boolean(txItem.sourceType);
+                          const hasForeign = txItem.currency !== 'MAD';
                           return (
-                            <div key={tx.id} className="mw-cat-tx-row">
+                            <div key={txItem.id} className="mw-cat-tx-row">
                               <div className="mw-cat-tx-main">
-                                <div className="mw-cat-tx-title">{tx.title}</div>
+                                <div className="mw-cat-tx-title">{txItem.title}</div>
                                 <div className="mw-cat-tx-meta">
-                                  <span>{formatDate(tx.date, lang)}</span>
+                                  <span className="num">{formatDate(txItem.date, lang)}</span>
                                   {accName && <span className="mw-cat-tx-tag">{accName}</span>}
-                                  {tx.merchant && tx.merchant !== tx.title && (
-                                    <span>· {tx.merchant}</span>
+                                  {txItem.merchant && txItem.merchant !== txItem.title && (
+                                    <span>· {txItem.merchant}</span>
                                   )}
-                                  {tx.status === 'pending' && (
+                                  {txItem.status === 'pending' && (
                                     <span className="mw-cat-tx-tag pending">
-                                      {fr ? 'En attente' : 'Pending'}
+                                      {tx('En attente', 'Pending', 'قيد الانتظار')}
                                     </span>
                                   )}
                                   {isAuto && (
-                                    <span className="mw-cat-tx-tag auto">Auto</span>
+                                    <span className="mw-cat-tx-tag auto">{tx('Auto', 'Auto', 'تلقائي')}</span>
                                   )}
                                 </div>
                               </div>
@@ -1323,19 +1341,19 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                                   <strong className="num" style={{ color: accentColor }}>
                                     {hideBalances
                                       ? '••••'
-                                      : `${sign}${hasForeign ? formatNativeAmount(tx.amount, tx.currency, lang) : fmtMoney(tx.amountMad)}`}
+                                      : `${sign}${hasForeign ? formatNativeAmount(txItem.amount, txItem.currency, lang) : fmtMoney(txItem.amountMad)}`}
                                   </strong>
                                   {hasForeign && !hideBalances && (
-                                    <small className="num">≈ {fmtMoney(tx.amountMad)}</small>
+                                    <small className="num">≈ {fmtMoney(txItem.amountMad)}</small>
                                   )}
                                 </div>
                                 <button
                                   type="button"
                                   className="mh-ct-ico-btn"
                                   style={{ width: 28, height: 28, borderRadius: 8 }}
-                                  onClick={() => openEditTx(tx)}
-                                  title={fr ? 'Modifier' : 'Edit'}
-                                  aria-label={fr ? 'Modifier' : 'Edit'}
+                                  onClick={() => openEditTx(txItem)}
+                                  title={tx('Modifier', 'Edit', 'تعديل')}
+                                  aria-label={tx('Modifier', 'Edit', 'تعديل')}
                                 >
                                   <Pencil size={12} />
                                 </button>
@@ -1351,7 +1369,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                             onClick={() => openCreateTx(kind, { category: item.category })}
                           >
                             <Plus size={12} />
-                            <span>{fr ? 'Ajouter ici' : 'Add here'}</span>
+                            <span>{tx('Ajouter ici', 'Add here', 'إضافة هنا')}</span>
                           </button>
                           <button
                             type="button"
@@ -1362,8 +1380,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               setSubTab('transactions');
                             }}
                           >
-                            <span>{fr ? 'Voir dans Transactions' : 'View in Activity'}</span>
-                            <ArrowRight size={12} />
+                            <span>{tx('Voir dans Transactions', 'View in Activity', 'عرض في المعاملات')}</span>
+                            <ArrowRight size={12} className="rtl-flip" />
                           </button>
                         </div>
                       </div>
@@ -1399,7 +1417,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
         <div className="mw-hero-top">
           <div className="mw-hero-eyebrow">
             <span className="mw-hero-live-dot" aria-hidden="true" />
-            <span>{fr ? 'MON ARGENT' : 'MY WALLET'}</span>
+            <span>{tx('MON ARGENT', 'MY WALLET', 'أموالي')}</span>
           </div>
 
           <div className="mw-hero-controls">
@@ -1407,9 +1425,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               className="mw-hero-select"
               value={periodFilter}
               onChange={(e) => setPeriodFilter(e.target.value)}
-              aria-label={fr ? 'Période' : 'Period'}
+              aria-label={tx('Période', 'Period', 'الفترة')}
             >
-              <option value="all">{fr ? 'Tout' : 'All'}</option>
+              <option value="all">{tx('Tout', 'All', 'الكل')}</option>
               {periodOptions.map((m) => (
                 <option key={m} value={m}>
                   {formatMonthLabel(m, lang)}
@@ -1420,8 +1438,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               type="button"
               className="mw-eye-btn"
               onClick={() => setHideBalances((v) => !v)}
-              aria-label={hideBalances ? (fr ? 'Afficher les montants' : 'Show balances') : fr ? 'Masquer les montants' : 'Hide balances'}
-              title={hideBalances ? (fr ? 'Afficher' : 'Show') : fr ? 'Masquer' : 'Hide'}
+              aria-label={hideBalances ? tx('Afficher les montants', 'Show balances', 'إظهار الأرصدة') : tx('Masquer les montants', 'Hide balances', 'إخفاء الأرصدة')}
+              title={hideBalances ? tx('Afficher', 'Show', 'إظهار') : tx('Masquer', 'Hide', 'إخفاء')}
             >
               {hideBalances ? <Eye size={15} /> : <EyeOff size={15} />}
             </button>
@@ -1434,7 +1452,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <h1 className="mw-hero-balance num">••••••</h1>
           ) : (() => {
             const full = formatMoney(netWorthMad, cur, lang);
-            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
+            const m = /^(.+?)\s+(د\.م\.|[A-Z€$£]+)$/.exec(full.trim());
             if (!m) return <h1 className="mw-hero-balance num">{full}</h1>;
             return (
               <h1 className="mw-hero-balance num">
@@ -1447,25 +1465,36 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mw-hero-sub">
             <span className="mw-hero-meta-chip">
               <Wallet size={11} />
-              {excludedCount > 0
-                ? fr
-                  ? `${includedAccounts.length}/${activeAccounts.length} comptes inclus`
-                  : `${includedAccounts.length}/${activeAccounts.length} included`
-                : `${activeAccounts.length} ${
-                    fr
-                      ? activeAccounts.length > 1
-                        ? 'comptes actifs'
-                        : 'compte actif'
-                      : activeAccounts.length > 1
-                        ? 'active accounts'
-                        : 'active account'
-                  }`}
+              {excludedCount > 0 ? (
+                ar ? (
+                  <><span className="num">{includedAccounts.length}/{activeAccounts.length}</span> حسابات مُدرَجة</>
+                ) : fr ? (
+                  `${includedAccounts.length}/${activeAccounts.length} comptes inclus`
+                ) : (
+                  `${includedAccounts.length}/${activeAccounts.length} included`
+                )
+              ) : ar ? (
+                <><span className="num">{activeAccounts.length}</span> {activeAccounts.length === 1 ? 'حساب نشط' : 'حسابات نشطة'}</>
+              ) : (
+                `${activeAccounts.length} ${
+                  fr
+                    ? activeAccounts.length > 1
+                      ? 'comptes actifs'
+                      : 'compte actif'
+                    : activeAccounts.length > 1
+                      ? 'active accounts'
+                      : 'active account'
+                }`
+              )}
             </span>
             {totalPendingDeltaMad !== 0 && (
               <span className="mw-hero-pending">
                 <Clock size={11} />
-                {totalPendingDeltaMad > 0 ? '+' : ''}
-                {fmtMoney(totalPendingDeltaMad)} {fr ? 'en attente' : 'pending'}
+                <span className="num">
+                  {totalPendingDeltaMad > 0 ? '+' : ''}
+                  {fmtMoney(totalPendingDeltaMad)}
+                </span>{' '}
+                {tx('en attente', 'pending', 'قيد الانتظار')}
               </span>
             )}
             {virtualPocketsMad > 0 && (
@@ -1475,7 +1504,13 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 onClick={() => (onOpenPockets ? onOpenPockets() : setSubTab('goals'))}
               >
                 <Target size={11} />
-                {fr ? `dont ${fmtMoney(virtualPocketsMad)} pockets` : `incl. ${fmtMoney(virtualPocketsMad)} pockets`}
+                {ar ? (
+                  <>منها <span className="num">{fmtMoney(virtualPocketsMad)}</span> حصّالات</>
+                ) : fr ? (
+                  `dont ${fmtMoney(virtualPocketsMad)} pockets`
+                ) : (
+                  `incl. ${fmtMoney(virtualPocketsMad)} pockets`
+                )}
               </button>
             )}
             {investedCapitalMad > 0 && (
@@ -1489,7 +1524,13 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 }}
               >
                 <Briefcase size={11} />
-                {fr ? `dont ${fmtMoney(investedCapitalMad)} capital` : `incl. ${fmtMoney(investedCapitalMad)} capital`}
+                {ar ? (
+                  <>منها <span className="num">{fmtMoney(investedCapitalMad)}</span> رأس مال</>
+                ) : fr ? (
+                  `dont ${fmtMoney(investedCapitalMad)} capital`
+                ) : (
+                  `incl. ${fmtMoney(investedCapitalMad)} capital`
+                )}
               </button>
             )}
           </div>
@@ -1519,7 +1560,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mw-hero-kpi">
             <span className="mw-hero-kpi-lbl">
               <ArrowDownLeft size={12} style={{ color: '#34d399' }} />
-              {fr ? 'Revenus' : 'Income'}
+              {tx('Revenus', 'Income', 'المداخيل')}
             </span>
             <strong className="num" style={{ color: periodSummary.incomeMad > 0 ? '#6ee7b7' : 'rgba(248,250,252,0.72)' }}>
               {periodSummary.incomeMad > 0 ? `+${fmtMoney(periodSummary.incomeMad)}` : fmtMoney(0)}
@@ -1528,7 +1569,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mw-hero-kpi">
             <span className="mw-hero-kpi-lbl">
               <ArrowUpRight size={12} style={{ color: '#fb7185' }} />
-              {fr ? 'Dépenses' : 'Expenses'}
+              {tx('Dépenses', 'Expenses', 'المصاريف')}
             </span>
             <strong className="num" style={{ color: periodSummary.expenseMad > 0 ? '#fda4af' : 'rgba(248,250,252,0.72)' }}>
               {periodSummary.expenseMad > 0 ? `-${fmtMoney(periodSummary.expenseMad)}` : fmtMoney(0)}
@@ -1537,7 +1578,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mw-hero-kpi">
             <span className="mw-hero-kpi-lbl">
               <TrendingUp size={12} style={{ color: periodSummary.netMad >= 0 ? '#60a5fa' : '#fbbf24' }} />
-              {fr ? 'Net' : 'Net'}
+              {tx('Net', 'Net', 'الصافي')}
             </span>
             <strong className="num">
               {periodSummary.netMad > 0 ? '+' : ''}
@@ -1560,7 +1601,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             onClick={() => openCreateTx('expense')}
           >
             <span className="mw-act-ico"><ArrowUpRight size={16} /></span>
-            <span>{fr ? 'Dépense' : 'Expense'}</span>
+            <span>{tx('Dépense', 'Expense', 'مصروف')}</span>
           </button>
           <button
             id="btn-wallet-income"
@@ -1569,7 +1610,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             onClick={() => openCreateTx('income')}
           >
             <span className="mw-act-ico"><ArrowDownLeft size={16} /></span>
-            <span>{fr ? 'Revenu' : 'Income'}</span>
+            <span>{tx('Revenu', 'Income', 'مدخول')}</span>
           </button>
           <button
             id="btn-wallet-transfer"
@@ -1579,14 +1620,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             disabled={activeAccounts.length < 2}
             title={
               activeAccounts.length < 2
-                ? fr
-                  ? 'Ajoutez au moins 2 comptes pour transférer'
-                  : 'Add at least 2 accounts to transfer'
+                ? tx('Ajoutez au moins 2 comptes pour transférer', 'Add at least 2 accounts to transfer', 'أضف حسابين على الأقل لإجراء تحويل')
                 : undefined
             }
           >
             <span className="mw-act-ico"><ArrowLeftRight size={15} /></span>
-            <span>{fr ? 'Transfert' : 'Transfer'}</span>
+            <span>{tx('Transfert', 'Transfer', 'تحويل')}</span>
           </button>
           <button
             id="btn-wallet-account"
@@ -1595,13 +1634,13 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             onClick={openCreateAccount}
           >
             <span className="mw-act-ico"><Plus size={16} /></span>
-            <span>{fr ? 'Compte' : 'Account'}</span>
+            <span>{tx('Compte', 'Account', 'حساب')}</span>
           </button>
         </div>
       </section>
 
       {/* Horizontal Swipeable Account Cards Strip */}
-      <section className="mw-acc-strip" aria-label={fr ? 'Mes comptes' : 'My accounts'}>
+      <section className="mw-acc-strip" aria-label={tx('Mes comptes', 'My accounts', 'حساباتي')}>
         {activeAccounts.map((acc) => {
           const st = accountStats.get(acc.id);
           const bal = st ? st.completedBalance : acc.initialBalance;
@@ -1621,14 +1660,14 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 </span>
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                   {acc.isPayoutDefault && (
-                    <span className="mw-payout-badge" title={fr ? 'Reçoit les versements Airbnb & réservations' : 'Receives Airbnb & reservation payouts'}>
+                    <span className="mw-payout-badge" title={tx('Reçoit les versements Airbnb & réservations', 'Receives Airbnb & reservation payouts', 'يستقبل تحويلات Airbnb والحجوزات')}>
                       Airbnb
                     </span>
                   )}
                   {acc.includeInTotal === false && (
-                    <span className="mw-excluded-badge" title={fr ? 'Exclu du solde total' : 'Excluded from total balance'}>
+                    <span className="mw-excluded-badge" title={tx('Exclu du solde total', 'Excluded from total balance', 'مستثنى من الرصيد الإجمالي')}>
                       <EyeOff size={9} />
-                      <span>{fr ? 'Hors total' : 'Excluded'}</span>
+                      <span>{tx('Hors total', 'Excluded', 'خارج الإجمالي')}</span>
                     </span>
                   )}
                   <span className="mw-acc-cur">{acc.currency}</span>
@@ -1644,7 +1683,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               {pending !== 0 && (
                 <div className="mw-acc-pending">
                   <Clock size={10} />
-                  <span>
+                  <span className="num">
                     {pending > 0 ? '+' : ''}
                     {fmtNative(pending, acc.currency)}
                   </span>
@@ -1658,20 +1697,20 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <span className="mw-acc-add-circle">
             <Plus size={18} />
           </span>
-          <strong>{fr ? 'Nouveau compte' : 'Add account'}</strong>
-          <span>{fr ? 'Banque, Cash, Épargne...' : 'Bank, Cash, Savings...'}</span>
+          <strong>{tx('Nouveau compte', 'Add account', 'حساب جديد')}</strong>
+          <span>{tx('Banque, Cash, Épargne...', 'Bank, Cash, Savings...', 'بنك، نقد، ادّخار...')}</span>
         </button>
       </section>
 
       {selectedAccountId !== 'all' && accountById.get(selectedAccountId) && (
         <div className="mw-filter-banner">
           <span>
-            {fr ? 'Filtre actif sur le compte :' : 'Filtered by account:'}{' '}
+            {tx('Filtre actif sur le compte :', 'Filtered by account:', 'التصفية حسب الحساب:')}{' '}
             <strong>{accountById.get(selectedAccountId)?.name}</strong>
           </span>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedAccountId('all')}>
             <X size={13} />
-            <span>{fr ? 'Voir tous les comptes' : 'Show all accounts'}</span>
+            <span>{tx('Voir tous les comptes', 'Show all accounts', 'عرض جميع الحسابات')}</span>
           </button>
         </div>
       )}
@@ -1691,7 +1730,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               </span>
               <div>
                 <div className="mw-safe-lbl">
-                  {fr ? 'Disponible réel (Safe to Spend)' : 'Safe to Spend (Real cash)'}
+                  {tx('Disponible réel (Safe to Spend)', 'Safe to Spend (Real cash)', 'المتاح الفعلي للإنفاق')}
                 </div>
                 <div className="mw-safe-val num" style={{ color: safeToSpend.safeMad >= 0 ? '#059669' : '#dc2626' }}>
                   {fmtMoney(safeToSpend.safeMad)}
@@ -1701,13 +1740,21 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mw-safe-right">
               {safeToSpend.runwayMonths !== null && (
                 <span className="mw-runway-pill">
-                  {fr ? `Autonomie ~${safeToSpend.runwayMonths} mois` : `Runway ~${safeToSpend.runwayMonths} mo`}
+                  {ar ? (
+                    <>يكفي ~<span className="num">{safeToSpend.runwayMonths}</span> شهر</>
+                  ) : fr ? (
+                    `Autonomie ~${safeToSpend.runwayMonths} mois`
+                  ) : (
+                    `Runway ~${safeToSpend.runwayMonths} mo`
+                  )}
                 </span>
               )}
               {safeToSpend.urgentBillsCount > 0 && (
                 <span className="mw-due-pill overdue">
                   <CalendarClock size={11} />
-                  <span>{safeToSpend.urgentBillsCount} {fr ? '≤ 7j' : 'due ≤7d'}</span>
+                  <span>
+                    <span className="num">{safeToSpend.urgentBillsCount}</span> {tx('≤ 7j', 'due ≤7d', '≤ 7 أيام')}
+                  </span>
                 </span>
               )}
               <ChevronDown size={16} style={{ transform: safeOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s ease', color: 'var(--text-muted)' }} />
@@ -1717,7 +1764,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           {safeOpen && (
             <div className="mw-safe-body">
               <div className="mw-safe-row">
-                <span>{fr ? 'Cash disponible (Banque + Cash + Cartes)' : 'Liquid cash (Bank + Cash + Cards)'}</span>
+                <span>{tx('Cash disponible (Banque + Cash + Cartes)', 'Liquid cash (Bank + Cash + Cards)', 'السيولة المتاحة (البنك + النقد + البطاقات)')}</span>
                 <strong className="num" style={{ color: '#059669' }}>+{fmtMoney(safeToSpend.liquidCashMad)}</strong>
               </div>
               <div className="mw-safe-row">
@@ -1728,22 +1775,24 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     onChange={(e) => setIncludePendingInSafe(e.target.checked)}
                     style={{ accentColor: '#059669' }}
                   />
-                  <span>{fr ? 'Inclure mes versements Airbnb en attente' : 'Include my pending Airbnb payouts'}</span>
+                  <span>{tx('Inclure mes versements Airbnb en attente', 'Include my pending Airbnb payouts', 'إدراج تحويلات Airbnb قيد الانتظار')}</span>
                 </label>
                 <strong className="num" style={{ color: includePendingInSafe ? '#059669' : 'var(--text-muted)' }}>
                   +{fmtMoney(businessBridge.pendingMad)}
                 </strong>
               </div>
               <div className="mw-safe-row">
-                <span>{fr ? 'Factures & abonnements à venir (30j)' : 'Upcoming bills & subscriptions (30d)'}</span>
+                <span>{tx('Factures & abonnements à venir (30j)', 'Upcoming bills & subscriptions (30d)', 'الفواتير والاشتراكات القادمة (30 يومًا)')}</span>
                 <strong className="num" style={{ color: safeToSpend.billsNext30Mad > 0 ? '#e11d48' : 'var(--text-muted)' }}>
                   -{fmtMoney(safeToSpend.billsNext30Mad)}
                 </strong>
               </div>
               <div style={{ fontSize: 11.3, color: 'var(--text-muted)' }}>
-                {fr
-                  ? 'Ton épargne (CIH BANK EPARGNE) reste protégée hors de ce montant pour éviter de la dépenser.'
-                  : 'Your savings accounts are kept separate from Safe-to-Spend so they stay protected.'}
+                {tx(
+                  'Ton épargne (CIH BANK EPARGNE) reste protégée hors de ce montant pour éviter de la dépenser.',
+                  'Your savings accounts are kept separate from Safe-to-Spend so they stay protected.',
+                  'تبقى حسابات الادّخار معزولة عن هذا المبلغ لحمايتها من الإنفاق اليومي.'
+                )}
               </div>
             </div>
           )}
@@ -1751,54 +1800,54 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
       )}
 
       {/* Sub-tab Floating Pill Rail (Revolut-style, never wraps!) */}
-      <nav className="mw-pill-rail" role="tablist" aria-label={fr ? 'Sections Mon Argent' : 'Wallet sections'}>
+      <nav className="mw-pill-rail" role="tablist" aria-label={tx('Sections Mon Argent', 'Wallet sections', 'أقسام أموالي')}>
         {(
           [
             {
               id: 'overview' as WalletSubTab,
-              label: fr ? 'Aperçu' : 'Overview',
+              label: tx('Aperçu', 'Overview', 'نظرة عامة'),
               icon: <Layers size={14} />,
               count: undefined,
               urgent: false,
             },
             {
               id: 'categories' as WalletSubTab,
-              label: fr ? 'Catégories' : 'Categories',
+              label: tx('Catégories', 'Categories', 'الفئات'),
               icon: <PieChart size={14} />,
               count: incomeBreakdown.items.length + expenseBreakdown.items.length,
               urgent: false,
             },
             {
               id: 'transactions' as WalletSubTab,
-              label: fr ? 'Transactions' : 'Activity',
+              label: tx('Transactions', 'Activity', 'المعاملات'),
               icon: <Repeat size={14} />,
               count: periodTransactions.length,
               urgent: false,
             },
             {
               id: 'bills' as WalletSubTab,
-              label: fr ? 'Factures' : 'Bills',
+              label: tx('Factures', 'Bills', 'الفواتير'),
               icon: <CalendarClock size={14} />,
               count: bills.filter((b) => b.isActive).length,
               urgent: bills.some((b) => b.isActive && /^\d{4}-\d{2}-\d{2}$/.test(b.nextDueDate) && b.nextDueDate <= todayIso),
             },
             {
               id: 'goals' as WalletSubTab,
-              label: 'Pockets',
+              label: tx('Pockets', 'Pockets', 'الحصّالات'),
               icon: <Target size={14} />,
               count: goals.length,
               urgent: false,
             },
             {
               id: 'accounts' as WalletSubTab,
-              label: fr ? 'Comptes' : 'Accounts',
+              label: tx('Comptes', 'Accounts', 'الحسابات'),
               icon: <Landmark size={14} />,
               count: activeAccounts.length,
               urgent: false,
             },
             {
               id: 'budgets' as WalletSubTab,
-              label: fr ? 'Budgets' : 'Budgets',
+              label: tx('Budgets', 'Budgets', 'الميزانيات'),
               icon: <PiggyBank size={14} />,
               count: budgets.length,
               urgent: false,
@@ -1818,7 +1867,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               {tab.icon}
               <span>{tab.label}</span>
               {tab.count !== undefined && (
-                <em className={`mw-pill-count ${tab.urgent ? 'urgent' : ''}`}>{tab.count}</em>
+                <em className={`mw-pill-count num ${tab.urgent ? 'urgent' : ''}`}>{tab.count}</em>
               )}
             </button>
           );
@@ -1831,21 +1880,23 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mw-empty-icon">
             <Wallet size={28} />
           </div>
-          <h2>{fr ? 'Créez vos comptes pour tout suivre' : 'Add your accounts to track everything'}</h2>
+          <h2>{tx('Créez vos comptes pour tout suivre', 'Add your accounts to track everything', 'أنشئ حساباتك لتتبّع كل أموالك')}</h2>
           <p>
-            {fr
-              ? 'Ajoutez votre banque (CIH, Attijari, etc.), votre cash, vos cartes ou portefeuilles (Payoneer, Revolut, Épargne) et suivez chaque dirham qui entre et qui sort.'
-              : 'Add your bank accounts, cash wallet, savings, or cards (Payoneer, Revolut, CIH, etc.) and see where every dirham goes.'}
+            {tx(
+              'Ajoutez votre banque (CIH, Attijari, etc.), votre cash, vos cartes ou portefeuilles (Payoneer, Revolut, Épargne) et suivez chaque dirham qui entre et qui sort.',
+              'Add your bank accounts, cash wallet, savings, or cards (Payoneer, Revolut, CIH, etc.) and see where every dirham goes.',
+              'أضف حساباتك البنكية أو النقد أو الادّخار أو البطاقات والمحافظ الإلكترونية وتابع كل درهم يدخل أو يخرج.'
+            )}
           </p>
           <div className="mw-empty-presets">
             {[
-              { name: 'CIH Bank', type: 'bank' as MoneyAccountType, color: '#2563EB' },
-              { name: 'Cash / Espèces', type: 'cash' as MoneyAccountType, color: '#059669' },
-              { name: 'Épargne', type: 'savings' as MoneyAccountType, color: '#7C3AED' },
-              { name: 'Carte / En ligne', type: 'wallet' as MoneyAccountType, color: '#FF385C' },
+              { name: 'CIH Bank', label: 'CIH Bank', type: 'bank' as MoneyAccountType, color: '#2563EB' },
+              { name: tx('Cash / Espèces', 'Cash', 'النقد / الكاش'), label: tx('Cash / Espèces', 'Cash', 'النقد / الكاش'), type: 'cash' as MoneyAccountType, color: '#059669' },
+              { name: tx('Épargne', 'Savings', 'الادّخار'), label: tx('Épargne', 'Savings', 'الادّخار'), type: 'savings' as MoneyAccountType, color: '#7C3AED' },
+              { name: tx('Carte / En ligne', 'Card / Digital', 'بطاقة / رقمي'), label: tx('Carte / En ligne', 'Card / Digital', 'بطاقة / رقمي'), type: 'wallet' as MoneyAccountType, color: '#FF385C' },
             ].map((p) => (
               <button
-                key={p.name}
+                key={p.type}
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
@@ -1865,7 +1916,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 }}
               >
                 <span className="mw-preset-dot" style={{ background: p.color }} />
-                <span>+ {p.name}</span>
+                <span>+ {p.label}</span>
               </button>
             ))}
           </div>
@@ -1887,16 +1938,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mh-fin-head" style={{ padding: '14px 18px' }}>
               <div className="mh-fin-head-title">
                 <TrendingUp size={16} color="#FF385C" style={{ flexShrink: 0 }} />
-                <strong>{fr ? 'Cashflow sur 6 mois' : '6-Month Cashflow'}</strong>
+                <strong>{tx('Cashflow sur 6 mois', '6-Month Cashflow', 'التدفق النقدي لـ 6 أشهر')}</strong>
               </div>
               <div className="mw-legend">
                 <span>
                   <i style={{ background: '#059669' }} />
-                  {fr ? 'Entrées' : 'In'}
+                  {tx('Entrées', 'In', 'الداخل')}
                 </span>
                 <span>
                   <i style={{ background: '#FF385C' }} />
-                  {fr ? 'Sorties' : 'Out'}
+                  {tx('Sorties', 'Out', 'الخارج')}
                 </span>
               </div>
             </div>
@@ -1915,14 +1966,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       -{fmtMoney(focused.expenseMad)}
                     </span>
                     <span
-                      className="num"
                       style={{
                         fontWeight: 800,
                         color: focused.netMad >= 0 ? '#059669' : '#dc2626',
                       }}
                     >
-                      {fr ? 'Net' : 'Net'} {focused.netMad >= 0 ? '+' : ''}
-                      {fmtMoney(focused.netMad)}
+                      {tx('Net', 'Net', 'الصافي')}{' '}
+                      <span className="num">
+                        {focused.netMad >= 0 ? '+' : ''}
+                        {fmtMoney(focused.netMad)}
+                      </span>
                     </span>
                   </div>
                 ) : null;
@@ -1963,12 +2016,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 />
                 <strong>
                   {donutMode === 'income'
-                    ? fr ? 'Sources de revenus' : 'Revenue sources'
-                    : fr ? 'Où va mon argent ?' : 'Where does my money go?'}
+                    ? tx('Sources de revenus', 'Revenue sources', 'مصادر المداخيل')
+                    : tx('Où va mon argent ?', 'Where does my money go?', 'أين تذهب أموالي؟')}
                 </strong>
               </div>
               <div className="mw-donut-head-actions">
-                <div className="mw-donut-seg" role="tablist" aria-label={fr ? 'Type de répartition' : 'Breakdown type'}>
+                <div className="mw-donut-seg" role="tablist" aria-label={tx('Type de répartition', 'Breakdown type', 'نوع التوزيع')}>
                   <button
                     type="button"
                     role="tab"
@@ -1976,7 +2029,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     className={donutMode === 'expense' ? 'active exp' : ''}
                     onClick={() => setDonutMode('expense')}
                   >
-                    {fr ? 'Dépenses' : 'Expenses'}
+                    {tx('Dépenses', 'Expenses', 'المصاريف')}
                   </button>
                   <button
                     type="button"
@@ -1985,7 +2038,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     className={donutMode === 'income' ? 'active inc' : ''}
                     onClick={() => setDonutMode('income')}
                   >
-                    {fr ? 'Revenus' : 'Revenue'}
+                    {tx('Revenus', 'Revenue', 'المداخيل')}
                   </button>
                 </div>
                 <button
@@ -1997,8 +2050,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     setSubTab('categories');
                   }}
                 >
-                  <span>{fr ? 'Détails' : 'Details'}</span>
-                  <ArrowRight size={12} />
+                  <span>{tx('Détails', 'Details', 'التفاصيل')}</span>
+                  <ArrowRight size={12} className="rtl-flip" />
                 </button>
               </div>
             </div>
@@ -2006,19 +2059,15 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               <div className="mw-empty-mini">
                 <p>
                   {donutMode === 'income'
-                    ? fr
-                      ? 'Aucun revenu enregistré sur cette période.'
-                      : 'No revenue recorded for this period yet.'
-                    : fr
-                      ? 'Aucune dépense enregistrée sur cette période.'
-                      : 'No expenses recorded for this period yet.'}
+                    ? tx('Aucun revenu enregistré sur cette période.', 'No revenue recorded for this period yet.', 'لا توجد مداخيل مسجّلة في هذه الفترة بعد.')
+                    : tx('Aucune dépense enregistrée sur cette période.', 'No expenses recorded for this period yet.', 'لا توجد مصاريف مسجّلة في هذه الفترة بعد.')}
                 </p>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => openCreateTx(donutMode)}>
                   <Plus size={13} />
                   <span>
                     {donutMode === 'income'
-                      ? fr ? 'Ajouter un revenu' : 'Add revenue'
-                      : fr ? 'Ajouter une dépense' : 'Add an expense'}
+                      ? tx('Ajouter un revenu', 'Add revenue', 'إضافة مدخول')
+                      : tx('Ajouter une dépense', 'Add an expense', 'إضافة مصروف')}
                   </span>
                 </button>
               </div>
@@ -2045,7 +2094,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     ))}
                   </svg>
                   <div className="mw-donut-center">
-                    <span>{donutMode === 'income' ? (fr ? 'Reçu' : 'Earned') : fr ? 'Dépensé' : 'Spent'}</span>
+                    <span>{donutMode === 'income' ? tx('Reçu', 'Earned', 'المُحصَّل') : tx('Dépensé', 'Spent', 'المُنفق')}</span>
                     <strong
                       className="num"
                       style={{ color: donutMode === 'income' ? '#059669' : undefined }}
@@ -2070,7 +2119,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         </span>
                         <div className="mw-cat-info">
                           <div className="mw-cat-top">
-                            <span>{fr ? meta.fr : meta.en}</span>
+                            <span>{catName(item.category)}</span>
                             <strong
                               className="num"
                               style={{ color: donutMode === 'income' ? '#059669' : undefined }}
@@ -2099,12 +2148,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mh-fin-head" style={{ padding: '14px 18px' }}>
               <div className="mh-fin-head-title">
                 <Building2 size={16} color="#FF385C" style={{ flexShrink: 0 }} />
-                <strong>{fr ? 'Pont MarrakechHost' : 'MarrakechHost Bridge'}</strong>
+                <strong>{tx('Pont MarrakechHost', 'MarrakechHost Bridge', 'ربط MarrakechHost')}</strong>
               </div>
               {onOpenFinancials && (
                 <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenFinancials}>
-                  <span>{fr ? 'Voir appartements' : 'Open stays'}</span>
-                  <ArrowRight size={13} />
+                  <span>{tx('Voir appartements', 'Open stays', 'عرض الإقامات')}</span>
+                  <ArrowRight size={13} className="rtl-flip" />
                 </button>
               )}
             </div>
@@ -2124,38 +2173,42 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 return (
                   <>
                     <div className="mw-bridge-stat">
-                      <span>{fr ? 'Compte de versement Airbnb' : 'Airbnb payout account'}</span>
+                      <span>{tx('Compte de versement Airbnb', 'Airbnb payout account', 'حساب استقبال تحويلات Airbnb')}</span>
                       <strong style={{ color: payoutTarget ? '#059669' : '#b45309', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                         <Landmark size={13} />
-                        <span>{payoutTarget ? payoutTarget.name : fr ? 'Aucun compte' : 'No account'}</span>
+                        <span>{payoutTarget ? payoutTarget.name : tx('Aucun compte', 'No account', 'لا يوجد حساب')}</span>
                       </strong>
                     </div>
                     <div className="mw-bridge-stat">
-                      <span>{fr ? 'Versements reçus (logements)' : 'Received stay payouts'}</span>
+                      <span>{tx('Versements reçus (logements)', 'Received stay payouts', 'التحويلات المُستلمة (العقارات)')}</span>
                       <strong className="num" style={{ color: '#059669' }}>
                         {fmtMoney(businessBridge.receivedMad)}
                       </strong>
                     </div>
                     <div className="mw-bridge-stat">
-                      <span>{fr ? 'Airbnb en attente de virement' : 'Pending Airbnb payouts'}</span>
+                      <span>{tx('Airbnb en attente de virement', 'Pending Airbnb payouts', 'تحويلات Airbnb قيد الانتظار')}</span>
                       <strong className="num" style={{ color: '#b45309' }}>
                         {fmtMoney(businessBridge.pendingMad)}
                       </strong>
                     </div>
                     <p className="mw-bridge-note">
                       {payoutTarget
-                        ? fr
-                          ? `Sync auto active : dès que vous passez une réservation ou un remboursement en « Reçu », le net arrive automatiquement dans ${payoutTarget.name} (${syncedCount} opération${syncedCount > 1 ? 's' : ''} sync).`
-                          : `Auto-sync active: marking any reservation or refund as Paid automatically credits ${payoutTarget.name} (${syncedCount} synced).`
-                        : fr
-                          ? 'Créez un compte bancaire pour recevoir automatiquement vos versements Airbnb.'
-                          : 'Create a bank account to automatically receive Airbnb payouts.'}
+                        ? tx(
+                            `Sync auto active : dès que vous passez une réservation ou un remboursement en « Reçu », le net arrive automatiquement dans ${payoutTarget.name} (${syncedCount} opération${syncedCount > 1 ? 's' : ''} sync).`,
+                            `Auto-sync active: marking any reservation or refund as Paid automatically credits ${payoutTarget.name} (${syncedCount} synced).`,
+                            `المزامنة التلقائية مفعّلة: فور تحديد أي حجز أو استرداد كـ «مُستلم»، يُضاف صافي المبلغ تلقائيًا إلى ${payoutTarget.name} (${syncedCount} عملية متزامنة).`
+                          )
+                        : tx(
+                            'Créez un compte bancaire pour recevoir automatiquement vos versements Airbnb.',
+                            'Create a bank account to automatically receive Airbnb payouts.',
+                            'أنشئ حسابًا بنكيًا لاستقبال تحويلات Airbnb تلقائيًا.'
+                          )}
                     </p>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       {onOpenFinancials && (
                         <button type="button" className="btn btn-primary btn-sm" onClick={onOpenFinancials}>
                           <CheckCircle2 size={14} />
-                          <span>{fr ? 'Gérer mes versements' : 'Manage payouts'}</span>
+                          <span>{tx('Gérer mes versements', 'Manage payouts', 'إدارة التحويلات')}</span>
                         </button>
                       )}
                       <button
@@ -2164,7 +2217,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         onClick={() => setSubTab('accounts')}
                       >
                         <Landmark size={13} />
-                        <span>{fr ? 'Changer de compte' : 'Switch account'}</span>
+                        <span>{tx('Changer de compte', 'Switch account', 'تغيير الحساب')}</span>
                       </button>
                     </div>
                   </>
@@ -2178,15 +2231,15 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mh-fin-head" style={{ padding: '14px 18px' }}>
               <div className="mh-fin-head-title">
                 <ShoppingBag size={16} color="#7C3AED" style={{ flexShrink: 0 }} />
-                <strong>{fr ? 'Principaux postes de dépenses' : 'Top Spending Places'}</strong>
+                <strong>{tx('Principaux postes de dépenses', 'Top Spending Places', 'أبرز أوجه الإنفاق')}</strong>
               </div>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSubTab('transactions')}>
-                <span>{fr ? 'Tout voir' : 'View all'}</span>
+                <span>{tx('Tout voir', 'View all', 'عرض الكل')}</span>
               </button>
             </div>
             {topMerchants.length === 0 ? (
               <div className="mw-empty-mini">
-                <p>{fr ? 'Les bénéficiaires fréquents apparaîtront ici.' : 'Frequent merchants will appear here.'}</p>
+                <p>{tx('Les bénéficiaires fréquents apparaîtront ici.', 'Frequent merchants will appear here.', 'سيظهر هنا أكثر المستفيدين تكرارًا.')}</p>
               </div>
             ) : (
               <div className="mw-merchant-list">
@@ -2200,7 +2253,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div className="mw-merchant-name">{m.name}</div>
                         <div className="mw-merchant-sub">
-                          {fr ? meta.fr : meta.en} · {m.count} {fr ? 'op.' : 'tx'}
+                          {catName(m.category)} · <span className="num">{m.count}</span> {tx('op.', 'tx', 'معاملة')}
                         </div>
                       </div>
                       <strong className="num" style={{ color: '#e11d48', whiteSpace: 'nowrap' }}>
@@ -2234,51 +2287,57 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               <div className="mw-cat-kpi income">
                 <span className="mw-cat-kpi-lbl">
                   <ArrowDownLeft size={12} style={{ color: '#059669' }} />
-                  {fr ? 'Revenus' : 'Revenue'}
+                  {tx('Revenus', 'Revenue', 'المداخيل')}
                 </span>
                 <strong className="num" style={{ color: '#059669' }}>
                   {incomeBreakdown.total > 0 ? `+${fmtMoney(incomeBreakdown.total)}` : fmtMoney(0)}
                 </strong>
                 <small>
-                  {incomeBreakdown.items.length} {fr ? 'cat.' : 'cat.'} · {incomeBreakdown.txCount} {fr ? 'op.' : 'tx'}
+                  <span className="num">{incomeBreakdown.items.length}</span> {tx('cat.', 'cat.', 'فئة')} · <span className="num">{incomeBreakdown.txCount}</span> {tx('op.', 'tx', 'معاملة')}
                 </small>
               </div>
               <div className="mw-cat-kpi expense">
                 <span className="mw-cat-kpi-lbl">
                   <ArrowUpRight size={12} style={{ color: '#e11d48' }} />
-                  {fr ? 'Dépenses' : 'Expenses'}
+                  {tx('Dépenses', 'Expenses', 'المصاريف')}
                 </span>
                 <strong className="num" style={{ color: '#e11d48' }}>
                   {expenseBreakdown.total > 0 ? `-${fmtMoney(expenseBreakdown.total)}` : fmtMoney(0)}
                 </strong>
                 <small>
-                  {expenseBreakdown.items.length} {fr ? 'cat.' : 'cat.'} · {expenseBreakdown.txCount} {fr ? 'op.' : 'tx'}
+                  <span className="num">{expenseBreakdown.items.length}</span> {tx('cat.', 'cat.', 'فئة')} · <span className="num">{expenseBreakdown.txCount}</span> {tx('op.', 'tx', 'معاملة')}
                 </small>
               </div>
               <div className="mw-cat-kpi net">
                 <span className="mw-cat-kpi-lbl">
                   <TrendingUp size={12} style={{ color: '#6366f1' }} />
-                  {fr ? 'Solde net' : 'Net flow'}
+                  {tx('Solde net', 'Net flow', 'الرصيد الصافي')}
                 </span>
                 <strong className="num" style={{ color: netMad >= 0 ? '#059669' : '#dc2626' }}>
                   {netMad >= 0 ? '+' : ''}
                   {fmtMoney(netMad)}
                 </strong>
                 <small>
-                  {incomeBreakdown.total > 0
-                    ? fr
-                      ? `Taux d’épargne : ${periodSummary.savingsRate}%`
-                      : `Savings rate: ${periodSummary.savingsRate}%`
-                    : periodFilter === 'all'
-                      ? fr ? 'Total cumulé' : 'All time'
-                      : formatMonthLabel(periodFilter, lang)}
+                  {incomeBreakdown.total > 0 ? (
+                    ar ? (
+                      <>معدّل الادّخار: <span className="num">{periodSummary.savingsRate}%</span></>
+                    ) : fr ? (
+                      `Taux d’épargne : ${periodSummary.savingsRate}%`
+                    ) : (
+                      `Savings rate: ${periodSummary.savingsRate}%`
+                    )
+                  ) : periodFilter === 'all' ? (
+                    tx('Total cumulé', 'All time', 'الإجمالي التراكمي')
+                  ) : (
+                    formatMonthLabel(periodFilter, lang)
+                  )}
                 </small>
               </div>
             </div>
 
             {/* Clean Toolbar: Both / Revenue / Expenses + Expand All */}
             <div className="mw-cat-toolbar">
-              <div className="mw-cat-view-seg" role="tablist" aria-label={fr ? 'Filtrer catégories' : 'Filter categories'}>
+              <div className="mw-cat-view-seg" role="tablist" aria-label={tx('Filtrer catégories', 'Filter categories', 'تصفية الفئات')}>
                 <button
                   type="button"
                   role="tab"
@@ -2286,7 +2345,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   className={catViewMode === 'both' ? 'active' : ''}
                   onClick={() => setCatViewMode('both')}
                 >
-                  <span>{fr ? 'Tout' : 'Both'}</span>
+                  <span>{tx('Tout', 'Both', 'الكل')}</span>
                   <em className="num">{incomeBreakdown.items.length + expenseBreakdown.items.length}</em>
                 </button>
                 <button
@@ -2296,7 +2355,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   className={catViewMode === 'income' ? 'active' : ''}
                   onClick={() => setCatViewMode('income')}
                 >
-                  <span>{fr ? 'Revenus' : 'Revenue'}</span>
+                  <span>{tx('Revenus', 'Revenue', 'المداخيل')}</span>
                   <em className="num">{incomeBreakdown.items.length}</em>
                 </button>
                 <button
@@ -2306,7 +2365,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   className={catViewMode === 'expense' ? 'active' : ''}
                   onClick={() => setCatViewMode('expense')}
                 >
-                  <span>{fr ? 'Dépenses' : 'Expenses'}</span>
+                  <span>{tx('Dépenses', 'Expenses', 'المصاريف')}</span>
                   <em className="num">{expenseBreakdown.items.length}</em>
                 </button>
               </div>
@@ -2334,8 +2393,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   />
                   <span>
                     {allOpen
-                      ? fr ? 'Tout réduire' : 'Collapse all'
-                      : fr ? 'Tout déplier' : 'Expand all'}
+                      ? tx('Tout réduire', 'Collapse all', 'طيّ الكل')
+                      : tx('Tout déplier', 'Expand all', 'توسيع الكل')}
                   </span>
                 </button>
               )}
@@ -2349,9 +2408,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
             {periodSummary.transferCount > 0 && (
               <p className="mw-cat-footnote">
-                {fr
-                  ? 'Hors virements internes entre vos comptes.'
-                  : 'Excludes internal transfers between your accounts.'}
+                {tx(
+                  'Hors virements internes entre vos comptes.',
+                  'Excludes internal transfers between your accounts.',
+                  'باستثناء التحويلات الداخلية بين حساباتك.'
+                )}
               </p>
             )}
           </div>
@@ -2365,7 +2426,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mh-fin-head-title">
               <Repeat size={16} color="#FF385C" style={{ flexShrink: 0 }} />
               <strong>
-                {fr ? 'Journal des mouvements' : 'Transactions Ledger'} ({filteredTransactions.length})
+                {tx('Journal des mouvements', 'Transactions Ledger', 'سجلّ المعاملات')} (
+                <span className="num">{filteredTransactions.length}</span>)
               </strong>
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -2380,7 +2442,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               </button>
               <button type="button" className="btn btn-primary btn-sm" onClick={() => openCreateTx('expense')}>
                 <Plus size={13} />
-                <span>{fr ? 'Ajouter' : 'Add'}</span>
+                <span>{tx('Ajouter', 'Add', 'إضافة')}</span>
               </button>
             </div>
           </div>
@@ -2389,7 +2451,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mh-search-box" style={{ flex: '1 1 200px', minWidth: 160 }}>
               <Search size={14} />
               <input
-                placeholder={fr ? 'Rechercher titre, commerce, note...' : 'Search title, merchant, note...'}
+                placeholder={tx(
+                  'Rechercher titre, commerce, note...',
+                  'Search title, merchant, note...',
+                  'ابحث بالعنوان أو المتجر أو الملاحظة...'
+                )}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -2404,20 +2470,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   onClick={() => setTypeFilter(tp)}
                 >
                   {tp === 'all'
-                    ? fr
-                      ? 'Tout'
-                      : 'All'
+                    ? tx('Tout', 'All', 'الكل')
                     : tp === 'income'
-                      ? fr
-                        ? 'Revenus'
-                        : 'In'
+                      ? tx('Revenus', 'In', 'المداخيل')
                       : tp === 'expense'
-                        ? fr
-                          ? 'Dépenses'
-                          : 'Out'
-                        : fr
-                          ? 'Transferts'
-                          : 'Transfers'}
+                        ? tx('Dépenses', 'Out', 'المصاريف')
+                        : tx('Transferts', 'Transfers', 'التحويلات')}
                 </button>
               ))}
             </div>
@@ -2427,10 +2485,10 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value as 'all' | MoneyCategory)}
             >
-              <option value="all">{fr ? 'Toutes catégories' : 'All categories'}</option>
+              <option value="all">{tx('Toutes catégories', 'All categories', 'جميع الفئات')}</option>
               {(Object.keys(CATEGORY_META) as MoneyCategory[]).map((cat) => (
                 <option key={cat} value={cat}>
-                  {fr ? CATEGORY_META[cat].fr : CATEGORY_META[cat].en}
+                  {catName(cat)}
                 </option>
               ))}
             </select>
@@ -2440,9 +2498,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | MoneyTxStatus)}
             >
-              <option value="all">{fr ? 'Tous statuts' : 'All statuses'}</option>
-              <option value="completed">{fr ? 'Validé' : 'Completed'}</option>
-              <option value="pending">{fr ? 'En attente' : 'Pending'}</option>
+              <option value="all">{tx('Tous statuts', 'All statuses', 'جميع الحالات')}</option>
+              <option value="completed">{tx('Validé', 'Completed', 'مُكتمل')}</option>
+              <option value="pending">{tx('En attente', 'Pending', 'قيد الانتظار')}</option>
             </select>
           </div>
 
@@ -2451,76 +2509,82 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <table className="data-table mh-fin-desktop-table">
               <thead>
                 <tr>
-                  <th>{fr ? 'Date' : 'Date'}</th>
-                  <th>{fr ? 'Opération' : 'Transaction'}</th>
-                  <th>{fr ? 'Catégorie' : 'Category'}</th>
-                  <th>{fr ? 'Compte' : 'Account'}</th>
-                  <th>{fr ? 'Statut' : 'Status'}</th>
-                  <th className="text-right">{fr ? 'Montant' : 'Amount'}</th>
-                  <th className="text-right">{fr ? 'Actions' : 'Actions'}</th>
+                  <th>{tx('Date', 'Date', 'التاريخ')}</th>
+                  <th>{tx('Opération', 'Transaction', 'المعاملة')}</th>
+                  <th>{tx('Catégorie', 'Category', 'الفئة')}</th>
+                  <th>{tx('Compte', 'Account', 'الحساب')}</th>
+                  <th>{tx('Statut', 'Status', 'الحالة')}</th>
+                  <th className="text-right">{tx('Montant', 'Amount', 'المبلغ')}</th>
+                  <th className="text-right">{tx('Actions', 'Actions', 'إجراءات')}</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredTransactions.length === 0 ? (
                   <tr>
                     <td colSpan={7} style={{ textAlign: 'center', padding: 36, color: 'var(--text-muted)' }}>
-                      {fr ? 'Aucune transaction pour ces filtres.' : 'No transactions match these filters.'}
+                      {tx(
+                        'Aucune transaction pour ces filtres.',
+                        'No transactions match these filters.',
+                        'لا توجد معاملات تطابق عوامل التصفية هذه.'
+                      )}
                     </td>
                   </tr>
                 ) : (
-                  filteredTransactions.map((tx) => {
-                    const meta = CATEGORY_META[tx.category];
-                    const src = accountById.get(tx.accountId);
-                    const dst = tx.toAccountId ? accountById.get(tx.toAccountId) : undefined;
-                    const deleting = isBusy(`wallet.tx.delete:${tx.id}`);
-                    const toggling = isBusy(`wallet.tx.status:${tx.id}`);
+                  filteredTransactions.map((txItem) => {
+                    const meta = CATEGORY_META[txItem.category];
+                    const src = accountById.get(txItem.accountId);
+                    const dst = txItem.toAccountId ? accountById.get(txItem.toAccountId) : undefined;
+                    const deleting = isBusy(`wallet.tx.delete:${txItem.id}`);
+                    const toggling = isBusy(`wallet.tx.status:${txItem.id}`);
                     const amtColor =
-                      tx.type === 'income' ? '#059669' : tx.type === 'expense' ? '#e11d48' : '#4f46e5';
-                    const prefix = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '⇄ ';
+                      txItem.type === 'income' ? '#059669' : txItem.type === 'expense' ? '#e11d48' : '#4f46e5';
+                    const prefix = txItem.type === 'income' ? '+' : txItem.type === 'expense' ? '-' : '⇄ ';
+                    const arrowOut = ar ? ' ← ' : ' → ';
+                    const arrowIn = ar ? ' → ' : ' ← ';
                     return (
-                      <tr key={tx.id} className={deleting ? 'mh-item-deleting' : undefined}>
+                      <tr key={txItem.id} className={deleting ? 'mh-item-deleting' : undefined}>
                         <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
-                          {formatDate(tx.date, lang)}
+                          {formatDate(txItem.date, lang)}
                         </td>
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <span className="mw-cat-ico" style={{ background: meta.bg, color: meta.color }}>
-                              {renderCategoryIcon(tx.category, 14)}
+                              {renderCategoryIcon(txItem.category, 14)}
                             </span>
                             <div style={{ minWidth: 0 }}>
-                              <div className="mh-fin-prop-cell" title={tx.title} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{tx.title}</span>
-                                {(tx.sourceType === 'contract_payout' ||
-                                  tx.sourceType === 'extra_income_payout' ||
-                                  tx.sourceType === 'owner_settlement_contract' ||
-                                  tx.sourceType === 'owner_settlement_income' ||
-                                  tx.sourceType === 'owner_transfer' ||
-                                  tx.sourceType === 'investment_out' ||
-                                  tx.sourceType === 'investment_in') && (
+                              <div className="mh-fin-prop-cell" title={txItem.title} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{txItem.title}</span>
+                                {(txItem.sourceType === 'contract_payout' ||
+                                  txItem.sourceType === 'extra_income_payout' ||
+                                  txItem.sourceType === 'owner_settlement_contract' ||
+                                  txItem.sourceType === 'owner_settlement_income' ||
+                                  txItem.sourceType === 'owner_transfer' ||
+                                  txItem.sourceType === 'investment_out' ||
+                                  txItem.sourceType === 'investment_in') && (
                                   <span
                                     className={`mw-auto-pill${
-                                      tx.sourceType.startsWith('owner_')
+                                      txItem.sourceType.startsWith('owner_')
                                         ? ' owner'
-                                        : tx.sourceType.startsWith('investment_')
+                                        : txItem.sourceType.startsWith('investment_')
                                           ? ' capital'
                                           : ''
                                     }`}
                                   >
-                                    {tx.sourceType === 'contract_payout'
-                                      ? fr ? 'Auto · Séjour' : 'Auto · Stay'
-                                      : tx.sourceType === 'extra_income_payout'
-                                        ? fr ? 'Auto · Remb.' : 'Auto · Refund'
-                                        : tx.sourceType === 'investment_out'
-                                          ? fr ? 'Capital · Invest.' : 'Capital · Out'
-                                          : tx.sourceType === 'investment_in'
-                                            ? fr ? 'Retour Capital' : 'Capital · Return'
-                                            : fr ? 'Auto · Reversement' : 'Auto · Transfer'}
+                                    {txItem.sourceType === 'contract_payout'
+                                      ? tx('Auto · Séjour', 'Auto · Stay', 'تلقائي · إقامة')
+                                      : txItem.sourceType === 'extra_income_payout'
+                                        ? tx('Auto · Remb.', 'Auto · Refund', 'تلقائي · استرداد')
+                                        : txItem.sourceType === 'investment_out'
+                                          ? tx('Capital · Invest.', 'Capital · Out', 'رأس مال · استثمار')
+                                          : txItem.sourceType === 'investment_in'
+                                            ? tx('Retour Capital', 'Capital · Return', 'استرجاع رأس المال')
+                                            : tx('Auto · Reversement', 'Auto · Transfer', 'تلقائي · تحويل')}
                                   </span>
                                 )}
                               </div>
-                              {(tx.merchant || tx.notes) && (
-                                <div className="mh-fin-note-cell" title={[tx.merchant, tx.notes].filter(Boolean).join(' · ')}>
-                                  {[tx.merchant, tx.notes].filter(Boolean).join(' · ')}
+                              {(txItem.merchant || txItem.notes) && (
+                                <div className="mh-fin-note-cell" title={[txItem.merchant, txItem.notes].filter(Boolean).join(' · ')}>
+                                  {[txItem.merchant, txItem.notes].filter(Boolean).join(' · ')}
                                 </div>
                               )}
                             </div>
@@ -2528,65 +2592,69 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         </td>
                         <td>
                           <span className="mw-cat-chip" style={{ background: meta.bg, color: meta.color }}>
-                            {fr ? meta.fr : meta.en}
+                            {catName(txItem.category)}
                           </span>
                         </td>
                         <td style={{ whiteSpace: 'nowrap', fontSize: 12.5, fontWeight: 600 }}>
                           {src?.name || '—'}
-                          {tx.type === 'transfer' && dst && (
-                            <span style={{ color: 'var(--text-muted)' }}> → {dst.name}</span>
+                          {txItem.type === 'transfer' && dst && (
+                            <span style={{ color: 'var(--text-muted)' }}>{arrowOut}{dst.name}</span>
                           )}
-                          {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_deposit' && (
-                            <span style={{ color: '#7C3AED' }}> → {tx.merchant || 'Pocket'}</span>
+                          {txItem.type === 'transfer' && !dst && txItem.sourceType === 'pocket_deposit' && (
+                            <span style={{ color: '#7C3AED' }}>
+                              {arrowOut}{txItem.merchant || tx('Pocket', 'Pocket', 'الحصّالة')}
+                            </span>
                           )}
-                          {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_withdraw' && (
-                            <span style={{ color: '#059669' }}> ← {tx.merchant || 'Pocket'}</span>
+                          {txItem.type === 'transfer' && !dst && txItem.sourceType === 'pocket_withdraw' && (
+                            <span style={{ color: '#059669' }}>
+                              {arrowIn}{txItem.merchant || tx('Pocket', 'Pocket', 'الحصّالة')}
+                            </span>
                           )}
-                          {tx.type === 'transfer' && !dst && tx.sourceType === 'investment_out' && (
-                            <span style={{ color: '#7C3AED' }}> → {tx.merchant || (fr ? 'Capital investi' : 'Capital')}</span>
+                          {txItem.type === 'transfer' && !dst && txItem.sourceType === 'investment_out' && (
+                            <span style={{ color: '#7C3AED' }}>
+                              {arrowOut}{txItem.merchant || tx('Capital investi', 'Capital', 'رأس مال مستثمر')}
+                            </span>
                           )}
-                          {tx.type === 'transfer' && !dst && tx.sourceType === 'investment_in' && (
-                            <span style={{ color: '#059669' }}> ← {tx.merchant || (fr ? 'Capital investi' : 'Capital')}</span>
+                          {txItem.type === 'transfer' && !dst && txItem.sourceType === 'investment_in' && (
+                            <span style={{ color: '#059669' }}>
+                              {arrowIn}{txItem.merchant || tx('Capital investi', 'Capital', 'رأس مال مستثمر')}
+                            </span>
                           )}
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
                           <button
                             type="button"
-                            className={`mh-payout-pill ${tx.status === 'completed' ? 'paid' : 'pending'}`}
+                            className={`mh-payout-pill ${txItem.status === 'completed' ? 'paid' : 'pending'}`}
                             disabled={toggling || deleting}
                             onClick={() =>
                               void setMoneyTransactionStatus(
-                                tx.id,
-                                tx.status === 'completed' ? 'pending' : 'completed'
+                                txItem.id,
+                                txItem.status === 'completed' ? 'pending' : 'completed'
                               )
                             }
                           >
                             {toggling ? (
                               <Loader2 size={11} className="spin" />
-                            ) : tx.status === 'completed' ? (
+                            ) : txItem.status === 'completed' ? (
                               <CheckCircle2 size={11} />
                             ) : (
                               <Clock size={11} />
                             )}
                             <span>
-                              {tx.status === 'completed'
-                                ? fr
-                                  ? 'Validé'
-                                  : 'Done'
-                                : fr
-                                  ? 'En attente'
-                                  : 'Pending'}
+                              {txItem.status === 'completed'
+                                ? tx('Validé', 'Done', 'مُكتمل')
+                                : tx('En attente', 'Pending', 'قيد الانتظار')}
                             </span>
                           </button>
                         </td>
                         <td className="text-right num" style={{ whiteSpace: 'nowrap', fontWeight: 800, color: amtColor }}>
                           <div>
                             {prefix}
-                            {fmtNative(tx.amount, tx.currency)}
+                            {fmtNative(txItem.amount, txItem.currency)}
                           </div>
-                          {tx.currency !== 'MAD' && (
+                          {txItem.currency !== 'MAD' && (
                             <div style={{ fontSize: 10.5, color: 'var(--text-muted)', fontWeight: 600 }}>
-                              ≈ {fmtMoney(tx.amountMad)}
+                              ≈ {fmtMoney(txItem.amountMad)}
                             </div>
                           )}
                         </td>
@@ -2596,8 +2664,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               type="button"
                               className="icon-btn"
                               disabled={deleting}
-                              onClick={() => openEditTx(tx)}
-                              title={fr ? 'Modifier' : 'Edit'}
+                              onClick={() => openEditTx(txItem)}
+                              title={tx('Modifier', 'Edit', 'تعديل')}
+                              aria-label={tx('Modifier', 'Edit', 'تعديل')}
                             >
                               <Pencil size={14} />
                             </button>
@@ -2605,8 +2674,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               type="button"
                               className="icon-btn"
                               disabled={deleting}
-                              onClick={() => void handleDeleteTx(tx)}
-                              title={fr ? 'Supprimer' : 'Delete'}
+                              onClick={() => void handleDeleteTx(txItem)}
+                              title={tx('Supprimer', 'Delete', 'حذف')}
+                              aria-label={tx('Supprimer', 'Delete', 'حذف')}
                             >
                               {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
                             </button>
@@ -2624,98 +2694,114 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mh-fin-mobile-list">
             {groupedTransactions.length === 0 ? (
               <div className="mh-fin-empty-mobile">
-                {fr ? 'Aucune transaction pour ces filtres.' : 'No transactions match these filters.'}
+                {tx(
+                  'Aucune transaction pour ces filtres.',
+                  'No transactions match these filters.',
+                  'لا توجد معاملات تطابق عوامل التصفية هذه.'
+                )}
               </div>
             ) : (
               groupedTransactions.map(([day, items]) => (
                 <div key={day}>
-                  <div className="mw-day-header">{formatDayGroupLabel(day, todayIso, fr, lang)}</div>
-                  {items.map((tx) => {
-                    const meta = CATEGORY_META[tx.category];
-                    const src = accountById.get(tx.accountId);
-                    const dst = tx.toAccountId ? accountById.get(tx.toAccountId) : undefined;
-                    const deleting = isBusy(`wallet.tx.delete:${tx.id}`);
+                  <div className="mw-day-header">{formatDayGroupLabel(day, todayIso, lang)}</div>
+                  {items.map((txItem) => {
+                    const meta = CATEGORY_META[txItem.category];
+                    const src = accountById.get(txItem.accountId);
+                    const dst = txItem.toAccountId ? accountById.get(txItem.toAccountId) : undefined;
+                    const deleting = isBusy(`wallet.tx.delete:${txItem.id}`);
                     const amtColor =
-                      tx.type === 'income' ? '#059669' : tx.type === 'expense' ? '#e11d48' : '#4f46e5';
-                    const prefix = tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : '⇄ ';
+                      txItem.type === 'income' ? '#059669' : txItem.type === 'expense' ? '#e11d48' : '#4f46e5';
+                    const prefix = txItem.type === 'income' ? '+' : txItem.type === 'expense' ? '-' : '⇄ ';
+                    const arrowOut = ar ? ' ← ' : ' → ';
+                    const arrowIn = ar ? ' → ' : ' ← ';
                     return (
-                      <div key={tx.id} className={`mw-mtx-row ${deleting ? 'mh-item-deleting' : ''}`}>
+                      <div key={txItem.id} className={`mw-mtx-row ${deleting ? 'mh-item-deleting' : ''}`}>
                         <span className="mw-cat-ico lg" style={{ background: meta.bg, color: meta.color }}>
-                          {renderCategoryIcon(tx.category, 17)}
+                          {renderCategoryIcon(txItem.category, 17)}
                         </span>
                         <div className="mw-mtx-mid">
                           <div className="mw-mtx-title" style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                            <span>{tx.title}</span>
-                            {(tx.sourceType === 'contract_payout' ||
-                              tx.sourceType === 'extra_income_payout' ||
-                              tx.sourceType === 'owner_settlement_contract' ||
-                              tx.sourceType === 'owner_settlement_income' ||
-                              tx.sourceType === 'owner_transfer' ||
-                              tx.sourceType === 'investment_out' ||
-                              tx.sourceType === 'investment_in') && (
+                            <span>{txItem.title}</span>
+                            {(txItem.sourceType === 'contract_payout' ||
+                              txItem.sourceType === 'extra_income_payout' ||
+                              txItem.sourceType === 'owner_settlement_contract' ||
+                              txItem.sourceType === 'owner_settlement_income' ||
+                              txItem.sourceType === 'owner_transfer' ||
+                              txItem.sourceType === 'investment_out' ||
+                              txItem.sourceType === 'investment_in') && (
                               <span
                                 className={`mw-auto-pill${
-                                  tx.sourceType.startsWith('owner_')
+                                  txItem.sourceType.startsWith('owner_')
                                     ? ' owner'
-                                    : tx.sourceType.startsWith('investment_')
+                                    : txItem.sourceType.startsWith('investment_')
                                       ? ' capital'
                                       : ''
                                 }`}
                               >
-                                {tx.sourceType === 'contract_payout'
-                                  ? fr ? 'Auto · Séjour' : 'Auto · Stay'
-                                  : tx.sourceType === 'extra_income_payout'
-                                    ? fr ? 'Auto · Remb.' : 'Auto · Refund'
-                                    : tx.sourceType === 'investment_out'
-                                      ? fr ? 'Capital · Invest.' : 'Capital · Out'
-                                      : tx.sourceType === 'investment_in'
-                                        ? fr ? 'Retour Capital' : 'Capital · Return'
-                                        : fr ? 'Auto · Reversement' : 'Auto · Transfer'}
+                                {txItem.sourceType === 'contract_payout'
+                                  ? tx('Auto · Séjour', 'Auto · Stay', 'تلقائي · إقامة')
+                                  : txItem.sourceType === 'extra_income_payout'
+                                    ? tx('Auto · Remb.', 'Auto · Refund', 'تلقائي · استرداد')
+                                    : txItem.sourceType === 'investment_out'
+                                      ? tx('Capital · Invest.', 'Capital · Out', 'رأس مال · استثمار')
+                                      : txItem.sourceType === 'investment_in'
+                                        ? tx('Retour Capital', 'Capital · Return', 'استرجاع رأس المال')
+                                        : tx('Auto · Reversement', 'Auto · Transfer', 'تلقائي · تحويل')}
                               </span>
                             )}
                           </div>
                           <div className="mw-mtx-sub">
                             {src?.name || '—'}
-                            {tx.type === 'transfer' && dst ? ` → ${dst.name}` : ''}
-                            {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_deposit' ? ` → ${tx.merchant || 'Pocket'}` : ''}
-                            {tx.type === 'transfer' && !dst && tx.sourceType === 'pocket_withdraw' ? ` ← ${tx.merchant || 'Pocket'}` : ''}
-                            {tx.type === 'transfer' && !dst && tx.sourceType === 'investment_out' ? ` → ${tx.merchant || (fr ? 'Capital investi' : 'Capital')}` : ''}
-                            {tx.type === 'transfer' && !dst && tx.sourceType === 'investment_in' ? ` ← ${tx.merchant || (fr ? 'Capital investi' : 'Capital')}` : ''}
-                            {tx.merchant && tx.sourceType !== 'pocket_deposit' && tx.sourceType !== 'pocket_withdraw' && tx.sourceType !== 'investment_out' && tx.sourceType !== 'investment_in' ? ` · ${tx.merchant}` : ''}
+                            {txItem.type === 'transfer' && dst ? `${arrowOut}${dst.name}` : ''}
+                            {txItem.type === 'transfer' && !dst && txItem.sourceType === 'pocket_deposit'
+                              ? `${arrowOut}${txItem.merchant || tx('Pocket', 'Pocket', 'الحصّالة')}`
+                              : ''}
+                            {txItem.type === 'transfer' && !dst && txItem.sourceType === 'pocket_withdraw'
+                              ? `${arrowIn}${txItem.merchant || tx('Pocket', 'Pocket', 'الحصّالة')}`
+                              : ''}
+                            {txItem.type === 'transfer' && !dst && txItem.sourceType === 'investment_out'
+                              ? `${arrowOut}${txItem.merchant || tx('Capital investi', 'Capital', 'رأس مال مستثمر')}`
+                              : ''}
+                            {txItem.type === 'transfer' && !dst && txItem.sourceType === 'investment_in'
+                              ? `${arrowIn}${txItem.merchant || tx('Capital investi', 'Capital', 'رأس مال مستثمر')}`
+                              : ''}
+                            {txItem.merchant &&
+                            txItem.sourceType !== 'pocket_deposit' &&
+                            txItem.sourceType !== 'pocket_withdraw' &&
+                            txItem.sourceType !== 'investment_out' &&
+                            txItem.sourceType !== 'investment_in'
+                              ? ` · ${txItem.merchant}`
+                              : ''}
                           </div>
                           <div className="mw-mtx-actions">
                             <button
                               type="button"
-                              className={`mh-payout-pill ${tx.status === 'completed' ? 'paid' : 'pending'}`}
+                              className={`mh-payout-pill ${txItem.status === 'completed' ? 'paid' : 'pending'}`}
                               style={{ padding: '2px 8px', fontSize: 10.5 }}
                               onClick={() =>
                                 void setMoneyTransactionStatus(
-                                  tx.id,
-                                  tx.status === 'completed' ? 'pending' : 'completed'
+                                  txItem.id,
+                                  txItem.status === 'completed' ? 'pending' : 'completed'
                                 )
                               }
                             >
-                              {tx.status === 'completed'
-                                ? fr
-                                  ? 'Validé'
-                                  : 'Done'
-                                : fr
-                                  ? 'En attente'
-                                  : 'Pending'}
+                              {txItem.status === 'completed'
+                                ? tx('Validé', 'Done', 'مُكتمل')
+                                : tx('En attente', 'Pending', 'قيد الانتظار')}
                             </button>
                             <button
                               type="button"
                               className="mw-mini-icon"
-                              onClick={() => openEditTx(tx)}
-                              aria-label={fr ? 'Modifier' : 'Edit'}
+                              onClick={() => openEditTx(txItem)}
+                              aria-label={tx('Modifier', 'Edit', 'تعديل')}
                             >
                               <Pencil size={12} />
                             </button>
                             <button
                               type="button"
                               className="mw-mini-icon danger"
-                              onClick={() => void handleDeleteTx(tx)}
-                              aria-label={fr ? 'Supprimer' : 'Delete'}
+                              onClick={() => void handleDeleteTx(txItem)}
+                              aria-label={tx('Supprimer', 'Delete', 'حذف')}
                             >
                               <Trash2 size={12} />
                             </button>
@@ -2724,9 +2810,9 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         <div className="mw-mtx-right num" style={{ color: amtColor }}>
                           <strong>
                             {prefix}
-                            {fmtNative(tx.amount, tx.currency)}
+                            {fmtNative(txItem.amount, txItem.currency)}
                           </strong>
-                          {tx.currency !== 'MAD' && <span>≈ {fmtMoney(tx.amountMad)}</span>}
+                          {txItem.currency !== 'MAD' && <span>≈ {fmtMoney(txItem.amountMad)}</span>}
                         </div>
                       </div>
                     );
@@ -2772,7 +2858,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mh-fin-head-title">
               <Landmark size={16} color="#FF385C" style={{ flexShrink: 0 }} />
               <strong>
-                {fr ? 'Tous mes comptes' : 'All Accounts'} ({displayedAccounts.length})
+                {tx('Tous mes comptes', 'All Accounts', 'جميع حساباتي')} (
+                <span className="num">{displayedAccounts.length}</span>)
               </strong>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -2783,12 +2870,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   onClick={() => setShowArchived((v) => !v)}
                 >
                   <Archive size={13} />
-                  <span>{showArchived ? (fr ? 'Masquer archivés' : 'Hide archived') : fr ? 'Voir archivés' : 'Show archived'}</span>
+                  <span>
+                    {showArchived
+                      ? tx('Masquer archivés', 'Hide archived', 'إخفاء المؤرشفة')
+                      : tx('Voir archivés', 'Show archived', 'عرض المؤرشفة')}
+                  </span>
                 </button>
               )}
               <button type="button" className="btn btn-primary btn-sm" onClick={openCreateAccount}>
                 <Plus size={13} />
-                <span>{fr ? 'Nouveau compte' : 'New account'}</span>
+                <span>{tx('Nouveau compte', 'New account', 'حساب جديد')}</span>
               </button>
             </div>
           </div>
@@ -2796,10 +2887,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="mw-acc-grid">
             {displayedAccounts.length === 0 ? (
               <div className="card mw-empty-mini" style={{ gridColumn: '1 / -1' }}>
-                <p>{fr ? 'Aucun compte configuré pour l’instant.' : 'No accounts configured yet.'}</p>
+                <p>
+                  {tx(
+                    'Aucun compte configuré pour l’instant.',
+                    'No accounts configured yet.',
+                    'لم تتم إضافة أي حساب بعد.'
+                  )}
+                </p>
                 <button type="button" className="btn btn-primary btn-sm" onClick={openCreateAccount}>
                   <Plus size={13} />
-                  <span>{fr ? 'Créer mon premier compte' : 'Create my first account'}</span>
+                  <span>{tx('Créer mon premier compte', 'Create my first account', 'إنشاء أول حساب')}</span>
                 </button>
               </div>
             ) : (
@@ -2810,9 +2907,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                 const inVal = Math.round((st?.inNative || 0) * 100) / 100;
                 const outVal = Math.round((st?.outNative || 0) * 100) / 100;
                 const transferNet = Math.round((st?.transferNetNative || 0) * 100) / 100;
-                const typeInfo = ACCOUNT_TYPES.find((t) => t.id === acc.type);
                 const balFormatted = fmtNative(bal, acc.currency);
-                const balParts = /^(.+?)\s+(DH|€|\$|£|MAD|EUR|USD|GBP)$/i.exec(balFormatted.trim());
+                const balParts = /^(.+?)\s+(د\.م\.|DH|€|\$|£|MAD|EUR|USD|GBP)$/i.exec(balFormatted.trim());
                 return (
                   <div
                     key={acc.id}
@@ -2828,8 +2924,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           {acc.name}
                         </div>
                         <div className="mw-acc-big-sub">
-                          {fr ? typeInfo?.fr : typeInfo?.en} · {acc.currency}
-                          {acc.lastFour ? ` · •••• ${acc.lastFour}` : ''}
+                          {accTypeName(acc.type)} · <span dir="ltr">{acc.currency}</span>
+                          {acc.lastFour ? <span dir="ltr">{` · •••• ${acc.lastFour}`}</span> : ''}
                         </div>
                       </div>
                     </div>
@@ -2838,18 +2934,18 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       {acc.isPayoutDefault && !acc.isArchived && (
                         <span className="mw-payout-badge">
                           <CheckCircle2 size={10} />
-                          <span>{fr ? 'Versements Airbnb' : 'Airbnb Payouts'}</span>
+                          <span>{tx('Versements Airbnb', 'Airbnb Payouts', 'تحويلات Airbnb')}</span>
                         </span>
                       )}
                       {acc.includeInTotal === false && !acc.isArchived && (
                         <span className="mw-excluded-badge">
                           <EyeOff size={10} />
-                          <span>{fr ? 'Hors solde total' : 'Excluded from total'}</span>
+                          <span>{tx('Hors solde total', 'Excluded from total', 'خارج الرصيد الإجمالي')}</span>
                         </span>
                       )}
                       {acc.isArchived && (
                         <span className="badge badge-neutral">
-                          {fr ? 'Archivé' : 'Archived'}
+                          {tx('Archivé', 'Archived', 'مؤرشف')}
                         </span>
                       )}
                     </div>
@@ -2866,7 +2962,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         )}
                       </div>
                       {acc.currency !== 'MAD' && (
-                        <div className="mw-acc-big-fx">
+                        <div className="mw-acc-big-fx num">
                           ≈ {fmtMoney(convertBetweenCurrencies(bal, acc.currency, 'MAD', rates))}
                         </div>
                       )}
@@ -2875,17 +2971,17 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     <div className="mw-acc-big-metrics-box">
                       <div className="mw-acc-big-metrics">
                         <div>
-                          <span>{fr ? 'Initial' : 'Start'}</span>
+                          <span>{tx('Initial', 'Start', 'الابتدائي')}</span>
                           <strong className="num">{fmtNative(acc.initialBalance, acc.currency)}</strong>
                         </div>
                         <div>
-                          <span>{fr ? 'Entrées' : 'In'}</span>
+                          <span>{tx('Entrées', 'In', 'الداخل')}</span>
                           <strong className="num" style={{ color: inVal > 0 ? '#059669' : 'var(--text-muted)' }}>
                             {inVal > 0 ? `+${fmtNative(inVal, acc.currency)}` : fmtNative(0, acc.currency)}
                           </strong>
                         </div>
                         <div>
-                          <span>{fr ? 'Sorties' : 'Out'}</span>
+                          <span>{tx('Sorties', 'Out', 'الخارج')}</span>
                           <strong className="num" style={{ color: outVal > 0 ? '#e11d48' : 'var(--text-muted)' }}>
                             {outVal > 0 ? `-${fmtNative(outVal, acc.currency)}` : fmtNative(0, acc.currency)}
                           </strong>
@@ -2893,7 +2989,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       </div>
                       {transferNet !== 0 && (
                         <div className="mw-acc-big-xfer">
-                          <span>{fr ? 'Virements internes' : 'Transfers'}</span>
+                          <span>{tx('Virements internes', 'Transfers', 'التحويلات الداخلية')}</span>
                           <strong className="num" style={{ color: transferNet > 0 ? '#059669' : 'var(--text-secondary)' }}>
                             {transferNet > 0 ? `+${fmtNative(transferNet, acc.currency)}` : fmtNative(transferNet, acc.currency)}
                           </strong>
@@ -2905,8 +3001,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       <div className="mw-acc-pending" style={{ fontSize: 11.5 }}>
                         <Clock size={12} />
                         <span>
-                          {pending > 0 ? '+' : ''}
-                          {fmtNative(pending, acc.currency)} {fr ? 'en attente' : 'pending'}
+                          <span className="num">
+                            {pending > 0 ? '+' : ''}
+                            {fmtNative(pending, acc.currency)}
+                          </span>{' '}
+                          {tx('en attente', 'pending', 'قيد الانتظار')}
                         </span>
                       </div>
                     )}
@@ -2920,7 +3019,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         onClick={() => openCreateTx('expense', { accountId: acc.id })}
                       >
                         <Plus size={12} />
-                        <span>{fr ? 'Opération' : 'Log tx'}</span>
+                        <span>{tx('Opération', 'Log tx', 'معاملة')}</span>
                       </button>
                       <div className="mw-acc-foot-icons">
                         {!acc.isArchived && (
@@ -2931,14 +3030,22 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                             onClick={() => void updateMoneyAccount(acc.id, { isPayoutDefault: true })}
                             title={
                               acc.isPayoutDefault
-                                ? fr
-                                  ? 'Compte par défaut pour les versements Airbnb'
-                                  : 'Default Airbnb payout account'
-                                : fr
-                                  ? 'Définir comme compte de versements Airbnb'
-                                  : 'Set as Airbnb payout account'
+                                ? tx(
+                                    'Compte par défaut pour les versements Airbnb',
+                                    'Default Airbnb payout account',
+                                    'الحساب الافتراضي لتحويلات Airbnb'
+                                  )
+                                : tx(
+                                    'Définir comme compte de versements Airbnb',
+                                    'Set as Airbnb payout account',
+                                    'تعيين كحساب افتراضي لتحويلات Airbnb'
+                                  )
                             }
-                            aria-label={fr ? 'Compte de versements Airbnb' : 'Airbnb payout account'}
+                            aria-label={tx(
+                              'Compte de versements Airbnb',
+                              'Airbnb payout account',
+                              'حساب تحويلات Airbnb'
+                            )}
                           >
                             <Landmark size={13} />
                           </button>
@@ -2947,8 +3054,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           type="button"
                           className="icon-btn"
                           onClick={() => openEditAccount(acc)}
-                          title={fr ? 'Modifier' : 'Edit'}
-                          aria-label={fr ? 'Modifier' : 'Edit'}
+                          title={tx('Modifier', 'Edit', 'تعديل')}
+                          aria-label={tx('Modifier', 'Edit', 'تعديل')}
                         >
                           <Pencil size={13} />
                         </button>
@@ -2956,8 +3063,16 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           type="button"
                           className="icon-btn"
                           onClick={() => void updateMoneyAccount(acc.id, { isArchived: !acc.isArchived })}
-                          title={acc.isArchived ? (fr ? 'Restaurer' : 'Restore') : fr ? 'Archiver' : 'Archive'}
-                          aria-label={acc.isArchived ? (fr ? 'Restaurer' : 'Restore') : fr ? 'Archiver' : 'Archive'}
+                          title={
+                            acc.isArchived
+                              ? tx('Restaurer', 'Restore', 'استعادة')
+                              : tx('Archiver', 'Archive', 'أرشفة')
+                          }
+                          aria-label={
+                            acc.isArchived
+                              ? tx('Restaurer', 'Restore', 'استعادة')
+                              : tx('Archiver', 'Archive', 'أرشفة')
+                          }
                         >
                           <Archive size={13} />
                         </button>
@@ -2965,8 +3080,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           type="button"
                           className="icon-btn mw-acc-del-btn"
                           onClick={() => void handleDeleteAccount(acc)}
-                          title={fr ? 'Supprimer' : 'Delete'}
-                          aria-label={fr ? 'Supprimer' : 'Delete'}
+                          title={tx('Supprimer', 'Delete', 'حذف')}
+                          aria-label={tx('Supprimer', 'Delete', 'حذف')}
                         >
                           <Trash2 size={13} />
                         </button>
@@ -2987,12 +3102,12 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mh-fin-head-title">
               <Target size={16} color="#059669" style={{ flexShrink: 0 }} />
               <strong>
-                {fr ? 'Budgets mensuels' : 'Monthly Budgets'} · {formatMonthLabel(budgetMonth, lang)}
+                {tx('Budgets mensuels', 'Monthly Budgets', 'الميزانيات الشهرية')} · {formatMonthLabel(budgetMonth, lang)}
               </strong>
             </div>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => openBudgetModal()}>
               <Plus size={13} />
-              <span>{fr ? 'Définir un budget' : 'Set budget'}</span>
+              <span>{tx('Définir un budget', 'Set budget', 'تحديد ميزانية')}</span>
             </button>
           </div>
 
@@ -3000,7 +3115,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
             <div className="mw-budget-summary">
               <div className="mw-budget-sum-top">
                 <span>
-                  {fr ? 'Consommé ce mois :' : 'Spent this month:'}{' '}
+                  {tx('Consommé ce mois :', 'Spent this month:', 'المُستهلك هذا الشهر:')}{' '}
                   <strong className="num">{fmtMoney(budgetTotals.spent)}</strong> /{' '}
                   <span className="num">{fmtMoney(budgetTotals.limit)}</span>
                 </span>
@@ -3027,13 +3142,15 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           {budgetRows.length === 0 ? (
             <div className="mw-empty-mini">
               <p>
-                {fr
-                  ? 'Fixez une limite mensuelle par catégorie (ex : Courses 3 000 DH, Restos 1 500 DH) pour garder le contrôle total.'
-                  : 'Set monthly limits per category (e.g. Groceries 3,000 MAD, Dining 1,500 MAD) to stay in control.'}
+                {tx(
+                  'Fixez une limite mensuelle par catégorie (ex : Courses 3 000 DH, Restos 1 500 DH) pour garder le contrôle total.',
+                  'Set monthly limits per category (e.g. Groceries 3,000 MAD, Dining 1,500 MAD) to stay in control.',
+                  'حدّد سقفًا شهريًا لكل فئة (مثل: البقالة 3,000 د.م.، المطاعم 1,500 د.م.) للبقاء متحكّمًا بالكامل.'
+                )}
               </p>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => openBudgetModal('groceries')}>
                 <Plus size={13} />
-                <span>{fr ? 'Créer mon premier budget' : 'Create first budget'}</span>
+                <span>{tx('Créer mon premier budget', 'Create first budget', 'إنشاء أول ميزانية')}</span>
               </button>
             </div>
           ) : (
@@ -3048,17 +3165,40 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         {renderCategoryIcon(b.category, 15)}
                       </span>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <strong>{fr ? meta.fr : meta.en}</strong>
-                        <div className="mw-budget-sub num">
-                          {fmtMoney(b.spentMad)} / {fmtMoney(b.monthlyLimitMad)} ·{' '}
+                        <strong>{catName(b.category)}</strong>
+                        <div className="mw-budget-sub">
+                          <span className="num">
+                            {fmtMoney(b.spentMad)} / {fmtMoney(b.monthlyLimitMad)}
+                          </span>
+                          {' · '}
                           <span style={{ color: tone, fontWeight: 700 }}>
-                            {b.remainingMad >= 0
-                              ? fr
-                                ? `Reste ${fmtMoney(b.remainingMad)}`
-                                : `${fmtMoney(b.remainingMad)} left`
-                              : fr
-                                ? `Dépassé de ${fmtMoney(Math.abs(b.remainingMad))}`
-                                : `Over by ${fmtMoney(Math.abs(b.remainingMad))}`}
+                            {b.remainingMad >= 0 ? (
+                              ar ? (
+                                <>
+                                  المتبقي <span className="num">{fmtMoney(b.remainingMad)}</span>
+                                </>
+                              ) : fr ? (
+                                <>
+                                  Reste <span className="num">{fmtMoney(b.remainingMad)}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="num">{fmtMoney(b.remainingMad)}</span> left
+                                </>
+                              )
+                            ) : ar ? (
+                              <>
+                                تجاوز بمقدار <span className="num">{fmtMoney(Math.abs(b.remainingMad))}</span>
+                              </>
+                            ) : fr ? (
+                              <>
+                                Dépassé de <span className="num">{fmtMoney(Math.abs(b.remainingMad))}</span>
+                              </>
+                            ) : (
+                              <>
+                                Over by <span className="num">{fmtMoney(Math.abs(b.remainingMad))}</span>
+                              </>
+                            )}
                           </span>
                         </div>
                       </div>
@@ -3066,7 +3206,8 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                         type="button"
                         className="icon-btn"
                         onClick={() => openBudgetModal(b.category)}
-                        title={fr ? 'Modifier' : 'Edit'}
+                        title={tx('Modifier', 'Edit', 'تعديل')}
+                        aria-label={tx('Modifier', 'Edit', 'تعديل')}
                       >
                         <Pencil size={14} />
                       </button>
@@ -3090,20 +3231,23 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               <div>
                 <h2>
                   {editingAccId
-                    ? fr
-                      ? 'Modifier le compte'
-                      : 'Edit Account'
-                    : fr
-                      ? 'Nouveau compte'
-                      : 'New Account'}
+                    ? tx('Modifier le compte', 'Edit Account', 'تعديل الحساب')
+                    : tx('Nouveau compte', 'New Account', 'حساب جديد')}
                 </h2>
                 <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {fr
-                    ? 'Banque, espèces, épargne, carte ou portefeuille (CIH, Attijari, Revolut, Payoneer...).'
-                    : 'Bank, cash, savings, card, or digital wallet (CIH, Revolut, Payoneer, etc.).'}
+                  {tx(
+                    'Banque, espèces, épargne, carte ou portefeuille (CIH, Attijari, Revolut, Payoneer...).',
+                    'Bank, cash, savings, card, or digital wallet (CIH, Revolut, Payoneer, etc.).',
+                    'بنك، نقد، ادّخار، بطاقة أو محفظة إلكترونية (CIH، التجاري، Revolut، Payoneer...).'
+                  )}
                 </div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setAccModalOpen(false)}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setAccModalOpen(false)}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -3111,17 +3255,17 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               <div className="modal-body">
                 <div className="form-grid">
                   <div className="form-field full">
-                    <label>{fr ? 'Nom du compte *' : 'Account name *'}</label>
+                    <label>{tx('Nom du compte *', 'Account name *', 'اسم الحساب *')}</label>
                     <input
                       className="input"
                       required
-                      placeholder={fr ? 'Ex : CIH Bank Principal' : 'e.g. CIH Main Account'}
+                      placeholder={tx('Ex : CIH Bank Principal', 'e.g. CIH Main Account', 'مثال: حساب CIH الرئيسي')}
                       value={accForm.name}
                       onChange={(e) => setAccForm({ ...accForm, name: e.target.value })}
                     />
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Type' : 'Type'}</label>
+                    <label>{tx('Type', 'Type', 'النوع')}</label>
                     <select
                       className="select"
                       value={accForm.type}
@@ -3129,13 +3273,13 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     >
                       {ACCOUNT_TYPES.map((t) => (
                         <option key={t.id} value={t.id}>
-                          {fr ? t.fr : t.en}
+                          {accTypeName(t.id)}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Devise' : 'Currency'}</label>
+                    <label>{tx('Devise', 'Currency', 'العملة')}</label>
                     <select
                       className="select"
                       value={accForm.currency}
@@ -3149,7 +3293,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     </select>
                   </div>
                   <div className="form-field">
-                    <label>{fr ? 'Solde initial' : 'Starting balance'}</label>
+                    <label>{tx('Solde initial', 'Starting balance', 'الرصيد الابتدائي')}</label>
                     <input
                       type="number"
                       step="0.01"
@@ -3159,7 +3303,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     />
                   </div>
                   <div className="form-field">
-                    <label>{fr ? '4 derniers chiffres (opt.)' : 'Last 4 digits (opt.)'}</label>
+                    <label>{tx('4 derniers chiffres (opt.)', 'Last 4 digits (opt.)', 'آخر 4 أرقام (اختياري)')}</label>
                     <input
                       className="input mono"
                       maxLength={8}
@@ -3169,7 +3313,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     />
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Couleur' : 'Color'}</label>
+                    <label>{tx('Couleur', 'Color', 'اللون')}</label>
                     <div className="mw-color-row">
                       {ACCOUNT_COLORS.map((hex) => (
                         <button
@@ -3184,10 +3328,14 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     </div>
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Notes (optionnel)' : 'Notes (optional)'}</label>
+                    <label>{tx('Notes (optionnel)', 'Notes (optional)', 'ملاحظات (اختياري)')}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Ex : Compte réservé aux charges & impôts' : 'e.g. Dedicated savings account'}
+                      placeholder={tx(
+                        'Ex : Compte réservé aux charges & impôts',
+                        'e.g. Dedicated savings account',
+                        'مثال: حساب مخصّص للمصاريف والضرائب'
+                      )}
                       value={accForm.notes}
                       onChange={(e) => setAccForm({ ...accForm, notes: e.target.value })}
                     />
@@ -3201,14 +3349,18 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       />
                       <div>
                         <strong>
-                          {fr
-                            ? 'Inclure ce compte dans le solde total'
-                            : 'Include this account in total balance'}
+                          {tx(
+                            'Inclure ce compte dans le solde total',
+                            'Include this account in total balance',
+                            'إدراج هذا الحساب في الرصيد الإجمالي'
+                          )}
                         </strong>
                         <span>
-                          {fr
-                            ? 'Décochez pour suivre ce compte séparément sans l’additionner au total affiché en haut de Mon Argent.'
-                            : 'Uncheck to track this account separately without adding its balance to your main total.'}
+                          {tx(
+                            'Décochez pour suivre ce compte séparément sans l’additionner au total affiché en haut de Mon Argent.',
+                            'Uncheck to track this account separately without adding its balance to your main total.',
+                            'ألغِ التحديد لتتبّع هذا الحساب منفصلًا دون إضافته إلى الرصيد الإجمالي في أعلى أموالي.'
+                          )}
                         </span>
                       </div>
                     </label>
@@ -3222,14 +3374,18 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       />
                       <div>
                         <strong>
-                          {fr
-                            ? 'Recevoir les versements Airbnb & réservations ici'
-                            : 'Receive Airbnb & reservation payouts here'}
+                          {tx(
+                            'Recevoir les versements Airbnb & réservations ici',
+                            'Receive Airbnb & reservation payouts here',
+                            'استلام تحويلات Airbnb والحجوزات في هذا الحساب'
+                          )}
                         </strong>
                         <span>
-                          {fr
-                            ? 'Dès qu’un séjour ou remboursement passe en « Reçu », le montant net est crédité automatiquement sur ce compte.'
-                            : 'Whenever a stay or refund is marked Paid, the net payout is automatically credited to this account.'}
+                          {tx(
+                            'Dès qu’un séjour ou remboursement passe en « Reçu », le montant net est crédité automatiquement sur ce compte.',
+                            'Whenever a stay or refund is marked Paid, the net payout is automatically credited to this account.',
+                            'عندما تصبح إقامة أو استرداد بحالة «مُستلم»، يُودع صافي المبلغ تلقائيًا في هذا الحساب.'
+                          )}
                         </span>
                       </div>
                     </label>
@@ -3238,11 +3394,15 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setAccModalOpen(false)}>
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingAcc}>
                   {savingAcc ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-                  <span>{savingAcc ? (fr ? 'Enregistrement...' : 'Saving...') : fr ? 'Enregistrer' : 'Save'}</span>
+                  <span>
+                    {savingAcc
+                      ? tx('Enregistrement...', 'Saving...', 'جارٍ الحفظ...')
+                      : tx('Enregistrer', 'Save', 'حفظ')}
+                  </span>
                 </button>
               </div>
             </form>
@@ -3258,27 +3418,22 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               <div>
                 <h2>
                   {editingTxId
-                    ? fr
-                      ? 'Modifier l’opération'
-                      : 'Edit Transaction'
+                    ? tx('Modifier l’opération', 'Edit Transaction', 'تعديل المعاملة')
                     : txForm.sourceType === 'investment_out' || txForm.sourceType === 'investment_in'
-                      ? fr
-                        ? 'Capital / Investissement'
-                        : 'Capital / Investment'
+                      ? tx('Capital / Investissement', 'Capital / Investment', 'رأس المال / استثمار')
                       : txForm.type === 'income'
-                        ? fr
-                          ? 'Nouveau revenu'
-                          : 'New Income'
+                        ? tx('Nouveau revenu', 'New Income', 'مدخول جديد')
                         : txForm.type === 'transfer'
-                          ? fr
-                            ? 'Transfert entre comptes'
-                            : 'Transfer Between Accounts'
-                          : fr
-                            ? 'Nouvelle dépense'
-                            : 'New Expense'}
+                          ? tx('Transfert entre comptes', 'Transfer Between Accounts', 'تحويل بين الحسابات')
+                          : tx('Nouvelle dépense', 'New Expense', 'مصروف جديد')}
                 </h2>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setTxModalOpen(false)}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setTxModalOpen(false)}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -3318,16 +3473,10 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                             }}
                           >
                             {tp === 'expense'
-                              ? fr
-                                ? 'Dépense'
-                                : 'Expense'
+                              ? tx('Dépense', 'Expense', 'مصروف')
                               : tp === 'income'
-                                ? fr
-                                  ? 'Revenu'
-                                  : 'Income'
-                                : fr
-                                  ? 'Transfert'
-                                  : 'Transfer'}
+                                ? tx('Revenu', 'Income', 'مدخول')
+                                : tx('Transfert', 'Transfer', 'تحويل')}
                           </button>
                         ))}
                         <button
@@ -3345,11 +3494,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               category: 'investment',
                               toAccountId: '',
                               accountId: txForm.accountId || savingsAcc?.id || activeAccounts[0]?.id || '',
-                              merchant: txForm.merchant || 'Capital Change',
+                              merchant: txForm.merchant || tx('Capital Change', 'Exchange Capital', 'رأس مال الصرف'),
                             });
                           }}
                         >
-                          {fr ? 'Capital' : 'Capital'}
+                          {tx('Capital', 'Capital', 'رأس المال')}
                         </button>
                       </div>
 
@@ -3361,22 +3510,30 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               className={`mw-cap-dir-btn out ${txForm.sourceType === 'investment_out' ? 'active' : ''}`}
                               onClick={() => setTxForm({ ...txForm, sourceType: 'investment_out' })}
                             >
-                              <ArrowUpRight size={14} />
-                              <span>{fr ? 'Sortie → Invest.' : 'Out → Invest.'}</span>
+                              <ArrowUpRight size={14} className="rtl-flip" />
+                              <span>
+                                {tx('Sortie → Invest.', 'Out → Invest.', 'خروج ← استثمار')}
+                              </span>
                             </button>
                             <button
                               type="button"
                               className={`mw-cap-dir-btn in ${txForm.sourceType === 'investment_in' ? 'active' : ''}`}
                               onClick={() => setTxForm({ ...txForm, sourceType: 'investment_in' })}
                             >
-                              <ArrowDownLeft size={14} />
-                              <span>{fr ? '← Retour compte' : '← Return cash'}</span>
+                              <ArrowDownLeft size={14} className="rtl-flip" />
+                              <span>
+                                {tx('← Retour compte', '← Return cash', '→ استرجاع للحساب')}
+                              </span>
                             </button>
                           </div>
                           <div className="mw-cap-info-box">
                             {txForm.sourceType === 'investment_in' ? (
                               <span>
-                                {fr ? (
+                                {ar ? (
+                                  <>
+                                    <strong>لا يُحتسب كمدخول:</strong> يعود رأس المال المُستثمر ببساطة إلى الحساب المحدّد.
+                                  </>
+                                ) : fr ? (
                                   <>
                                     <strong>Non compté comme revenu :</strong> votre capital revient simplement sur le compte sélectionné.
                                   </>
@@ -3388,7 +3545,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               </span>
                             ) : (
                               <span>
-                                {fr ? (
+                                {ar ? (
+                                  <>
+                                    <strong>لا يُحتسب كمصروف:</strong> يُخصم من الحساب لكنه يبقى ضمن <strong>رأس المال المستثمر</strong> (صافي الثروة لا يتغيّر).
+                                  </>
+                                ) : fr ? (
                                   <>
                                     <strong>Non compté comme dépense :</strong> déduit du compte mais conservé dans votre <strong>Capital investi</strong> (patrimoine inchangé).
                                   </>
@@ -3414,19 +3575,22 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           value={txForm.amount}
                           onChange={(e) => setTxForm({ ...txForm, amount: sanitizeDecimalInput(e.target.value, 2) })}
                         />
-                        <span className="mw-amount-cur">{txModalCurrency}</span>
+                        <span className="mw-amount-cur" dir="ltr">{txModalCurrency}</span>
                       </div>
                       {txModalMadPreview !== null && (
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', marginTop: -8 }}>
-                          ≈ {formatMoney(txModalMadPreview, 'MAD', lang)} ({fr ? 'converti automatiquement' : 'auto-converted'})
+                          ≈ <span className="num">{formatMoney(txModalMadPreview, 'MAD', lang)}</span> (
+                          {tx('converti automatiquement', 'auto-converted', 'تحويل تلقائي')})
                         </div>
                       )}
 
                       {isCapMode && (
                         <div className="mw-cs-chips" style={{ justifyContent: 'center' }}>
-                          {(fr
-                            ? ['Capital Change', 'Stock Devises', 'Autre invest.']
-                            : ['Exchange Capital', 'FX Stock', 'Other invest.']
+                          {(ar
+                            ? ['رأس مال الصرف', 'رصيد العملات', 'استثمار آخر']
+                            : fr
+                              ? ['Capital Change', 'Stock Devises', 'Autre invest.']
+                              : ['Exchange Capital', 'FX Stock', 'Other invest.']
                           ).map((tag) => (
                             <button
                               key={tag}
@@ -3439,9 +3603,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                                   title:
                                     txForm.title ||
                                     (txForm.sourceType === 'investment_in'
-                                      ? fr
-                                        ? `Retour ${tag}`
-                                        : `${tag} return`
+                                      ? tx(`Retour ${tag}`, `${tag} return`, `استرجاع ${tag}`)
                                       : tag),
                                 })
                               }
@@ -3465,7 +3627,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                       return st ? st.completedBalance : a.initialBalance;
                     };
                     const fmtAccOpt = (a: MoneyAccount) =>
-                      `${a.name} — ${fmtNative(getAccBal(a), a.currency)}`;
+                      `${a.name} — \u2066${fmtNative(getAccBal(a), a.currency)}\u2069`;
                     const enteredAmt = parseDecimalInput(txForm.amount);
                     const hasValidAmt = Number.isFinite(enteredAmt) && enteredAmt > 0;
                     const srcAcc = accountById.get(txForm.accountId);
@@ -3494,19 +3656,15 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           <label>
                             {isCapMode
                               ? txForm.sourceType === 'investment_in'
-                                ? fr
-                                  ? 'Compte crédité *'
-                                  : 'Account credited *'
-                                : fr
-                                  ? 'Compte débité (ex : Épargne) *'
-                                  : 'From account (e.g. Savings) *'
+                                ? tx('Compte crédité *', 'Account credited *', 'الحساب المُودَع فيه *')
+                                : tx(
+                                    'Compte débité (ex : Épargne) *',
+                                    'From account (e.g. Savings) *',
+                                    'الحساب المخصوم منه (مثل: الادّخار) *'
+                                  )
                               : txForm.type === 'transfer'
-                                ? fr
-                                  ? 'Compte source *'
-                                  : 'From account *'
-                                : fr
-                                  ? 'Compte *'
-                                  : 'Account *'}
+                                ? tx('Compte source *', 'From account *', 'الحساب المصدر *')
+                                : tx('Compte *', 'Account *', 'الحساب *')}
                           </label>
                           <select
                             className="select"
@@ -3528,13 +3686,14 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                             ))}
                           </select>
                           {srcAcc && (
-                            <div className="mw-acc-bal-hint num">
+                            <div className="mw-acc-bal-hint">
                               <span>
-                                {fr ? 'Solde :' : 'Balance:'} <strong>{fmtNative(srcBal, srcAcc.currency)}</strong>
+                                {tx('Solde :', 'Balance:', 'الرصيد:')}{' '}
+                                <strong className="num">{fmtNative(srcBal, srcAcc.currency)}</strong>
                               </span>
                               {!editingTxId && srcNext !== null && (
                                 <span className={srcNext < 0 ? 'neg' : 'after'}>
-                                  → {fmtNative(srcNext, srcAcc.currency)}
+                                  {ar ? '←' : '→'} <span className="num">{fmtNative(srcNext, srcAcc.currency)}</span>
                                 </span>
                               )}
                             </div>
@@ -3543,7 +3702,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
                         {txForm.type === 'transfer' && !isCapMode ? (
                           <div className="form-field">
-                            <label>{fr ? 'Compte destination *' : 'To account *'}</label>
+                            <label>{tx('Compte destination *', 'To account *', 'الحساب المستلم *')}</label>
                             <select
                               className="select"
                               required
@@ -3559,13 +3718,14 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                                 ))}
                             </select>
                             {dstAcc && (
-                              <div className="mw-acc-bal-hint num">
+                              <div className="mw-acc-bal-hint">
                                 <span>
-                                  {fr ? 'Solde :' : 'Balance:'} <strong>{fmtNative(dstBal, dstAcc.currency)}</strong>
+                                  {tx('Solde :', 'Balance:', 'الرصيد:')}{' '}
+                                  <strong className="num">{fmtNative(dstBal, dstAcc.currency)}</strong>
                                 </span>
                                 {!editingTxId && dstNext !== null && (
                                   <span className="pos">
-                                    → {fmtNative(dstNext, dstAcc.currency)}
+                                    {ar ? '←' : '→'} <span className="num">{fmtNative(dstNext, dstAcc.currency)}</span>
                                   </span>
                                 )}
                               </div>
@@ -3573,21 +3733,19 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                           </div>
                         ) : (
                           <div className="form-field">
-                            <label>{fr ? 'Titre / Libellé' : 'Title'}</label>
+                            <label>{tx('Titre / Libellé', 'Title', 'العنوان / الوصف')}</label>
                             <input
                               className="input"
                               placeholder={
                                 isCapMode
-                                  ? fr
-                                    ? 'Ex : Capital Change (3 000 €)'
-                                    : 'e.g. Exchange capital (€3,000)'
+                                  ? tx(
+                                      'Ex : Capital Change (3 000 €)',
+                                      'e.g. Exchange capital (€3,000)',
+                                      'مثال: رأس مال الصرف (3,000 €)'
+                                    )
                                   : txForm.type === 'income'
-                                    ? fr
-                                      ? 'Ex : Virement Airbnb'
-                                      : 'e.g. Airbnb payout'
-                                    : fr
-                                      ? 'Ex : Courses Marjane'
-                                      : 'e.g. Marjane groceries'
+                                    ? tx('Ex : Virement Airbnb', 'e.g. Airbnb payout', 'مثال: تحويل Airbnb')
+                                    : tx('Ex : Courses Marjane', 'e.g. Marjane groceries', 'مثال: بقالة مرجان')
                               }
                               value={txForm.title}
                               onChange={(e) => setTxForm({ ...txForm, title: e.target.value })}
@@ -3600,7 +3758,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
 
                   {txForm.type !== 'transfer' && (
                     <div className="form-field full">
-                      <label>{fr ? 'Catégorie' : 'Category'}</label>
+                      <label>{tx('Catégorie', 'Category', 'الفئة')}</label>
                       <div className="mw-cat-picker">
                         {(txForm.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((cat) => {
                           const meta = CATEGORY_META[cat];
@@ -3618,7 +3776,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                               onClick={() => setTxForm({ ...txForm, category: cat })}
                             >
                               {renderCategoryIcon(cat, 13)}
-                              <span>{fr ? meta.fr : meta.en}</span>
+                              <span>{catName(cat)}</span>
                             </button>
                           );
                         })}
@@ -3627,7 +3785,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   )}
 
                   <div className="form-field">
-                    <label>{fr ? 'Date *' : 'Date *'}</label>
+                    <label>{tx('Date *', 'Date *', 'التاريخ *')}</label>
                     <input
                       type="date"
                       className="input"
@@ -3638,23 +3796,33 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   </div>
 
                   <div className="form-field">
-                    <label>{fr ? 'Statut' : 'Status'}</label>
+                    <label>{tx('Statut', 'Status', 'الحالة')}</label>
                     <select
                       className="select"
                       value={txForm.status}
                       onChange={(e) => setTxForm({ ...txForm, status: e.target.value as MoneyTxStatus })}
                     >
-                      <option value="completed">{fr ? 'Validé / Payé' : 'Completed'}</option>
-                      <option value="pending">{fr ? 'En attente' : 'Pending'}</option>
+                      <option value="completed">{tx('Validé / Payé', 'Completed', 'مُكتمل / مدفوع')}</option>
+                      <option value="pending">{tx('En attente', 'Pending', 'قيد الانتظار')}</option>
                     </select>
                   </div>
 
                   {txForm.type !== 'transfer' && (
                     <div className="form-field full">
-                      <label>{fr ? 'Bénéficiaire / Commerce (optionnel)' : 'Merchant / Source (optional)'}</label>
+                      <label>
+                        {tx(
+                          'Bénéficiaire / Commerce (optionnel)',
+                          'Merchant / Source (optional)',
+                          'المستفيد / المتجر (اختياري)'
+                        )}
+                      </label>
                       <input
                         className="input"
-                        placeholder={fr ? 'Ex : Marjane, Shell, Airbnb...' : 'e.g. Marjane, Shell, Airbnb...'}
+                        placeholder={tx(
+                          'Ex : Marjane, Shell, Airbnb...',
+                          'e.g. Marjane, Shell, Airbnb...',
+                          'مثال: مرجان، شيل، Airbnb...'
+                        )}
                         value={txForm.merchant}
                         onChange={(e) => setTxForm({ ...txForm, merchant: e.target.value })}
                       />
@@ -3662,10 +3830,10 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                   )}
 
                   <div className="form-field full">
-                    <label>{fr ? 'Notes (optionnel)' : 'Notes (optional)'}</label>
+                    <label>{tx('Notes (optionnel)', 'Notes (optional)', 'ملاحظات (اختياري)')}</label>
                     <input
                       className="input"
-                      placeholder={fr ? 'Détail utile pour vous...' : 'Optional memo...'}
+                      placeholder={tx('Détail utile pour vous...', 'Optional memo...', 'ملاحظة اختيارية...')}
                       value={txForm.notes}
                       onChange={(e) => setTxForm({ ...txForm, notes: e.target.value })}
                     />
@@ -3674,11 +3842,15 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setTxModalOpen(false)}>
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingTx}>
                   {savingTx ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-                  <span>{savingTx ? (fr ? 'Enregistrement...' : 'Saving...') : fr ? 'Enregistrer' : 'Save'}</span>
+                  <span>
+                    {savingTx
+                      ? tx('Enregistrement...', 'Saving...', 'جارٍ الحفظ...')
+                      : tx('Enregistrer', 'Save', 'حفظ')}
+                  </span>
                 </button>
               </div>
             </form>
@@ -3692,12 +3864,21 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div>
-                <h2>{fr ? 'Budget mensuel' : 'Monthly Budget'}</h2>
+                <h2>{tx('Budget mensuel', 'Monthly Budget', 'الميزانية الشهرية')}</h2>
                 <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {fr ? 'Mettez 0 pour supprimer ce budget.' : 'Enter 0 to remove this budget.'}
+                  {tx(
+                    'Mettez 0 pour supprimer ce budget.',
+                    'Enter 0 to remove this budget.',
+                    'أدخل 0 لحذف هذه الميزانية.'
+                  )}
                 </div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setBudgetModalOpen(false)}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setBudgetModalOpen(false)}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
+              >
                 <X size={16} />
               </button>
             </div>
@@ -3705,7 +3886,7 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               <div className="modal-body">
                 <div className="form-grid">
                   <div className="form-field full">
-                    <label>{fr ? 'Catégorie de dépense' : 'Expense category'}</label>
+                    <label>{tx('Catégorie de dépense', 'Expense category', 'فئة المصروف')}</label>
                     <select
                       className="select"
                       value={budgetForm.category}
@@ -3720,20 +3901,20 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
                     >
                       {EXPENSE_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
-                          {fr ? CATEGORY_META[cat].fr : CATEGORY_META[cat].en}
+                          {catName(cat)}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="form-field full">
-                    <label>{fr ? 'Limite mensuelle (MAD)' : 'Monthly limit (MAD)'}</label>
+                    <label>{tx('Limite mensuelle (MAD)', 'Monthly limit (MAD)', 'الحدّ الشهري (د.م.)')}</label>
                     <input
                       type="number"
                       step="1"
                       min="0"
                       className="input"
                       required
-                      placeholder="Ex : 3000"
+                      placeholder={tx('Ex : 3000', 'e.g. 3000', 'مثال: 3000')}
                       value={budgetForm.limitMad}
                       onChange={(e) => setBudgetForm({ ...budgetForm, limitMad: e.target.value })}
                     />
@@ -3742,11 +3923,11 @@ export const PersonalWalletPage: React.FC<PersonalWalletPageProps> = ({
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={() => setBudgetModalOpen(false)}>
-                  {fr ? 'Annuler' : 'Cancel'}
+                  {tx('Annuler', 'Cancel', 'إلغاء')}
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingBudget}>
                   {savingBudget ? <Loader2 size={14} className="spin" /> : <CheckCircle2 size={14} />}
-                  <span>{fr ? 'Enregistrer' : 'Save'}</span>
+                  <span>{tx('Enregistrer', 'Save', 'حفظ')}</span>
                 </button>
               </div>
             </form>

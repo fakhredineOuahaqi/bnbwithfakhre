@@ -74,6 +74,9 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
 }) => {
   const t = getTranslations(language);
   const lang = language;
+  const ar = lang === 'ar';
+  const fr = lang === 'fr';
+  const tx = (frText: string, enText: string, arText: string) => (ar ? arText : fr ? frText : enText);
   const cur = 'MAD' as const;
 
   const [loading, setLoading] = useState(true);
@@ -112,12 +115,16 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
         if (!res.ok) {
           throw new Error(
             data.error === 'expired'
-              ? lang === 'fr'
-                ? 'Ce lien d’intégration a expiré.'
-                : 'This onboarding link has expired.'
-              : lang === 'fr'
-                ? 'Lien d’intégration introuvable ou révoqué.'
-                : 'Onboarding link not found or revoked.'
+              ? tx(
+                  'Ce lien d’intégration a expiré.',
+                  'This onboarding link has expired.',
+                  'انتهت صلاحية رابط التسجيل هذا.'
+                )
+              : tx(
+                  'Lien d’intégration introuvable ou révoqué.',
+                  'Onboarding link not found or revoked.',
+                  'رابط التسجيل غير موجود أو تم إلغاؤه.'
+                )
           );
         }
         return data;
@@ -147,6 +154,7 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
     return () => {
       cancelled = true;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, lang]);
 
   useEffect(() => {
@@ -163,13 +171,13 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
 
   if (loading) {
     return (
-      <div className="onboarding-page">
+      <div className="onboarding-page" dir={ar ? 'rtl' : 'ltr'}>
         <div className="onboarding-card">
           <BrandLoader
             mode="panel"
-            caption={lang === 'fr' ? 'Intégration sécurisée' : 'Secure Onboarding'}
-            label={lang === 'fr' ? 'Préparation de votre bail...' : 'Preparing your lease...'}
-            secureNote={lang === 'fr' ? 'Connexion chiffrée · Loi 09-08' : 'Encrypted · Law 09-08'}
+            caption={tx('Intégration sécurisée', 'Secure Onboarding', 'تسجيل آمن')}
+            label={tx('Préparation de votre bail...', 'Preparing your lease...', 'جارٍ تجهيز عقد الإيجار...')}
+            secureNote={tx('Connexion chiffrée · Loi 09-08', 'Encrypted · Law 09-08', 'اتصال مشفّر · القانون \u206609-08\u2069')}
           />
         </div>
       </div>
@@ -178,10 +186,10 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
 
   if (loadError || !invite || !property) {
     return (
-      <div className="onboarding-page">
+      <div className="onboarding-page" dir={ar ? 'rtl' : 'ltr'}>
         <div className="onboarding-card" style={{ padding: 32, textAlign: 'center' }}>
           <h2 style={{ marginTop: 0 }}>
-            {lang === 'fr' ? 'Lien d’intégration introuvable' : 'Onboarding link unavailable'}
+            {tx('Lien d’intégration introuvable', 'Onboarding link unavailable', 'رابط التسجيل غير متاح')}
           </h2>
           <p style={{ color: 'var(--text-secondary)' }}>{loadError}</p>
           <button type="button" className="btn btn-primary" onClick={onExit}>
@@ -199,17 +207,21 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
 
     if (!ALLOWED_UPLOAD_TYPES.has(file.type.toLowerCase())) {
       setUploadError(
-        lang === 'fr'
-          ? 'Format non autorisé. Utilisez PNG, JPG, WEBP ou PDF uniquement.'
-          : 'Unsupported file type. Use PNG, JPG, WEBP, or PDF only.'
+        tx(
+          'Format non autorisé. Utilisez PNG, JPG, WEBP ou PDF uniquement.',
+          'Unsupported file type. Use PNG, JPG, WEBP, or PDF only.',
+          'صيغة الملف غير مدعومة. يرجى استخدام PNG أو JPG أو WEBP أو PDF فقط.'
+        )
       );
       return;
     }
     if (file.size > 4 * 1024 * 1024) {
       setUploadError(
-        lang === 'fr'
-          ? 'Le fichier dépasse la limite de 4 Mo.'
-          : 'File exceeds the 4 MB limit.'
+        tx(
+          'Le fichier dépasse la limite de 4 Mo.',
+          'File exceeds the 4 MB limit.',
+          'يتجاوز حجم الملف الحد الأقصى المسموح به (4 ميغابايت).'
+        )
       );
       return;
     }
@@ -347,9 +359,11 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
       setStep(4);
     } catch {
       setSubmitError(
-        lang === 'fr'
-          ? 'Erreur réseau. Veuillez réessayer.'
-          : 'Network error. Please try again.'
+        tx(
+          'Erreur réseau. Veuillez réessayer.',
+          'Network error. Please try again.',
+          'خطأ في الشبكة. يرجى المحاولة مجددًا.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -357,12 +371,12 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
   };
 
   return (
-    <div className="onboarding-page">
+    <div className="onboarding-page" dir={ar ? 'rtl' : 'ltr'} lang={lang}>
       {isPreview && (
         <div className="onboarding-preview-bar">
           <span>{t.onboarding.previewBanner}</span>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>
-            <ArrowLeft size={13} />
+            <ArrowLeft size={13} className="rtl-flip" />
             <span>{t.common.close}</span>
           </button>
         </div>
@@ -375,7 +389,7 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
               <div className="brand-mark" style={{ width: 28, height: 28, fontSize: 13 }}>
                 M
               </div>
-              <span style={{ fontWeight: 700, fontSize: 15 }}>MarrakechHost</span>
+              <span style={{ fontWeight: 700, fontSize: 15 }}>{ar ? 'مراكش هوست' : 'MarrakechHost'}</span>
             </div>
             <span className="badge badge-success">
               <ShieldCheck size={12} />
@@ -383,7 +397,7 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
             </span>
           </div>
 
-          <h1 style={{ fontSize: 20, margin: '14px 0 4px', letterSpacing: '-0.02em' }}>
+          <h1 style={{ fontSize: 20, margin: '14px 0 4px', letterSpacing: ar ? 0 : '-0.02em' }}>
             {step === 4 ? t.onboarding.successTitle : t.onboarding.welcomeTitle}
           </h1>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
@@ -418,28 +432,28 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
               padding: '14px 16px',
             }}
           >
-            <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, textTransform: ar ? 'none' : 'uppercase', letterSpacing: ar ? 0 : '0.04em', color: 'var(--text-muted)' }}>
               {t.onboarding.leaseRecap} {landlord ? `· ${landlord.company}` : ''}
             </div>
             <div style={{ fontWeight: 700, fontSize: 15, marginTop: 4 }}>{property.name}</div>
             <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>{property.address}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
               <div>
-                <div className="prop-metric-label">{lang === 'fr' ? 'Loyer HC' : 'Base rent'}</div>
-                <div className="prop-metric-val num">{formatMoney(invite.baseRentMad, cur, lang)}</div>
+                <div className="prop-metric-label">{tx('Loyer HC', 'Base rent', 'الإيجار الأساسي')}</div>
+                <div className="prop-metric-val num" dir="ltr">{formatMoney(invite.baseRentMad, cur, lang)}</div>
               </div>
               <div>
-                <div className="prop-metric-label">Syndic</div>
-                <div className="prop-metric-val num">{formatMoney(invite.syndicMad, cur, lang)}</div>
+                <div className="prop-metric-label">{tx('Syndic', 'Syndic', 'السانديك')}</div>
+                <div className="prop-metric-val num" dir="ltr">{formatMoney(invite.syndicMad, cur, lang)}</div>
               </div>
               <div>
                 <div className="prop-metric-label">{t.properties.deposit}</div>
-                <div className="prop-metric-val num">{formatMoney(invite.depositMad, cur, lang)}</div>
+                <div className="prop-metric-val num" dir="ltr">{formatMoney(invite.depositMad, cur, lang)}</div>
               </div>
             </div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
               {t.tenants.startDate}: <strong>{formatDate(invite.startDate, lang)}</strong> ·{' '}
-              {invite.durationMonths} {lang === 'fr' ? 'mois' : 'months'}
+              {invite.durationMonths} {tx('mois', 'months', 'أشهر')}
             </div>
           </div>
 
@@ -451,7 +465,7 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
               </div>
               <div className="form-field">
                 <label>{t.tenants.tenantPhone}</label>
-                <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} />
+                <input type="tel" className="input" value={phone} onChange={(e) => setPhone(e.target.value)} />
               </div>
               <div className="form-field">
                 <label>{t.tenants.tenantEmail}</label>
@@ -460,9 +474,9 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
               <div className="form-field">
                 <label>{t.onboarding.idType}</label>
                 <select className="select" value={idType} onChange={(e) => setIdType(e.target.value as IdDocType)}>
-                  <option value="cin">CIN (Carte Nationale)</option>
-                  <option value="passport">Passeport</option>
-                  <option value="rc">Registre de Commerce (RC)</option>
+                  <option value="cin">{tx('CIN (Carte Nationale)', 'CIN (National ID)', 'البطاقة الوطنية (CNIE)')}</option>
+                  <option value="passport">{tx('Passeport', 'Passport', 'جواز السفر')}</option>
+                  <option value="rc">{tx('Registre de Commerce (RC)', 'Commercial Registry (RC)', 'السجل التجاري (RC)')}</option>
                 </select>
               </div>
               <div className="form-field">
@@ -615,9 +629,7 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
                   onClick={() => void handleFinish()}
                 >
                   {submitting
-                    ? lang === 'fr'
-                      ? 'Enregistrement sécurisé...'
-                      : 'Submitting securely...'
+                    ? tx('Enregistrement sécurisé...', 'Submitting securely...', 'جارٍ الحفظ الآمن...')
                     : t.onboarding.submit}
                 </button>
               </div>
@@ -628,9 +640,11 @@ export const OnboardingPortal: React.FC<OnboardingPortalProps> = ({
             <div style={{ textAlign: 'center', padding: '10px 4px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14 }}>
               <CheckCircle2 size={46} color="var(--success)" />
               <div style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                {lang === 'fr'
-                  ? `Votre dossier et votre bail signé pour « ${property.name} » ont été enregistrés de façon sécurisée dans la base PostgreSQL.`
-                  : `Your ID and signed lease for "${property.name}" have been securely recorded in PostgreSQL.`}
+                {tx(
+                  `Votre dossier et votre bail signé pour « ${property.name} » ont été enregistrés de façon sécurisée dans la base PostgreSQL.`,
+                  `Your ID and signed lease for "${property.name}" have been securely recorded in PostgreSQL.`,
+                  `تم حفظ ملفك وعقد الإيجار الموقّع لعقار «${property.name}» بأمان.`
+                )}
               </div>
               <button type="button" className="btn btn-primary" onClick={onExit}>
                 {t.onboarding.backToApp}

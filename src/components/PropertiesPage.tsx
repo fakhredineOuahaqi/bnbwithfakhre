@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import type { Property, PropertyStatus, PropertyType } from '../types';
 import { useApp } from '../context/AppContext';
-import { getTranslations } from '../utils/i18n';
+import { getTranslations, tr } from '../utils/i18n';
 import { formatMoney } from '../utils/currency';
 import { computeUnitMonthMetrics } from '../utils/metrics';
 import { parsePastedAirbnbText } from '../utils/airbnbParser';
@@ -109,6 +109,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
   const { state, isBusy, addProperty, updateProperty, deleteProperty, refreshPortfolio } = useApp();
   const t = getTranslations(state.language);
   const lang = state.language;
+  const ar = lang === 'ar';
+  const tx = (f: string, e: string, a: string) => tr(lang, f, e, a);
   const cur = state.currency;
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -348,19 +350,22 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
           setShowPasteFallback(true);
           setImportStatus({
             kind: 'warn',
-            text:
-              lang === 'fr'
-                ? 'Airbnb a bloqué la lecture automatique. Copiez le texte de l’annonce Airbnb et collez-le ci-dessous.'
-                : data.message || 'Airbnb blocked automated fetching. Paste the listing text below.',
+            text: tx(
+              'Airbnb a bloqué la lecture automatique. Copiez le texte de l’annonce Airbnb et collez-le ci-dessous.',
+              data.message || 'Airbnb blocked automated fetching. Paste the listing text below.',
+              'حظر Airbnb الجلب التلقائي. انسخ نص الإعلان من Airbnb وألصقه أدناه.'
+            ),
           });
         } else {
           setImportStatus({
             kind: 'err',
             text:
               data.message ||
-              (lang === 'fr'
-                ? 'Lien Airbnb invalide (utilisez airbnb.com, airbnb.fr ou abnb.me).'
-                : 'Invalid Airbnb URL (use airbnb.com, airbnb.fr, or abnb.me).'),
+              tx(
+                'Lien Airbnb invalide (utilisez airbnb.com, airbnb.fr ou abnb.me).',
+                'Invalid Airbnb URL (use airbnb.com, airbnb.fr, or abnb.me).',
+                'رابط Airbnb غير صالح (استخدم airbnb.com أو airbnb.fr أو abnb.me).'
+              ),
           });
         }
         return;
@@ -415,19 +420,21 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
         kind: 'ok',
         rating: l.rating,
         reviewCount: l.reviewCount,
-        text:
-          lang === 'fr'
-            ? `Import réussi · ${photos.length} photo${photos.length > 1 ? 's' : ''} récupérée${photos.length > 1 ? 's' : ''}`
-            : `Imported · ${photos.length} photo${photos.length > 1 ? 's' : ''} fetched`,
+        text: tx(
+          `Import réussi · ${photos.length} photo${photos.length > 1 ? 's' : ''} récupérée${photos.length > 1 ? 's' : ''}`,
+          `Imported · ${photos.length} photo${photos.length > 1 ? 's' : ''} fetched`,
+          `تم الاستيراد بنجاح · تم جلب ${photos.length} صور`
+        ),
       });
     } catch {
       setShowPasteFallback(true);
       setImportStatus({
         kind: 'err',
-        text:
-          lang === 'fr'
-            ? 'Erreur réseau. Utilisez le collage rapide ci-dessous.'
-            : 'Network error. Try the smart paste fallback below.',
+        text: tx(
+          'Erreur réseau. Utilisez le collage rapide ci-dessous.',
+          'Network error. Try the smart paste fallback below.',
+          'خطأ في الشبكة. استخدم خيار اللصق السريع أدناه.'
+        ),
       });
     } finally {
       setImportingAirbnb(false);
@@ -466,10 +473,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
     });
     setImportStatus({
       kind: 'ok',
-      text:
-        lang === 'fr'
-          ? 'Champs pré-remplis depuis le texte collé.'
-          : 'Auto-filled from pasted text.',
+      text: tx(
+        'Champs pré-remplis depuis le texte collé.',
+        'Auto-filled from pasted text.',
+        'تمت تعبئة الحقول تلقائيًا من النص الملصق.'
+      ),
     });
   };
 
@@ -514,7 +522,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       summaryFr: form.description.trim() || undefined,
       summaryEn: form.summaryEn.trim() || form.description.trim() || undefined,
       isManagedForOther: form.isManagedForOther,
-      ownerLabel: form.isManagedForOther ? (form.ownerLabel.trim() || (lang === 'fr' ? 'Propriétaire' : 'Owner')) : '',
+      ownerLabel: form.isManagedForOther ? (form.ownerLabel.trim() || tx('Propriétaire', 'Owner', 'المالك')) : '',
       ownerCommissionPct: form.isManagedForOther ? Math.max(0, Math.min(100, Number(form.ownerCommissionPct) || 0)) : 0,
     };
     setSavingProp(true);
@@ -571,19 +579,22 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
         if (data.error === 'not_configured') {
           setPriceSyncFeedback({
             kind: 'warn',
-            text:
-              lang === 'fr'
-                ? 'Synchro auto prête : créez un compte gratuit sur apify.com (5 $/mois offerts, sans carte), copiez votre token API et ajoutez APIFY_API_TOKEN sur Vercel.'
-                : 'Auto-sync is wired! Create a free apify.com account ($5/mo free, no card) and add APIFY_API_TOKEN in Vercel env vars.',
+            text: tx(
+              'Synchro auto prête : créez un compte gratuit sur apify.com (5 $/mois offerts, sans carte), copiez votre token API et ajoutez APIFY_API_TOKEN sur Vercel.',
+              'Auto-sync is wired! Create a free apify.com account ($5/mo free, no card) and add APIFY_API_TOKEN in Vercel env vars.',
+              'المزامنة التلقائية جاهزة: أنشئ حسابًا مجانيًا على apify.com (رصيد 5$ شهريًا مجانًا دون بطاقة) وأضف APIFY_API_TOKEN في متغيرات Vercel.'
+            ),
           });
         } else {
           setPriceSyncFeedback({
             kind: 'err',
             text:
               data.message ||
-              (lang === 'fr'
-                ? 'Impossible de récupérer le prix Airbnb pour le moment.'
-                : 'Could not sync Airbnb price right now.'),
+              tx(
+                'Impossible de récupérer le prix Airbnb pour le moment.',
+                'Could not sync Airbnb price right now.',
+                'تعذّر جلب السعر من Airbnb حاليًا.'
+              ),
           });
         }
         await refreshPortfolio();
@@ -595,24 +606,26 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
       if (propertyId && updatedList[0]) {
         setPriceSyncFeedback({
           kind: 'ok',
-          text:
-            lang === 'fr'
-              ? `Prix mis à jour depuis Airbnb : ${updatedList[0].nightlyRateMad} MAD / nuit (${updatedList[0].sourceLabel}).`
-              : `Price synced from Airbnb: ${updatedList[0].nightlyRateMad} MAD / night (${updatedList[0].sourceLabel}).`,
+          text: tx(
+            `Prix mis à jour depuis Airbnb : ${updatedList[0].nightlyRateMad} MAD / nuit (${updatedList[0].sourceLabel}).`,
+            `Price synced from Airbnb: ${updatedList[0].nightlyRateMad} MAD / night (${updatedList[0].sourceLabel}).`,
+            `تم تحديث السعر من Airbnb: ${updatedList[0].nightlyRateMad} د.م. / ليلة (${updatedList[0].sourceLabel}).`
+          ),
         });
       } else {
         setPriceSyncFeedback({
           kind: failedCount > 0 ? 'warn' : 'ok',
-          text:
-            lang === 'fr'
-              ? `${updatedList.length} tarif(s) mis à jour depuis Airbnb${failedCount > 0 ? ` · ${failedCount} indisponible(s)` : ''}.`
-              : `Updated ${updatedList.length} Airbnb price(s)${failedCount > 0 ? ` · ${failedCount} unavailable` : ''}.`,
+          text: tx(
+            `${updatedList.length} tarif(s) mis à jour depuis Airbnb${failedCount > 0 ? ` · ${failedCount} indisponible(s)` : ''}.`,
+            `Updated ${updatedList.length} Airbnb price(s)${failedCount > 0 ? ` · ${failedCount} unavailable` : ''}.`,
+            `تم تحديث ${updatedList.length} سعر من Airbnb${failedCount > 0 ? ` · ${failedCount} غير متاح` : ''}.`
+          ),
         });
       }
     } catch {
       setPriceSyncFeedback({
         kind: 'err',
-        text: lang === 'fr' ? 'Erreur réseau pendant la synchronisation.' : 'Network error during sync.',
+        text: tx('Erreur réseau pendant la synchronisation.', 'Network error during sync.', 'خطأ في الشبكة أثناء المزامنة.'),
       });
     } finally {
       setSyncingAllPrices(false);
@@ -650,17 +663,17 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
               className="btn btn-secondary"
               disabled={syncingAllPrices || Boolean(syncingPropId)}
               onClick={() => void handleSyncAirbnbPrices()}
-              title={
-                lang === 'fr'
-                  ? 'Mettre à jour les tarifs par nuit depuis Airbnb pour tous les biens liés'
-                  : 'Refresh nightly rates from Airbnb for all linked properties'
-              }
+              title={tx(
+                'Mettre à jour les tarifs par nuit depuis Airbnb pour tous les biens liés',
+                'Refresh nightly rates from Airbnb for all linked properties',
+                'تحديث الأسعار الليلية من Airbnb لجميع العقارات المرتبطة'
+              )}
             >
               <RefreshCw size={14} className={syncingAllPrices ? 'spin' : undefined} />
               <span>
                 {syncingAllPrices
-                  ? lang === 'fr' ? 'Synchro...' : 'Syncing...'
-                  : lang === 'fr' ? 'Sync prix Airbnb' : 'Sync Airbnb Prices'}
+                  ? tx('Synchro...', 'Syncing...', 'جارٍ المزامنة...')
+                  : tx('Sync prix Airbnb', 'Sync Airbnb Prices', 'مزامنة أسعار Airbnb')}
               </span>
             </button>
           )}
@@ -834,11 +847,17 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <div className="property-media-badges">
                     <span className="glass-pill">
                       {t.propertyTypes[prop.type]}
-                      {pics.length > 1 ? ` · ${pics.length} photos` : ''}
+                      {pics.length > 1
+                        ? ` · ${pics.length} ${tx('photos', 'photos', 'صور')}`
+                        : ''}
                     </span>
                     {prop.isManagedForOther && (
                       <span className="mh-owner-badge-pill">
-                        {lang === 'fr' ? `Pour ${prop.ownerLabel || 'tiers'}` : `For ${prop.ownerLabel || 'owner'}`}
+                        {tx(
+                          `Pour ${prop.ownerLabel || 'tiers'}`,
+                          `For ${prop.ownerLabel || 'owner'}`,
+                          `لصالح ${prop.ownerLabel || 'المالك'}`
+                        )}
                       </span>
                     )}
                     <span className={`badge ${statusBadgeClass(prop.status)}`} style={{ background: 'var(--bg-surface)' }}>
@@ -855,9 +874,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       <MapPin size={12.5} />
                       <span>
                         {prop.neighborhood || prop.city}, {prop.city}
-                        {prop.maxGuests ? ` · ${prop.maxGuests} ${lang === 'fr' ? 'voy.' : 'guests'}` : ''}
-                        {prop.rooms ? ` · ${prop.rooms} ch.` : ''}
-                        {prop.surfaceSqm > 0 ? ` · ${prop.surfaceSqm} m²` : ''}
+                        {prop.maxGuests ? ` · ${prop.maxGuests} ${tx('voy.', 'guests', 'ضيوف')}` : ''}
+                        {prop.rooms ? ` · ${prop.rooms} ${tx('ch.', 'br.', 'غرف')}` : ''}
+                        {prop.surfaceSqm > 0 ? ` · ${prop.surfaceSqm} ${t.common.sqm}` : ''}
                       </span>
                     </div>
                   </div>
@@ -866,28 +885,24 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     <div>
                       <div className="prop-metric-label">
                         {hasNightly
-                          ? lang === 'fr'
-                            ? 'Tarif / nuit'
-                            : 'Per night'
-                          : lang === 'fr'
-                            ? 'Loyer HC'
-                            : 'Base rent'}
+                          ? tx('Tarif / nuit', 'Per night', 'السعر / ليلة')
+                          : tx('Loyer HC', 'Base rent', 'الإيجار الأساسي')}
                       </div>
-                      <div className="prop-metric-val num">
+                      <div className="prop-metric-val num" dir="ltr">
                         {formatMoney(hasNightly ? prop.nightlyRateMad! : prop.baseRentMad, cur, lang)}
                       </div>
                     </div>
                     <div>
                       <div className="prop-metric-label">
-                        {lang === 'fr' ? 'Voyageurs' : 'Guests'}
+                        {tx('Voyageurs', 'Guests', 'الضيوف')}
                       </div>
                       <div className="prop-metric-val num">{prop.maxGuests ?? 2}</div>
                     </div>
                     <div>
                       <div className="prop-metric-label">
-                        {lang === 'fr' ? 'Chambres' : 'Beds'}
+                        {tx('Chambres', 'Beds', 'الغرف')}
                       </div>
-                      <div className="prop-metric-val num">
+                      <div className="prop-metric-val num" dir="ltr">
                         {prop.rooms ?? 1}
                         {prop.beds ? ` / ${prop.beds}` : ''}
                       </div>
@@ -896,16 +911,20 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
 
                   <div className="property-footer">
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {active ? active.tenant.fullName : prop.isPublic !== false ? (lang === 'fr' ? 'En ligne' : 'Published') : t.properties.noTenant}
+                      {active
+                        ? active.tenant.fullName
+                        : prop.isPublic !== false
+                          ? tx('En ligne', 'Published', 'منشور')
+                          : t.properties.noTenant}
                     </span>
                     <span style={{ color: deleting ? '#dc2626' : 'var(--accent)', fontWeight: 600, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       {deleting ? (
                         <>
                           <Loader2 size={12} className="spin" />
-                          <span>{lang === 'fr' ? 'Suppression...' : 'Deleting...'}</span>
+                          <span>{tx('Suppression...', 'Deleting...', 'جارٍ الحذف...')}</span>
                         </>
                       ) : (
-                        `${t.common.view} →`
+                        `${t.common.view} ${ar ? '←' : '→'}`
                       )}
                     </span>
                   </div>
@@ -923,9 +942,9 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <th>{t.common.unit}</th>
                   <th>{t.properties.type}</th>
                   <th>{t.common.status}</th>
-                  <th className="text-right">{lang === 'fr' ? 'Photos' : 'Photos'}</th>
-                  <th className="text-right">{lang === 'fr' ? 'Voyageurs' : 'Guests'}</th>
-                  <th className="text-right">{lang === 'fr' ? 'Tarif / nuit' : 'Nightly'}</th>
+                  <th className="text-right">{tx('Photos', 'Photos', 'الصور')}</th>
+                  <th className="text-right">{tx('Voyageurs', 'Guests', 'الضيوف')}</th>
+                  <th className="text-right">{tx('Tarif / nuit', 'Nightly', 'السعر / ليلة')}</th>
                   <th className="text-right">{t.properties.surface}</th>
                 </tr>
               </thead>
@@ -959,11 +978,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       </td>
                       <td className="text-right num">{pics.length}</td>
                       <td className="text-right num">{prop.maxGuests ?? 2}</td>
-                      <td className="text-right num" style={{ fontWeight: 600 }}>
+                      <td className="text-right num" dir="ltr" style={{ fontWeight: 600 }}>
                         {formatMoney(prop.nightlyRateMad || prop.baseRentMad, cur, lang)}
                       </td>
                       <td className="text-right num">
-                        {prop.surfaceSqm > 0 ? `${prop.surfaceSqm} m²` : '—'}
+                        {prop.surfaceSqm > 0 ? `${prop.surfaceSqm} ${t.common.sqm}` : '—'}
                       </td>
                     </tr>
                   );
@@ -999,6 +1018,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   type="button"
                   className="icon-btn"
                   onClick={() => setSelectedPropertyId(null)}
+                  aria-label={tx('Fermer', 'Close', 'إغلاق')}
                 >
                   <X size={16} />
                 </button>
@@ -1025,7 +1045,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                             type="button"
                             className={`drawer-gallery-thumb ${pic === mainPhoto ? 'active' : ''}`}
                             onClick={() => setDrawerActivePhoto(pic)}
-                            title={`Photo ${idx + 1}`}
+                            title={`${tx('Photo', 'Photo', 'صورة')} ${idx + 1}`}
                           >
                             <img src={pic} alt={`${selectedProperty.name} ${idx + 1}`} loading="lazy" />
                           </button>
@@ -1043,9 +1063,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </span>
                     {selectedProperty.isManagedForOther && (
                       <span className="mh-owner-badge-pill">
-                        {lang === 'fr'
-                          ? `Pour ${selectedProperty.ownerLabel || 'tiers'}${selectedProperty.ownerCommissionPct ? ` · ${selectedProperty.ownerCommissionPct}% com.` : ''}`
-                          : `For ${selectedProperty.ownerLabel || 'owner'}${selectedProperty.ownerCommissionPct ? ` · ${selectedProperty.ownerCommissionPct}% fee` : ''}`}
+                        {tx(
+                          `Pour ${selectedProperty.ownerLabel || 'tiers'}${selectedProperty.ownerCommissionPct ? ` · ${selectedProperty.ownerCommissionPct}% com.` : ''}`,
+                          `For ${selectedProperty.ownerLabel || 'owner'}${selectedProperty.ownerCommissionPct ? ` · ${selectedProperty.ownerCommissionPct}% fee` : ''}`,
+                          `لصالح ${selectedProperty.ownerLabel || 'المالك'}${selectedProperty.ownerCommissionPct ? ` · عمولة ${selectedProperty.ownerCommissionPct}%` : ''}`
+                        )}
                       </span>
                     )}
                   </div>
@@ -1061,27 +1083,27 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         <Bath size={13} /> {selectedProperty.bathrooms}
                       </span>
                     ) : null}
-                    {selectedProperty.surfaceSqm > 0 ? <span>{selectedProperty.surfaceSqm} m²</span> : null}
+                    {selectedProperty.surfaceSqm > 0 ? <span>{selectedProperty.surfaceSqm} {t.common.sqm}</span> : null}
                   </div>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
                   <div className="card" style={{ padding: 12, boxShadow: 'none' }}>
                     <div className="prop-metric-label">
-                      {lang === 'fr' ? 'Tarif / nuit' : 'Nightly rate'}
+                      {tx('Tarif / nuit', 'Nightly rate', 'السعر / ليلة')}
                     </div>
-                    <div className="prop-metric-val num" style={{ color: 'var(--accent)' }}>
+                    <div className="prop-metric-val num" dir="ltr" style={{ color: 'var(--accent)' }}>
                       {formatMoney(selectedProperty.nightlyRateMad ?? 0, cur, lang)}
                     </div>
                   </div>
                   <div className="card" style={{ padding: 12, boxShadow: 'none' }}>
                     <div className="prop-metric-label">{t.properties.unitNet}</div>
-                    <div className="prop-metric-val num">
+                    <div className="prop-metric-val num" dir="ltr">
                       {formatMoney(metrics.netMad, cur, lang)}
                     </div>
                   </div>
                   <div className="card" style={{ padding: 12, boxShadow: 'none' }}>
-                    <div className="prop-metric-label">{lang === 'fr' ? 'Photos' : 'Photos'}</div>
+                    <div className="prop-metric-label">{tx('Photos', 'Photos', 'الصور')}</div>
                     <div className="prop-metric-val num">{pics.length}</div>
                   </div>
                 </div>
@@ -1098,7 +1120,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                           style={{ textDecoration: 'none' }}
                         >
                           <MapPin size={13} />
-                          <span>{lang === 'fr' ? 'Google Maps' : 'Google Maps'}</span>
+                          <span>{tx('Google Maps', 'Google Maps', 'خرائط Google')}</span>
                         </a>
                         <button
                           type="button"
@@ -1116,8 +1138,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                           {copiedMapsId === selectedProperty.id ? <Check size={13} color="#047857" /> : <Copy size={13} />}
                           <span>
                             {copiedMapsId === selectedProperty.id
-                              ? lang === 'fr' ? 'Copié !' : 'Copied!'
-                              : lang === 'fr' ? 'Copier le lien' : 'Copy Link'}
+                              ? tx('Copié !', 'Copied!', 'تم النسخ!')
+                              : tx('Copier le lien', 'Copy Link', 'نسخ الرابط')}
                           </span>
                         </button>
                       </>
@@ -1132,7 +1154,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                           style={{ textDecoration: 'none' }}
                         >
                           <ExternalLink size={13} />
-                          <span>{lang === 'fr' ? 'Ouvrir sur Airbnb' : 'View on Airbnb'}</span>
+                          <span>{tx('Ouvrir sur Airbnb', 'View on Airbnb', 'عرض على Airbnb')}</span>
                         </a>
                         <button
                           type="button"
@@ -1146,8 +1168,8 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                           />
                           <span>
                             {syncingPropId === selectedProperty.id
-                              ? lang === 'fr' ? 'Synchro...' : 'Syncing...'
-                              : lang === 'fr' ? 'Sync prix' : 'Sync price'}
+                              ? tx('Synchro...', 'Syncing...', 'جارٍ المزامنة...')
+                              : tx('Sync prix', 'Sync price', 'مزامنة السعر')}
                           </span>
                         </button>
                       </>
@@ -1157,8 +1179,12 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
 
                 {selectedProperty.airbnbUrl && selectedProperty.airbnbLastSyncedAt && (
                   <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: -4 }}>
-                    {lang === 'fr' ? 'Dernière synchro Airbnb :' : 'Last Airbnb sync:'}{' '}
-                    <strong>{new Date(selectedProperty.airbnbLastSyncedAt).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US')}</strong>
+                    {tx('Dernière synchro Airbnb :', 'Last Airbnb sync:', 'آخر مزامنة مع Airbnb:')}{' '}
+                    <strong dir="ltr">
+                      {new Date(selectedProperty.airbnbLastSyncedAt).toLocaleString(
+                        ar ? 'ar-MA-u-nu-latn' : lang === 'fr' ? 'fr-FR' : 'en-US'
+                      )}
+                    </strong>
                     {selectedProperty.airbnbPriceSource ? ` · ${selectedProperty.airbnbPriceSource}` : ''}
                     {selectedProperty.airbnbSyncStatus && selectedProperty.airbnbSyncStatus !== 'ok' && selectedProperty.airbnbSyncError
                       ? ` · (${selectedProperty.airbnbSyncError})`
@@ -1173,7 +1199,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   {active ? (
                     <div>
                       <div style={{ fontWeight: 700 }}>{active.tenant.fullName}</div>
-                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }} dir="ltr">
                         {active.tenant.phone} · {active.tenant.email}
                       </div>
                     </div>
@@ -1191,7 +1217,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         }}
                       >
                         <UserPlus size={13} />
-                        <span>{lang === 'fr' ? 'Envoyer un contrat' : 'Send Contract'}</span>
+                        <span>{tx('Envoyer un contrat', 'Send Contract', 'إرسال عقد')}</span>
                       </button>
                     </div>
                   )}
@@ -1213,7 +1239,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 {(selectedProperty.summaryFr || selectedProperty.notes) && (
                   <div>
                     <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 4 }}>
-                      {lang === 'fr' ? 'Description' : 'Description'}
+                      {tx('Description', 'Description', 'الوصف')}
                     </div>
                     <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55, whiteSpace: 'pre-line' }}>
                       {selectedProperty.summaryFr || selectedProperty.notes}
@@ -1237,7 +1263,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         }}
                       >
                         {deleting ? <Loader2 size={14} className="spin" /> : <Trash2 size={14} />}
-                        <span>{deleting ? (lang === 'fr' ? 'Suppression...' : 'Deleting...') : t.common.delete}</span>
+                        <span>{deleting ? tx('Suppression...', 'Deleting...', 'جارٍ الحذف...') : t.common.delete}</span>
                       </button>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button
@@ -1282,19 +1308,15 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
               <div>
                 <h2>
                   {editingProp
-                    ? lang === 'fr'
-                      ? 'Modifier le logement'
-                      : 'Edit Listing'
-                    : lang === 'fr'
-                      ? 'Ajouter un logement'
-                      : 'Add Listing'}
+                    ? tx('Modifier le logement', 'Edit Listing', 'تعديل الإعلان')
+                    : tx('Ajouter un logement', 'Add Listing', 'إضافة عقار جديد')}
                 </h2>
               </div>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setModalOpen(false)}
-                aria-label="Close"
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
               >
                 <X size={16} />
               </button>
@@ -1315,7 +1337,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     <span className="prop-modal-section-title">
                       <Sparkles size={15} color="#FF385C" />
                       <span>
-                        {lang === 'fr' ? 'Importer depuis un lien Airbnb' : 'Import from Airbnb'}
+                        {tx('Importer depuis un lien Airbnb', 'Import from Airbnb', 'استيراد من رابط Airbnb')}
                       </span>
                     </span>
                     <button
@@ -1325,12 +1347,13 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       style={{ fontSize: 11.5 }}
                     >
                       <ClipboardPaste size={13} />
-                      <span>{lang === 'fr' ? 'Coller le texte' : 'Paste text'}</span>
+                      <span>{tx('Coller le texte', 'Paste text', 'لصق النص')}</span>
                     </button>
                   </div>
 
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <div
+                      dir="ltr"
                       style={{
                         flex: 1,
                         minWidth: 220,
@@ -1346,6 +1369,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       <input
                         type="text"
                         inputMode="url"
+                        dir="ltr"
                         className="input"
                         style={{ paddingLeft: 32, width: '100%' }}
                         placeholder="https://fr.airbnb.com/rooms/..."
@@ -1369,12 +1393,12 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       {importingAirbnb ? (
                         <>
                           <Loader2 size={14} className="spin" />
-                          <span>{lang === 'fr' ? 'Import...' : 'Fetching...'}</span>
+                          <span>{tx('Import...', 'Fetching...', 'جارٍ الاستيراد...')}</span>
                         </>
                       ) : (
                         <>
                           <Sparkles size={14} />
-                          <span>{lang === 'fr' ? 'Importer' : 'Auto-Fill'}</span>
+                          <span>{tx('Importer', 'Auto-Fill', 'استيراد تلقائي')}</span>
                         </>
                       )}
                     </button>
@@ -1408,7 +1432,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     >
                       <span>{importStatus.text}</span>
                       {importStatus.rating ? (
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} dir="ltr">
                           <Star size={12} fill="currentColor" />
                           {importStatus.rating}
                           {importStatus.reviewCount ? ` (${importStatus.reviewCount})` : ''}
@@ -1422,11 +1446,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       <textarea
                         className="textarea"
                         rows={3}
-                        placeholder={
-                          lang === 'fr'
-                            ? 'Collez ici le texte copié depuis la page Airbnb...'
-                            : 'Paste listing text copied from Airbnb...'
-                        }
+                        placeholder={tx(
+                          'Collez ici le texte copié depuis la page Airbnb...',
+                          'Paste listing text copied from Airbnb...',
+                          'ألصق هنا النص المنسوخ من صفحة Airbnb...'
+                        )}
                         value={pastedText}
                         onChange={(e) => setPastedText(e.target.value)}
                       />
@@ -1438,7 +1462,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                         onClick={handleApplyPastedText}
                       >
                         <ClipboardPaste size={13} />
-                        <span>{lang === 'fr' ? 'Pré-remplir' : 'Auto-Fill'}</span>
+                        <span>{tx('Pré-remplir', 'Auto-Fill', 'تعبئة تلقائية')}</span>
                       </button>
                     </div>
                   )}
@@ -1450,16 +1474,20 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     <span className="prop-modal-section-title">
                       <ImageIcon size={15} />
                       <span>
-                        {lang === 'fr'
-                          ? `Photos (${form.photos.length})`
-                          : `Photos (${form.photos.length})`}
+                        {tx(
+                          `Photos (${form.photos.length})`,
+                          `Photos (${form.photos.length})`,
+                          `الصور (${form.photos.length})`
+                        )}
                       </span>
                     </span>
                     {form.photos.length > 0 && (
                       <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                        {lang === 'fr'
-                          ? 'Cliquez pour choisir la couverture'
-                          : 'Click any photo to set cover'}
+                        {tx(
+                          'Cliquez pour choisir la couverture',
+                          'Click any photo to set cover',
+                          'انقر على أي صورة لتعيينها كغلاف'
+                        )}
                       </span>
                     )}
                   </div>
@@ -1477,20 +1505,20 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                               type="button"
                               className="prop-photo-tile-btn"
                               onClick={() => setForm((prev) => ({ ...prev, imageUrl: pic }))}
-                              title={`Photo ${idx + 1}`}
+                              title={`${tx('Photo', 'Photo', 'صورة')} ${idx + 1}`}
                             >
-                              <img src={pic} alt={`Listing ${idx + 1}`} loading="lazy" />
+                              <img src={pic} alt={`${tx('Photo', 'Listing', 'صورة')} ${idx + 1}`} loading="lazy" />
                             </button>
                             {isCover && (
                               <span className="prop-photo-cover-badge">
-                                {lang === 'fr' ? 'Couverture' : 'Cover'}
+                                {tx('Couverture', 'Cover', 'الغلاف')}
                               </span>
                             )}
                             <button
                               type="button"
                               className="prop-photo-remove"
                               onClick={() => handleRemovePhoto(pic)}
-                              aria-label={lang === 'fr' ? 'Supprimer la photo' : 'Remove photo'}
+                              aria-label={tx('Supprimer la photo', 'Remove photo', 'حذف الصورة')}
                             >
                               <X size={11} strokeWidth={2.8} />
                             </button>
@@ -1503,13 +1531,14 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
                       type="url"
+                      dir="ltr"
                       className="input"
                       style={{ flex: 1 }}
-                      placeholder={
-                        lang === 'fr'
-                          ? 'Ajouter une URL photo (https://...)'
-                          : 'Add a photo URL (https://...)'
-                      }
+                      placeholder={tx(
+                        'Ajouter une URL photo (https://...)',
+                        'Add a photo URL (https://...)',
+                        'أضف رابط صورة (https://...)'
+                      )}
                       value={newPhotoUrl}
                       onChange={(e) => setNewPhotoUrl(e.target.value)}
                       onKeyDown={(e) => {
@@ -1526,7 +1555,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       disabled={!newPhotoUrl.trim()}
                     >
                       <Plus size={14} />
-                      <span>{lang === 'fr' ? 'Ajouter' : 'Add'}</span>
+                      <span>{tx('Ajouter', 'Add', 'إضافة')}</span>
                     </button>
                   </div>
                 </div>
@@ -1535,20 +1564,20 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 <div className="prop-modal-section">
                   <span className="prop-modal-section-title">
                     <Home size={15} />
-                    <span>{lang === 'fr' ? 'Informations essentielles' : 'Essentials'}</span>
+                    <span>{tx('Informations essentielles', 'Essentials', 'المعلومات الأساسية')}</span>
                   </span>
 
                   <div className="form-grid">
                     <div className="form-field full">
-                      <label>{lang === 'fr' ? 'Titre de l’annonce' : 'Listing title'}</label>
+                      <label>{tx('Titre de l’annonce', 'Listing title', 'عنوان الإعلان')}</label>
                       <input
                         className="input"
                         required
-                        placeholder={
-                          lang === 'fr'
-                            ? 'Ex : Appartement calme à Guéliz'
-                            : 'Ex: Calm apartment in Guéliz'
-                        }
+                        placeholder={tx(
+                          'Ex : Appartement calme à Guéliz',
+                          'Ex: Calm apartment in Guéliz',
+                          'مثال: شقة هادئة في جيليز'
+                        )}
                         value={form.name}
                         onChange={(e) => setForm({ ...form, name: e.target.value })}
                       />
@@ -1601,7 +1630,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       <label>{t.properties.neighborhood}</label>
                       <input
                         className="input"
-                        placeholder="Guéliz, Hivernage, Médina..."
+                        placeholder={tx(
+                          'Guéliz, Hivernage, Médina...',
+                          'Guéliz, Hivernage, Medina...',
+                          'جيليز، هيفرناج، المدينة...'
+                        )}
                         value={form.neighborhood}
                         onChange={(e) =>
                           setForm({ ...form, neighborhood: e.target.value })
@@ -1610,14 +1643,20 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </div>
 
                     <div className="form-field full">
-                      <label>{lang === 'fr' ? 'Adresse exacte (numéro, immeuble, repère)' : 'Exact address (building, street, landmark)'}</label>
+                      <label>
+                        {tx(
+                          'Adresse exacte (numéro, immeuble, repère)',
+                          'Exact address (building, street, landmark)',
+                          'العنوان الدقيق (العمارة، الشارع، معلم قريب)'
+                        )}
+                      </label>
                       <input
                         className="input"
-                        placeholder={
-                          lang === 'fr'
-                            ? 'Ex : Résidence Les Oliviers, Appt 12, Bd Mohammed V'
-                            : 'Ex: Residence Les Oliviers, Apt 12, Blvd Mohammed V'
-                        }
+                        placeholder={tx(
+                          'Ex : Résidence Les Oliviers, Appt 12, Bd Mohammed V',
+                          'Ex: Residence Les Oliviers, Apt 12, Blvd Mohammed V',
+                          'مثال: إقامة الزيتون، شقة 12، شارع محمد الخامس'
+                        )}
                         value={form.address}
                         onChange={(e) => setForm({ ...form, address: e.target.value })}
                       />
@@ -1627,17 +1666,24 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <MapPin size={13} color="#FF385C" />
                         <span>
-                          {lang === 'fr'
-                            ? 'Lien Google Maps (adresse exacte)'
-                            : 'Google Maps link (exact location)'}
+                          {tx(
+                            'Lien Google Maps (adresse exacte)',
+                            'Google Maps link (exact location)',
+                            'رابط Google Maps (الموقع الدقيق)'
+                          )}
                         </span>
                       </label>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                         <input
                           type="url"
+                          dir="ltr"
                           className="input"
                           style={{ flex: 1 }}
-                          placeholder="https://maps.app.goo.gl/... ou https://www.google.com/maps?q=..."
+                          placeholder={tx(
+                            'https://maps.app.goo.gl/... ou https://www.google.com/maps?q=...',
+                            'https://maps.app.goo.gl/... or https://www.google.com/maps?q=...',
+                            'https://maps.app.goo.gl/... أو https://www.google.com/maps?q=...'
+                          )}
                           value={form.googleMapsUrl}
                           onChange={(e) =>
                             setForm({ ...form, googleMapsUrl: e.target.value })
@@ -1650,17 +1696,19 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                             rel="noreferrer noopener"
                             className="btn btn-secondary btn-sm"
                             style={{ textDecoration: 'none', flexShrink: 0 }}
-                            title={lang === 'fr' ? 'Tester dans Google Maps' : 'Test in Google Maps'}
+                            title={tx('Tester dans Google Maps', 'Test in Google Maps', 'تجربة الرابط في Google Maps')}
                           >
                             <ExternalLink size={13} />
-                            <span>{lang === 'fr' ? 'Tester' : 'Open'}</span>
+                            <span>{tx('Tester', 'Open', 'فتح')}</span>
                           </a>
                         )}
                       </div>
                       <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
-                        {lang === 'fr'
-                          ? '🔒 Affiché au client avec bouton Copier uniquement après signature du contrat.'
-                          : '🔒 Revealed to the guest with a Copy button only after signing the contract.'}
+                        {tx(
+                          '🔒 Affiché au client avec bouton Copier uniquement après signature du contrat.',
+                          '🔒 Revealed to the guest with a Copy button only after signing the contract.',
+                          '🔒 يظهر للضيف مع زر النسخ فقط بعد توقيع العقد.'
+                        )}
                       </span>
                     </div>
                   </div>
@@ -1670,14 +1718,15 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 <div className="prop-modal-section">
                   <span className="prop-modal-section-title">
                     <Users size={15} />
-                    <span>{lang === 'fr' ? 'Capacité & tarif' : 'Capacity & pricing'}</span>
+                    <span>{tx('Capacité & tarif', 'Capacity & pricing', 'السعة والتسعير')}</span>
                   </span>
 
                   <div className="prop-capacity-grid">
                     <div className="form-field">
-                      <label>{lang === 'fr' ? 'Tarif / nuit (MAD)' : 'Price / night (MAD)'}</label>
+                      <label>{tx('Tarif / nuit (MAD)', 'Price / night (MAD)', 'السعر / ليلة (د.م.)')}</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={0}
                         placeholder="0"
@@ -1689,9 +1738,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </div>
 
                     <div className="form-field">
-                      <label>{lang === 'fr' ? 'Voyageurs' : 'Guests'}</label>
+                      <label>{tx('Voyageurs', 'Guests', 'الضيوف')}</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={1}
                         max={50}
@@ -1703,9 +1753,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </div>
 
                     <div className="form-field">
-                      <label>{lang === 'fr' ? 'Chambres' : 'Bedrooms'}</label>
+                      <label>{tx('Chambres', 'Bedrooms', 'غرف النوم')}</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={0}
                         max={40}
@@ -1717,9 +1768,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </div>
 
                     <div className="form-field">
-                      <label>{lang === 'fr' ? 'Lits' : 'Beds'}</label>
+                      <label>{tx('Lits', 'Beds', 'الأسرّة')}</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={0}
                         max={50}
@@ -1731,9 +1783,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </div>
 
                     <div className="form-field">
-                      <label>{lang === 'fr' ? 'Salles de bain' : 'Bathrooms'}</label>
+                      <label>{tx('Salles de bain', 'Bathrooms', 'الحمامات')}</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={0}
                         max={30}
@@ -1745,12 +1798,13 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     </div>
 
                     <div className="form-field">
-                      <label>{lang === 'fr' ? 'Surface (m²)' : 'Area (m²)'}</label>
+                      <label>{tx('Surface (m²)', 'Area (m²)', 'المساحة (م²)')}</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={0}
-                        placeholder="Optionnel"
+                        placeholder={tx('Optionnel', 'Optional', 'اختياري')}
                         value={form.surfaceSqm}
                         onChange={(e) =>
                           setForm({ ...form, surfaceSqm: Number(e.target.value) })
@@ -1765,9 +1819,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <span className="prop-modal-section-title">
                     <Check size={15} />
                     <span>
-                      {lang === 'fr'
-                        ? `Équipements (${form.amenities.length})`
-                        : `Amenities (${form.amenities.length})`}
+                      {tx(
+                        `Équipements (${form.amenities.length})`,
+                        `Amenities (${form.amenities.length})`,
+                        `المرافق (${form.amenities.length})`
+                      )}
                     </span>
                   </span>
 
@@ -1794,11 +1850,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     <input
                       className="input"
                       style={{ flex: 1 }}
-                      placeholder={
-                        lang === 'fr'
-                          ? 'Ajouter un équipement (ex: Machine Nespresso)...'
-                          : 'Add amenity (e.g. Nespresso machine)...'
-                      }
+                      placeholder={tx(
+                        'Ajouter un équipement (ex: Machine Nespresso)...',
+                        'Add amenity (e.g. Nespresso machine)...',
+                        'أضف مرفقًا (مثال: آلة قهوة)...'
+                      )}
                       value={newAmenity}
                       onChange={(e) => setNewAmenity(e.target.value)}
                       onKeyDown={(e) => {
@@ -1815,7 +1871,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       disabled={!newAmenity.trim()}
                     >
                       <Plus size={14} />
-                      <span>{lang === 'fr' ? 'Ajouter' : 'Add'}</span>
+                      <span>{tx('Ajouter', 'Add', 'إضافة')}</span>
                     </button>
                   </div>
                 </div>
@@ -1826,17 +1882,17 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                     className="prop-modal-section-title"
                     htmlFor="prop-description"
                   >
-                    {lang === 'fr' ? 'Description de l’annonce' : 'Listing description'}
+                    {tx('Description de l’annonce', 'Listing description', 'وصف الإعلان')}
                   </label>
                   <textarea
                     id="prop-description"
                     className="textarea"
                     rows={4}
-                    placeholder={
-                      lang === 'fr'
-                        ? 'Points forts du logement, quartier, accès...'
-                        : 'Highlights, neighborhood, guest access...'
-                    }
+                    placeholder={tx(
+                      'Points forts du logement, quartier, accès...',
+                      'Highlights, neighborhood, guest access...',
+                      'مميزات العقار، الحي، طريقة الدخول...'
+                    )}
                     value={form.description}
                     onChange={(e) => setForm({ ...form, description: e.target.value })}
                   />
@@ -1858,9 +1914,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       onChange={(e) => setForm({ ...form, isPublic: e.target.checked })}
                     />
                     <span>
-                      {lang === 'fr'
-                        ? 'Afficher ce logement sur le site public'
-                        : 'Publish on public website'}
+                      {tx(
+                        'Afficher ce logement sur le site public',
+                        'Publish on public website',
+                        'نشر هذا العقار على الموقع العام'
+                      )}
                     </span>
                   </label>
 
@@ -1882,36 +1940,41 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                           setForm({
                             ...form,
                             isManagedForOther: e.target.checked,
-                            ownerLabel: e.target.checked && !form.ownerLabel ? (lang === 'fr' ? 'Mon frère' : 'My brother') : form.ownerLabel,
+                            ownerLabel: e.target.checked && !form.ownerLabel ? tx('Mon frère', 'My brother', 'أخي') : form.ownerLabel,
                           })
                         }
                       />
                       <span>
-                        {lang === 'fr'
-                          ? 'Bien géré pour un tiers (argent à reverser)'
-                          : 'Managed for someone else (pass-through payout)'}
+                        {tx(
+                          'Bien géré pour un tiers (argent à reverser)',
+                          'Managed for someone else (pass-through payout)',
+                          'عقار مُدار لصالح الغير (مبلغ يُحوَّل للمالك)'
+                        )}
                       </span>
                     </label>
                     <p style={{ margin: '4px 0 0', fontSize: 11.5, color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                      {lang === 'fr'
-                        ? 'Seuls les contrats signés sont exclus de votre bénéfice personnel et suivis comme somme à reverser. Les remboursements / revenus additionnels restent 100 % pour vous.'
-                        : 'Only signed contracts are excluded from personal profit and tracked as owed to the owner. Refunds and extra income stay 100% yours.'}
+                      {tx(
+                        'Seuls les contrats signés sont exclus de votre bénéfice personnel et suivis comme somme à reverser. Les remboursements / revenus additionnels restent 100 % pour vous.',
+                        'Only signed contracts are excluded from personal profit and tracked as owed to the owner. Refunds and extra income stay 100% yours.',
+                        'العقود الموقّعة فقط تُستثنى من ربحك الشخصي وتُتتبّع كمبلغ مستحق للمالك. أما المبالغ المستردة أو المداخيل الإضافية فتبقى لك بنسبة 100%.'
+                      )}
                     </p>
                     {form.isManagedForOther && (
                       <div className="form-grid" style={{ marginTop: 10 }}>
                         <div className="form-field">
-                          <label>{lang === 'fr' ? 'Bénéficiaire (nom)' : 'Owner label'}</label>
+                          <label>{tx('Bénéficiaire (nom)', 'Owner label', 'المستفيد (الاسم)')}</label>
                           <input
                             className="input"
-                            placeholder={lang === 'fr' ? 'Ex. Mon frère' : 'e.g. My brother'}
+                            placeholder={tx('Ex. Mon frère', 'e.g. My brother', 'مثال: أخي')}
                             value={form.ownerLabel}
                             onChange={(e) => setForm({ ...form, ownerLabel: e.target.value })}
                           />
                         </div>
                         <div className="form-field">
-                          <label>{lang === 'fr' ? 'Ma commission (%)' : 'My commission (%)'}</label>
+                          <label>{tx('Ma commission (%)', 'My commission (%)', 'عمولتي (%)')}</label>
                           <input
                             type="number"
+                            dir="ltr"
                             className="input"
                             min={0}
                             max={100}
@@ -1934,15 +1997,17 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                 <details className="prop-advanced-details">
                   <summary>
                     <span>
-                      {lang === 'fr'
-                        ? 'Options avancées (caution, étage, notes)'
-                        : 'Advanced options (deposit, floor, notes)'}
+                      {tx(
+                        'Options avancées (caution, étage, notes)',
+                        'Advanced options (deposit, floor, notes)',
+                        'خيارات متقدمة (الضمان، الطابق، ملاحظات)'
+                      )}
                     </span>
                     <ChevronDown size={15} />
                   </summary>
                   <div className="form-grid">
                     <div className="form-field">
-                      <label>{lang === 'fr' ? 'Étage' : 'Floor'}</label>
+                      <label>{tx('Étage', 'Floor', 'الطابق')}</label>
                       <input
                         className="input"
                         value={form.floor}
@@ -1950,9 +2015,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       />
                     </div>
                     <div className="form-field">
-                      <label>{t.properties.deposit} (MAD)</label>
+                      <label>{t.properties.deposit} ({tx('MAD', 'MAD', 'د.م.')})</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={0}
                         value={form.depositMad}
@@ -1962,9 +2028,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       />
                     </div>
                     <div className="form-field">
-                      <label>{t.properties.baseRent} (MAD)</label>
+                      <label>{t.properties.baseRent} ({tx('MAD', 'MAD', 'د.م.')})</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={0}
                         value={form.baseRentMad}
@@ -1974,9 +2041,10 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       />
                     </div>
                     <div className="form-field">
-                      <label>{t.properties.syndic} (MAD)</label>
+                      <label>{t.properties.syndic} ({tx('MAD', 'MAD', 'د.م.')})</label>
                       <input
                         type="number"
+                        dir="ltr"
                         className="input"
                         min={0}
                         value={form.syndicMad}
@@ -1986,7 +2054,7 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                       />
                     </div>
                     <div className="form-field full">
-                      <label>{lang === 'fr' ? 'Notes internes' : 'Internal notes'}</label>
+                      <label>{tx('Notes internes', 'Internal notes', 'ملاحظات داخلية')}</label>
                       <textarea
                         className="textarea"
                         rows={2}
@@ -2012,19 +2080,11 @@ export const PropertiesPage: React.FC<PropertiesPageProps> = ({
                   <span>
                     {savingProp
                       ? editingProp
-                        ? lang === 'fr'
-                          ? 'Enregistrement...'
-                          : 'Saving...'
-                        : lang === 'fr'
-                          ? 'Publication...'
-                          : 'Publishing...'
+                        ? tx('Enregistrement...', 'Saving...', 'جارٍ الحفظ...')
+                        : tx('Publication...', 'Publishing...', 'جارٍ النشر...')
                       : editingProp
-                        ? lang === 'fr'
-                          ? 'Enregistrer'
-                          : 'Save Changes'
-                        : lang === 'fr'
-                          ? 'Publier le logement'
-                          : 'Save Listing'}
+                        ? tx('Enregistrer', 'Save Changes', 'حفظ التغييرات')
+                        : tx('Publier le logement', 'Save Listing', 'نشر العقار')}
                   </span>
                 </button>
               </div>

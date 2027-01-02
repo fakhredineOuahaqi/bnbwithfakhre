@@ -36,9 +36,11 @@ const DEFAULT_RATES: Record<Currency, number> = {
 
 export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
   const { state } = useApp();
-  const fr = state.language === 'fr';
-  const cur = state.currency;
   const lang = state.language;
+  const ar = lang === 'ar';
+  const fr = lang === 'fr';
+  const tx = (f: string, e: string, a: string) => (ar ? a : fr ? f : e);
+  const cur = state.currency;
 
   const [filter, setFilter] = useState<PocketFilterMode>('all');
   const [hideBalances, setHideBalances] = useState(false);
@@ -168,8 +170,8 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
               type="button"
               className="mw-hero-eye"
               onClick={() => setHideBalances((v) => !v)}
-              title={hideBalances ? (fr ? 'Afficher' : 'Show') : fr ? 'Masquer' : 'Hide'}
-              aria-label={hideBalances ? 'Show' : 'Hide'}
+              title={hideBalances ? tx('Afficher', 'Show', 'إظهار') : tx('Masquer', 'Hide', 'إخفاء')}
+              aria-label={hideBalances ? tx('Afficher', 'Show', 'إظهار') : tx('Masquer', 'Hide', 'إخفاء')}
             >
               {hideBalances ? <Eye size={15} /> : <EyeOff size={15} />}
             </button>
@@ -178,9 +180,9 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
 
         <div className="mw-hero-stage">
           <div className="mh-fin-stage-lbl">
-            <span>{fr ? 'Total mis de côté' : 'Total saved in pockets'}</span>
+            <span>{tx('Total mis de côté', 'Total saved in pockets', 'إجمالي المدّخرات في الحصّالات')}</span>
             {summary.totalTarget > 0 && (
-              <span className="mw-rate-pill pos">{summary.pct}%</span>
+              <span className="mw-rate-pill pos num">{summary.pct}%</span>
             )}
           </div>
 
@@ -188,7 +190,7 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
             <h1 className="mw-hero-balance num">••••••</h1>
           ) : (() => {
             const full = formatMoney(summary.totalSaved, cur, lang);
-            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
+            const m = /^(.+?)\s+(د\.م\.|[A-Z€$£]+)$/.exec(full.trim());
             if (!m) return <h1 className="mw-hero-balance num">{full}</h1>;
             return (
               <h1 className="mw-hero-balance num">
@@ -201,20 +203,24 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
           <div className="mw-hero-sub">
             <span className="mh-fin-pill ok">
               <Sparkles size={11} />
-              {goals.length}{' '}
-              {fr
-                ? goals.length > 1
-                  ? 'pockets'
-                  : 'pocket'
+              <span className="num">{goals.length}</span>{' '}
+              {ar
+                ? goals.length === 1
+                  ? 'حصّالة'
+                  : 'حصّالات'
                 : goals.length > 1
                   ? 'pockets'
                   : 'pocket'}
             </span>
             {virtualPocketsMad > 0 && (
               <span className="mw-hero-meta-chip">
-                {fr
-                  ? `dont ${fmtMoney(virtualPocketsMad)} en dédié`
-                  : `${fmtMoney(virtualPocketsMad)} in virtual`}
+                {ar ? (
+                  <>منها <span className="num">{fmtMoney(virtualPocketsMad)}</span> في حصّالات افتراضية</>
+                ) : fr ? (
+                  `dont ${fmtMoney(virtualPocketsMad)} en dédié`
+                ) : (
+                  `${fmtMoney(virtualPocketsMad)} in virtual`
+                )}
               </span>
             )}
             <button
@@ -223,7 +229,7 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
               onClick={onOpenWallet}
             >
               <Wallet size={11} />
-              {fr ? 'Mon Argent' : 'My Wallet'}
+              {tx('Mon Argent', 'My Wallet', 'أموالي')}
             </button>
           </div>
 
@@ -240,30 +246,30 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
         {/* Unified 4-Col Desktop / Symmetrical 2×2 Mobile Telemetry Strip */}
         <div className="mh-fin-kpis">
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Objectif total' : 'Total target'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Objectif total', 'Total target', 'الهدف الإجمالي')}</span>
             <strong className="num">{fmtMoney(summary.totalTarget)}</strong>
-            <small>{summary.activeCount} {fr ? 'en cours' : 'active'}</small>
+            <small>{summary.activeCount} {tx('en cours', 'active', 'قيد التقدّم')}</small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Reste' : 'Remaining'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Reste', 'Remaining', 'المتبقي')}</span>
             <strong className="num" style={{ color: '#fda4af' }}>
               {fmtMoney(summary.remaining)}
             </strong>
-            <small>{summary.completedCount} {fr ? 'atteint(s)' : 'reached'}</small>
+            <small>{summary.completedCount} {tx('atteint(s)', 'reached', 'مكتمل')}</small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Dispo comptes' : 'Accounts avail.'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Dispo comptes', 'Accounts avail.', 'المتاح في الحسابات')}</span>
             <strong className="num" style={{ color: '#6ee7b7' }}>
               {fmtMoney(availableAccountsMad)}
             </strong>
-            <small>{accounts.length} {fr ? 'compte(s)' : 'account(s)'}</small>
+            <small>{accounts.length} {tx('compte(s)', 'account(s)', 'حساب(ات)')}</small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Rythme / mois' : 'Avg / month'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Rythme / mois', 'Avg / month', 'المعدّل / شهر')}</span>
             <strong className="num">
               {avgMonthlySavingsMad > 0 ? `+${fmtMoney(avgMonthlySavingsMad)}` : '—'}
             </strong>
-            <small>{fr ? 'Cashflow 3 mois' : '3-mo cashflow'}</small>
+            <small>{tx('Cashflow 3 mois', '3-mo cashflow', 'التدفق النقدي (3 أشهر)')}</small>
           </div>
         </div>
 
@@ -271,7 +277,7 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
         <div className="mh-fin-actions">
           <button type="button" className="mw-act-btn expense" onClick={() => fire('create')}>
             <span className="mw-act-ico"><Plus size={16} /></span>
-            <span>{fr ? 'Nouveau' : 'New pocket'}</span>
+            <span>{tx('Nouveau', 'New pocket', 'حصّالة جديدة')}</span>
           </button>
           <button
             type="button"
@@ -280,7 +286,7 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
             onClick={() => fire('deposit')}
           >
             <span className="mw-act-ico"><ArrowDownLeft size={16} /></span>
-            <span>{fr ? 'Déposer' : 'Add money'}</span>
+            <span>{tx('Déposer', 'Add money', 'إيداع')}</span>
           </button>
           <button
             type="button"
@@ -289,19 +295,19 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
             onClick={() => fire('withdraw')}
           >
             <span className="mw-act-ico"><ArrowUpRight size={16} /></span>
-            <span>{fr ? 'Retirer' : 'Withdraw'}</span>
+            <span>{tx('Retirer', 'Withdraw', 'سحب')}</span>
           </button>
         </div>
       </section>
 
       {/* Revolut Floating Pill Filter Rail */}
-      <nav className="mw-pill-rail" role="tablist" aria-label={fr ? 'Filtres pockets' : 'Pocket filters'}>
+      <nav className="mw-pill-rail" role="tablist" aria-label={tx('Filtres pockets', 'Pocket filters', 'فلاتر الحصّالات')}>
         {(
           [
-            { id: 'all' as PocketFilterMode, label: fr ? 'Tous' : 'All', count: goals.length },
-            { id: 'active' as PocketFilterMode, label: fr ? 'En cours' : 'Active', count: summary.activeCount },
-            { id: 'completed' as PocketFilterMode, label: fr ? 'Atteints' : 'Reached', count: summary.completedCount },
-            { id: 'synced' as PocketFilterMode, label: fr ? 'Sync compte' : 'Synced', count: summary.syncedCount },
+            { id: 'all' as PocketFilterMode, label: tx('Tous', 'All', 'الكل'), count: goals.length },
+            { id: 'active' as PocketFilterMode, label: tx('En cours', 'Active', 'نشطة'), count: summary.activeCount },
+            { id: 'completed' as PocketFilterMode, label: tx('Atteints', 'Reached', 'مكتملة'), count: summary.completedCount },
+            { id: 'synced' as PocketFilterMode, label: tx('Sync compte', 'Synced', 'مرتبطة بحساب'), count: summary.syncedCount },
           ] as const
         ).map((tab) => {
           const active = filter === tab.id;
@@ -315,7 +321,7 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
               onClick={() => setFilter(tab.id)}
             >
               <span>{tab.label}</span>
-              <em className="mw-pill-count">{tab.count}</em>
+              <em className="mw-pill-count num">{tab.count}</em>
             </button>
           );
         })}
@@ -342,34 +348,36 @@ export const PocketsPage: React.FC<PocketsPageProps> = ({ onOpenWallet }) => {
           <div className="mh-card-head">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <History size={15} color="#7C3AED" />
-              <strong>{fr ? 'Derniers mouvements Pockets' : 'Recent Pocket Activity'}</strong>
+              <strong>{tx('Derniers mouvements Pockets', 'Recent Pocket Activity', 'آخر حركات الحصّالات')}</strong>
             </div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenWallet}>
-              {fr ? 'Voir Mon Argent' : 'Open Wallet'}
+              {tx('Voir Mon Argent', 'Open Wallet', 'فتح أموالي')}
             </button>
           </div>
           <div className="mw-pocket-hist-list" style={{ padding: '4px 16px 12px' }}>
-            {recentMovements.map((tx) => {
-              const isDeposit = tx.sourceType === 'pocket_deposit';
-              const accName = accountById.get(isDeposit ? tx.accountId : tx.toAccountId || tx.accountId)?.name || '—';
+            {recentMovements.map((txItem) => {
+              const isDeposit = txItem.sourceType === 'pocket_deposit';
+              const accName = accountById.get(isDeposit ? txItem.accountId : txItem.toAccountId || txItem.accountId)?.name || '—';
               return (
-                <div key={tx.id} className="mw-pocket-hist-row">
+                <div key={txItem.id} className="mw-pocket-hist-row">
                   <span className={`mw-pocket-hist-ico ${isDeposit ? 'in' : 'out'}`}>
                     {isDeposit ? <ArrowDownLeft size={14} /> : <ArrowUpRight size={14} />}
                   </span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13.2, fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {tx.title}
+                      {txItem.title}
                     </div>
                     <div style={{ fontSize: 11.6, color: 'var(--text-muted)' }}>
-                      {isDeposit ? (fr ? `Depuis ${accName}` : `From ${accName}`) : fr ? `Vers ${accName}` : `To ${accName}`}
+                      {isDeposit
+                        ? tx(`Depuis ${accName}`, `From ${accName}`, `من ${accName}`)
+                        : tx(`Vers ${accName}`, `To ${accName}`, `إلى ${accName}`)}
                       {' · '}
-                      {formatDate(tx.date, lang)}
+                      <span className="num">{formatDate(txItem.date, lang)}</span>
                     </div>
                   </div>
                   <strong className="num" style={{ fontSize: 13.5, color: isDeposit ? '#059669' : '#e00b41' }}>
                     {isDeposit ? '+' : '-'}
-                    {fmtMoney(tx.amountMad)}
+                    {fmtMoney(txItem.amountMad)}
                   </strong>
                 </div>
               );

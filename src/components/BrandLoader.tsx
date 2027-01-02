@@ -19,12 +19,20 @@ export const BrandLoader: React.FC<BrandLoaderProps> = ({
   secureNote,
   dark = false,
 }) => {
+  const docLang = typeof document !== 'undefined' ? document.documentElement.lang : 'fr';
+  const defaultSkelAria = docLang === 'ar' ? 'جارٍ التحميل' : docLang === 'en' ? 'Loading' : 'Chargement';
+  const defaultSkelLabel =
+    docLang === 'ar'
+      ? 'جارٍ تحميل لوحة التحكم...'
+      : docLang === 'en'
+        ? 'Loading your host console...'
+        : 'Chargement de votre console hôte...';
   if (mode === 'skeleton') {
     return (
-      <div className="mh-skel-wrap" role="status" aria-live="polite" aria-label={label || 'Chargement'}>
+      <div className="mh-skel-wrap" role="status" aria-live="polite" aria-label={label || defaultSkelAria}>
         <div className="mh-skel-pill">
           <span className="mh-skel-dot" aria-hidden="true" />
-          <span>{label || 'Chargement de votre console hôte...'}</span>
+          <span>{label || defaultSkelLabel}</span>
         </div>
 
         <div className="mh-skel-hero mh-shimmer-dark">

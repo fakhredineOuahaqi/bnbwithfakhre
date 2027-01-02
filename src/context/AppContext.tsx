@@ -267,386 +267,387 @@ function getActionToastLabels(
   lang: Language,
   itemLabel?: string
 ): { loading: string; ok: string; err: string; variant: ToastVariant } {
+  const ar = lang === 'ar';
   const fr = lang === 'fr';
-  const suffix = itemLabel ? ` « ${itemLabel} »` : '';
-  const map: Record<string, { loading: [string, string]; ok: [string, string]; err: [string, string]; variant: ToastVariant }> = {
+  const idx = ar ? 2 : fr ? 0 : 1;
+  const suffix = itemLabel ? (ar ? ` «${itemLabel}»` : ` « ${itemLabel} »`) : '';
+  const map: Record<string, { loading: [string, string, string]; ok: [string, string, string]; err: [string, string, string]; variant: ToastVariant }> = {
     'property.create': {
-      loading: [`Ajout du logement${suffix}...`, `Adding listing${suffix}...`],
-      ok: [`Logement ajouté${suffix} !`, `Listing added${suffix}!`],
-      err: ['Impossible d’ajouter le logement.', 'Failed to add listing.'],
+      loading: [`Ajout du logement${suffix}...`, `Adding listing${suffix}...`, `جارٍ إضافة العقار${suffix}...`],
+      ok: [`Logement ajouté${suffix} !`, `Listing added${suffix}!`, `تمت إضافة العقار${suffix}!`],
+      err: ['Impossible d’ajouter le logement.', 'Failed to add listing.', 'تعذّر إضافة العقار.'],
       variant: 'create',
     },
     'property.update': {
-      loading: [`Mise à jour du logement${suffix}...`, `Updating listing${suffix}...`],
-      ok: [`Logement mis à jour${suffix} !`, `Listing updated${suffix}!`],
-      err: ['Impossible de mettre à jour le logement.', 'Failed to update listing.'],
+      loading: [`Mise à jour du logement${suffix}...`, `Updating listing${suffix}...`, `جارٍ تحديث العقار${suffix}...`],
+      ok: [`Logement mis à jour${suffix} !`, `Listing updated${suffix}!`, `تم تحديث العقار${suffix}!`],
+      err: ['Impossible de mettre à jour le logement.', 'Failed to update listing.', 'تعذّر تحديث العقار.'],
       variant: 'update',
     },
     'property.delete': {
-      loading: [`Suppression du logement${suffix}...`, `Deleting listing${suffix}...`],
-      ok: [`Logement supprimé${suffix}.`, `Listing deleted${suffix}.`],
-      err: ['Impossible de supprimer le logement.', 'Failed to delete listing.'],
+      loading: [`Suppression du logement${suffix}...`, `Deleting listing${suffix}...`, `جارٍ حذف العقار${suffix}...`],
+      ok: [`Logement supprimé${suffix}.`, `Listing deleted${suffix}.`, `تم حذف العقار${suffix}.`],
+      err: ['Impossible de supprimer le logement.', 'Failed to delete listing.', 'تعذّر حذف العقار.'],
       variant: 'delete',
     },
     'property.duplicate': {
-      loading: [`Duplication du logement${suffix}...`, `Duplicating listing${suffix}...`],
-      ok: [`Logement dupliqué${suffix} !`, `Listing duplicated${suffix}!`],
-      err: ['Impossible de dupliquer le logement.', 'Failed to duplicate listing.'],
+      loading: [`Duplication du logement${suffix}...`, `Duplicating listing${suffix}...`, `جارٍ نسخ العقار${suffix}...`],
+      ok: [`Logement dupliqué${suffix} !`, `Listing duplicated${suffix}!`, `تم نسخ العقار${suffix}!`],
+      err: ['Impossible de dupliquer le logement.', 'Failed to duplicate listing.', 'تعذّر نسخ العقار.'],
       variant: 'create',
     },
     'property.bulk_status': {
-      loading: ['Mise à jour groupée des logements...', 'Updating selected listings...'],
-      ok: ['Statuts mis à jour !', 'Statuses updated!'],
-      err: ['Échec de la mise à jour groupée.', 'Bulk update failed.'],
+      loading: ['Mise à jour groupée des logements...', 'Updating selected listings...', 'جارٍ تحديث العقارات المحددة...'],
+      ok: ['Statuts mis à jour !', 'Statuses updated!', 'تم تحديث الحالات!'],
+      err: ['Échec de la mise à jour groupée.', 'Bulk update failed.', 'فشل التحديث الجماعي.'],
       variant: 'update',
     },
     'tenant.create': {
-      loading: [`Ajout du locataire${suffix}...`, `Adding tenant${suffix}...`],
-      ok: [`Locataire ajouté${suffix} !`, `Tenant added${suffix}!`],
-      err: ['Impossible d’ajouter le locataire.', 'Failed to add tenant.'],
+      loading: [`Ajout du locataire${suffix}...`, `Adding tenant${suffix}...`, `جارٍ إضافة المستأجر${suffix}...`],
+      ok: [`Locataire ajouté${suffix} !`, `Tenant added${suffix}!`, `تمت إضافة المستأجر${suffix}!`],
+      err: ['Impossible d’ajouter le locataire.', 'Failed to add tenant.', 'تعذّر إضافة المستأجر.'],
       variant: 'create',
     },
     'tenant.update': {
-      loading: [`Mise à jour du locataire${suffix}...`, `Updating tenant${suffix}...`],
-      ok: [`Locataire mis à jour${suffix} !`, `Tenant updated${suffix}!`],
-      err: ['Impossible de mettre à jour le locataire.', 'Failed to update tenant.'],
+      loading: [`Mise à jour du locataire${suffix}...`, `Updating tenant${suffix}...`, `جارٍ تحديث بيانات المستأجر${suffix}...`],
+      ok: [`Locataire mis à jour${suffix} !`, `Tenant updated${suffix}!`, `تم تحديث بيانات المستأجر${suffix}!`],
+      err: ['Impossible de mettre à jour le locataire.', 'Failed to update tenant.', 'تعذّر تحديث المستأجر.'],
       variant: 'update',
     },
     'tenant.delete': {
-      loading: [`Suppression du locataire${suffix}...`, `Deleting tenant${suffix}...`],
-      ok: [`Locataire supprimé${suffix}.`, `Tenant deleted${suffix}.`],
-      err: ['Impossible de supprimer le locataire.', 'Failed to delete tenant.'],
+      loading: [`Suppression du locataire${suffix}...`, `Deleting tenant${suffix}...`, `جارٍ حذف المستأجر${suffix}...`],
+      ok: [`Locataire supprimé${suffix}.`, `Tenant deleted${suffix}.`, `تم حذف المستأجر${suffix}.`],
+      err: ['Impossible de supprimer le locataire.', 'Failed to delete tenant.', 'تعذّر حذف المستأجر.'],
       variant: 'delete',
     },
     'lease.create': {
-      loading: ['Création du bail...', 'Creating lease...'],
-      ok: ['Bail créé !', 'Lease created!'],
-      err: ['Impossible de créer le bail.', 'Failed to create lease.'],
+      loading: ['Création du bail...', 'Creating lease...', 'جارٍ إنشاء العقد...'],
+      ok: ['Bail créé !', 'Lease created!', 'تم إنشاء العقد!'],
+      err: ['Impossible de créer le bail.', 'Failed to create lease.', 'تعذّر إنشاء العقد.'],
       variant: 'create',
     },
     'lease.update': {
-      loading: ['Mise à jour du bail...', 'Updating lease...'],
-      ok: ['Bail mis à jour !', 'Lease updated!'],
-      err: ['Impossible de mettre à jour le bail.', 'Failed to update lease.'],
+      loading: ['Mise à jour du bail...', 'Updating lease...', 'جارٍ تحديث العقد...'],
+      ok: ['Bail mis à jour !', 'Lease updated!', 'تم تحديث العقد!'],
+      err: ['Impossible de mettre à jour le bail.', 'Failed to update lease.', 'تعذّر تحديث العقد.'],
       variant: 'update',
     },
     'lease.delete': {
-      loading: ['Suppression du bail...', 'Deleting lease...'],
-      ok: ['Bail supprimé.', 'Lease deleted.'],
-      err: ['Impossible de supprimer le bail.', 'Failed to delete lease.'],
+      loading: ['Suppression du bail...', 'Deleting lease...', 'جارٍ حذف العقد...'],
+      ok: ['Bail supprimé.', 'Lease deleted.', 'تم حذف العقد.'],
+      err: ['Impossible de supprimer le bail.', 'Failed to delete lease.', 'تعذّر حذف العقد.'],
       variant: 'delete',
     },
     'payment.create': {
-      loading: ['Enregistrement du loyer...', 'Adding payment...'],
-      ok: ['Paiement ajouté !', 'Payment added!'],
-      err: ['Impossible d’ajouter le paiement.', 'Failed to add payment.'],
+      loading: ['Enregistrement du loyer...', 'Adding payment...', 'جارٍ تسجيل الدفعة...'],
+      ok: ['Paiement ajouté !', 'Payment added!', 'تمت إضافة الدفعة!'],
+      err: ['Impossible d’ajouter le paiement.', 'Failed to add payment.', 'تعذّر إضافة الدفعة.'],
       variant: 'create',
     },
     'payment.update': {
-      loading: ['Mise à jour du paiement...', 'Updating payment...'],
-      ok: ['Paiement mis à jour !', 'Payment updated!'],
-      err: ['Impossible de mettre à jour le paiement.', 'Failed to update payment.'],
+      loading: ['Mise à jour du paiement...', 'Updating payment...', 'جارٍ تحديث الدفعة...'],
+      ok: ['Paiement mis à jour !', 'Payment updated!', 'تم تحديث الدفعة!'],
+      err: ['Impossible de mettre à jour le paiement.', 'Failed to update payment.', 'تعذّر تحديث الدفعة.'],
       variant: 'update',
     },
     'payment.delete': {
-      loading: ['Suppression du paiement...', 'Deleting payment...'],
-      ok: ['Paiement supprimé.', 'Payment deleted.'],
-      err: ['Impossible de supprimer le paiement.', 'Failed to delete payment.'],
+      loading: ['Suppression du paiement...', 'Deleting payment...', 'جارٍ حذف الدفعة...'],
+      ok: ['Paiement supprimé.', 'Payment deleted.', 'تم حذف الدفعة.'],
+      err: ['Impossible de supprimer le paiement.', 'Failed to delete payment.', 'تعذّر حذف الدفعة.'],
       variant: 'delete',
     },
     'payment.record': {
-      loading: ['Validation de l’encaissement...', 'Recording payment...'],
-      ok: ['Paiement encaissé !', 'Payment recorded!'],
-      err: ['Impossible d’enregistrer le paiement.', 'Failed to record payment.'],
+      loading: ['Validation de l’encaissement...', 'Recording payment...', 'جارٍ تأكيد التحصيل...'],
+      ok: ['Paiement encaissé !', 'Payment recorded!', 'تم تحصيل الدفعة!'],
+      err: ['Impossible d’enregistrer le paiement.', 'Failed to record payment.', 'تعذّر تسجيل الدفعة.'],
       variant: 'save',
     },
     'payment.bulk_collect': {
-      loading: ['Encaissement groupé en cours...', 'Collecting payments...'],
-      ok: ['Tous les loyers marqués payés !', 'All payments marked paid!'],
-      err: ['Échec de l’encaissement groupé.', 'Bulk collection failed.'],
+      loading: ['Encaissement groupé en cours...', 'Collecting payments...', 'جارٍ تحصيل الدفعات...'],
+      ok: ['Tous les loyers marqués payés !', 'All payments marked paid!', 'تم تعليم جميع الإيجارات كمدفوعة!'],
+      err: ['Échec de l’encaissement groupé.', 'Bulk collection failed.', 'فشل التحصيل الجماعي.'],
       variant: 'save',
     },
     'ledger.generate_month': {
-      loading: ['Génération des loyers du mois...', 'Generating monthly ledger...'],
-      ok: ['Loyers générés !', 'Monthly ledger generated!'],
-      err: ['Impossible de générer le mois.', 'Failed to generate month.'],
+      loading: ['Génération des loyers du mois...', 'Generating monthly ledger...', 'جارٍ إنشاء سجل إيجارات الشهر...'],
+      ok: ['Loyers générés !', 'Monthly ledger generated!', 'تم إنشاء سجل الشهر!'],
+      err: ['Impossible de générer le mois.', 'Failed to generate month.', 'تعذّر إنشاء الشهر.'],
       variant: 'create',
     },
     'expense.create': {
-      loading: [`Ajout de la dépense${suffix}...`, `Adding expense${suffix}...`],
-      ok: [`Dépense ajoutée${suffix} !`, `Expense added${suffix}!`],
-      err: ['Impossible d’ajouter la dépense.', 'Failed to add expense.'],
+      loading: [`Ajout de la dépense${suffix}...`, `Adding expense${suffix}...`, `جارٍ إضافة المصروف${suffix}...`],
+      ok: [`Dépense ajoutée${suffix} !`, `Expense added${suffix}!`, `تمت إضافة المصروف${suffix}!`],
+      err: ['Impossible d’ajouter la dépense.', 'Failed to add expense.', 'تعذّر إضافة المصروف.'],
       variant: 'create',
     },
     'expense.update': {
-      loading: [`Mise à jour de la dépense${suffix}...`, `Updating expense${suffix}...`],
-      ok: [`Dépense mise à jour${suffix} !`, `Expense updated${suffix}!`],
-      err: ['Impossible de mettre à jour la dépense.', 'Failed to update expense.'],
+      loading: [`Mise à jour de la dépense${suffix}...`, `Updating expense${suffix}...`, `جارٍ تحديث المصروف${suffix}...`],
+      ok: [`Dépense mise à jour${suffix} !`, `Expense updated${suffix}!`, `تم تحديث المصروف${suffix}!`],
+      err: ['Impossible de mettre à jour la dépense.', 'Failed to update expense.', 'تعذّر تحديث المصروف.'],
       variant: 'update',
     },
     'expense.delete': {
-      loading: [`Suppression de la dépense${suffix}...`, `Deleting expense${suffix}...`],
-      ok: [`Dépense supprimée${suffix}.`, `Expense deleted${suffix}.`],
-      err: ['Impossible de supprimer la dépense.', 'Failed to delete expense.'],
+      loading: [`Suppression de la dépense${suffix}...`, `Deleting expense${suffix}...`, `جارٍ حذف المصروف${suffix}...`],
+      ok: [`Dépense supprimée${suffix}.`, `Expense deleted${suffix}.`, `تم حذف المصروف${suffix}.`],
+      err: ['Impossible de supprimer la dépense.', 'Failed to delete expense.', 'تعذّر حذف المصروف.'],
       variant: 'delete',
     },
     'income.create': {
-      loading: [`Ajout du revenu${suffix}...`, `Adding income${suffix}...`],
-      ok: [`Revenu ajouté${suffix} !`, `Income added${suffix}!`],
-      err: ['Impossible d’ajouter le revenu.', 'Failed to add income.'],
+      loading: [`Ajout du revenu${suffix}...`, `Adding income${suffix}...`, `جارٍ إضافة الإيراد${suffix}...`],
+      ok: [`Revenu ajouté${suffix} !`, `Income added${suffix}!`, `تمت إضافة الإيراد${suffix}!`],
+      err: ['Impossible d’ajouter le revenu.', 'Failed to add income.', 'تعذّر إضافة الإيراد.'],
       variant: 'create',
     },
     'income.update': {
-      loading: [`Modification du revenu${suffix}...`, `Updating income${suffix}...`],
-      ok: [`Revenu modifié${suffix} !`, `Income updated${suffix}!`],
-      err: ['Impossible de modifier le revenu.', 'Failed to update income.'],
+      loading: [`Modification du revenu${suffix}...`, `Updating income${suffix}...`, `جارٍ تعديل الإيراد${suffix}...`],
+      ok: [`Revenu modifié${suffix} !`, `Income updated${suffix}!`, `تم تعديل الإيراد${suffix}!`],
+      err: ['Impossible de modifier le revenu.', 'Failed to update income.', 'تعذّر تعديل الإيراد.'],
       variant: 'update',
     },
     'income.status': {
-      loading: [`Mise à jour du paiement${suffix}...`, `Updating payout status${suffix}...`],
-      ok: [`Statut mis à jour${suffix} !`, `Payout status updated${suffix}!`],
-      err: ['Impossible de mettre à jour le statut.', 'Failed to update payout status.'],
+      loading: [`Mise à jour du paiement${suffix}...`, `Updating payout status${suffix}...`, `جارٍ تحديث حالة الدفع${suffix}...`],
+      ok: [`Statut mis à jour${suffix} !`, `Payout status updated${suffix}!`, `تم تحديث الحالة${suffix}!`],
+      err: ['Impossible de mettre à jour le statut.', 'Failed to update payout status.', 'تعذّر تحديث الحالة.'],
       variant: 'update',
     },
     'income.owner_settle': {
-      loading: [`Enregistrement du reversement${suffix}...`, `Updating owner transfer${suffix}...`],
-      ok: [`Reversement mis à jour${suffix} !`, `Owner transfer updated${suffix}!`],
-      err: ['Impossible de mettre à jour le reversement.', 'Failed to update owner transfer.'],
+      loading: [`Enregistrement du reversement${suffix}...`, `Updating owner transfer${suffix}...`, `جارٍ تحديث التحويل للمالك${suffix}...`],
+      ok: [`Reversement mis à jour${suffix} !`, `Owner transfer updated${suffix}!`, `تم تحديث التحويل${suffix}!`],
+      err: ['Impossible de mettre à jour le reversement.', 'Failed to update owner transfer.', 'تعذّر تحديث التحويل.'],
       variant: 'save',
     },
     'owner.settle_batch': {
-      loading: [`Reversement groupé en cours...`, `Recording batch transfer...`],
-      ok: [`Reversement enregistré !`, `Owner transfer recorded!`],
-      err: ['Impossible d’enregistrer le reversement.', 'Failed to record owner transfer.'],
+      loading: ['Reversement groupé en cours...', 'Recording batch transfer...', 'جارٍ تسجيل التحويل الجماعي...'],
+      ok: ['Reversement enregistré !', 'Owner transfer recorded!', 'تم تسجيل التحويل!'],
+      err: ['Impossible d’enregistrer le reversement.', 'Failed to record owner transfer.', 'تعذّر تسجيل التحويل.'],
       variant: 'save',
     },
     'owner.transfer.create': {
-      loading: [`Enregistrement du virement...`, `Recording transfer...`],
-      ok: [`Virement enregistré !`, `Transfer recorded!`],
-      err: ['Impossible d’enregistrer le virement.', 'Failed to record transfer.'],
+      loading: ['Enregistrement du virement...', 'Recording transfer...', 'جارٍ تسجيل التحويل...'],
+      ok: ['Virement enregistré !', 'Transfer recorded!', 'تم تسجيل التحويل!'],
+      err: ['Impossible d’enregistrer le virement.', 'Failed to record transfer.', 'تعذّر تسجيل التحويل.'],
       variant: 'save',
     },
     'owner.transfer.delete': {
-      loading: [`Suppression du virement...`, `Deleting transfer...`],
-      ok: [`Virement supprimé.`, `Transfer deleted.`],
-      err: ['Impossible de supprimer le virement.', 'Failed to delete transfer.'],
+      loading: ['Suppression du virement...', 'Deleting transfer...', 'جارٍ حذف التحويل...'],
+      ok: ['Virement supprimé.', 'Transfer deleted.', 'تم حذف التحويل.'],
+      err: ['Impossible de supprimer le virement.', 'Failed to delete transfer.', 'تعذّر حذف التحويل.'],
       variant: 'delete',
     },
     'income.delete': {
-      loading: [`Suppression du revenu${suffix}...`, `Deleting income${suffix}...`],
-      ok: [`Revenu supprimé${suffix}.`, `Income deleted${suffix}.`],
-      err: ['Impossible de supprimer le revenu.', 'Failed to delete income.'],
+      loading: [`Suppression du revenu${suffix}...`, `Deleting income${suffix}...`, `جارٍ حذف الإيراد${suffix}...`],
+      ok: [`Revenu supprimé${suffix}.`, `Income deleted${suffix}.`, `تم حذف الإيراد${suffix}.`],
+      err: ['Impossible de supprimer le revenu.', 'Failed to delete income.', 'تعذّر حذف الإيراد.'],
       variant: 'delete',
     },
     'wallet.account.create': {
-      loading: [`Création du compte${suffix}...`, `Creating account${suffix}...`],
-      ok: [`Compte créé${suffix} !`, `Account created${suffix}!`],
-      err: ['Impossible de créer le compte.', 'Failed to create account.'],
+      loading: [`Création du compte${suffix}...`, `Creating account${suffix}...`, `جارٍ إنشاء الحساب${suffix}...`],
+      ok: [`Compte créé${suffix} !`, `Account created${suffix}!`, `تم إنشاء الحساب${suffix}!`],
+      err: ['Impossible de créer le compte.', 'Failed to create account.', 'تعذّر إنشاء الحساب.'],
       variant: 'create',
     },
     'wallet.account.update': {
-      loading: [`Mise à jour du compte${suffix}...`, `Updating account${suffix}...`],
-      ok: [`Compte mis à jour${suffix} !`, `Account updated${suffix}!`],
-      err: ['Impossible de mettre à jour le compte.', 'Failed to update account.'],
+      loading: [`Mise à jour du compte${suffix}...`, `Updating account${suffix}...`, `جارٍ تحديث الحساب${suffix}...`],
+      ok: [`Compte mis à jour${suffix} !`, `Account updated${suffix}!`, `تم تحديث الحساب${suffix}!`],
+      err: ['Impossible de mettre à jour le compte.', 'Failed to update account.', 'تعذّر تحديث الحساب.'],
       variant: 'update',
     },
     'wallet.account.delete': {
-      loading: [`Suppression du compte${suffix}...`, `Deleting account${suffix}...`],
-      ok: [`Compte supprimé${suffix}.`, `Account deleted${suffix}.`],
-      err: ['Impossible de supprimer le compte.', 'Failed to delete account.'],
+      loading: [`Suppression du compte${suffix}...`, `Deleting account${suffix}...`, `جارٍ حذف الحساب${suffix}...`],
+      ok: [`Compte supprimé${suffix}.`, `Account deleted${suffix}.`, `تم حذف الحساب${suffix}.`],
+      err: ['Impossible de supprimer le compte.', 'Failed to delete account.', 'تعذّر حذف الحساب.'],
       variant: 'delete',
     },
     'wallet.tx.create': {
-      loading: [`Enregistrement${suffix}...`, `Saving transaction${suffix}...`],
-      ok: [`Transaction enregistrée${suffix} !`, `Transaction saved${suffix}!`],
-      err: ['Impossible d’enregistrer la transaction.', 'Failed to save transaction.'],
+      loading: [`Enregistrement${suffix}...`, `Saving transaction${suffix}...`, `جارٍ حفظ العملية${suffix}...`],
+      ok: [`Transaction enregistrée${suffix} !`, `Transaction saved${suffix}!`, `تم حفظ العملية${suffix}!`],
+      err: ['Impossible d’enregistrer la transaction.', 'Failed to save transaction.', 'تعذّر حفظ العملية.'],
       variant: 'create',
     },
     'wallet.tx.update': {
-      loading: [`Modification${suffix}...`, `Updating transaction${suffix}...`],
-      ok: [`Transaction modifiée${suffix} !`, `Transaction updated${suffix}!`],
-      err: ['Impossible de modifier la transaction.', 'Failed to update transaction.'],
+      loading: [`Modification${suffix}...`, `Updating transaction${suffix}...`, `جارٍ تعديل العملية${suffix}...`],
+      ok: [`Transaction modifiée${suffix} !`, `Transaction updated${suffix}!`, `تم تعديل العملية${suffix}!`],
+      err: ['Impossible de modifier la transaction.', 'Failed to update transaction.', 'تعذّر تعديل العملية.'],
       variant: 'update',
     },
     'wallet.tx.status': {
-      loading: [`Mise à jour du statut${suffix}...`, `Updating status${suffix}...`],
-      ok: [`Statut mis à jour${suffix} !`, `Status updated${suffix}!`],
-      err: ['Impossible de changer le statut.', 'Failed to update status.'],
+      loading: [`Mise à jour du statut${suffix}...`, `Updating status${suffix}...`, `جارٍ تحديث الحالة${suffix}...`],
+      ok: [`Statut mis à jour${suffix} !`, `Status updated${suffix}!`, `تم تحديث الحالة${suffix}!`],
+      err: ['Impossible de changer le statut.', 'Failed to update status.', 'تعذّر تغيير الحالة.'],
       variant: 'update',
     },
     'wallet.tx.delete': {
-      loading: [`Suppression${suffix}...`, `Deleting transaction${suffix}...`],
-      ok: [`Transaction supprimée${suffix}.`, `Transaction deleted${suffix}.`],
-      err: ['Impossible de supprimer la transaction.', 'Failed to delete transaction.'],
+      loading: [`Suppression${suffix}...`, `Deleting transaction${suffix}...`, `جارٍ حذف العملية${suffix}...`],
+      ok: [`Transaction supprimée${suffix}.`, `Transaction deleted${suffix}.`, `تم حذف العملية${suffix}.`],
+      err: ['Impossible de supprimer la transaction.', 'Failed to delete transaction.', 'تعذّر حذف العملية.'],
       variant: 'delete',
     },
     'wallet.budget.set': {
-      loading: [`Enregistrement du budget${suffix}...`, `Saving budget${suffix}...`],
-      ok: [`Budget enregistré${suffix} !`, `Budget saved${suffix}!`],
-      err: ['Impossible d’enregistrer le budget.', 'Failed to save budget.'],
+      loading: [`Enregistrement du budget${suffix}...`, `Saving budget${suffix}...`, `جارٍ حفظ الميزانية${suffix}...`],
+      ok: [`Budget enregistré${suffix} !`, `Budget saved${suffix}!`, `تم حفظ الميزانية${suffix}!`],
+      err: ['Impossible d’enregistrer le budget.', 'Failed to save budget.', 'تعذّر حفظ الميزانية.'],
       variant: 'save',
     },
     'wallet.bill.create': {
-      loading: [`Ajout de la charge${suffix}...`, `Adding bill${suffix}...`],
-      ok: [`Charge récurrente ajoutée${suffix} !`, `Recurring bill added${suffix}!`],
-      err: ['Impossible d’ajouter la charge.', 'Failed to add bill.'],
+      loading: [`Ajout de la charge${suffix}...`, `Adding bill${suffix}...`, `جارٍ إضافة الفاتورة${suffix}...`],
+      ok: [`Charge récurrente ajoutée${suffix} !`, `Recurring bill added${suffix}!`, `تمت إضافة الفاتورة الدورية${suffix}!`],
+      err: ['Impossible d’ajouter la charge.', 'Failed to add bill.', 'تعذّر إضافة الفاتورة.'],
       variant: 'create',
     },
     'wallet.bill.update': {
-      loading: [`Mise à jour de la charge${suffix}...`, `Updating bill${suffix}...`],
-      ok: [`Charge mise à jour${suffix} !`, `Bill updated${suffix}!`],
-      err: ['Impossible de mettre à jour la charge.', 'Failed to update bill.'],
+      loading: [`Mise à jour de la charge${suffix}...`, `Updating bill${suffix}...`, `جارٍ تحديث الفاتورة${suffix}...`],
+      ok: [`Charge mise à jour${suffix} !`, `Bill updated${suffix}!`, `تم تحديث الفاتورة${suffix}!`],
+      err: ['Impossible de mettre à jour la charge.', 'Failed to update bill.', 'تعذّر تحديث الفاتورة.'],
       variant: 'update',
     },
     'wallet.bill.pay': {
-      loading: [`Paiement de la charge${suffix}...`, `Paying bill${suffix}...`],
-      ok: [`Facture payée${suffix} !`, `Bill marked paid${suffix}!`],
-      err: ['Impossible de payer la charge.', 'Failed to pay bill.'],
+      loading: [`Paiement de la charge${suffix}...`, `Paying bill${suffix}...`, `جارٍ دفع الفاتورة${suffix}...`],
+      ok: [`Facture payée${suffix} !`, `Bill marked paid${suffix}!`, `تم دفع الفاتورة${suffix}!`],
+      err: ['Impossible de payer la charge.', 'Failed to pay bill.', 'تعذّر دفع الفاتورة.'],
       variant: 'save',
     },
     'wallet.bill.delete': {
-      loading: [`Suppression de la charge${suffix}...`, `Deleting bill${suffix}...`],
-      ok: [`Charge supprimée${suffix}.`, `Bill deleted${suffix}.`],
-      err: ['Impossible de supprimer la charge.', 'Failed to delete bill.'],
+      loading: [`Suppression de la charge${suffix}...`, `Deleting bill${suffix}...`, `جارٍ حذف الفاتورة${suffix}...`],
+      ok: [`Charge supprimée${suffix}.`, `Bill deleted${suffix}.`, `تم حذف الفاتورة${suffix}.`],
+      err: ['Impossible de supprimer la charge.', 'Failed to delete bill.', 'تعذّر حذف الفاتورة.'],
       variant: 'delete',
     },
     'wallet.goal.create': {
-      loading: [`Création du pocket${suffix}...`, `Creating pocket${suffix}...`],
-      ok: [`Pocket créé${suffix} !`, `Pocket created${suffix}!`],
-      err: ['Impossible de créer le pocket.', 'Failed to create pocket.'],
+      loading: [`Création du pocket${suffix}...`, `Creating pocket${suffix}...`, `جارٍ إنشاء الحصالة${suffix}...`],
+      ok: [`Pocket créé${suffix} !`, `Pocket created${suffix}!`, `تم إنشاء الحصالة${suffix}!`],
+      err: ['Impossible de créer le pocket.', 'Failed to create pocket.', 'تعذّر إنشاء الحصالة.'],
       variant: 'create',
     },
     'wallet.goal.update': {
-      loading: [`Mise à jour du pocket${suffix}...`, `Updating pocket${suffix}...`],
-      ok: [`Pocket mis à jour${suffix} !`, `Pocket updated${suffix}!`],
-      err: ['Impossible de mettre à jour le pocket.', 'Failed to update pocket.'],
+      loading: [`Mise à jour du pocket${suffix}...`, `Updating pocket${suffix}...`, `جارٍ تحديث الحصالة${suffix}...`],
+      ok: [`Pocket mis à jour${suffix} !`, `Pocket updated${suffix}!`, `تم تحديث الحصالة${suffix}!`],
+      err: ['Impossible de mettre à jour le pocket.', 'Failed to update pocket.', 'تعذّر تحديث الحصالة.'],
       variant: 'update',
     },
     'wallet.goal.contribute': {
-      loading: [`Dépôt vers le pocket${suffix}...`, `Adding money to pocket${suffix}...`],
-      ok: [`Montant déposé${suffix} !`, `Money added${suffix}!`],
-      err: ['Impossible de déposer dans le pocket.', 'Failed to add money to pocket.'],
+      loading: [`Dépôt vers le pocket${suffix}...`, `Adding money to pocket${suffix}...`, `جارٍ الإيداع في الحصالة${suffix}...`],
+      ok: [`Montant déposé${suffix} !`, `Money added${suffix}!`, `تم الإيداع بنجاح${suffix}!`],
+      err: ['Impossible de déposer dans le pocket.', 'Failed to add money to pocket.', 'تعذّر الإيداع في الحصالة.'],
       variant: 'save',
     },
     'wallet.goal.withdraw': {
-      loading: [`Retrait depuis le pocket${suffix}...`, `Withdrawing from pocket${suffix}...`],
-      ok: [`Montant retiré${suffix} !`, `Money withdrawn${suffix}!`],
-      err: ['Impossible de retirer du pocket.', 'Failed to withdraw from pocket.'],
+      loading: [`Retrait depuis le pocket${suffix}...`, `Withdrawing from pocket${suffix}...`, `جارٍ السحب من الحصالة${suffix}...`],
+      ok: [`Montant retiré${suffix} !`, `Money withdrawn${suffix}!`, `تم السحب بنجاح${suffix}!`],
+      err: ['Impossible de retirer du pocket.', 'Failed to withdraw from pocket.', 'تعذّر السحب من الحصالة.'],
       variant: 'update',
     },
     'wallet.goal.delete': {
-      loading: [`Suppression du pocket${suffix}...`, `Deleting pocket${suffix}...`],
-      ok: [`Pocket supprimé${suffix}.`, `Pocket deleted${suffix}.`],
-      err: ['Impossible de supprimer le pocket.', 'Failed to delete pocket.'],
+      loading: [`Suppression du pocket${suffix}...`, `Deleting pocket${suffix}...`, `جارٍ حذف الحصالة${suffix}...`],
+      ok: [`Pocket supprimé${suffix}.`, `Pocket deleted${suffix}.`, `تم حذف الحصالة${suffix}.`],
+      err: ['Impossible de supprimer le pocket.', 'Failed to delete pocket.', 'تعذّر حذف الحصالة.'],
       variant: 'delete',
     },
     'caisse.create': {
-      loading: [`Ajout caisse${suffix}...`, `Saving caisse entry${suffix}...`],
-      ok: [`Extra enregistré${suffix} !`, `Extra logged${suffix}!`],
-      err: ['Impossible d’enregistrer l’extra.', 'Failed to log extra.'],
+      loading: [`Ajout caisse${suffix}...`, `Saving caisse entry${suffix}...`, `جارٍ إضافة ربح الصندوق${suffix}...`],
+      ok: [`Extra enregistré${suffix} !`, `Extra logged${suffix}!`, `تم تسجيل الإضافي${suffix}!`],
+      err: ['Impossible d’enregistrer l’extra.', 'Failed to log extra.', 'تعذّر تسجيل الإضافي.'],
       variant: 'create',
     },
     'caisse.update': {
-      loading: [`Modification caisse${suffix}...`, `Updating caisse entry${suffix}...`],
-      ok: [`Entrée mise à jour${suffix} !`, `Entry updated${suffix}!`],
-      err: ['Impossible de modifier l’entrée.', 'Failed to update entry.'],
+      loading: [`Modification caisse${suffix}...`, `Updating caisse entry${suffix}...`, `جارٍ تحديث القيد${suffix}...`],
+      ok: [`Entrée mise à jour${suffix} !`, `Entry updated${suffix}!`, `تم تحديث القيد${suffix}!`],
+      err: ['Impossible de modifier l’entrée.', 'Failed to update entry.', 'تعذّر تعديل القيد.'],
       variant: 'update',
     },
     'caisse.delete': {
-      loading: [`Suppression caisse${suffix}...`, `Deleting caisse entry${suffix}...`],
-      ok: [`Entrée supprimée${suffix}.`, `Entry deleted${suffix}.`],
-      err: ['Impossible de supprimer l’entrée.', 'Failed to delete entry.'],
+      loading: [`Suppression caisse${suffix}...`, `Deleting caisse entry${suffix}...`, `جارٍ حذف القيد${suffix}...`],
+      ok: [`Entrée supprimée${suffix}.`, `Entry deleted${suffix}.`, `تم حذف القيد${suffix}.`],
+      err: ['Impossible de supprimer l’entrée.', 'Failed to delete entry.', 'تعذّر حذف القيد.'],
       variant: 'delete',
     },
     'caisse.goal': {
-      loading: [`Enregistrement de l’objectif...`, `Saving monthly goal...`],
-      ok: [`Objectif mensuel mis à jour !`, `Monthly goal updated!`],
-      err: ['Impossible d’enregistrer l’objectif.', 'Failed to save goal.'],
+      loading: ['Enregistrement de l’objectif...', 'Saving monthly goal...', 'جارٍ حفظ الهدف الشهري...'],
+      ok: ['Objectif mensuel mis à jour !', 'Monthly goal updated!', 'تم تحديث الهدف الشهري!'],
+      err: ['Impossible d’enregistrer l’objectif.', 'Failed to save goal.', 'تعذّر حفظ الهدف.'],
       variant: 'save',
     },
     'caisse.deal.create': {
-      loading: [`Enregistrement change${suffix}...`, `Saving exchange deal${suffix}...`],
-      ok: [`Opération enregistrée${suffix} !`, `Exchange deal saved${suffix}!`],
-      err: ['Impossible d’enregistrer l’opération.', 'Failed to save exchange deal.'],
+      loading: [`Enregistrement change${suffix}...`, `Saving exchange deal${suffix}...`, `جارٍ تسجيل عملية الصرف${suffix}...`],
+      ok: [`Opération enregistrée${suffix} !`, `Exchange deal saved${suffix}!`, `تم حفظ العملية${suffix}!`],
+      err: ['Impossible d’enregistrer l’opération.', 'Failed to save exchange deal.', 'تعذّر حفظ العملية.'],
       variant: 'create',
     },
     'caisse.deal.update': {
-      loading: [`Mise à jour change${suffix}...`, `Updating exchange deal${suffix}...`],
-      ok: [`Opération mise à jour${suffix} !`, `Exchange deal updated${suffix}!`],
-      err: ['Impossible de modifier l’opération.', 'Failed to update exchange deal.'],
+      loading: [`Mise à jour change${suffix}...`, `Updating exchange deal${suffix}...`, `جارٍ تحديث عملية الصرف${suffix}...`],
+      ok: [`Opération mise à jour${suffix} !`, `Exchange deal updated${suffix}!`, `تم تحديث العملية${suffix}!`],
+      err: ['Impossible de modifier l’opération.', 'Failed to update exchange deal.', 'تعذّر تعديل العملية.'],
       variant: 'update',
     },
     'caisse.deal.close': {
-      loading: [`Clôture de la vente${suffix}...`, `Closing sale${suffix}...`],
-      ok: [`Vente enregistrée & ajoutée en Caisse !`, `Sale closed & profit added to Caisse!`],
-      err: ['Impossible de clôturer la vente.', 'Failed to close sale.'],
+      loading: [`Clôture de la vente${suffix}...`, `Closing sale${suffix}...`, `جارٍ إتمام البيع${suffix}...`],
+      ok: ['Vente enregistrée & ajoutée en Caisse !', 'Sale closed & profit added to Caisse!', 'تم إغلاق البيع وإضافة الربح إلى الصندوق!'],
+      err: ['Impossible de clôturer la vente.', 'Failed to close sale.', 'تعذّر إغلاق البيع.'],
       variant: 'save',
     },
     'caisse.deal.delete': {
-      loading: [`Suppression opération${suffix}...`, `Deleting exchange deal${suffix}...`],
-      ok: [`Opération supprimée${suffix}.`, `Exchange deal deleted${suffix}.`],
-      err: ['Impossible de supprimer l’opération.', 'Failed to delete exchange deal.'],
+      loading: [`Suppression opération${suffix}...`, `Deleting exchange deal${suffix}...`, `جارٍ حذف عملية الصرف${suffix}...`],
+      ok: [`Opération supprimée${suffix}.`, `Exchange deal deleted${suffix}.`, `تم حذف العملية${suffix}.`],
+      err: ['Impossible de supprimer l’opération.', 'Failed to delete exchange deal.', 'تعذّر حذف العملية.'],
       variant: 'delete',
     },
     'maintenance.create': {
-      loading: [`Création du ticket${suffix}...`, `Creating ticket${suffix}...`],
-      ok: [`Ticket créé${suffix} !`, `Ticket created${suffix}!`],
-      err: ['Impossible de créer le ticket.', 'Failed to create ticket.'],
+      loading: [`Création du ticket${suffix}...`, `Creating ticket${suffix}...`, `جارٍ إنشاء الطلب${suffix}...`],
+      ok: [`Ticket créé${suffix} !`, `Ticket created${suffix}!`, `تم إنشاء الطلب${suffix}!`],
+      err: ['Impossible de créer le ticket.', 'Failed to create ticket.', 'تعذّر إنشاء الطلب.'],
       variant: 'create',
     },
     'maintenance.update': {
-      loading: [`Mise à jour du ticket${suffix}...`, `Updating ticket${suffix}...`],
-      ok: [`Ticket mis à jour${suffix} !`, `Ticket updated${suffix}!`],
-      err: ['Impossible de mettre à jour le ticket.', 'Failed to update ticket.'],
+      loading: [`Mise à jour du ticket${suffix}...`, `Updating ticket${suffix}...`, `جارٍ تحديث الطلب${suffix}...`],
+      ok: [`Ticket mis à jour${suffix} !`, `Ticket updated${suffix}!`, `تم تحديث الطلب${suffix}!`],
+      err: ['Impossible de mettre à jour le ticket.', 'Failed to update ticket.', 'تعذّر تحديث الطلب.'],
       variant: 'update',
     },
     'maintenance.delete': {
-      loading: [`Suppression du ticket${suffix}...`, `Deleting ticket${suffix}...`],
-      ok: [`Ticket supprimé${suffix}.`, `Ticket deleted${suffix}.`],
-      err: ['Impossible de supprimer le ticket.', 'Failed to delete ticket.'],
+      loading: [`Suppression du ticket${suffix}...`, `Deleting ticket${suffix}...`, `جارٍ حذف الطلب${suffix}...`],
+      ok: [`Ticket supprimé${suffix}.`, `Ticket deleted${suffix}.`, `تم حذف الطلب${suffix}.`],
+      err: ['Impossible de supprimer le ticket.', 'Failed to delete ticket.', 'تعذّر حذف الطلب.'],
       variant: 'delete',
     },
     'maintenance.bulk_resolve': {
-      loading: ['Clôture des tickets en cours...', 'Resolving tickets...'],
-      ok: ['Tickets résolus !', 'Tickets resolved!'],
-      err: ['Impossible de résoudre les tickets.', 'Failed to resolve tickets.'],
+      loading: ['Clôture des tickets en cours...', 'Resolving tickets...', 'جارٍ إغلاق الطلبات...'],
+      ok: ['Tickets résolus !', 'Tickets resolved!', 'تم حل الطلبات!'],
+      err: ['Impossible de résoudre les tickets.', 'Failed to resolve tickets.', 'تعذّر حل الطلبات.'],
       variant: 'update',
     },
     'invite.create': {
-      loading: ['Création de l’invitation...', 'Creating invite...'],
-      ok: ['Invitation créée !', 'Invite created!'],
-      err: ['Impossible de créer l’invitation.', 'Failed to create invite.'],
+      loading: ['Création de l’invitation...', 'Creating invite...', 'جارٍ إنشاء الدعوة...'],
+      ok: ['Invitation créée !', 'Invite created!', 'تم إنشاء الدعوة!'],
+      err: ['Impossible de créer l’invitation.', 'Failed to create invite.', 'تعذّر إنشاء الدعوة.'],
       variant: 'create',
     },
     'invite.update': {
-      loading: ['Mise à jour de l’invitation...', 'Updating invite...'],
-      ok: ['Invitation mise à jour !', 'Invite updated!'],
-      err: ['Impossible de mettre à jour l’invitation.', 'Failed to update invite.'],
+      loading: ['Mise à jour de l’invitation...', 'Updating invite...', 'جارٍ تحديث الدعوة...'],
+      ok: ['Invitation mise à jour !', 'Invite updated!', 'تم تحديث الدعوة!'],
+      err: ['Impossible de mettre à jour l’invitation.', 'Failed to update invite.', 'تعذّر تحديث الدعوة.'],
       variant: 'update',
     },
     'invite.delete': {
-      loading: ['Suppression de l’invitation...', 'Deleting invite...'],
-      ok: ['Invitation supprimée.', 'Invite deleted.'],
-      err: ['Impossible de supprimer l’invitation.', 'Failed to delete invite.'],
+      loading: ['Suppression de l’invitation...', 'Deleting invite...', 'جارٍ حذف الدعوة...'],
+      ok: ['Invitation supprimée.', 'Invite deleted.', 'تم حذف الدعوة.'],
+      err: ['Impossible de supprimer l’invitation.', 'Failed to delete invite.', 'تعذّر حذف الدعوة.'],
       variant: 'delete',
     },
     reset_demo: {
-      loading: ['Réinitialisation des données...', 'Resetting demo data...'],
-      ok: ['Données réinitialisées !', 'Demo data reset!'],
-      err: ['Échec de la réinitialisation.', 'Reset failed.'],
+      loading: ['Réinitialisation des données...', 'Resetting demo data...', 'جارٍ إعادة ضبط البيانات...'],
+      ok: ['Données réinitialisées !', 'Demo data reset!', 'تمت إعادة ضبط البيانات!'],
+      err: ['Échec de la réinitialisation.', 'Reset failed.', 'فشلت إعادة الضبط.'],
       variant: 'update',
     },
   };
   const entry = map[action];
   if (!entry) {
     return {
-      loading: fr ? 'Enregistrement...' : 'Saving...',
-      ok: fr ? 'Enregistré !' : 'Saved!',
-      err: fr ? 'Action échouée.' : 'Action failed.',
+      loading: ar ? 'جارٍ الحفظ...' : fr ? 'Enregistrement...' : 'Saving...',
+      ok: ar ? 'تم الحفظ!' : fr ? 'Enregistré !' : 'Saved!',
+      err: ar ? 'فشلت العملية.' : fr ? 'Action échouée.' : 'Action failed.',
       variant: 'save',
     };
   }
-  const idx = fr ? 0 : 1;
   return {
     loading: entry.loading[idx],
     ok: entry.ok[idx],
@@ -727,6 +728,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
     document.documentElement.lang = state.language;
+    document.documentElement.dir = state.language === 'ar' ? 'rtl' : 'ltr';
   }, [state.theme, state.language]);
 
   useEffect(() => {
@@ -795,6 +797,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           | null
           | undefined;
         let subtext: string | undefined;
+        const ar = state.language === 'ar';
+        const fr = state.language === 'fr';
         if (ws?.synced && ws.accountName) {
           if (
             action === 'wallet.bill.pay' ||
@@ -803,29 +807,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             action === 'owner.transfer.create' ||
             ws.direction === 'out'
           ) {
-            subtext =
-              state.language === 'fr'
+            subtext = ar
+              ? `تم خصم -${ws.amount ?? ''} ${ws.currency ?? 'MAD'} من ${ws.accountName}`
+              : fr
                 ? `-${ws.amount ?? ''} ${ws.currency ?? 'MAD'} débité de ${ws.accountName}`
                 : `-${ws.amount ?? ''} ${ws.currency ?? 'MAD'} debited from ${ws.accountName}`;
           } else {
-            subtext =
-              state.language === 'fr'
+            subtext = ar
+              ? `تمت إضافة +${ws.amount ?? ''} ${ws.currency ?? 'MAD'} إلى ${ws.accountName}`
+              : fr
                 ? `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} ajouté à ${ws.accountName}`
                 : `+${ws.amount ?? ''} ${ws.currency ?? 'MAD'} added to ${ws.accountName}`;
           }
         } else if (ws?.reason === 'managed_for_other') {
-          subtext =
-            state.language === 'fr'
+          subtext = ar
+            ? 'مستبعد من محفظتي (عقار مُدار لطرف آخر)'
+            : fr
               ? 'Exclu de Mon Argent (logement géré pour un tiers)'
               : 'Excluded from My Wallet (managed for another owner)';
         } else if (ws?.isExternal) {
-          subtext =
-            state.language === 'fr'
+          subtext = ar
+            ? 'خارج حساباتك (الأرصدة البنكية دون تغيير)'
+            : fr
               ? 'Hors de vos comptes (soldes bancaires inchangés)'
               : 'Outside your accounts (bank balances unchanged)';
         } else if (ws?.removed && ws.accountName) {
-          subtext =
-            state.language === 'fr'
+          subtext = ar
+            ? `تمت الإزالة من ${ws.accountName}`
+            : fr
               ? `Retiré de ${ws.accountName}`
               : `Removed from ${ws.accountName}`;
         }
@@ -879,19 +888,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateLandlord = (patch: Partial<LandlordProfile>) => {
+    const ar = state.language === 'ar';
     const fr = state.language === 'fr';
     setState((prev) => ({ ...prev, landlord: { ...prev.landlord, ...patch } }));
     mutateSettings(
       { landlord: patch },
       {
-        loading: fr ? 'Enregistrement du profil...' : 'Saving profile...',
-        ok: fr ? 'Profil enregistré !' : 'Profile saved!',
-        err: fr ? 'Échec de la sauvegarde.' : 'Failed to save profile.',
+        loading: ar ? 'جارٍ حفظ الملف...' : fr ? 'Enregistrement du profil...' : 'Saving profile...',
+        ok: ar ? 'تم حفظ الملف!' : fr ? 'Profil enregistré !' : 'Profile saved!',
+        err: ar ? 'فشل حفظ الملف.' : fr ? 'Échec de la sauvegarde.' : 'Failed to save profile.',
       }
     );
   };
 
   const updateExchangeRates = (rates: Record<Currency, number>) => {
+    const ar = state.language === 'ar';
     const fr = state.language === 'fr';
     applyExchangeRates(rates);
     const next = { ...rates, MAD: 1 };
@@ -899,14 +910,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     mutateSettings(
       { exchangeRates: next },
       {
-        loading: fr ? 'Mise à jour des taux...' : 'Updating exchange rates...',
-        ok: fr ? 'Taux mis à jour !' : 'Exchange rates updated!',
-        err: fr ? 'Échec mise à jour des taux.' : 'Failed to update rates.',
+        loading: ar ? 'جارٍ تحديث أسعار الصرف...' : fr ? 'Mise à jour des taux...' : 'Updating exchange rates...',
+        ok: ar ? 'تم تحديث الأسعار!' : fr ? 'Taux mis à jour !' : 'Exchange rates updated!',
+        err: ar ? 'فشل تحديث الأسعار.' : fr ? 'Échec mise à jour des taux.' : 'Failed to update rates.',
       }
     );
   };
 
   const resetExchangeRates = () => {
+    const ar = state.language === 'ar';
     const fr = state.language === 'fr';
     applyExchangeRates(undefined);
     const next = { ...DEFAULT_MAD_TO_CURRENCY };
@@ -914,24 +926,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     mutateSettings(
       { exchangeRates: next },
       {
-        loading: fr ? 'Réinitialisation des taux...' : 'Resetting rates...',
-        ok: fr ? 'Taux réinitialisés !' : 'Rates reset!',
-        err: fr ? 'Échec de réinitialisation.' : 'Reset failed.',
+        loading: ar ? 'جارٍ إعادة ضبط الأسعار...' : fr ? 'Réinitialisation des taux...' : 'Resetting rates...',
+        ok: ar ? 'تمت إعادة ضبط الأسعار!' : fr ? 'Taux réinitialisés !' : 'Rates reset!',
+        err: ar ? 'فشلت إعادة الضبط.' : fr ? 'Échec de réinitialisation.' : 'Reset failed.',
       }
     );
   };
 
   const addCustomMonth = (month: string) => {
     if (!/^\d{4}-\d{2}$/.test(month)) return;
+    const ar = state.language === 'ar';
     const fr = state.language === 'fr';
     const next = Array.from(new Set([...(state.customMonths ?? []), month])).sort();
     setState((prev) => ({ ...prev, customMonths: next, selectedMonth: month }));
     mutateSettings(
       { customMonths: next, selectedMonth: month },
       {
-        loading: fr ? `Ajout de la période ${month}...` : `Adding period ${month}...`,
-        ok: fr ? `Période ${month} ajoutée !` : `Period ${month} added!`,
-        err: fr ? 'Échec ajout période.' : 'Failed to add period.',
+        loading: ar ? `جارٍ إضافة شهر ${month}...` : fr ? `Ajout de la période ${month}...` : `Adding period ${month}...`,
+        ok: ar ? `تمت إضافة ${month}!` : fr ? `Période ${month} ajoutée !` : `Period ${month} added!`,
+        err: ar ? 'فشل إضافة الشهر.' : fr ? 'Échec ajout période.' : 'Failed to add period.',
       }
     );
   };

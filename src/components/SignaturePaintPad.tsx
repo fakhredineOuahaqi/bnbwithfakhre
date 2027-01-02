@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Eraser, PenTool, Save, Undo2 } from 'lucide-react';
+import type { Language } from '../types';
 
 interface Point {
   x: number;
@@ -16,29 +17,33 @@ export type SaveDraftResult = boolean | { ok: boolean; error?: string };
 
 interface SignaturePaintPadProps {
   fr: boolean;
+  language?: Language;
   initialDataUrl?: string;
   onChange: (dataUrl: string, hasInk: boolean) => void;
   onSaveDraft: (dataUrl: string) => Promise<SaveDraftResult> | SaveDraftResult;
 }
 
 const INK_COLORS = [
-  { id: 'black', value: '#111827', labelFr: 'Noir', labelEn: 'Black' },
-  { id: 'blue', value: '#1d4ed8', labelFr: 'Bleu', labelEn: 'Blue' },
-  { id: 'menzil', value: '#be123c', labelFr: 'Bordeaux', labelEn: 'Crimson' },
+  { id: 'black', value: '#111827', labelFr: 'Noir', labelEn: 'Black', labelAr: 'أسود' },
+  { id: 'blue', value: '#1d4ed8', labelFr: 'Bleu', labelEn: 'Blue', labelAr: 'أزرق' },
+  { id: 'menzil', value: '#be123c', labelFr: 'Bordeaux', labelEn: 'Crimson', labelAr: 'عنّابي' },
 ];
 
 const BRUSH_SIZES = [
-  { id: 'thin', value: 2, dot: 5, labelFr: 'Fin', labelEn: 'Fine' },
-  { id: 'mid', value: 3.2, dot: 8, labelFr: 'Normal', labelEn: 'Medium' },
-  { id: 'bold', value: 5, dot: 11, labelFr: 'Épais', labelEn: 'Bold' },
+  { id: 'thin', value: 2, dot: 5, labelFr: 'Fin', labelEn: 'Fine', labelAr: 'رفيع' },
+  { id: 'mid', value: 3.2, dot: 8, labelFr: 'Normal', labelEn: 'Medium', labelAr: 'متوسط' },
+  { id: 'bold', value: 5, dot: 11, labelFr: 'Épais', labelEn: 'Bold', labelAr: 'عريض' },
 ];
 
 export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
   fr,
+  language,
   initialDataUrl = '',
   onChange,
   onSaveDraft,
 }) => {
+  const ar = language === 'ar';
+  const t = (frText: string, enText: string, arText: string) => (ar ? arText : fr ? frText : enText);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const strokesRef = useRef<Stroke[]>([]);
@@ -147,15 +152,13 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
         setSaveError(
           typeof result === 'object' && result.error
             ? result.error
-            : fr
-              ? 'Erreur de sauvegarde — réessayez'
-              : 'Save failed — retry'
+            : t('Erreur de sauvegarde — réessayez', 'Save failed — retry', 'تعذّر الحفظ — أعد المحاولة')
         );
       }
     } catch {
       if (seq !== saveSeqRef.current) return;
       setSaveState('error');
-      setSaveError(fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry');
+      setSaveError(t('Erreur de sauvegarde — réessayez', 'Save failed — retry', 'تعذّر الحفظ — أعد المحاولة'));
     }
   };
 
@@ -298,14 +301,14 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
     <div className="sig-paint-box">
       {/* Paint Toolbar */}
       <div className="sig-paint-toolbar">
-        <div className="sig-paint-group" role="group" aria-label={fr ? 'Couleur du stylo' : 'Pen color'}>
+        <div className="sig-paint-group" role="group" aria-label={t('Couleur du stylo', 'Pen color', 'لون القلم')}>
           {INK_COLORS.map((c) => (
             <button
               key={c.id}
               type="button"
               className={`sig-paint-swatch ${color === c.value ? 'active' : ''}`}
-              title={fr ? c.labelFr : c.labelEn}
-              aria-label={fr ? c.labelFr : c.labelEn}
+              title={t(c.labelFr, c.labelEn, c.labelAr)}
+              aria-label={t(c.labelFr, c.labelEn, c.labelAr)}
               style={{ background: c.value }}
               onClick={() => setColor(c.value)}
             />
@@ -314,14 +317,14 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
 
         <div className="sig-paint-divider" />
 
-        <div className="sig-paint-group" role="group" aria-label={fr ? 'Épaisseur' : 'Brush width'}>
+        <div className="sig-paint-group" role="group" aria-label={t('Épaisseur', 'Brush width', 'سمك الخط')}>
           {BRUSH_SIZES.map((b) => (
             <button
               key={b.id}
               type="button"
               className={`sig-paint-size ${size === b.value ? 'active' : ''}`}
-              title={fr ? b.labelFr : b.labelEn}
-              aria-label={fr ? b.labelFr : b.labelEn}
+              title={t(b.labelFr, b.labelEn, b.labelAr)}
+              aria-label={t(b.labelFr, b.labelEn, b.labelAr)}
               onClick={() => setSize(b.value)}
             >
               <span
@@ -343,20 +346,20 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
             className="sig-paint-tool-btn"
             disabled={!canUndo}
             onClick={handleUndo}
-            title={fr ? 'Annuler' : 'Undo'}
+            title={t('Annuler', 'Undo', 'تراجع')}
           >
             <Undo2 size={14} />
-            <span>{fr ? 'Annuler' : 'Undo'}</span>
+            <span>{t('Annuler', 'Undo', 'تراجع')}</span>
           </button>
           <button
             type="button"
             className="sig-paint-tool-btn danger"
             disabled={!hasInk}
             onClick={handleClear}
-            title={fr ? 'Effacer' : 'Clear'}
+            title={t('Effacer', 'Clear', 'مسح')}
           >
             <Eraser size={14} />
-            <span>{fr ? 'Effacer' : 'Clear'}</span>
+            <span>{t('Effacer', 'Clear', 'مسح')}</span>
           </button>
         </div>
       </div>
@@ -370,7 +373,7 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
         {!hasInk && (
           <div className="sig-paint-placeholder" aria-hidden="true">
             <PenTool size={18} />
-            <span>{fr ? 'Dessinez votre signature ici' : 'Draw your signature here'}</span>
+            <span>{t('Dessinez votre signature ici', 'Draw your signature here', 'ارسم توقيعك هنا')}</span>
           </div>
         )}
         <canvas
@@ -388,16 +391,16 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
       <div className="sig-paint-footer">
         <span className={`sig-paint-status ${saveState}`}>
           {saveState === 'saving' ? (
-            fr ? 'Sauvegarde en cours...' : 'Saving...'
+            t('Sauvegarde en cours...', 'Saving...', 'جارٍ الحفظ...')
           ) : saveState === 'saved' && hasInk ? (
             <>
               <CheckCircle2 size={14} />
-              <span>{fr ? 'Signature enregistrée' : 'Signature saved'}</span>
+              <span>{t('Signature enregistrée', 'Signature saved', 'تم حفظ التوقيع')}</span>
             </>
           ) : saveState === 'error' ? (
-            saveError || (fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry')
+            saveError || t('Erreur de sauvegarde — réessayez', 'Save failed — retry', 'تعذّر الحفظ — أعد المحاولة')
           ) : (
-            fr ? 'Sauvegarde automatique activée' : 'Auto-save enabled'
+            t('Sauvegarde automatique activée', 'Auto-save enabled', 'الحفظ التلقائي مفعّل')
           )}
         </span>
 
@@ -408,7 +411,7 @@ export const SignaturePaintPad: React.FC<SignaturePaintPadProps> = ({
           onClick={handleManualSave}
         >
           <Save size={13} />
-          <span>{fr ? 'Sauvegarder' : 'Save'}</span>
+          <span>{t('Sauvegarder', 'Save', 'حفظ')}</span>
         </button>
       </div>
     </div>

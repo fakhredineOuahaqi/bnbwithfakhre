@@ -37,6 +37,7 @@ import { ContractPortal } from './ContractPortal';
 import { BrandLoader } from './BrandLoader';
 import { useToast } from './ToastSystem';
 import { addDaysIso, isContractPast } from '../utils/contractMath';
+import { tr } from '../utils/i18n';
 
 interface AdminWorkspaceProps {
   authUser: AuthUser;
@@ -158,7 +159,8 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 }) => {
   const { state, dbLoading, dbError, refreshPortfolio, refreshPortfolioSilent } = useApp();
   const toast = useToast();
-  const fr = state.language === 'fr';
+  const lang = state.language;
+  const tx = (f: string, e: string, a: string) => tr(lang, f, e, a);
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialAdminTab(initialTab));
   const [commandOpen, setCommandOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -408,10 +410,25 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
     navigateToContracts('kyc_review', null);
   };
 
+  const statusLabel = (s: string) => {
+    switch (s) {
+      case 'confirmed':
+        return tx('confirmée', 'confirmed', 'مؤكد');
+      case 'cancelled':
+        return tx('annulée', 'cancelled', 'ملغى');
+      case 'pending':
+        return tx('en attente', 'pending', 'قيد الانتظار');
+      default:
+        return s;
+    }
+  };
+
   const updateReservationStatus = async (id: string, status: ClientReservation['status']) => {
     const isCancel = status === 'cancelled';
     const tid = toast.loading(
-      fr ? (isCancel ? 'Annulation de la réservation...' : 'Confirmation de la réservation...') : (isCancel ? 'Cancelling reservation...' : 'Confirming reservation...'),
+      isCancel
+        ? tx('Annulation de la réservation...', 'Cancelling reservation...', 'جارٍ إلغاء الحجز...')
+        : tx('Confirmation de la réservation...', 'Confirming reservation...', 'جارٍ تأكيد الحجز...'),
       { variant: isCancel ? 'delete' : 'update' }
     );
     try {
@@ -426,16 +443,27 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         ...prev,
         reservations: prev.reservations.map((r) => (r.id === id ? { ...r, status } : r)),
       }));
-      toast.update(tid, 'ok', fr ? `Réservation → ${status}` : `Reservation → ${status}`, { variant: isCancel ? 'delete' : 'update' });
+      toast.update(
+        tid,
+        'ok',
+        tx(`Réservation → ${statusLabel(status)}`, `Reservation → ${statusLabel(status)}`, `الحجز ← ${statusLabel(status)}`),
+        { variant: isCancel ? 'delete' : 'update' }
+      );
     } catch {
-      toast.update(tid, 'err', fr ? 'Échec de mise à jour de la réservation.' : 'Failed to update reservation.');
+      toast.update(
+        tid,
+        'err',
+        tx('Échec de mise à jour de la réservation.', 'Failed to update reservation.', 'فشل تحديث الحجز.')
+      );
     }
   };
 
   const updateExpBookingStatus = async (id: string, status: ExperienceBooking['status']) => {
     const isCancel = status === 'cancelled';
     const tid = toast.loading(
-      fr ? (isCancel ? 'Annulation de l’excursion...' : 'Mise à jour de la réservation...') : (isCancel ? 'Cancelling booking...' : 'Updating booking...'),
+      isCancel
+        ? tx('Annulation de l’excursion...', 'Cancelling booking...', 'جارٍ إلغاء حجز الجولة...')
+        : tx('Mise à jour de la réservation...', 'Updating booking...', 'جارٍ تحديث الحجز...'),
       { variant: isCancel ? 'delete' : 'update' }
     );
     try {
@@ -450,9 +478,14 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         ...prev,
         experienceBookings: prev.experienceBookings.map((b) => (b.id === id ? { ...b, status } : b)),
       }));
-      toast.update(tid, 'ok', fr ? `Excursion → ${status}` : `Tour booking → ${status}`, { variant: isCancel ? 'delete' : 'update' });
+      toast.update(
+        tid,
+        'ok',
+        tx(`Excursion → ${statusLabel(status)}`, `Tour booking → ${statusLabel(status)}`, `حجز الجولة ← ${statusLabel(status)}`),
+        { variant: isCancel ? 'delete' : 'update' }
+      );
     } catch {
-      toast.update(tid, 'err', fr ? 'Échec de mise à jour.' : 'Failed to update booking.');
+      toast.update(tid, 'err', tx('Échec de mise à jour.', 'Failed to update booking.', 'فشل تحديث الحجز.'));
     }
   };
 
@@ -486,7 +519,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
 
   const kycPreviewNames = kycReviewContracts
     .slice(0, 3)
-    .map((c) => `${c.userName || (fr ? 'Client' : 'Guest')}${c.propertyName ? ` (${c.propertyName})` : ''}`)
+    .map((c) => `${c.userName || tx('Client', 'Guest', 'ضيف')}${c.propertyName ? ` (${c.propertyName})` : ''}`)
     .join(' · ');
 
   return (
@@ -515,9 +548,11 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               </span>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 13.5 }}>
-                  {fr
-                    ? `${kycReviewContracts.length} document(s) KYC reçu(s) — validation requise`
-                    : `${kycReviewContracts.length} KYC document(s) received — review required`}
+                  {tx(
+                    `${kycReviewContracts.length} document(s) KYC reçu(s) — validation requise`,
+                    `${kycReviewContracts.length} KYC document(s) received — review required`,
+                    `تم استلام ${kycReviewContracts.length} وثيقة KYC — مراجعة مطلوبة`
+                  )}
                 </div>
                 <div style={{ fontSize: 12, opacity: 0.9, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {kycPreviewNames}
@@ -534,14 +569,14 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
                 style={{ textDecoration: 'none' }}
               >
                 <ExternalLink size={13} />
-                <span>{fr ? 'Ouvrir ID Analyzer' : 'Open ID Analyzer'}</span>
+                <span>{tx('Ouvrir ID Analyzer', 'Open ID Analyzer', 'فتح ID Analyzer')}</span>
               </a>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={openKycReview}
               >
-                <span>{fr ? 'Vérifier maintenant' : 'Review now'}</span>
+                <span>{tx('Vérifier maintenant', 'Review now', 'مراجعة الآن')}</span>
               </button>
             </div>
           </div>
@@ -570,7 +605,7 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               onClick={() => void refreshPortfolio()}
             >
               <RefreshCw size={13} />
-              <span>{fr ? 'Recharger' : 'Reload'}</span>
+              <span>{tx('Recharger', 'Reload', 'إعادة التحميل')}</span>
             </button>
           </div>
         )}
@@ -578,7 +613,11 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
         {dbLoading && state.properties.length === 0 ? (
           <BrandLoader
             mode="skeleton"
-            label={fr ? 'Chargement de votre console hôte...' : 'Loading your Host Console...'}
+            label={tx(
+              'Chargement de votre console hôte...',
+              'Loading your Host Console...',
+              'جارٍ تحميل لوحة المضيف...'
+            )}
           />
         ) : (
           <>
@@ -636,15 +675,21 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div className="page-header" style={{ marginBottom: 0 }}>
                   <div>
-                    <h1>{fr ? 'Tours & Events · Marrakech' : 'Tours & Events · Marrakech'}</h1>
-                    <p>{fr ? 'Gérez votre catalogue type GetYourGuide et confirmez les réservations invités.' : 'Manage your GetYourGuide-style catalog and guest tour bookings.'}</p>
+                    <h1>{tx('Tours & Events · Marrakech', 'Tours & Events · Marrakech', 'الجولات والفعاليات · مراكش')}</h1>
+                    <p>
+                      {tx(
+                        'Gérez votre catalogue type GetYourGuide et confirmez les réservations invités.',
+                        'Manage your GetYourGuide-style catalog and guest tour bookings.',
+                        'أدر قائمة الجولات والأنشطة وأكّد حجوزات الضيوف.'
+                      )}
+                    </p>
                   </div>
                   <div className="segmented">
                     <button type="button" className={expSubTab === 'experiences' ? 'active' : ''} onClick={() => setExpSubTab('experiences')}>
-                      {fr ? 'Catalogue' : 'Catalog'} ({hub.experiences.length})
+                      {tx('Catalogue', 'Catalog', 'الأنشطة')} ({hub.experiences.length})
                     </button>
                     <button type="button" className={expSubTab === 'exp_bookings' ? 'active' : ''} onClick={() => setExpSubTab('exp_bookings')}>
-                      {fr ? 'Réservations' : 'Bookings'} ({hub.experienceBookings.length})
+                      {tx('Réservations', 'Bookings', 'الحجوزات')} ({hub.experienceBookings.length})
                     </button>
                   </div>
                 </div>
@@ -665,8 +710,14 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div className="page-header" style={{ marginBottom: 0 }}>
                   <div>
-                    <h1>{fr ? 'Restaurants & Pins Google Maps' : 'Restaurants & Map Pins'}</h1>
-                    <p>{fr ? 'Ajoutez vos meilleures adresses et partagez leur localisation exacte en 1 clic avec un client.' : 'Curate your Marrakech spots and send exact Google Maps pins straight to any guest.'}</p>
+                    <h1>{tx('Restaurants & Pins Google Maps', 'Restaurants & Map Pins', 'المطاعم ومواقع Google Maps')}</h1>
+                    <p>
+                      {tx(
+                        'Ajoutez vos meilleures adresses et partagez leur localisation exacte en 1 clic avec un client.',
+                        'Curate your Marrakech spots and send exact Google Maps pins straight to any guest.',
+                        'أضف أفضل العناوين في مراكش وشارك موقعها الدقيق مع الضيوف بنقرة واحدة.'
+                      )}
+                    </p>
                   </div>
                 </div>
                 <AdminMarrakechPanel
@@ -807,11 +858,15 @@ const AdminWorkspaceInner: React.FC<AdminWorkspaceProps> = ({
           type="button"
           className="mh-ai-fab"
           onClick={() => setChatOpen(true)}
-          aria-label={fr ? 'Ouvrir MarrakechHost AI (Ctrl+J)' : 'Open MarrakechHost AI (Ctrl+J)'}
-          title={fr ? 'Assistant IA (Ctrl+J)' : 'AI Assistant (Ctrl+J)'}
+          aria-label={tx(
+            'Ouvrir MarrakechHost AI (Ctrl+J)',
+            'Open MarrakechHost AI (Ctrl+J)',
+            'فتح مساعد MarrakechHost الذكي (Ctrl+J)'
+          )}
+          title={tx('Assistant IA (Ctrl+J)', 'AI Assistant (Ctrl+J)', 'المساعد الذكي (Ctrl+J)')}
         >
           <Sparkles size={16} />
-          <span>{fr ? 'Assistant IA' : 'Ask AI'}</span>
+          <span>{tx('Assistant IA', 'Ask AI', 'اسأل المساعد')}</span>
         </button>
       )}
 

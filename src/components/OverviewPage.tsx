@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { NavTab, Property, RentPayment, Tenant } from '../types';
 import { useApp } from '../context/AppContext';
-import { getTranslations } from '../utils/i18n';
+import { getTranslations, tr } from '../utils/i18n';
 import {
   computeAlerts,
   computeCashflowSeries,
@@ -40,6 +40,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const { state } = useApp();
   const t = getTranslations(state.language);
   const lang = state.language;
+  const tx = (f: string, e: string, a: string) => tr(lang, f, e, a);
   const cur = state.currency;
 
   const summary = useMemo(
@@ -159,7 +160,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       </div>
 
       {/* Primary KPI Strip */}
-      <section className="kpi-grid" aria-label="Key Financial Metrics">
+      <section className="kpi-grid" aria-label={tx('Indicateurs financiers clés', 'Key Financial Metrics', 'المؤشرات المالية الرئيسية')}>
         {/* KPI 1: Collected vs Expected */}
         <div className="kpi-card">
           <div className="kpi-top">
@@ -168,7 +169,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <Wallet size={16} />
             </span>
           </div>
-          <div className="kpi-value num">
+          <div className="kpi-value num" dir="ltr">
             {formatMoney(summary.collectedMad, cur, lang)}
           </div>
           <div className="progress-track">
@@ -180,7 +181,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <div className="kpi-meta">
             <span>
               {t.overview.expectedLabel}:{' '}
-              <strong className="num">
+              <strong className="num" dir="ltr">
                 {formatMoney(summary.expectedTotalMad, cur, lang)}
               </strong>
             </span>
@@ -192,6 +193,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                     ? 'badge-warning'
                     : 'badge-danger'
               }`}
+              dir="ltr"
             >
               {summary.collectionRate.toFixed(0)}%
             </span>
@@ -206,7 +208,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <Home size={16} />
             </span>
           </div>
-          <div className="kpi-value num">{summary.occupancyRate.toFixed(0)}%</div>
+          <div className="kpi-value num" dir="ltr">{summary.occupancyRate.toFixed(0)}%</div>
           <div className="progress-track">
             <div
               className="progress-fill"
@@ -220,7 +222,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </span>
             <span>
               {summary.vacantCount}{' '}
-              {lang === 'fr' ? 'vacant' : 'vacant'}
+              {tx('vacant', 'vacant', 'شاغر')}
             </span>
           </div>
         </div>
@@ -233,13 +235,13 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <Wrench size={16} />
             </span>
           </div>
-          <div className="kpi-value num">
+          <div className="kpi-value num" dir="ltr">
             {formatMoney(summary.totalExpensesMad, cur, lang)}
           </div>
           <div className="kpi-meta" style={{ marginTop: 'auto' }}>
             <span>
               {t.overview.includesMaintenance}:{' '}
-              <strong className="num">
+              <strong className="num" dir="ltr">
                 {formatMoney(summary.maintenanceExpensesMad, cur, lang)}
               </strong>
             </span>
@@ -254,16 +256,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <TrendingUp size={16} />
             </span>
           </div>
-          <div className="kpi-value num" style={{ color: 'var(--accent)' }}>
+          <div className="kpi-value num" dir="ltr" style={{ color: 'var(--accent)' }}>
             {formatMoney(summary.noiMad, cur, lang)}
           </div>
           <div className="kpi-meta" style={{ marginTop: 'auto' }}>
             <span>
               {t.overview.noiMargin}:{' '}
-              <strong className="num">{summary.noiMargin.toFixed(1)}%</strong>
+              <strong className="num" dir="ltr">{summary.noiMargin.toFixed(1)}%</strong>
             </span>
-            <span className="badge badge-success num">
-              ~{summary.estimatedAnnualYieldPct.toFixed(1)}% / {lang === 'fr' ? 'an' : 'yr'}
+            <span className="badge badge-success num" dir="ltr">
+              ~{summary.estimatedAnnualYieldPct.toFixed(1)}% / {tx('an', 'yr', 'سنة')}
             </span>
           </div>
         </div>
@@ -289,7 +291,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               </span>
               <span className="legend-item">
                 <span className="legend-swatch" style={{ background: 'var(--chart-expenses)' }} />
-                {lang === 'fr' ? 'Dépenses' : 'Expenses'}
+                {tx('Dépenses', 'Expenses', 'المصاريف')}
               </span>
               <span className="legend-item">
                 <span className="legend-swatch" style={{ background: 'var(--chart-noi)', borderRadius: '50%' }} />
@@ -306,27 +308,27 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 </div>
                 <div className="chart-tooltip-row">
                   <span style={{ color: 'var(--text-muted)' }}>{t.overview.expectedLabel}</span>
-                  <span className="num" style={{ fontWeight: 600 }}>
+                  <span className="num" dir="ltr" style={{ fontWeight: 600 }}>
                     {formatMoney(cashflow[hoveredIdx].expectedMad, cur, lang)}
                   </span>
                 </div>
                 <div className="chart-tooltip-row">
                   <span style={{ color: 'var(--accent)' }}>{t.overview.collectedLabel}</span>
-                  <span className="num" style={{ fontWeight: 600 }}>
+                  <span className="num" dir="ltr" style={{ fontWeight: 600 }}>
                     {formatMoney(cashflow[hoveredIdx].collectedMad, cur, lang)}
                   </span>
                 </div>
                 <div className="chart-tooltip-row">
                   <span style={{ color: 'var(--warning)' }}>
-                    {lang === 'fr' ? 'Dépenses' : 'Expenses'}
+                    {tx('Dépenses', 'Expenses', 'المصاريف')}
                   </span>
-                  <span className="num" style={{ fontWeight: 600 }}>
+                  <span className="num" dir="ltr" style={{ fontWeight: 600 }}>
                     {formatMoney(cashflow[hoveredIdx].expensesMad, cur, lang)}
                   </span>
                 </div>
                 <div className="chart-tooltip-row" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 4, marginTop: 6 }}>
                   <span style={{ fontWeight: 700 }}>NOI</span>
-                  <span className="num" style={{ fontWeight: 700, color: 'var(--info)' }}>
+                  <span className="num" dir="ltr" style={{ fontWeight: 700, color: 'var(--info)' }}>
                     {formatMoney(cashflow[hoveredIdx].noiMad, cur, lang)}
                   </span>
                 </div>
@@ -335,7 +337,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 
             <svg
               viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-              style={{ width: '100%', height: 'auto', display: 'block' }}
+              style={{ width: '100%', height: 'auto', display: 'block', direction: 'ltr' }}
               role="img"
               aria-label={t.overview.cashflowTitle}
             >
@@ -475,9 +477,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           >
             <div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                {lang === 'fr' ? 'Encaissé (6 mois)' : '6-Mo Collected'}
+                {tx('Encaissé (6 mois)', '6-Mo Collected', 'المحصَّل (6 أشهر)')}
               </div>
-              <div className="num" style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
+              <div className="num" dir="ltr" style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
                 {formatMoney(
                   cashflow.reduce((s, c) => s + c.collectedMad, 0),
                   cur,
@@ -487,9 +489,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
             <div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                {lang === 'fr' ? 'Dépenses (6 mois)' : '6-Mo Expenses'}
+                {tx('Dépenses (6 mois)', '6-Mo Expenses', 'المصاريف (6 أشهر)')}
               </div>
-              <div className="num" style={{ fontSize: 15, fontWeight: 700, marginTop: 2, color: 'var(--warning)' }}>
+              <div className="num" dir="ltr" style={{ fontSize: 15, fontWeight: 700, marginTop: 2, color: 'var(--warning)' }}>
                 {formatMoney(
                   cashflow.reduce((s, c) => s + c.expensesMad, 0),
                   cur,
@@ -499,9 +501,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             </div>
             <div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                {lang === 'fr' ? 'NOI cumulé (6 mois)' : '6-Mo Net Income'}
+                {tx('NOI cumulé (6 mois)', '6-Mo Net Income', 'صافي الدخل (6 أشهر)')}
               </div>
-              <div className="num" style={{ fontSize: 15, fontWeight: 700, marginTop: 2, color: 'var(--accent)' }}>
+              <div className="num" dir="ltr" style={{ fontSize: 15, fontWeight: 700, marginTop: 2, color: 'var(--accent)' }}>
                 {formatMoney(
                   cashflow.reduce((s, c) => s + c.noiMad, 0),
                   cur,
@@ -519,7 +521,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <h2 className="card-title">{t.overview.alertsTitle}</h2>
               <p className="card-subtitle">
                 {alerts.length}{' '}
-                {lang === 'fr' ? 'point(s) d’attention' : 'action item(s)'}
+                {tx('point(s) d’attention', 'action item(s)', 'تنبيه')}
               </p>
             </div>
             <AlertTriangle size={17} color="var(--warning)" />
@@ -543,7 +545,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         {alert.amountMad !== undefined && (
                           <>
                             {' · '}
-                            <strong className="num" style={{ color: 'var(--text-primary)' }}>
+                            <strong className="num" dir="ltr" style={{ color: 'var(--text-primary)' }}>
                               {formatMoney(alert.amountMad, cur, lang)}
                             </strong>
                           </>
@@ -599,7 +601,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <h2 className="card-title">{t.overview.portfolioMixTitle}</h2>
               <p className="card-subtitle">
                 {state.properties.length} {t.common.units} ·{' '}
-                {lang === 'fr' ? 'Maroc' : 'Morocco'}
+                {tx('Maroc', 'Morocco', 'المغرب')}
               </p>
             </div>
             <Building2 size={17} color="var(--text-muted)" />
@@ -627,12 +629,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                   >
                     <div>
                       <strong style={{ fontSize: 13.5 }}>{item.city}</strong>
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 8 }}>
-                        {item.occupied}/{item.units}{' '}
-                        {lang === 'fr' ? 'loués' : 'leased'}
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)', marginInlineStart: 8 }}>
+                        <span dir="ltr">{`${item.occupied}/${item.units}`}</span>{' '}
+                        {tx('loués', 'leased', 'مؤجَّر')}
                       </span>
                     </div>
-                    <span className="num" style={{ fontWeight: 600, fontSize: 13 }}>
+                    <span className="num" dir="ltr" style={{ fontWeight: 600, fontSize: 13 }}>
                       {formatMoney(item.monthlyRentMad, cur, lang)}
                     </span>
                   </div>
@@ -702,10 +704,10 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                         </span>
                       </td>
                       <td className="text-right num">
-                        <div style={{ fontWeight: 600 }}>
+                        <div dir="ltr" style={{ fontWeight: 600 }}>
                           {formatMoney(pay.paidAmountMad, cur, lang)}
                         </div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        <div dir="ltr" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                           / {formatMoney(expected, cur, lang)}
                         </div>
                       </td>

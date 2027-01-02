@@ -9,7 +9,6 @@ import {
   ExternalLink,
   FileCheck2,
   FileSignature,
-  Globe,
   Loader2,
   Lock,
   MapPin,
@@ -22,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ClientContract, CoGuestInfo, Language } from '../types';
-import { DATA_PROTECTION_NOTICE } from '../data/houseRules';
+import { DATA_PROTECTION_NOTICE, getLocalizedHouseRule } from '../data/houseRules';
 import { formatDate, formatMoney } from '../utils/currency';
 import { estimateDataUrlBytes, readAndOptimizeIdFile, rotateDataUrl90 } from '../utils/imageCompress';
 import { compareContractIdentity } from '../utils/identityMatch';
@@ -76,8 +75,23 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
   isPreview = false,
   onExit,
 }) => {
-  const [lang, setLang] = useState<Language>(initialLanguage);
+  const [lang, setLang] = useState<Language>(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('lang');
+      if (q === 'ar' || q === 'en' || q === 'fr') return q;
+    } catch {
+      // ignore
+    }
+    return initialLanguage;
+  });
+  const ar = lang === 'ar';
   const fr = lang === 'fr';
+  const tx = (frText: string, enText: string, arText: string) => (ar ? arText : fr ? frText : enText);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [lang]);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -187,12 +201,16 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         if (!res.ok) {
           throw new Error(
             data.error === 'expired'
-              ? initialLanguage === 'fr'
-                ? 'Ce lien de contrat a expiré. Merci de contacter MarrakechHost Concierge.'
-                : 'This contract link has expired. Please contact MarrakechHost Concierge.'
-              : initialLanguage === 'fr'
-                ? 'Lien de contrat introuvable ou révoqué.'
-                : 'Contract link not found or revoked.'
+              ? initialLanguage === 'ar'
+                ? 'انتهت صلاحية رابط هذا العقد. يُرجى التواصل مع خدمة الكونسيرج MarrakechHost.'
+                : initialLanguage === 'fr'
+                  ? 'Ce lien de contrat a expiré. Merci de contacter MarrakechHost Concierge.'
+                  : 'This contract link has expired. Please contact MarrakechHost Concierge.'
+              : initialLanguage === 'ar'
+                ? 'رابط العقد غير موجود أو تم إلغاؤه.'
+                : initialLanguage === 'fr'
+                  ? 'Lien de contrat introuvable ou révoqué.'
+                  : 'Contract link not found or revoked.'
           );
         }
         return data;
@@ -400,11 +418,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       } else {
         setKycError(
           (typeof data.message === 'string' && data.message) ||
-            (fr ? 'Impossible d’actualiser le statut.' : 'Could not refresh status.')
+            tx('Impossible d’actualiser le statut.', 'Could not refresh status.', 'تعذّر تحديث الحالة.')
         );
       }
     } catch {
-      setKycError(fr ? 'Erreur réseau.' : 'Network error.');
+      setKycError(tx('Erreur réseau.', 'Network error.', 'خطأ في الاتصال بالشبكة.'));
     } finally {
       setSyncingStatus(false);
     }
@@ -443,28 +461,38 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     if (!contract || kycScanning) return;
     if (!scanDocChoice) {
       setKycError(
-        fr ? 'Veuillez d’abord sélectionner CNIE ou Passeport.' : 'Please select CNIE or Passport first.'
+        tx(
+          'Veuillez d’abord sélectionner CNIE ou Passeport.',
+          'Please select CNIE or Passport first.',
+          'يُرجى اختيار البطاقة الوطنية (CNIE) أو جواز السفر أولاً.'
+        )
       );
       return;
     }
     const selectedDocType: 'cin' | 'passport' = scanDocChoice;
     if (!idDocDataUrl) {
       setKycError(
-        fr
-          ? selectedDocType === 'passport'
-            ? 'Veuillez d’abord ajouter la photo de votre Passeport.'
-            : 'Veuillez d’abord ajouter la photo recto de votre CNIE.'
-          : selectedDocType === 'passport'
-            ? 'Please attach the photo page of your Passport first.'
-            : 'Please attach the front photo of your CNIE first.'
+        selectedDocType === 'passport'
+          ? tx(
+              'Veuillez d’abord ajouter la photo de votre Passeport.',
+              'Please attach the photo page of your Passport first.',
+              'يُرجى إرفاق صورة صفحة البيانات من جواز سفرك أولاً.'
+            )
+          : tx(
+              'Veuillez d’abord ajouter la photo recto de votre CNIE.',
+              'Please attach the front photo of your CNIE first.',
+              'يُرجى إرفاق الصورة الأمامية للبطاقة الوطنية أولاً.'
+            )
       );
       return;
     }
     if (selectedDocType === 'cin' && !idBackDataUrl) {
       setKycError(
-        fr
-          ? 'Pour une CNIE, le recto ET le verso sont obligatoires.'
-          : 'For a CNIE, both front and back sides are required.'
+        tx(
+          'Pour une CNIE, le recto ET le verso sont obligatoires.',
+          'For a CNIE, both front and back sides are required.',
+          'بالنسبة للبطاقة الوطنية، يلزم إرفاق الوجه الأمامي والخلفي معاً.'
+        )
       );
       return;
     }
@@ -488,9 +516,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       window.clearTimeout(phase2Timer);
       setKycScanning(false);
       setKycError(
-        fr
-          ? 'Les photos réunies dépassent la limite d’envoi. Reprenez-les directement avec l’appareil photo.'
-          : 'Combined photos exceed the upload limit. Please retake directly with your camera.'
+        tx(
+          'Les photos réunies dépassent la limite d’envoi. Reprenez-les directement avec l’appareil photo.',
+          'Combined photos exceed the upload limit. Please retake directly with your camera.',
+          'حجم الصورتين معاً يتجاوز الحد المسموح به. يُرجى إعادة التصوير مباشرة بالكاميرا.'
+        )
       );
       return;
     }
@@ -532,26 +562,32 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       if (!res.ok) {
         if (res.status === 413) {
           setKycError(
-            fr
-              ? 'Les photos sont trop volumineuses. Reprenez-les directement avec l’appareil photo ou retirez le verso.'
-              : 'Photos are too large. Retake directly with your camera or remove the back side.'
+            tx(
+              'Les photos sont trop volumineuses. Reprenez-les directement avec l’appareil photo ou retirez le verso.',
+              'Photos are too large. Retake directly with your camera or remove the back side.',
+              'الصور كبيرة الحجم جداً. يُرجى إعادة التقاطها مباشرة بالكاميرا.'
+            )
           );
           return;
         }
         if (res.status === 504 || res.status === 502 || res.status === 503) {
           setKycError(
             data.message ||
-              (fr
-                ? 'L’analyse a pris trop de temps. Vérifiez votre connexion et réessayez dans un instant.'
-                : 'Analysis timed out. Please check your connection and try again shortly.')
+              tx(
+                'L’analyse a pris trop de temps. Vérifiez votre connexion et réessayez dans un instant.',
+                'Analysis timed out. Please check your connection and try again shortly.',
+                'استغرق التحليل وقتاً طويلاً. تحقّق من اتصالك وأعد المحاولة بعد لحظات.'
+              )
           );
           return;
         }
         setKycError(
           data.message ||
-            (fr
-              ? 'Impossible de lire le document. Vérifiez que la photo est nette et bien éclairée.'
-              : 'Could not read document. Make sure the photo is sharp and well-lit.')
+            tx(
+              'Impossible de lire le document. Vérifiez que la photo est nette et bien éclairée.',
+              'Could not read document. Make sure the photo is sharp and well-lit.',
+              'تعذّرت قراءة الوثيقة. تأكّد من وضوح الصورة وجودة الإضاءة.'
+            )
         );
         return;
       }
@@ -561,9 +597,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       }
     } catch {
       setKycError(
-        fr
-          ? 'La connexion a été coupée pendant l’envoi. Vérifiez votre réseau et réessayez.'
-          : 'Connection dropped while uploading. Check your network and retry.'
+        tx(
+          'La connexion a été coupée pendant l’envoi. Vérifiez votre réseau et réessayez.',
+          'Connection dropped while uploading. Check your network and retry.',
+          'انقطع الاتصال أثناء الرفع. تحقّق من شبكتك وأعد المحاولة.'
+        )
       );
     } finally {
       window.clearTimeout(phase1Timer);
@@ -579,25 +617,31 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
     if (firstName.trim().length < 2 || lastName.trim().length < 2) {
       setIdentityError(
-        fr
-          ? 'Veuillez saisir votre prénom ET votre nom exactement comme sur votre CNIE ou Passeport.'
-          : 'Please enter both your first and last name exactly as shown on your ID or Passport.'
+        tx(
+          'Veuillez saisir votre prénom ET votre nom exactement comme sur votre CNIE ou Passeport.',
+          'Please enter both your first and last name exactly as shown on your ID or Passport.',
+          'يُرجى إدخال اسمك الشخصي والعائلي كما يظهران تماماً في البطاقة الوطنية أو جواز السفر.'
+        )
       );
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) {
       setIdentityError(
-        fr
-          ? 'Veuillez saisir votre date de naissance complète.'
-          : 'Please enter your complete date of birth.'
+        tx(
+          'Veuillez saisir votre date de naissance complète.',
+          'Please enter your complete date of birth.',
+          'يُرجى إدخال تاريخ ميلادك الكامل.'
+        )
       );
       return;
     }
     if (!privacyConsent) {
       setIdentityError(
-        fr
-          ? 'Veuillez confirmer la protection de vos données d’identité avant de continuer.'
-          : 'Please acknowledge the identity data protection notice before continuing.'
+        tx(
+          'Veuillez confirmer la protection de vos données d’identité avant de continuer.',
+          'Please acknowledge the identity data protection notice before continuing.',
+          'يُرجى الموافقة على إشعار حماية معطيات الهوية قبل المتابعة.'
+        )
       );
       return;
     }
@@ -623,7 +667,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       if (!res.ok) {
         setIdentityError(
           data.message ||
-            (fr ? 'Impossible d’enregistrer vos informations.' : 'Could not save your details.')
+            tx('Impossible d’enregistrer vos informations.', 'Could not save your details.', 'تعذّر حفظ بياناتك.')
         );
         return;
       }
@@ -634,7 +678,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       setKycError(null);
       setStep(3);
     } catch {
-      setIdentityError(fr ? 'Erreur réseau. Veuillez réessayer.' : 'Network error. Please retry.');
+      setIdentityError(tx('Erreur réseau. Veuillez réessayer.', 'Network error. Please retry.', 'خطأ في الاتصال بالشبكة. يُرجى المحاولة مجدداً.'));
     } finally {
       setSavingIdentity(false);
     }
@@ -665,20 +709,28 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       const code = err instanceof Error ? err.message : '';
       setUploadError(
         code === 'heic_unsupported'
-          ? fr
-            ? 'Format iPhone HEIC non pris en charge. Utilisez le bouton « Prendre photo » ou enregistrez en JPG.'
-            : 'iPhone HEIC format is not supported. Use the Camera button or convert to JPG.'
+          ? tx(
+              'Format iPhone HEIC non pris en charge. Utilisez le bouton « Prendre photo » ou enregistrez en JPG.',
+              'iPhone HEIC format is not supported. Use the Camera button or convert to JPG.',
+              'صيغة HEIC الخاصة بـ iPhone غير مدعومة. استخدم زر الكاميرا أو احفظ الصورة بصيغة JPG.'
+            )
           : code === 'unsupported_type'
-            ? fr
-              ? 'Format non accepté. Choisissez une photo JPG, PNG, WEBP ou un PDF.'
-              : 'Unsupported format. Please select JPG, PNG, WEBP, or PDF.'
+            ? tx(
+                'Format non accepté. Choisissez une photo JPG, PNG, WEBP ou un PDF.',
+                'Unsupported format. Please select JPG, PNG, WEBP, or PDF.',
+                'صيغة الملف غير مقبولة. يُرجى اختيار صورة JPG أو PNG أو WEBP أو ملف PDF.'
+              )
             : code === 'pdf_too_large'
-              ? fr
-                ? 'Ce PDF dépasse 3 Mo. Essayez une photo directe ou un PDF plus léger.'
-                : 'PDF exceeds 3 MB. Try a direct photo or smaller PDF.'
-              : fr
-                ? 'Impossible de lire ce fichier (max 20 Mo).'
-                : 'Could not read this file (max 20 MB).'
+              ? tx(
+                  'Ce PDF dépasse 3 Mo. Essayez une photo directe ou un PDF plus léger.',
+                  'PDF exceeds 3 MB. Try a direct photo or smaller PDF.',
+                  'يتجاوز حجم ملف PDF حد 3 ميغابايت. جرّب صورة مباشرة أو ملفاً أصغر.'
+                )
+              : tx(
+                  'Impossible de lire ce fichier (max 20 Mo).',
+                  'Could not read this file (max 20 MB).',
+                  'تعذّرت قراءة هذا الملف (الحد الأقصى 20 ميغابايت).'
+                )
       );
       e.target.value = '';
     }
@@ -694,9 +746,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     if (docType === 'cin' && !documentBack) {
       setCoScanErr((prev) => ({
         ...prev,
-        [guestIndex]: fr
-          ? 'Pour une CNIE, le recto ET le verso sont obligatoires.'
-          : 'For a CNIE, both front and back sides are required.',
+        [guestIndex]: tx(
+          'Pour une CNIE, le recto ET le verso sont obligatoires.',
+          'For a CNIE, both front and back sides are required.',
+          'بالنسبة للبطاقة الوطنية، يلزم إرفاق الوجه الأمامي والخلفي معاً.'
+        ),
       }));
       return;
     }
@@ -724,7 +778,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           ...prev,
           [guestIndex]:
             (typeof data.message === 'string' && data.message) ||
-            (fr ? 'Impossible d’envoyer la pièce. Merci de réessayer.' : 'Could not upload document. Please retry.'),
+            tx(
+              'Impossible d’envoyer la pièce. Merci de réessayer.',
+              'Could not upload document. Please retry.',
+              'تعذّر رفع الوثيقة. يُرجى المحاولة مجدداً.'
+            ),
         }));
         return;
       }
@@ -772,17 +830,25 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         ...prev,
         [guestIndex]:
           found > 0
-            ? fr
-              ? 'Pièce enregistrée dans ID Analyzer.'
-              : 'ID saved to ID Analyzer.'
-            : fr
-              ? 'Pièce archivée dans ID Analyzer — l’hôte vérifiera les détails.'
-              : 'ID archived in ID Analyzer — the host will verify the details.',
+            ? tx(
+                'Pièce enregistrée dans ID Analyzer.',
+                'ID saved to ID Analyzer.',
+                'تم حفظ الوثيقة بنجاح في ID Analyzer.'
+              )
+            : tx(
+                'Pièce archivée dans ID Analyzer — l’hôte vérifiera les détails.',
+                'ID archived in ID Analyzer — the host will verify the details.',
+                'تمت أرشفة الوثيقة في ID Analyzer — سيتحقق المضيف من التفاصيل.'
+              ),
       }));
     } catch {
       setCoScanErr((prev) => ({
         ...prev,
-        [guestIndex]: fr ? 'Erreur réseau — merci de réessayer.' : 'Network error — please try again.',
+        [guestIndex]: tx(
+          'Erreur réseau — merci de réessayer.',
+          'Network error — please try again.',
+          'خطأ في الشبكة — يُرجى المحاولة مجدداً.'
+        ),
       }));
     } finally {
       setCoScanBusy((prev) => ({ ...prev, [guestIndex]: false }));
@@ -800,23 +866,33 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     if (cleanName.length < 2) {
       setCoScanErr((prev) => ({
         ...prev,
-        [guestIndex]: fr ? 'Merci d’indiquer le nom complet de l’enfant.' : 'Please enter the child’s full name.',
+        [guestIndex]: tx(
+          'Merci d’indiquer le nom complet de l’enfant.',
+          'Please enter the child’s full name.',
+          'يُرجى إدخال الاسم الكامل للطفل.'
+        ),
       }));
       return;
     }
     if (!cleanDob) {
       setCoScanErr((prev) => ({
         ...prev,
-        [guestIndex]: fr ? 'Merci d’indiquer la date de naissance de l’enfant.' : 'Please enter the child’s date of birth.',
+        [guestIndex]: tx(
+          'Merci d’indiquer la date de naissance de l’enfant.',
+          'Please enter the child’s date of birth.',
+          'يُرجى إدخال تاريخ ميلاد الطفل.'
+        ),
       }));
       return;
     }
     if (!draft.guardianConfirmed) {
       setCoScanErr((prev) => ({
         ...prev,
-        [guestIndex]: fr
-          ? 'Confirmez que l’enfant est accompagné d’un parent ou tuteur légal.'
-          : 'Please confirm a parent or legal guardian is present.',
+        [guestIndex]: tx(
+          'Confirmez que l’enfant est accompagné d’un parent ou tuteur légal.',
+          'Please confirm a parent or legal guardian is present.',
+          'يُرجى تأكيد أن الطفل برفقة أحد الوالدين أو الولي الشرعي.'
+        ),
       }));
       return;
     }
@@ -839,7 +915,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       if (!res.ok) {
         setCoScanErr((prev) => ({
           ...prev,
-          [guestIndex]: data.message || (fr ? 'Impossible d’enregistrer l’enfant.' : 'Could not save minor guest.'),
+          [guestIndex]:
+            data.message ||
+            tx('Impossible d’enregistrer l’enfant.', 'Could not save minor guest.', 'تعذّر تسجيل بيانات القاصر.'),
         }));
         return;
       }
@@ -864,14 +942,20 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       setCoDocType((prev) => ({ ...prev, [guestIndex]: '' }));
       setCoScanMsg((prev) => ({
         ...prev,
-        [guestIndex]: fr
-          ? 'Enfant mineur déclaré — aucun scan requis.'
-          : 'Minor child declared — no ID scan required.',
+        [guestIndex]: tx(
+          'Enfant mineur déclaré — aucun scan requis.',
+          'Minor child declared — no ID scan required.',
+          'تم التصريح بالطفل القاصر — لا يلزم مسح وثيقة هوية.'
+        ),
       }));
     } catch {
       setCoScanErr((prev) => ({
         ...prev,
-        [guestIndex]: fr ? 'Erreur réseau — merci de réessayer.' : 'Network error — please try again.',
+        [guestIndex]: tx(
+          'Erreur réseau — merci de réessayer.',
+          'Network error — please try again.',
+          'خطأ في الشبكة — يُرجى المحاولة مجدداً.'
+        ),
       }));
     } finally {
       setCoScanBusy((prev) => ({ ...prev, [guestIndex]: false }));
@@ -892,7 +976,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     if (activeDocType !== 'cin' && activeDocType !== 'passport') {
       setCoScanErr((prev) => ({
         ...prev,
-        [guestIndex]: fr ? 'Sélectionnez d’abord CNIE ou Passeport.' : 'Please select CNIE or Passport first.',
+        [guestIndex]: tx(
+          'Sélectionnez d’abord CNIE ou Passeport.',
+          'Please select CNIE or Passport first.',
+          'يُرجى اختيار البطاقة الوطنية أو جواز السفر أولاً.'
+        ),
       }));
       return;
     }
@@ -913,20 +1001,24 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         ...prev,
         [guestIndex]:
           code === 'heic_unsupported'
-            ? fr
-              ? 'Format HEIC non pris en charge — utilisez « Scanner » ou un JPG.'
-              : 'HEIC not supported — use Camera or JPG.'
+            ? tx(
+                'Format HEIC non pris en charge — utilisez « Scanner » ou un JPG.',
+                'HEIC not supported — use Camera or JPG.',
+                'صيغة HEIC غير مدعومة — استخدم الكاميرا أو صورة JPG.'
+              )
             : code === 'unsupported_type'
-              ? fr
-                ? 'Format non accepté (JPG, PNG, WEBP ou PDF).'
-                : 'Unsupported format (JPG, PNG, WEBP, or PDF).'
+              ? tx(
+                  'Format non accepté (JPG, PNG, WEBP ou PDF).',
+                  'Unsupported format (JPG, PNG, WEBP, or PDF).',
+                  'صيغة غير مقبولة (JPG أو PNG أو WEBP أو PDF).'
+                )
               : code === 'pdf_too_large'
-                ? fr
-                  ? 'PDF trop volumineux (max 3 Mo).'
-                  : 'PDF exceeds 3 MB.'
-                : fr
-                  ? 'Erreur de lecture du fichier — réessayez.'
-                  : 'Could not read file — retry.',
+                ? tx('PDF trop volumineux (max 3 Mo).', 'PDF exceeds 3 MB.', 'ملف PDF كبير جداً (الحد الأقصى 3 ميغابايت).')
+                : tx(
+                    'Erreur de lecture du fichier — réessayez.',
+                    'Could not read file — retry.',
+                    'خطأ في قراءة الملف — أعد المحاولة.'
+                  ),
       }));
     }
   };
@@ -961,16 +1053,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           if (res.status === 429) {
             return {
               ok: false,
-              error: fr
-                ? 'Trop de tentatives — patientez quelques secondes'
-                : 'Too many requests — wait a few seconds',
+              error: tx(
+                'Trop de tentatives — patientez quelques secondes',
+                'Too many requests — wait a few seconds',
+                'محاولات كثيرة — يُرجى الانتظار بضع ثوانٍ'
+              ),
             };
           }
           return {
             ok: false,
             error:
               (typeof data.message === 'string' && data.message) ||
-              (fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry'),
+              tx('Erreur de sauvegarde — réessayez', 'Save failed — retry', 'تعذّر الحفظ — أعد المحاولة'),
           };
         }
         if (data.contract) {
@@ -984,13 +1078,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
         }
         return {
           ok: false,
-          error: fr
-            ? 'Connexion interrompue — gardée sur cet appareil'
-            : 'Connection lost — kept on this device',
+          error: tx(
+            'Connexion interrompue — gardée sur cet appareil',
+            'Connection lost — kept on this device',
+            'انقطع الاتصال — تم الاحتفاظ بالتوقيع على هذا الجهاز'
+          ),
         };
       }
     }
-    return { ok: false, error: fr ? 'Erreur de sauvegarde — réessayez' : 'Save failed — retry' };
+    return {
+      ok: false,
+      error: tx('Erreur de sauvegarde — réessayez', 'Save failed — retry', 'تعذّر الحفظ — أعد المحاولة'),
+    };
   };
 
   const handleDecline = async () => {
@@ -1010,13 +1109,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
-        setSubmitError(data.message || (fr ? 'Action impossible.' : 'Could not record refusal.'));
+        setSubmitError(
+          data.message ||
+            tx('Action impossible.', 'Could not record refusal.', 'تعذّر تسجيل الرفض.')
+        );
         return;
       }
       setContract(data.contract as ClientContract);
       setStep(5);
     } catch {
-      setSubmitError(fr ? 'Erreur réseau. Veuillez réessayer.' : 'Network error. Please retry.');
+      setSubmitError(
+        tx('Erreur réseau. Veuillez réessayer.', 'Network error. Please retry.', 'خطأ في الاتصال بالشبكة. يُرجى المحاولة مجدداً.')
+      );
     } finally {
       setDeclining(false);
     }
@@ -1028,12 +1132,16 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
     if (contract.kycConfigured && !kycCleared) {
       setSubmitError(
         contract.kycStatus === 'review'
-          ? fr
-            ? 'Nous vérifions vos documents. Vous recevrez un message dès leur acceptation pour pouvoir signer.'
-            : 'We are reviewing your documents. You will receive a message once accepted so you can sign.'
-          : fr
-            ? 'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.'
-            : 'Please scan your ID or Passport before signing.'
+          ? tx(
+              'Nous vérifions vos documents. Vous recevrez un message dès leur acceptation pour pouvoir signer.',
+              'We are reviewing your documents. You will receive a message once accepted so you can sign.',
+              'نقوم حالياً بمراجعة وثائقك. ستصلك رسالة فور قبولها حتى تتمكن من التوقيع.'
+            )
+          : tx(
+              'Veuillez scanner votre pièce d’identité (CNIE ou Passeport) avant de signer.',
+              'Please scan your ID or Passport before signing.',
+              'يُرجى مسح وثيقة هويتك (البطاقة الوطنية أو جواز السفر) قبل التوقيع.'
+            )
       );
       setStep(3);
       return;
@@ -1062,7 +1170,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.contract) {
-        setSubmitError(data.message || (fr ? 'Signature impossible.' : 'Unable to sign contract.'));
+        setSubmitError(
+          data.message ||
+            tx('Signature impossible.', 'Unable to sign contract.', 'تعذّر توقيع العقد.')
+        );
         return;
       }
       setContract(data.contract as ClientContract);
@@ -1086,7 +1197,9 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
       }
       setStep(5);
     } catch {
-      setSubmitError(fr ? 'Erreur réseau. Veuillez réessayer.' : 'Network error. Please retry.');
+      setSubmitError(
+        tx('Erreur réseau. Veuillez réessayer.', 'Network error. Please retry.', 'خطأ في الاتصال بالشبكة. يُرجى المحاولة مجدداً.')
+      );
     } finally {
       setSubmitting(false);
     }
@@ -1094,13 +1207,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   if (loading) {
     return (
-      <div className="onboarding-page">
+      <div className="onboarding-page" dir={ar ? 'rtl' : 'ltr'}>
         <div className="onboarding-card">
           <BrandLoader
             mode="panel"
-            caption={fr ? 'Portail sécurisé' : 'Secure Portal'}
-            label={fr ? 'Préparation de votre contrat...' : 'Preparing your contract...'}
-            secureNote={fr ? 'Connexion chiffrée · Loi 09-08' : 'Encrypted · Law 09-08'}
+            caption={tx('Portail sécurisé', 'Secure Portal', 'بوابة آمنة')}
+            label={tx('Préparation de votre contrat...', 'Preparing your contract...', 'جارٍ تجهيز عقدك...')}
+            secureNote={tx('Connexion chiffrée · Loi 09-08', 'Encrypted · Law 09-08', 'اتصال مشفّر · القانون \u206609-08\u2069')}
           />
         </div>
       </div>
@@ -1109,13 +1222,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   if (loadError || !contract) {
     return (
-      <div className="onboarding-page">
+      <div className="onboarding-page" dir={ar ? 'rtl' : 'ltr'}>
         <div className="onboarding-card" style={{ padding: 36, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
           <AlertTriangle size={36} color="#e00b41" />
-          <h2 style={{ margin: 0 }}>{fr ? 'Lien de contrat indisponible' : 'Contract link unavailable'}</h2>
+          <h2 style={{ margin: 0 }}>{tx('Lien de contrat indisponible', 'Contract link unavailable', 'رابط العقد غير متاح')}</h2>
           <p style={{ color: 'var(--text-secondary)', margin: 0, maxWidth: 420 }}>{loadError}</p>
           <button type="button" className="btn btn-primary" onClick={onExit}>
-            {fr ? 'Retour à MarrakechHost' : 'Back to MarrakechHost'}
+            {tx('Retour à MarrakechHost', 'Back to MarrakechHost', 'العودة إلى مراكش هوست')}
           </button>
         </div>
       </div>
@@ -1134,22 +1247,36 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   const coverImage = property?.imageUrl || fallbackPhoto;
   const stepsMeta = [
-    { num: 1, label: fr ? 'Contrat & Règlement' : 'Contract & Rules', shortLabel: fr ? 'Règles' : 'Rules' },
-    { num: 2, label: fr ? 'Vos informations' : 'Your exact details', shortLabel: fr ? 'Infos' : 'Details' },
-    { num: 3, label: fr ? 'Scan pièce d’identité' : 'ID Scan', shortLabel: fr ? 'Scan ID' : 'Scan ID' },
-    { num: 4, label: fr ? 'Signature' : 'e-Signature', shortLabel: fr ? 'Signer' : 'Sign' },
+    { num: 1, label: tx('Contrat & Règlement', 'Contract & Rules', 'العقد والنظام الداخلي'), shortLabel: tx('Règles', 'Rules', 'القواعد') },
+    { num: 2, label: tx('Vos informations', 'Your exact details', 'بياناتك الشخصية'), shortLabel: tx('Infos', 'Details', 'البيانات') },
+    { num: 3, label: tx('Scan pièce d’identité', 'ID Scan', 'مسح وثيقة الهوية'), shortLabel: tx('Scan ID', 'Scan ID', 'الهوية') },
+    { num: 4, label: tx('Signature', 'e-Signature', 'التوقيع الإلكتروني'), shortLabel: tx('Signer', 'Sign', 'توقيع') },
   ];
+
+  const renderLangToggle = () => (
+    <div className="lang-toggle-3" role="group" aria-label={tx('Langue', 'Language', 'اللغة')}>
+      <button type="button" className={lang === 'fr' ? 'active' : ''} onClick={() => setLang('fr')}>
+        FR
+      </button>
+      <button type="button" className={lang === 'en' ? 'active' : ''} onClick={() => setLang('en')}>
+        EN
+      </button>
+      <button type="button" className={lang === 'ar' ? 'active' : ''} onClick={() => setLang('ar')}>
+        ع
+      </button>
+    </div>
+  );
 
   // COMPLETED / SIGNED / DECLINED / CANCELLED — Clean printable A4 view
   if (step === 5) {
     return (
-      <div className="onboarding-page">
+      <div className="onboarding-page" dir={ar ? 'rtl' : 'ltr'} lang={lang}>
         {isPreview && (
           <div className="onboarding-preview-bar no-print">
-            <span>{fr ? 'Aperçu administrateur' : 'Admin preview'}</span>
+            <span>{tx('Aperçu administrateur', 'Admin preview', 'معاينة الإدارة')}</span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>
-              <ArrowLeft size={13} />
-              <span>{fr ? 'Fermer' : 'Close'}</span>
+              <ArrowLeft size={13} className="rtl-flip" />
+              <span>{tx('Fermer', 'Close', 'إغلاق')}</span>
             </button>
           </div>
         )}
@@ -1157,36 +1284,39 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           <div className="onboarding-header no-print">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <MenzilLogo size="sm" />
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLang(fr ? 'en' : 'fr')}>
-                  <Globe size={13} />
-                  <span>{fr ? 'EN' : 'FR'}</span>
-                </button>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {renderLangToggle()}
                 <span className="badge badge-success">
                   <Lock size={11} />
-                  <span>{fr ? 'Sécurisé' : 'Secure'}</span>
+                  <span>{tx('Sécurisé', 'Secure', 'آمن')}</span>
                 </span>
               </div>
             </div>
-            <h1 style={{ fontSize: 24, margin: '14px 0 4px', letterSpacing: '-0.025em' }}>
+            <h1 style={{ fontSize: 24, margin: '14px 0 4px', letterSpacing: ar ? 0 : '-0.025em' }}>
               {contract.status === 'signed'
-                ? fr ? 'Contrat signé & validé !' : 'Contract signed & verified!'
+                ? tx('Contrat signé & validé !', 'Contract signed & verified!', 'تم توقيع العقد وتأكيده بنجاح!')
                 : contract.status === 'declined'
-                  ? fr ? 'Règlement intérieur refusé' : 'House rules declined'
-                  : fr ? 'Contrat clôturé' : 'Contract closed'}
+                  ? tx('Règlement intérieur refusé', 'House rules declined', 'تم رفض النظام الداخلي')
+                  : tx('Contrat clôturé', 'Contract closed', 'تم إغلاق العقد')}
             </h1>
             <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)' }}>
               {contract.status === 'signed'
-                ? fr
-                  ? 'Merci ! Votre règlement accepté, votre identité vérifiée et votre signature sont enregistrés.'
-                  : 'Thank you! Your accepted rules, verified identity, and signature have been securely saved.'
+                ? tx(
+                    'Merci ! Votre règlement accepté, votre identité vérifiée et votre signature sont enregistrés.',
+                    'Thank you! Your accepted rules, verified identity, and signature have been securely saved.',
+                    'شكرًا لك! تم حفظ موافقتك على النظام الداخلي وهويتك المتحقق منها وتوقيعك بأمان.'
+                  )
                 : contract.status === 'declined'
-                  ? fr
-                    ? 'Sans acceptation du règlement intérieur, MarrakechHost ne peut malheureusement pas vous héberger.'
-                    : 'Without accepting the house rules, MarrakechHost cannot host this stay.'
-                  : fr
-                    ? 'Ce contrat a été annulé par MarrakechHost.'
-                    : 'This contract has been cancelled by MarrakechHost.'}
+                  ? tx(
+                      'Sans acceptation du règlement intérieur, MarrakechHost ne peut malheureusement pas vous héberger.',
+                      'Without accepting the house rules, MarrakechHost cannot host this stay.',
+                      'دون الموافقة على النظام الداخلي، لا يمكن لمراكش هوست استقبال هذه الإقامة.'
+                    )
+                  : tx(
+                      'Ce contrat a été annulé par MarrakechHost.',
+                      'This contract has been cancelled by MarrakechHost.',
+                      'تم إلغاء هذا العقد من قِبل مراكش هوست.'
+                    )}
             </p>
           </div>
 
@@ -1212,9 +1342,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, fontSize: 14.5, color: '#047857' }}>
                     <MapPin size={17} />
                     <span>
-                      {fr
-                        ? 'Merci ! Voici l’adresse exacte & le lien Google Maps'
-                        : 'Thank you! Here is the exact address & Google Maps link'}
+                      {tx(
+                        'Merci ! Voici l’adresse exacte & le lien Google Maps',
+                        'Thank you! Here is the exact address & Google Maps link',
+                        'شكرًا لك! إليك العنوان الدقيق ورابط خرائط جوجل'
+                      )}
                     </span>
                   </div>
                   {property?.address && (
@@ -1226,7 +1358,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <a href={safeMaps} target="_blank" rel="noreferrer noopener" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
                         <ExternalLink size={13} />
-                        <span>{fr ? 'Ouvrir dans Google Maps' : 'Open in Google Maps'}</span>
+                        <span>{tx('Ouvrir dans Google Maps', 'Open in Google Maps', 'فتح في خرائط جوجل')}</span>
                       </a>
                     </div>
                   )}
@@ -1263,7 +1395,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   style={{ textDecoration: 'none' }}
                 >
                   <Download size={14} />
-                  <span>{fr ? 'Télécharger PDF joint' : 'Download Attachment'}</span>
+                  <span>{tx('Télécharger PDF joint', 'Download Attachment', 'تحميل المرفق PDF')}</span>
                 </a>
               )}
               {(contract.status === 'signed' || contract.status === 'declined') && (
@@ -1271,13 +1403,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   targetSelector=".printable-document .legal-doc"
                   filename={`Contrat-${contract.id.slice(0, 8).toUpperCase()}`}
                   title={contract.title}
-                  label={fr ? 'Imprimer / Enregistrer PDF' : 'Print / Save PDF'}
+                  label={tx('Imprimer / Enregistrer PDF', 'Print / Save PDF', 'طباعة / حفظ PDF')}
                   className="btn btn-secondary"
                   iconSize={14}
                 />
               )}
               <button type="button" className="btn btn-primary" onClick={onExit}>
-                {fr ? 'Retour à MarrakechHost' : 'Return to MarrakechHost'}
+                {tx('Retour à MarrakechHost', 'Return to MarrakechHost', 'العودة إلى مراكش هوست')}
               </button>
             </div>
           </div>
@@ -1288,7 +1420,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
   // FULL-SCREEN SPLIT LAYOUT (Matches /login & /register!)
   return (
-    <main className="contract-page-shell">
+    <main className="contract-page-shell" dir={ar ? 'rtl' : 'ltr'} lang={lang}>
       {/* LEFT PANEL — Full-height rounded property card + live vertical stepper */}
       <aside className="contract-page-left no-print">
         <div className="contract-page-photo-frame">
@@ -1298,8 +1430,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           <div className="contract-page-left-top">
             <MenzilLogo variant="white" size="md" />
             <span className="contract-price-pill" style={{ fontSize: 11.5 }}>
-              <Lock size={11} style={{ verticalAlign: '-1px', marginRight: 5 }} />
-              {fr ? 'Contrat officiel' : 'Official stay'}
+              <Lock size={11} style={{ verticalAlign: '-1px', marginInlineEnd: 5 }} />
+              {tx('Contrat officiel', 'Official stay', 'عقد رسمي')}
             </span>
           </div>
 
@@ -1309,14 +1441,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 <MapPin size={12} />
                 <span>
                   {property?.neighborhood ? `${property.neighborhood} · ` : ''}
-                  {property?.city || 'Marrakech'}
+                  {property?.city || (ar ? 'مراكش' : 'Marrakech')}
                 </span>
               </div>
               <h2 className="contract-prop-title">
                 {contract.propertyName || property?.name || contract.title}
               </h2>
               {(contract.startDate || contract.endDate) && (
-                <div className="contract-prop-dates">
+                <div className="contract-prop-dates" dir="ltr">
                   <span>{contract.startDate ? formatDate(contract.startDate, lang) : ''}</span>
                   {contract.endDate && (
                     <>
@@ -1327,18 +1459,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 </div>
               )}
               <div className="contract-price-pills">
-                <span className="contract-price-pill num">
+                <span className="contract-price-pill num" dir="ltr">
                   {formatMoney(contract.rentMad, 'MAD', lang)}
                 </span>
                 {contract.depositMad > 0 && (
-                  <span className="contract-price-pill num">
-                    {fr ? 'Caution' : 'Deposit'}: {formatMoney(contract.depositMad, 'MAD', lang)}
+                  <span className="contract-price-pill num" dir="ltr">
+                    {tx('Caution', 'Deposit', 'الضمان')}: {formatMoney(contract.depositMad, 'MAD', lang)}
                   </span>
                 )}
               </div>
             </div>
 
-            <nav className="contract-v-stepper" aria-label="Contract steps">
+            <nav className="contract-v-stepper" aria-label={tx('Étapes du contrat', 'Contract steps', 'خطوات العقد')}>
               {stepsMeta.map((s) => {
                 const target = s.num as 1 | 2 | 3 | 4;
                 const unlocked =
@@ -1351,7 +1483,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     key={s.num}
                     type="button"
                     className={`contract-v-step ${step === s.num ? 'active' : step > s.num ? 'done' : ''}`}
-                    style={{ background: 'none', border: 'none', padding: '2px 0', cursor: unlocked ? 'pointer' : 'default', textAlign: 'left' }}
+                    style={{ background: 'none', border: 'none', padding: '2px 0', cursor: unlocked ? 'pointer' : 'default', textAlign: ar ? 'right' : 'left' }}
                     disabled={!unlocked}
                     onClick={() => {
                       if (!unlocked) return;
@@ -1369,9 +1501,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, color: 'rgba(255,255,255,0.78)' }}>
               <ShieldCheck size={14} />
               <span>
-                {fr
-                  ? 'Données protégées (Loi 09-08) · Aucune image brute stockée sur MarrakechHost'
-                  : 'Protected data (Law 09-08) · Zero raw ID photos stored on MarrakechHost'}
+                {tx(
+                  'Données protégées (Loi 09-08) · Aucune image brute stockée sur MarrakechHost',
+                  'Protected data (Law 09-08) · Zero raw ID photos stored on MarrakechHost',
+                  'بيانات محمية (القانون \u206609-08\u2069) · لا تُخزّن أي صور خام للهوية على مراكش هوست'
+                )}
               </span>
             </div>
           </div>
@@ -1384,30 +1518,27 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {isPreview && (
               <button type="button" className="btn btn-secondary btn-sm" onClick={onExit}>
-                <ArrowLeft size={13} />
-                <span>{fr ? 'Fermer aperçu' : 'Exit preview'}</span>
+                <ArrowLeft size={13} className="rtl-flip" />
+                <span>{tx('Fermer aperçu', 'Exit preview', 'إغلاق المعاينة')}</span>
               </button>
             )}
             <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-muted)' }}>
-              {fr ? `Étape ${step} sur 4` : `Step ${step} of 4`}
+              {tx(`Étape ${step} sur 4`, `Step ${step} of 4`, `الخطوة ${step} من 4`)}
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLang(fr ? 'en' : 'fr')}>
-              <Globe size={13} />
-              <span>{fr ? 'EN' : 'FR'}</span>
-            </button>
+            {renderLangToggle()}
             <span className="badge badge-success">
               <Lock size={11} />
-              <span>{fr ? 'Sécurisé' : 'Secure'}</span>
+              <span>{tx('Sécurisé', 'Secure', 'آمن')}</span>
             </span>
           </div>
         </header>
 
         <div className="contract-page-body">
           {/* Compact Mobile Stepper */}
-          <div className="contract-mobile-stepper no-print" role="navigation" aria-label={fr ? 'Étapes du contrat' : 'Contract steps'}>
+          <div className="contract-mobile-stepper no-print" role="navigation" aria-label={tx('Étapes du contrat', 'Contract steps', 'خطوات العقد')}>
             {stepsMeta.map((s) => {
               const target = s.num as 1 | 2 | 3 | 4;
               const unlocked =
@@ -1441,16 +1572,20 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
               <div>
                 <h1 className="contract-step-title">{contract.title}</h1>
                 <p className="contract-step-subtitle">
-                  {fr
-                    ? 'Lisez le règlement intérieur et confirmez votre accord pour passer à l’identification.'
-                    : 'Review the house rules and confirm your acceptance to proceed.'}
+                  {tx(
+                    'Lisez le règlement intérieur et confirmez votre accord pour passer à l’identification.',
+                    'Review the house rules and confirm your acceptance to proceed.',
+                    'اقرأ النظام الداخلي وأكّد موافقتك للانتقال إلى خطوة التحقق من الهوية.'
+                  )}
                 </p>
                 <div style={{ marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 11px', borderRadius: 999, background: 'rgba(255, 56, 92, 0.08)', color: '#d70466', fontSize: 12, fontWeight: 700 }}>
                   <Users size={13} />
                   <span>
-                    {fr
-                      ? `Voyageurs autorisés : ${Math.max(1, contract.guestsCount ?? 1)} personne(s) maximum`
-                      : `Allowed guests: ${Math.max(1, contract.guestsCount ?? 1)} guest(s) maximum`}
+                    {tx(
+                      `Voyageurs autorisés : ${Math.max(1, contract.guestsCount ?? 1)} personne(s) maximum`,
+                      `Allowed guests: ${Math.max(1, contract.guestsCount ?? 1)} guest(s) maximum`,
+                      `الحد الأقصى للنزلاء المصرّح بهم: ${Math.max(1, contract.guestsCount ?? 1)}`
+                    )}
                   </span>
                 </div>
               </div>
@@ -1463,7 +1598,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   style={{ alignSelf: 'flex-start', textDecoration: 'none' }}
                 >
                   <Download size={14} />
-                  <span>{contract.documentName || (fr ? 'Télécharger le contrat PDF' : 'Download contract PDF')}</span>
+                  <span>{contract.documentName || tx('Télécharger le contrat PDF', 'Download contract PDF', 'تحميل نسخة العقد PDF')}</span>
                 </a>
               )}
 
@@ -1476,10 +1611,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     background: 'var(--bg-subtle)',
                     border: '1px solid var(--border-subtle)',
                     fontSize: 12.8,
-                    lineHeight: 1.52,
+                    lineHeight: 1.55,
                     maxHeight: 165,
                     overflowY: 'auto',
                   }}
+                  dir="auto"
                 >
                   {contract.termsText}
                 </div>
@@ -1490,10 +1626,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                     <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
                       <ShieldCheck size={17} color="#FF385C" />
-                      <span>{fr ? 'Règlement intérieur obligatoire' : 'Mandatory House Rules'}</span>
+                      <span>{tx('Règlement intérieur obligatoire', 'Mandatory House Rules', 'النظام الداخلي الإلزامي')}</span>
                     </h2>
                     <span className="badge badge-warning">
-                      {rules.length + (contract.customHouseRules?.trim() ? 1 : 0)} {fr ? 'à valider' : 'required'}
+                      {rules.length + (contract.customHouseRules?.trim() ? 1 : 0)} {tx('à valider', 'required', 'يجب الموافقة عليها')}
                     </span>
                   </div>
 
@@ -1504,27 +1640,30 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       gap: 8,
                     }}
                   >
-                    {rules.map((rule) => (
-                      <div key={rule.id} className={`pro-rule-card-view ${rule.critical ? 'critical' : ''}`}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <strong style={{ fontSize: 12.8 }}>{fr ? rule.titleFr : rule.titleEn}</strong>
-                          {rule.critical && (
-                            <span className="pro-rule-chip-critical">{fr ? 'Important' : 'Required'}</span>
-                          )}
+                    {rules.map((rule) => {
+                      const loc = getLocalizedHouseRule(rule, lang);
+                      return (
+                        <div key={rule.id} className={`pro-rule-card-view ${rule.critical ? 'critical' : ''}`}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 12.8 }}>{loc.title}</strong>
+                            {rule.critical && (
+                              <span className="pro-rule-chip-critical">{tx('Important', 'Required', 'مهم')}</span>
+                            )}
+                          </div>
+                          <span style={{ fontSize: 11.8, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                            {loc.text}
+                          </span>
                         </div>
-                        <span style={{ fontSize: 11.8, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                          {fr ? rule.textFr : rule.textEn}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {contract.customHouseRules?.trim() && (
                     <div className="pro-rule-card-view critical">
                       <strong style={{ fontSize: 12.8 }}>
-                        {fr ? 'Consignes particulières de ce séjour' : 'Specific rules for this stay'}
+                        {tx('Consignes particulières de ce séjour', 'Specific rules for this stay', 'تعليمات خاصة بهذه الإقامة')}
                       </strong>
-                      <span style={{ fontSize: 12.2, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
+                      <span style={{ fontSize: 12.2, whiteSpace: 'pre-wrap', lineHeight: 1.45 }} dir="auto">
                         {contract.customHouseRules}
                       </span>
                     </div>
@@ -1540,7 +1679,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       border: `1.5px solid ${rulesAccepted ? '#16a34a' : 'rgba(255,56,92,0.4)'}`,
                       background: rulesAccepted ? 'rgba(22,163,74,0.08)' : 'rgba(255,56,92,0.045)',
                       fontSize: 12.8,
-                      lineHeight: 1.45,
+                      lineHeight: 1.5,
                       cursor: 'pointer',
                       fontWeight: 600,
                     }}
@@ -1555,9 +1694,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       style={{ marginTop: 3, width: 17, height: 17 }}
                     />
                     <span>
-                      {fr
-                        ? 'J’ai lu et j’accepte l’intégralité du règlement intérieur ci-dessus. Sans acceptation, MarrakechHost ne pourra pas m’héberger.'
-                        : 'I have read and agree to ALL house rules above. Without my acceptance, MarrakechHost cannot host this stay.'}
+                      {tx(
+                        'J’ai lu et j’accepte l’intégralité du règlement intérieur ci-dessus. Sans acceptation, MarrakechHost ne pourra pas m’héberger.',
+                        'I have read and agree to ALL house rules above. Without my acceptance, MarrakechHost cannot host this stay.',
+                        'قرأت وأوافق على كافة بنود النظام الداخلي أعلاه. دون هذه الموافقة لا يمكن لمراكش هوست تأكيد الإقامة.'
+                      )}
                     </span>
                   </label>
                 </div>
@@ -1569,11 +1710,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      style={{ color: '#dc2626', paddingLeft: 0 }}
+                      style={{ color: '#dc2626', paddingInlineStart: 0 }}
                       onClick={() => setShowDeclineBox(true)}
                     >
                       <Ban size={13} />
-                      <span>{fr ? 'Je n’accepte pas ce règlement intérieur' : 'I do not accept these house rules'}</span>
+                      <span>{tx('Je n’accepte pas ce règlement intérieur', 'I do not accept these house rules', 'لا أوافق على هذا النظام الداخلي')}</span>
                     </button>
                   ) : (
                     <div
@@ -1590,25 +1731,27 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       <div style={{ fontSize: 12.8, fontWeight: 700, color: '#991b1b', display: 'flex', alignItems: 'center', gap: 7 }}>
                         <AlertTriangle size={15} />
                         <span>
-                          {fr
-                            ? 'Sans acceptation du règlement, MarrakechHost ne peut pas vous héberger.'
-                            : 'Without accepting the house rules, MarrakechHost cannot host this stay.'}
+                          {tx(
+                            'Sans acceptation du règlement, MarrakechHost ne peut pas vous héberger.',
+                            'Without accepting the house rules, MarrakechHost cannot host this stay.',
+                            'دون الموافقة على النظام الداخلي لا يمكن لمراكش هوست استقبالك.'
+                          )}
                         </span>
                       </div>
                       <textarea
                         className="input"
                         rows={2}
-                        placeholder={fr ? 'Motif optionnel...' : 'Optional reason...'}
+                        placeholder={tx('Motif optionnel...', 'Optional reason...', 'السبب (اختياري)...')}
                         value={declineReason}
                         onChange={(e) => setDeclineReason(e.target.value)}
                       />
                       {submitError && <div className="auth-error-banner">{submitError}</div>}
                       <div style={{ display: 'flex', gap: 8 }}>
                         <button type="button" className="btn btn-danger-soft btn-sm" disabled={declining} onClick={() => void handleDecline()}>
-                          {declining ? '...' : fr ? 'Confirmer le refus' : 'Confirm Refusal'}
+                          {declining ? '...' : tx('Confirmer le refus', 'Confirm Refusal', 'تأكيد الرفض')}
                         </button>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowDeclineBox(false)}>
-                          {fr ? 'Annuler' : 'Cancel'}
+                          {tx('Annuler', 'Cancel', 'إلغاء')}
                         </button>
                       </div>
                     </div>
@@ -1625,7 +1768,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   setStep(2);
                 }}
               >
-                {fr ? 'J’accepte — Continuer →' : 'I Accept — Continue →'}
+                {tx('J’accepte — Continuer →', 'I Accept — Continue →', 'أوافق — متابعة ←')}
               </button>
             </>
           )}
@@ -1635,12 +1778,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             <form onSubmit={(e) => void handleSaveIdentity(e)} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <h1 className="contract-step-title">
-                  {fr ? 'Vos informations exactes' : 'Your exact details'}
+                  {tx('Vos informations exactes', 'Your exact details', 'بياناتك الشخصية الدقيقة')}
                 </h1>
                 <p className="contract-step-subtitle">
-                  {fr
-                    ? 'Saisissez votre identité officielle telle qu’inscrite sur votre pièce avant la vérification KYC.'
-                    : 'Enter your legal details exactly as printed on your ID before verification.'}
+                  {tx(
+                    'Saisissez votre identité officielle telle qu’inscrite sur votre pièce avant la vérification KYC.',
+                    'Enter your legal details exactly as printed on your ID before verification.',
+                    'أدخل هويتك الرسمية تمامًا كما هي مكتوبة في بطاقتك أو جواز سفرك قبل التحقق.'
+                  )}
                 </p>
               </div>
 
@@ -1648,45 +1793,49 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 <UserCheck size={19} style={{ flexShrink: 0, marginTop: 1, color: '#b45309' }} />
                 <div>
                   <strong style={{ display: 'block', marginBottom: 2 }}>
-                    {fr
-                      ? 'Écrivez exactement comme sur votre CNIE ou Passeport'
-                      : 'Match your CNIE or Passport exactly'}
+                    {tx(
+                      'Écrivez exactement comme sur votre CNIE ou Passeport',
+                      'Match your CNIE or Passport exactly',
+                      'اكتب الاسم تمامًا كما يظهر في البطاقة الوطنية أو جواز السفر'
+                    )}
                   </strong>
                   <span>
-                    {fr
-                      ? 'Votre prénom, nom de famille et date de naissance seront vérifiés automatiquement à l’étape suivante. Une erreur d’orthographe peut retarder la validation.'
-                      : 'Your first name, last name, and date of birth are checked automatically in the next step. Typos may delay approval.'}
+                    {tx(
+                      'Votre prénom, nom de famille et date de naissance seront vérifiés automatiquement à l’étape suivante. Une erreur d’orthographe peut retarder la validation.',
+                      'Your first name, last name, and date of birth are checked automatically in the next step. Typos may delay approval.',
+                      'سيتم التحقق من الاسم الشخصي والعائلي وتاريخ الميلاد في الخطوة التالية. أي خطأ إملائي قد يؤخر القبول.'
+                    )}
                   </span>
                 </div>
               </div>
 
               <div className="form-grid">
                 <div className="form-field">
-                  <label htmlFor="guest-first-name">{fr ? 'Prénom *' : 'First Name *'}</label>
+                  <label htmlFor="guest-first-name">{tx('Prénom *', 'First Name *', 'الاسم الشخصي *')}</label>
                   <input
                     id="guest-first-name"
                     className="input"
                     required
-                    placeholder={fr ? 'Ex : Youssef' : 'e.g. Youssef'}
+                    placeholder={tx('Ex : Youssef', 'e.g. Youssef', 'مثال: يوسف / Youssef')}
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     autoComplete="given-name"
                   />
                 </div>
                 <div className="form-field">
-                  <label htmlFor="guest-last-name">{fr ? 'Nom de famille *' : 'Last Name *'}</label>
+                  <label htmlFor="guest-last-name">{tx('Nom de famille *', 'Last Name *', 'الاسم العائلي *')}</label>
                   <input
                     id="guest-last-name"
                     className="input"
                     required
-                    placeholder={fr ? 'Ex : El Amrani' : 'e.g. El Amrani'}
+                    placeholder={tx('Ex : El Amrani', 'e.g. El Amrani', 'مثال: العمراني / El Amrani')}
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     autoComplete="family-name"
                   />
                 </div>
                 <div className="form-field">
-                  <label htmlFor="guest-dob">{fr ? 'Date de naissance *' : 'Date of Birth *'}</label>
+                  <label htmlFor="guest-dob">{tx('Date de naissance *', 'Date of Birth *', 'تاريخ الميلاد *')}</label>
                   <input
                     id="guest-dob"
                     type="date"
@@ -1698,9 +1847,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   />
                 </div>
                 <div className="form-field">
-                  <label htmlFor="guest-phone">{fr ? 'Téléphone WhatsApp' : 'WhatsApp Phone'}</label>
+                  <label htmlFor="guest-phone">{tx('Téléphone WhatsApp', 'WhatsApp Phone', 'رقم هاتف واتساب')}</label>
                   <input
                     id="guest-phone"
+                    type="tel"
                     className="input"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
@@ -1708,7 +1858,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   />
                 </div>
                 <div className="form-field full">
-                  <label htmlFor="guest-email">Email</label>
+                  <label htmlFor="guest-email">{tx('Email', 'Email', 'البريد الإلكتروني')}</label>
                   <input
                     id="guest-email"
                     type="email"
@@ -1736,15 +1886,19 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 800, color: 'var(--text-primary)' }}>
                       <Users size={15} color="#FF385C" />
                       <span>
-                        {fr
-                          ? `Accompagnants déclarés (${coGuests.length}) — Fiche de séjour`
-                          : `Accompanying Guests (${coGuests.length}) — Guest Registry`}
+                        {tx(
+                          `Accompagnants déclarés (${coGuests.length}) — Fiche de séjour`,
+                          `Accompanying Guests (${coGuests.length}) — Guest Registry`,
+                          `المرافقون المصرَّح بهم (${coGuests.length}) — سجل الإقامة`
+                        )}
                       </span>
                     </div>
                     <p style={{ margin: '4px 0 0', fontSize: 11.8, lineHeight: 1.45, color: 'var(--text-muted)' }}>
-                      {fr
-                        ? 'Adultes (18+) : CNIE ou Passeport requis. Enfants (< 18 ans) : aucun scan requis si sans passeport.'
-                        : 'Adults (18+): CNIE or Passport required. Children (< 18): no scan required without a passport.'}
+                      {tx(
+                        'Adultes (18+) : CNIE ou Passeport requis. Enfants (< 18 ans) : aucun scan requis si sans passeport.',
+                        'Adults (18+): CNIE or Passport required. Children (< 18): no scan required without a passport.',
+                        'البالغون (+18): يلزم البطاقة الوطنية أو جواز السفر. الأطفال (دون 18): لا يُطلب مسح إذا لم يكن لديهم جواز سفر.'
+                      )}
                     </p>
                   </div>
 
@@ -1759,9 +1913,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      {fr
-                        ? 'Les pièces d’identité des accompagnants seront vérifiées directement à l’arrivée.'
-                        : 'Accompanying guests’ ID documents will be verified at check-in.'}
+                      {tx(
+                        'Les pièces d’identité des accompagnants seront vérifiées directement à l’arrivée.',
+                        'Accompanying guests’ ID documents will be verified at check-in.',
+                        'سيتم التحقق من وثائق هوية المرافقين مباشرة عند الوصول.'
+                      )}
                     </div>
                   ) : (
                     coGuests.map((guest, idx) => {
@@ -1788,8 +1944,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       const summaryParts = isSavedMinor
                         ? [
                             guest.fullName,
-                            guest.dob ? `${fr ? 'Né(e) le' : 'DOB'} ${guest.dob}` : '',
-                            fr ? 'Enfant (< 18 ans) · sans pièce' : 'Minor (< 18) · no ID',
+                            guest.dob ? `${tx('Né(e) le', 'DOB', 'الميلاد')} ${guest.dob}` : '',
+                            tx('Enfant (< 18 ans) · sans pièce', 'Minor (< 18) · no ID', 'قاصر (أقل من 18) · دون وثيقة'),
                           ].filter(Boolean)
                         : [
                             guest.fullName,
@@ -1818,14 +1974,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                            <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: isChildSlot ? '#0369a1' : '#e00b41' }}>
+                            <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: ar ? 'none' : 'uppercase', letterSpacing: ar ? 0 : '0.05em', color: isChildSlot ? '#0369a1' : '#e00b41' }}>
                               {isChildSlot
-                                ? fr
-                                  ? `Voyageur #${idx + 2} · Enfant (< 18 ans)`
-                                  : `Guest #${idx + 2} · Child (< 18)`
-                                : fr
-                                  ? `Voyageur #${idx + 2} · Adulte (18+)`
-                                  : `Guest #${idx + 2} · Adult (18+)`}
+                                ? tx(`Voyageur #${idx + 2} · Enfant (< 18 ans)`, `Guest #${idx + 2} · Child (< 18)`, `النزيل #${idx + 2} · طفل (دون 18)`)
+                                : tx(`Voyageur #${idx + 2} · Adulte (18+)`, `Guest #${idx + 2} · Adult (18+)`, `النزيل #${idx + 2} · بالغ (+18)`)}
                             </div>
                             {isSavedMinor ? (
                               <span
@@ -1842,7 +1994,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                 }}
                               >
                                 <CheckCircle2 size={12} />
-                                {fr ? 'Enfant (< 18 ans)' : 'Minor (< 18)'}
+                                {tx('Enfant (< 18 ans)', 'Minor (< 18)', 'قاصر (دون 18)')}
                               </span>
                             ) : guest.archivedAt ? (
                               <span
@@ -1859,7 +2011,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                 }}
                               >
                                 <CheckCircle2 size={12} />
-                                {fr ? 'Archivé' : 'Archived'}
+                                {tx('Archivé', 'Archived', 'تم الحفظ')}
                               </span>
                             ) : (
                               <span
@@ -1872,12 +2024,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   borderRadius: 999,
                                 }}
                               >
-                                {fr ? 'En attente' : 'Pending'}
+                                {tx('En attente', 'Pending', 'قيد الانتظار')}
                               </span>
                             )}
                           </div>
 
-                          {/* Document / guest type dropdown FIRST — adult slots strictly require CNIE or Passport; child slots default to Minor (or Passport if they have one) */}
                           <select
                             className="select"
                             disabled={Boolean(coScanBusy[idx])}
@@ -1913,28 +2064,24 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             {isChildSlot ? (
                               <>
                                 <option value="minor">
-                                  {fr ? 'Enfant mineur (< 18 ans · sans pièce d’identité)' : 'Minor child (< 18 · no ID document)'}
+                                  {tx('Enfant mineur (< 18 ans · sans pièce d’identité)', 'Minor child (< 18 · no ID document)', 'طفل قاصر (دون 18 · بدون وثيقة هوية)')}
                                 </option>
                                 <option value="passport">
-                                  {fr ? 'Passeport (si l’enfant possède un passeport)' : 'Passport (if child has a passport)'}
+                                  {tx('Passeport (si l’enfant possède un passeport)', 'Passport (if child has a passport)', 'جواز سفر (إذا كان للطفل جواز سفر)')}
                                 </option>
                               </>
                             ) : (
                               <>
                                 <option value="">
                                   {guest.archivedAt
-                                    ? fr
-                                      ? '— Remplacer la pièce (choisir CNIE ou Passeport) —'
-                                      : '— Replace document (select CNIE or Passport) —'
-                                    : fr
-                                      ? '— Choisir CNIE ou Passeport —'
-                                      : '— Select CNIE or Passport —'}
+                                    ? tx('— Remplacer la pièce (choisir CNIE ou Passeport) —', '— Replace document (select CNIE or Passport) —', '— استبدال الوثيقة (البطاقة الوطنية أو الجواز) —')
+                                    : tx('— Choisir CNIE ou Passeport —', '— Select CNIE or Passport —', '— اختر البطاقة الوطنية أو جواز السفر —')}
                                 </option>
                                 <option value="cin">
-                                  {fr ? 'CNIE (Carte Nationale)' : 'CNIE (National ID Card)'}
+                                  {tx('CNIE (Carte Nationale)', 'CNIE (National ID Card)', 'البطاقة الوطنية (CNIE)')}
                                 </option>
                                 <option value="passport">
-                                  {fr ? 'Passeport' : 'Passport'}
+                                  {tx('Passeport', 'Passport', 'جواز السفر')}
                                 </option>
                               </>
                             )}
@@ -1943,9 +2090,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           {guestDocType === 'passport' && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                               <div style={{ fontSize: 11.4, color: 'var(--text-muted)' }}>
-                                {fr
-                                  ? 'Passeport sélectionné : ajoutez uniquement la page photo.'
-                                  : 'Passport selected: upload the photo page only.'}
+                                {tx('Passeport sélectionné : ajoutez uniquement la page photo.', 'Passport selected: upload the photo page only.', 'تم اختيار جواز السفر: ارفع صفحة الصورة فقط.')}
                               </div>
                               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                                 <label
@@ -1969,16 +2114,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   {coScanBusy[idx] ? <Loader2 size={14} className="spin" /> : <Camera size={14} />}
                                   <span>
                                     {coScanBusy[idx]
-                                      ? fr
-                                        ? 'Envoi en cours...'
-                                        : 'Uploading...'
+                                      ? tx('Envoi en cours...', 'Uploading...', 'جارٍ الرفع...')
                                       : guest.archivedAt
-                                        ? fr
-                                          ? 'Re-scanner Passeport'
-                                          : 'Rescan Passport'
-                                        : fr
-                                          ? 'Scanner Passeport'
-                                          : 'Scan Passport'}
+                                        ? tx('Re-scanner Passeport', 'Rescan Passport', 'إعادة تصوير الجواز')
+                                        : tx('Scanner Passeport', 'Scan Passport', 'تصوير جواز السفر')}
                                   </span>
                                   <input
                                     type="file"
@@ -2009,7 +2148,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   }}
                                 >
                                   <UploadCloud size={14} />
-                                  <span>{fr ? 'Importer photo' : 'Upload photo'}</span>
+                                  <span>{tx('Importer photo', 'Upload photo', 'رفع صورة')}</span>
                                   <input
                                     type="file"
                                     accept="image/png,image/jpeg,image/webp,application/pdf"
@@ -2025,9 +2164,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           {guestDocType === 'cin' && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                               <div style={{ fontSize: 11.4, color: 'var(--text-muted)' }}>
-                                {fr
-                                  ? 'CNIE sélectionnée : recto et verso obligatoires.'
-                                  : 'CNIE selected: both front and back sides required.'}
+                                {tx('CNIE sélectionnée : recto et verso obligatoires.', 'CNIE selected: both front and back sides required.', 'البطاقة الوطنية: يجب إرفاق الوجه الأمامي والخلفي.')}
                               </div>
                               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
                                 <div
@@ -2042,7 +2179,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   }}
                                 >
                                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.4, fontWeight: 700 }}>
-                                    <span>{frontDraft ? `✓ ${fr ? 'Recto prêt' : 'Front ready'}` : fr ? 'Recto CNIE *' : 'CNIE Front *'}</span>
+                                    <span>{frontDraft ? `✓ ${tx('Recto prêt', 'Front ready', 'الأمام جاهز')}` : tx('Recto CNIE *', 'CNIE Front *', 'الوجه الأمامي *')}</span>
                                     {frontDraft && (
                                       <button
                                         type="button"
@@ -2057,12 +2194,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   <div style={{ display: 'flex', gap: 5 }}>
                                     <label className="btn btn-secondary btn-sm" style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '5px 6px', cursor: 'pointer' }}>
                                       <Camera size={12} />
-                                      <span>{fr ? 'Photo' : 'Cam'}</span>
+                                      <span>{tx('Photo', 'Cam', 'كاميرا')}</span>
                                       <input type="file" accept="image/*" capture="environment" disabled={Boolean(coScanBusy[idx])} style={{ display: 'none' }} onChange={(e) => void handleCoGuestFilePick(idx, 'front', e)} />
                                     </label>
                                     <label className="btn btn-secondary btn-sm" style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '5px 6px', cursor: 'pointer' }}>
                                       <UploadCloud size={12} />
-                                      <span>{fr ? 'Fichier' : 'File'}</span>
+                                      <span>{tx('Fichier', 'File', 'ملف')}</span>
                                       <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={Boolean(coScanBusy[idx])} style={{ display: 'none' }} onChange={(e) => void handleCoGuestFilePick(idx, 'front', e)} />
                                     </label>
                                   </div>
@@ -2080,7 +2217,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   }}
                                 >
                                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11.4, fontWeight: 700 }}>
-                                    <span>{backDraft ? `✓ ${fr ? 'Verso prêt' : 'Back ready'}` : fr ? 'Verso CNIE *' : 'CNIE Back *'}</span>
+                                    <span>{backDraft ? `✓ ${tx('Verso prêt', 'Back ready', 'الخلف جاهز')}` : tx('Verso CNIE *', 'CNIE Back *', 'الوجه الخلفي *')}</span>
                                     {backDraft && (
                                       <button
                                         type="button"
@@ -2095,12 +2232,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   <div style={{ display: 'flex', gap: 5 }}>
                                     <label className="btn btn-secondary btn-sm" style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '5px 6px', cursor: 'pointer' }}>
                                       <Camera size={12} />
-                                      <span>{fr ? 'Photo' : 'Cam'}</span>
+                                      <span>{tx('Photo', 'Cam', 'كاميرا')}</span>
                                       <input type="file" accept="image/*" capture="environment" disabled={Boolean(coScanBusy[idx])} style={{ display: 'none' }} onChange={(e) => void handleCoGuestFilePick(idx, 'back', e)} />
                                     </label>
                                     <label className="btn btn-secondary btn-sm" style={{ flex: 1, justifyContent: 'center', fontSize: 11.5, padding: '5px 6px', cursor: 'pointer' }}>
                                       <UploadCloud size={12} />
-                                      <span>{fr ? 'Fichier' : 'File'}</span>
+                                      <span>{tx('Fichier', 'File', 'ملف')}</span>
                                       <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" disabled={Boolean(coScanBusy[idx])} style={{ display: 'none' }} onChange={(e) => void handleCoGuestFilePick(idx, 'back', e)} />
                                     </label>
                                   </div>
@@ -2117,12 +2254,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                 {coScanBusy[idx] ? <Loader2 size={13} className="spin" /> : <ShieldCheck size={13} />}
                                 <span>
                                   {coScanBusy[idx]
-                                    ? fr
-                                      ? 'Envoi en cours...'
-                                      : 'Uploading...'
-                                    : fr
-                                      ? 'Envoyer CNIE (Recto + Verso)'
-                                      : 'Send CNIE (Front + Back)'}
+                                    ? tx('Envoi en cours...', 'Uploading...', 'جارٍ الرفع...')
+                                    : tx('Envoyer CNIE (Recto + Verso)', 'Send CNIE (Front + Back)', 'إرسال البطاقة (أمام + خلف)')}
                                 </span>
                               </button>
                             </div>
@@ -2141,20 +2274,22 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   padding: '8px 10px',
                                 }}
                               >
-                                {fr
-                                  ? 'Enfant mineur sans pièce d’identité : aucun scan requis (rattaché au responsable légal). Si l’enfant possède un passeport, sélectionnez « Passeport » à la place.'
-                                  : 'Minor child without ID: no scan required (declared under legal guardian). If the child has a passport, select "Passport" instead.'}
+                                {tx(
+                                  'Enfant mineur sans pièce d’identité : aucun scan requis (rattaché au responsable légal). Si l’enfant possède un passeport, sélectionnez « Passeport » à la place.',
+                                  'Minor child without ID: no scan required (declared under legal guardian). If the child has a passport, select "Passport" instead.',
+                                  'طفل قاصر بدون وثيقة هوية: لا يُطلب مسح الوثيقة (يُقيَّد تحت مسؤولية ولي الأمر). إذا كان لديه جواز سفر، اختر «جواز سفر».'
+                                )}
                               </div>
 
                               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
                                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: 0 }}>
                                   <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                                    {fr ? 'Nom & Prénom de l’enfant *' : 'Child’s full name *'}
+                                    {tx('Nom & Prénom de l’enfant *', 'Child’s full name *', 'الاسم الكامل للطفل *')}
                                   </span>
                                   <input
                                     type="text"
                                     className="input"
-                                    placeholder={fr ? 'Ex: Adam Benali' : 'Ex: Adam Benali'}
+                                    placeholder={tx('Ex: Adam Benali', 'Ex: Adam Benali', 'مثال: آدم بنعلي')}
                                     value={minorDraft.fullName}
                                     onChange={(e) =>
                                       setCoMinorDraft((prev) => ({
@@ -2167,7 +2302,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                 </label>
                                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: 0 }}>
                                   <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                                    {fr ? 'Date de naissance *' : 'Date of birth *'}
+                                    {tx('Date de naissance *', 'Date of birth *', 'تاريخ الميلاد *')}
                                   </span>
                                   <input
                                     type="date"
@@ -2198,9 +2333,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   style={{ marginTop: 2 }}
                                 />
                                 <span>
-                                  {fr
-                                    ? 'Je confirme que cet enfant (< 18 ans) est accompagné d’un parent ou tuteur légal présent durant le séjour. *'
-                                    : 'I confirm this minor (< 18) is accompanied by a parent or legal guardian during the stay. *'}
+                                  {tx(
+                                    'Je confirme que cet enfant (< 18 ans) est accompagné d’un parent ou tuteur légal présent durant le séjour. *',
+                                    'I confirm this minor (< 18) is accompanied by a parent or legal guardian during the stay. *',
+                                    'أؤكد أن هذا الطفل (دون 18 سنة) مرافق لأحد والديه أو لولي أمره القانوني طوال مدة الإقامة. *'
+                                  )}
                                 </span>
                               </label>
 
@@ -2219,8 +2356,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                 {coScanBusy[idx] ? <Loader2 size={13} className="spin" /> : <CheckCircle2 size={13} />}
                                 <span>
                                   {coScanBusy[idx]
-                                    ? fr ? 'Enregistrement...' : 'Saving...'
-                                    : fr ? 'Enregistrer l’enfant' : 'Save minor child'}
+                                    ? tx('Enregistrement...', 'Saving...', 'جارٍ الحفظ...')
+                                    : tx('Enregistrer l’enfant', 'Save minor child', 'حفظ بيانات الطفل')}
                                 </span>
                               </button>
                             </div>
@@ -2267,34 +2404,36 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 <div className="pro-privacy-shield-icon">
                   <ShieldCheck size={17} />
                 </div>
-                <div style={{ fontSize: 11.8, lineHeight: 1.45 }}>
+                <div style={{ fontSize: 11.8, lineHeight: 1.55 }}>
                   <strong style={{ display: 'block', marginBottom: 2 }}>
-                    {fr ? DATA_PROTECTION_NOTICE.titleFr : DATA_PROTECTION_NOTICE.titleEn}
+                    {tx(DATA_PROTECTION_NOTICE.titleFr, DATA_PROTECTION_NOTICE.titleEn, DATA_PROTECTION_NOTICE.titleAr)}
                   </strong>
                   <span style={{ color: 'var(--text-secondary)' }}>
-                    {fr ? DATA_PROTECTION_NOTICE.bodyFr : DATA_PROTECTION_NOTICE.bodyEn}
+                    {tx(DATA_PROTECTION_NOTICE.bodyFr, DATA_PROTECTION_NOTICE.bodyEn, DATA_PROTECTION_NOTICE.bodyAr)}
                   </span>
                 </div>
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.4, lineHeight: 1.45, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.4, lineHeight: 1.5, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={privacyConsent}
                   onChange={(e) => setPrivacyConsent(e.target.checked)}
                   style={{ marginTop: 3, width: 16, height: 16 }}
                 />
-                <span>{fr ? DATA_PROTECTION_NOTICE.consentFr : DATA_PROTECTION_NOTICE.consentEn}</span>
+                <span>{tx(DATA_PROTECTION_NOTICE.consentFr, DATA_PROTECTION_NOTICE.consentEn, DATA_PROTECTION_NOTICE.consentAr)}</span>
               </label>
 
               {identityError && <div className="auth-error-banner">{identityError}</div>}
 
               <div className="contract-nav-actions">
                 <button type="button" className="btn btn-secondary btn-back" onClick={() => setStep(1)}>
-                  {fr ? '← Retour' : '← Back'}
+                  {tx('← Retour', '← Back', '→ رجوع')}
                 </button>
                 <button type="submit" className="btn btn-primary btn-next" disabled={savingIdentity}>
-                  {savingIdentity ? (fr ? 'Enregistrement...' : 'Saving...') : (fr ? 'Continuer vers KYC →' : 'Continue to KYC →')}
+                  {savingIdentity
+                    ? tx('Enregistrement...', 'Saving...', 'جارٍ الحفظ...')
+                    : tx('Continuer vers KYC →', 'Continue to KYC →', 'المتابعة للتحقق من الهوية ←')}
                 </button>
               </div>
             </form>
@@ -2305,12 +2444,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
               <div>
                 <h1 className="contract-step-title">
-                  {fr ? 'Scan de votre pièce d’identité' : 'Scan your ID or Passport'}
+                  {tx('Scan de votre pièce d’identité', 'Scan your ID or Passport', 'تصوير وثيقة الهوية')}
                 </h1>
                 <p className="contract-step-subtitle">
-                  {fr
-                    ? 'Choisissez CNIE ou Passeport puis envoyez une photo nette. MarrakechHost ne stocke aucune image brute dans PostgreSQL — chaque pièce est archivée dans ID Analyzer pour vérification manuelle par l’hôte.'
-                    : 'Choose CNIE or Passport and upload a clear photo. MarrakechHost does not store raw ID photos in PostgreSQL — every scan is archived in ID Analyzer for manual host review.'}
+                  {tx(
+                    'Choisissez CNIE ou Passeport puis envoyez une photo nette. MarrakechHost ne stocke aucune image brute dans PostgreSQL — chaque pièce est archivée dans ID Analyzer pour vérification manuelle par l’hôte.',
+                    'Choose CNIE or Passport and upload a clear photo. MarrakechHost does not store raw ID photos in PostgreSQL — every scan is archived in ID Analyzer for manual host review.',
+                    'اختر البطاقة الوطنية أو جواز السفر ثم أرسل صورة واضحة. لا تخزّن مراكش هوست أي صور خام للهوية في قاعدة بياناتها — يتم فحص كل وثيقة عبر ID Analyzer لمراجعة المضيف.'
+                  )}
                 </p>
               </div>
 
@@ -2332,10 +2473,10 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <UserCheck size={15} color="#FF385C" />
                   <strong>{fullName || '—'}</strong>
-                  {dob && <span style={{ color: 'var(--text-muted)' }}>· {fr ? 'Né(e) le' : 'DOB'} {formatDate(dob, lang)}</span>}
+                  {dob && <span style={{ color: 'var(--text-muted)' }}>· {tx('Né(e) le', 'DOB', 'الميلاد')} {formatDate(dob, lang)}</span>}
                 </div>
                 <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '3px 8px', fontSize: 12 }} onClick={() => setStep(2)}>
-                  {fr ? 'Modifier' : 'Edit'}
+                  {tx('Modifier', 'Edit', 'تعديل')}
                 </button>
               </div>
 
@@ -2354,24 +2495,28 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#047857', fontSize: 15 }}>
                       <CheckCircle2 size={20} />
-                      <span>{fr ? 'Identité validée par l’hôte !' : 'Identity approved by host!'}</span>
+                      <span>{tx('Identité validée par l’hôte !', 'Identity approved by host!', 'تم التحقق من هويتك بنجاح!')}</span>
                     </div>
                     <span className="badge badge-success">ID Analyzer</span>
                   </div>
                   <div style={{ fontSize: 12.8, color: 'var(--text-secondary)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                     {contract.kycVerifiedName && <span><strong>{contract.kycVerifiedName}</strong></span>}
                     {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
-                    {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
+                    {contract.kycDocNumberMasked && <span className="mono" dir="ltr">{contract.kycDocNumberMasked}</span>}
                   </div>
                   <div style={{ fontSize: 12.2, color: '#047857', fontWeight: 600 }}>
-                    {fr
-                      ? '✅ Vos documents sont acceptés ! Cliquez sur « Signature → » ci-dessous pour terminer.'
-                      : '✅ Your documents are approved! Click "Signature →" below to finish.'}
+                    {tx(
+                      '✅ Vos documents sont acceptés ! Cliquez sur « Signature → » ci-dessous pour terminer.',
+                      '✅ Your documents are approved! Click "Signature →" below to finish.',
+                      '✅ تم قبول وثائقك! اضغط على «التوقيع ←» أدناه لإتمام العقد.'
+                    )}
                   </div>
                   <div style={{ fontSize: 11.6, color: '#047857' }}>
-                    {fr
-                      ? '🔒 Aucune photo brute n’est stockée sur MarrakechHost.'
-                      : '🔒 Zero raw ID photos are stored on MarrakechHost.'}
+                    {tx(
+                      '🔒 Aucune photo brute n’est stockée sur MarrakechHost.',
+                      '🔒 Zero raw ID photos are stored on MarrakechHost.',
+                      '🔒 لا يتم تخزين أي صور خام للهوية على مراكش هوست.'
+                    )}
                   </div>
                 </div>
               ) : kycReview && !kycRetryOpen ? (
@@ -2390,24 +2535,24 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     <strong style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#b45309', fontSize: 14.5 }}>
                       <ShieldCheck size={18} />
                       <span>
-                        {fr
-                          ? 'Documents reçus — vérification en cours'
-                          : 'Documents received — under review'}
+                        {tx('Documents reçus — vérification en cours', 'Documents received — under review', 'تم استلام الوثائق — قيد المراجعة')}
                       </span>
                     </strong>
                     <span className="badge badge-warning">
-                      {fr ? 'En attente d’acceptation' : 'Pending approval'}
+                      {tx('En attente d’acceptation', 'Pending approval', 'بانتظار الموافقة')}
                     </span>
                   </div>
                   <div style={{ fontSize: 12.6, color: 'var(--text-secondary)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     {contract.kycVerifiedName && <strong>{contract.kycVerifiedName}</strong>}
                     {contract.kycDocType && <span>{contract.kycDocType.toUpperCase()}</span>}
-                    {contract.kycDocNumberMasked && <span className="mono">{contract.kycDocNumberMasked}</span>}
+                    {contract.kycDocNumberMasked && <span className="mono" dir="ltr">{contract.kycDocNumberMasked}</span>}
                   </div>
-                  <div style={{ fontSize: 12.4, color: '#92400e', lineHeight: 1.5 }}>
-                    {fr
-                      ? 'Merci ! Nous allons vérifier vos documents et vous envoyer un message WhatsApp dès qu’ils seront acceptés. La signature du contrat se débloque automatiquement ici (vérification toutes les 8 secondes — vous pouvez aussi fermer cette page et revenir via le même lien).'
-                      : 'Thank you! We will review your documents and send you a WhatsApp message as soon as they are accepted. Signing unlocks automatically here (checked every 8 seconds — you can also close this page and reopen the same link later).'}
+                  <div style={{ fontSize: 12.4, color: '#92400e', lineHeight: 1.55 }}>
+                    {tx(
+                      'Merci ! Nous allons vérifier vos documents et vous envoyer un message WhatsApp dès qu’ils seront acceptés. La signature du contrat se débloque automatiquement ici (vérification toutes les 8 secondes — vous pouvez aussi fermer cette page et revenir via le même lien).',
+                      'Thank you! We will review your documents and send you a WhatsApp message as soon as they are accepted. Signing unlocks automatically here (checked every 8 seconds — you can also close this page and reopen the same link later).',
+                      'شكرًا لك! سنراجع وثائقك ونرسل لك رسالة واتساب فور قبولها. سيُفتح التوقيع تلقائيًا هنا (تحديث كل 8 ثوانٍ — ويمكنك إغلاق الصفحة والعودة عبر نفس الرابط لاحقًا).'
+                    )}
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
                     <button
@@ -2417,7 +2562,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       onClick={() => void refreshIdAnalyzerStatus()}
                     >
                       <RefreshCw size={13} className={syncingStatus ? 'spin' : undefined} />
-                      <span>{syncingStatus ? (fr ? 'Vérification...' : 'Checking...') : fr ? 'Actualiser' : 'Refresh'}</span>
+                      <span>{syncingStatus ? tx('Vérification...', 'Checking...', 'جارٍ التحقق...') : tx('Actualiser', 'Refresh', 'تحديث')}</span>
                     </button>
                     <button
                       type="button"
@@ -2427,7 +2572,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       }}
                     >
                       <UploadCloud size={13} />
-                      <span>{fr ? 'Remplacer la photo' : 'Replace photo'}</span>
+                      <span>{tx('Remplacer la photo', 'Replace photo', 'استبدال الصورة')}</span>
                     </button>
                   </div>
                 </div>
@@ -2440,28 +2585,34 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     const hasDobIssue = savedIssues.some((iss) => iss.field === 'dob');
                     const lines: { key: string; text: string; tip?: string }[] = savedIssues.map((iss, i) => ({
                       key: `saved-${iss.field}-${i}`,
-                      text: fr ? iss.messageFr : iss.messageEn,
-                      tip: fr ? iss.tipFr : iss.tipEn,
+                      text: ar ? iss.messageAr || iss.messageFr : fr ? iss.messageFr : iss.messageEn,
+                      tip: ar ? iss.tipAr || iss.tipFr : fr ? iss.tipFr : iss.tipEn,
                     }));
                     if (!hasNameIssue && (idCmp.nameStatus === 'mismatch' || idCmp.nameStatus === 'partial')) {
                       lines.unshift({
                         key: 'auto-name',
                         text:
                           idCmp.nameStatus === 'mismatch'
-                            ? fr
-                              ? `Le nom saisi (« ${idCmp.typedName || '—'} ») ne correspond pas au nom figurant sur votre pièce d’identité.`
-                              : `The name you entered ("${idCmp.typedName || '—'}") does not match the name on your ID.`
-                            : fr
-                              ? `L’orthographe du nom saisi (« ${idCmp.typedName || '—'} ») présente un écart avec votre pièce d’identité.`
-                              : `The spelling of the name you entered ("${idCmp.typedName || '—'}") does not exactly match your ID.`,
+                            ? tx(
+                                `Le nom saisi (« ${idCmp.typedName || '—'} ») ne correspond pas au nom figurant sur votre pièce d’identité.`,
+                                `The name you entered ("${idCmp.typedName || '—'}") does not match the name on your ID.`,
+                                `الاسم المدخل («${idCmp.typedName || '—'}») لا يطابق الاسم الموجود في وثيقة هويتك.`
+                              )
+                            : tx(
+                                `L’orthographe du nom saisi (« ${idCmp.typedName || '—'} ») présente un écart avec votre pièce d’identité.`,
+                                `The spelling of the name you entered ("${idCmp.typedName || '—'}") does not exactly match your ID.`,
+                                `تهجئة الاسم المدخل («${idCmp.typedName || '—'}») تختلف عن الاسم في وثيقة هويتك.`
+                              ),
                       });
                     }
                     if (!hasDobIssue && idCmp.dobStatus === 'mismatch') {
                       lines.push({
                         key: 'auto-dob',
-                        text: fr
-                          ? `La date de naissance saisie (${idCmp.typedDob || '—'}) ne correspond pas à celle figurant sur votre pièce d’identité.`
-                          : `The date of birth you entered (${idCmp.typedDob || '—'}) does not match your ID.`,
+                        text: tx(
+                          `La date de naissance saisie (${idCmp.typedDob || '—'}) ne correspond pas à celle figurant sur votre pièce d’identité.`,
+                          `The date of birth you entered (${idCmp.typedDob || '—'}) does not match your ID.`,
+                          `تاريخ الميلاد المدخل (${idCmp.typedDob || '—'}) لا يطابق التاريخ في وثيقة هويتك.`
+                        ),
                       });
                     }
                     const needsInfoEdit =
@@ -2486,32 +2637,36 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                           <strong style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 14 }}>
                             <AlertTriangle size={16} />
-                            <span>{fr ? 'Documents refusés' : 'Documents rejected'}</span>
+                            <span>{tx('Documents refusés', 'Documents rejected', 'تم رفض الوثائق')}</span>
                           </strong>
                           <span className="badge badge-danger">
-                            {fr ? 'Action requise' : 'Action required'}
+                            {tx('Action requise', 'Action required', 'إجراء مطلوب')}
                           </span>
                         </div>
                         {lines.length > 0 ? (
                           <>
                             <span style={{ fontSize: 12.2, fontWeight: 700 }}>
-                              {fr ? 'Motif(s) du refus :' : 'Reason(s):'}
+                              {tx('Motif(s) du refus :', 'Reason(s):', 'سبب/أسباب الرفض:')}
                             </span>
-                            <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.4, lineHeight: 1.45 }}>
+                            <ul style={{ margin: 0, paddingInlineStart: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12.4, lineHeight: 1.5 }}>
                               {lines.map((line) => (
                                 <li key={line.key}>
                                   <span style={{ fontWeight: 600 }}>{line.text}</span>
                                 </li>
                               ))}
                             </ul>
-                            <span style={{ fontSize: 12, lineHeight: 1.45, opacity: 0.92 }}>
+                            <span style={{ fontSize: 12, lineHeight: 1.5, opacity: 0.92 }}>
                               {needsInfoEdit
-                                ? fr
-                                  ? 'Corrigez vos informations si besoin, puis renvoyez de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet).'
-                                  : 'Please update your details if needed, then upload clear new photos (all 4 corners visible, bright light, no glare).'
-                                : fr
-                                  ? 'Merci d’ajouter de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet) pour une nouvelle vérification.'
-                                  : 'Please upload new clear photos (all 4 corners visible, bright light, no glare) for a fresh review.'}
+                                ? tx(
+                                    'Corrigez vos informations si besoin, puis renvoyez de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet).',
+                                    'Please update your details if needed, then upload clear new photos (all 4 corners visible, bright light, no glare).',
+                                    'صحّح بياناتك عند الحاجة، ثم أعد رفع صور واضحة جديدة (جميع الزوايا الأربع ظاهرة وإضاءة جيدة بدون انعكاس).'
+                                  )
+                                : tx(
+                                    'Merci d’ajouter de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet) pour une nouvelle vérification.',
+                                    'Please upload new clear photos (all 4 corners visible, bright light, no glare) for a fresh review.',
+                                    'يرجى رفع صور واضحة جديدة (الزوايا الأربع ظاهرة، إضاءة جيدة، بدون انعكاس) لإعادة المراجعة.'
+                                  )}
                             </span>
                             {needsInfoEdit && (
                               <div>
@@ -2521,16 +2676,18 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   style={{ borderColor: 'rgba(220, 38, 38, 0.4)', color: '#991b1b', fontWeight: 700 }}
                                   onClick={() => setStep(2)}
                                 >
-                                  <span>{fr ? 'Modifier mon nom / date de naissance' : 'Edit my name / date of birth'}</span>
+                                  <span>{tx('Modifier mon nom / date de naissance', 'Edit my name / date of birth', 'تعديل الاسم / تاريخ الميلاد')}</span>
                                 </button>
                               </div>
                             )}
                           </>
                         ) : (
-                          <span style={{ fontSize: 12.4, lineHeight: 1.48 }}>
-                            {fr
-                              ? 'Votre pièce d’identité a été refusée. Merci d’ajouter de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet) pour une nouvelle vérification.'
-                              : 'Your ID document was rejected. Please upload new clear photos (all 4 corners visible, bright light, no glare) for a fresh review.'}
+                          <span style={{ fontSize: 12.4, lineHeight: 1.5 }}>
+                            {tx(
+                              'Votre pièce d’identité a été refusée. Merci d’ajouter de nouvelles photos nettes (4 coins visibles, bonne lumière, sans reflet) pour une nouvelle vérification.',
+                              'Your ID document was rejected. Please upload new clear photos (all 4 corners visible, bright light, no glare) for a fresh review.',
+                              'تم رفض وثيقة هويتك. يرجى رفع صور واضحة جديدة (الزوايا الأربع ظاهرة، إضاءة جيدة، بدون انعكاس) لإعادة المراجعة.'
+                            )}
                           </span>
                         )}
                       </div>
@@ -2539,7 +2696,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   {/* 1. Document Type Selection FIRST */}
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: 0 }}>
                     <span style={{ fontSize: 12.8, fontWeight: 800, color: 'var(--text-primary)' }}>
-                      {fr ? '1. Type de document *' : '1. Document type *'}
+                      {tx('1. Type de document *', '1. Document type *', '1. نوع الوثيقة *')}
                     </span>
                     <select
                       className="select"
@@ -2557,13 +2714,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                       }}
                     >
                       <option value="">
-                        {fr ? '— Choisir CNIE ou Passeport —' : '— Select CNIE or Passport —'}
+                        {tx('— Choisir CNIE ou Passeport —', '— Select CNIE or Passport —', '— اختر البطاقة الوطنية أو جواز السفر —')}
                       </option>
                       <option value="cin">
-                        {fr ? 'CNIE (Carte Nationale)' : 'CNIE (National ID Card)'}
+                        {tx('CNIE (Carte Nationale)', 'CNIE (National ID Card)', 'البطاقة الوطنية (CNIE)')}
                       </option>
                       <option value="passport">
-                        {fr ? 'Passeport' : 'Passport'}
+                        {tx('Passeport', 'Passport', 'جواز السفر')}
                       </option>
                     </select>
                   </label>
@@ -2577,22 +2734,26 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                           background: 'rgba(15, 23, 42, 0.04)',
                           border: '1px solid var(--border-subtle)',
                           fontSize: 12,
-                          lineHeight: 1.45,
+                          lineHeight: 1.5,
                           color: 'var(--text-secondary)',
                         }}
                       >
                         <strong style={{ color: 'var(--text-primary)' }}>
                           {scanDocChoice === 'passport'
-                            ? fr ? 'Passeport sélectionné :' : 'Passport selected:'
-                            : fr ? 'CNIE sélectionnée :' : 'CNIE selected:'}
+                            ? tx('Passeport sélectionné :', 'Passport selected:', 'تم اختيار جواز السفر:')
+                            : tx('CNIE sélectionnée :', 'CNIE selected:', 'تم اختيار البطاقة الوطنية:')}
                         </strong>{' '}
                         {scanDocChoice === 'passport'
-                          ? fr
-                            ? 'Prenez uniquement la page photo du Passeport (4 coins visibles, bonne lumière, sans reflet).'
-                            : 'Capture only the Passport photo page (all 4 corners visible, bright light, no glare).'
-                          : fr
-                            ? 'Prenez le Recto et le Verso de votre CNIE (4 coins visibles, bonne lumière, sans reflet).'
-                            : 'Capture both the front and back of your CNIE (all 4 corners visible, bright light, no glare).'}
+                          ? tx(
+                              'Prenez uniquement la page photo du Passeport (4 coins visibles, bonne lumière, sans reflet).',
+                              'Capture only the Passport photo page (all 4 corners visible, bright light, no glare).',
+                              'صوّر صفحة الصورة فقط من جواز السفر (الزوايا الأربع ظاهرة وإضاءة جيدة وبدون انعكاس).'
+                            )
+                          : tx(
+                              'Prenez le Recto et le Verso de votre CNIE (4 coins visibles, bonne lumière, sans reflet).',
+                              'Capture both the front and back of your CNIE (all 4 corners visible, bright light, no glare).',
+                              'صوّر الوجه الأمامي والوجه الخلفي للبطاقة الوطنية (الزوايا الأربع ظاهرة وإضاءة جيدة وبدون انعكاس).'
+                            )}
                       </div>
 
                       <div style={{ display: 'grid', gridTemplateColumns: scanDocChoice === 'passport' ? '1fr' : 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
@@ -2618,13 +2779,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             <div style={{ fontWeight: 700, fontSize: 12.8, textAlign: 'center' }}>
                               {idDocName ||
                                 (scanDocChoice === 'passport'
-                                  ? fr ? '2. Page photo du Passeport *' : '2. Passport photo page *'
-                                  : fr ? '2. Recto CNIE *' : '2. Front side CNIE *')}
+                                  ? tx('2. Page photo du Passeport *', '2. Passport photo page *', '2. صفحة الصورة في الجواز *')
+                                  : tx('2. Recto CNIE *', '2. Front side CNIE *', '2. الوجه الأمامي للبطاقة *'))}
                             </div>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                               <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
                                 <Camera size={12} />
-                                <span>{fr ? 'Prendre photo' : 'Camera'}</span>
+                                <span>{tx('Prendre photo', 'Camera', 'التقاط صورة')}</span>
                                 <input
                                   type="file"
                                   accept="image/*"
@@ -2635,7 +2796,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                               </label>
                               <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
                                 <UploadCloud size={12} />
-                                <span>{fr ? 'Fichier' : 'File'}</span>
+                                <span>{tx('Fichier', 'File', 'ملف')}</span>
                                 <input
                                   type="file"
                                   accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
@@ -2653,13 +2814,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                   className="btn btn-ghost btn-sm"
                                   style={{ fontSize: 11.5 }}
                                   onClick={() => void rotateDataUrl90(idDocDataUrl).then(setIdDocDataUrl)}
-                                  title={fr ? 'Pivoter 90°' : 'Rotate 90°'}
+                                  title={tx('Pivoter 90°', 'Rotate 90°', 'تدوير 90°')}
                                 >
-                                  <RotateCw size={12} /> <span>{fr ? 'Pivoter' : 'Rotate'}</span>
+                                  <RotateCw size={12} /> <span>{tx('Pivoter', 'Rotate', 'تدوير')}</span>
                                 </button>
                               )}
                               <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 11.5 }} onClick={() => { setIdDocDataUrl(''); setIdDocName(''); }}>
-                                <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
+                                <X size={12} /> <span>{tx('Retirer', 'Remove', 'إزالة')}</span>
                               </button>
                             </div>
                           )}
@@ -2686,12 +2847,12 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                 <FileCheck2 size={24} color={idBackDataUrl ? '#16a34a' : 'var(--accent)'} />
                               )}
                               <div style={{ fontWeight: 700, fontSize: 12.8, textAlign: 'center' }}>
-                                {idBackName || (fr ? '3. Verso CNIE *' : '3. Back side CNIE *')}
+                                {idBackName || tx('3. Verso CNIE *', '3. Back side CNIE *', '3. الوجه الخلفي للبطاقة *')}
                               </div>
                               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
                                 <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
                                   <Camera size={12} />
-                                  <span>{fr ? 'Prendre photo' : 'Camera'}</span>
+                                  <span>{tx('Prendre photo', 'Camera', 'التقاط صورة')}</span>
                                   <input
                                     type="file"
                                     accept="image/*"
@@ -2702,7 +2863,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                 </label>
                                 <label className="btn btn-secondary btn-sm" style={{ cursor: 'pointer', fontSize: 12 }}>
                                   <UploadCloud size={12} />
-                                  <span>{fr ? 'Fichier' : 'File'}</span>
+                                  <span>{tx('Fichier', 'File', 'ملف')}</span>
                                   <input
                                     type="file"
                                     accept="image/png,image/jpeg,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
@@ -2720,13 +2881,13 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                                     className="btn btn-ghost btn-sm"
                                     style={{ fontSize: 11.5 }}
                                     onClick={() => void rotateDataUrl90(idBackDataUrl).then(setIdBackDataUrl)}
-                                    title={fr ? 'Pivoter 90°' : 'Rotate 90°'}
+                                    title={tx('Pivoter 90°', 'Rotate 90°', 'تدوير 90°')}
                                   >
-                                    <RotateCw size={12} /> <span>{fr ? 'Pivoter' : 'Rotate'}</span>
+                                    <RotateCw size={12} /> <span>{tx('Pivoter', 'Rotate', 'تدوير')}</span>
                                   </button>
                                 )}
                                 <button type="button" className="btn btn-ghost btn-sm" style={{ fontSize: 11.5 }} onClick={() => { setIdBackDataUrl(''); setIdBackName(''); }}>
-                                  <X size={12} /> <span>{fr ? 'Retirer' : 'Remove'}</span>
+                                  <X size={12} /> <span>{tx('Retirer', 'Remove', 'إزالة')}</span>
                                 </button>
                               </div>
                             )}
@@ -2739,22 +2900,22 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
                       {idDocDataUrl && (scanDocChoice === 'passport' || idBackDataUrl) && !kycScanning && (
                         <div style={{ fontSize: 11.4, color: 'var(--text-muted)', textAlign: 'center' }}>
-                          {fr ? 'Taille optimisée' : 'Optimized size'}:{' '}
-                          <strong>
+                          {tx('Taille optimisée', 'Optimized size', 'الحجم المحسَّن')}:{' '}
+                          <strong dir="ltr">
                             {Math.round(
                               (estimateDataUrlBytes(idDocDataUrl) +
                                 (scanDocChoice === 'cin' && idBackDataUrl ? estimateDataUrlBytes(idBackDataUrl) : 0)) /
                                 1024
                             )}{' '}
-                            Ko
+                            KB
                           </strong>{' '}
-                          · {fr ? 'envoi rapide sécurisé' : 'fast secure upload'}
+                          · {tx('envoi rapide sécurisé', 'fast secure upload', 'رفع سريع وآمن')}
                         </div>
                       )}
 
                       {scanDocChoice === 'cin' && idDocDataUrl && !idBackDataUrl && (
                         <div style={{ fontSize: 11.8, color: '#b45309', textAlign: 'center', fontWeight: 600 }}>
-                          {fr ? 'Ajoutez également le verso de votre CNIE pour continuer.' : 'Also attach the back side of your CNIE to continue.'}
+                          {tx('Ajoutez également le verso de votre CNIE pour continuer.', 'Also attach the back side of your CNIE to continue.', 'أضف أيضًا الوجه الخلفي للبطاقة الوطنية للمتابعة.')}
                         </div>
                       )}
 
@@ -2769,12 +2930,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             <RefreshCw size={15} className="spin" />
                             <span>
                               {scanPhase === 0
-                                ? fr
-                                  ? 'Envoi sécurisé...'
-                                  : 'Uploading securely...'
-                                : fr
-                                  ? 'Archivage dans ID Analyzer...'
-                                  : 'Archiving in ID Analyzer...'}
+                                ? tx('Envoi sécurisé...', 'Uploading securely...', 'جارٍ الإرسال الآمن...')
+                                : tx('Archivage dans ID Analyzer...', 'Archiving in ID Analyzer...', 'جارٍ الحفظ في ID Analyzer...')}
                             </span>
                           </>
                         ) : (
@@ -2782,8 +2939,8 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                             <ShieldCheck size={16} />
                             <span>
                               {scanDocChoice === 'passport'
-                                ? fr ? 'Enregistrer mon Passeport' : 'Save Passport'
-                                : fr ? 'Enregistrer ma CNIE' : 'Save CNIE'}
+                                ? tx('Enregistrer mon Passeport', 'Save Passport', 'حفظ جواز السفر')
+                                : tx('Enregistrer ma CNIE', 'Save CNIE', 'حفظ البطاقة الوطنية')}
                             </span>
                           </>
                         )}
@@ -2795,22 +2952,22 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 <>
                   <div className="form-grid">
                     <div className="form-field">
-                      <label>{fr ? 'Type de pièce *' : 'ID Type *'}</label>
+                      <label>{tx('Type de pièce *', 'ID Type *', 'نوع الوثيقة *')}</label>
                       <select className="select" value={idType} onChange={(e) => setIdType(e.target.value as 'cin' | 'passport' | 'rc')}>
-                        <option value="cin">CIN (Carte Nationale)</option>
-                        <option value="passport">Passport / Passeport</option>
+                        <option value="cin">{tx('CIN (Carte Nationale)', 'CIN (National ID)', 'البطاقة الوطنية (CNIE)')}</option>
+                        <option value="passport">{tx('Passeport', 'Passport', 'جواز السفر')}</option>
                         <option value="rc">RC</option>
                       </select>
                     </div>
                     <div className="form-field">
-                      <label>{fr ? 'Numéro CIN / Passeport *' : 'ID Number *'}</label>
+                      <label>{tx('Numéro CIN / Passeport *', 'ID Number *', 'رقم البطاقة / الجواز *')}</label>
                       <input className="input mono" placeholder="Ex: EE482910" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} />
                     </div>
                   </div>
                   <label className="upload-dropzone">
                     <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style={{ display: 'none' }} onChange={(e) => void handleFileUpload('front', e)} />
                     <UploadCloud size={26} color="var(--accent)" />
-                    <div style={{ fontWeight: 700, marginTop: 8 }}>{idDocName || (fr ? 'Importer votre CIN ou Passeport' : 'Upload CIN or Passport')}</div>
+                    <div style={{ fontWeight: 700, marginTop: 8 }}>{idDocName || tx('Importer votre CIN ou Passeport', 'Upload CIN or Passport', 'رفع البطاقة الوطنية أو جواز السفر')}</div>
                   </label>
                   {uploadError && <div className="auth-error-banner">{uploadError}</div>}
                 </>
@@ -2821,23 +2978,29 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   <Lock size={13} />
                   <span>
                     {kycDeclined
-                      ? fr
-                        ? 'Documents refusés — envoyez de nouvelles photos pour débloquer la signature.'
-                        : 'Documents rejected — upload new photos to unlock signing.'
+                      ? tx(
+                          'Documents refusés — envoyez de nouvelles photos pour débloquer la signature.',
+                          'Documents rejected — upload new photos to unlock signing.',
+                          'تم رفض الوثائق — أرسل صورًا جديدة لفتح خطوة التوقيع.'
+                        )
                       : kycReview
-                        ? fr
-                          ? 'Nous vérifions vos documents — vous recevrez un message dès acceptation pour signer.'
-                          : 'We are reviewing your documents — we will message you once accepted to sign.'
-                        : fr
-                          ? 'Scannez votre CNIE ou Passeport — la signature s’ouvrira dès acceptation par l’hôte.'
-                          : 'Scan your ID or Passport — signing unlocks once accepted by the host.'}
+                        ? tx(
+                            'Nous vérifions vos documents — vous recevrez un message dès acceptation pour signer.',
+                            'We are reviewing your documents — we will message you once accepted to sign.',
+                            'نحن نراجع وثائقك — سنراسلك فور القبول لإتمام التوقيع.'
+                          )
+                        : tx(
+                            'Scannez votre CNIE ou Passeport — la signature s’ouvrira dès acceptation par l’hôte.',
+                            'Scan your ID or Passport — signing unlocks once accepted by the host.',
+                            'صوّر بطاقتك الوطنية أو جواز سفرك — سيُفتح التوقيع فور موافقة المضيف.'
+                          )}
                   </span>
                 </div>
               )}
 
               <div className="contract-nav-actions" style={{ marginTop: 4 }}>
                 <button type="button" className="btn btn-secondary btn-back" onClick={() => setStep(2)}>
-                  {fr ? '← Retour' : '← Back'}
+                  {tx('← Retour', '← Back', '→ رجوع')}
                 </button>
                 <button
                   type="button"
@@ -2848,7 +3011,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                     setStep(4);
                   }}
                 >
-                  {fr ? 'Signature →' : 'Signature →'}
+                  {tx('Signature →', 'Signature →', 'التوقيع ←')}
                 </button>
               </div>
             </div>
@@ -2858,26 +3021,31 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
           {step === 4 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
               <div>
-                <h1 className="contract-step-title">{fr ? 'Signature électronique' : 'Electronic Signature'}</h1>
+                <h1 className="contract-step-title">{tx('Signature électronique', 'Electronic Signature', 'التوقيع الإلكتروني')}</h1>
                 <p className="contract-step-subtitle">
-                  {fr
-                    ? 'Dessinez votre signature ci-dessous comme sur papier. Elle est sauvegardée automatiquement.'
-                    : 'Draw your signature below like on paper. It is saved automatically.'}
+                  {tx(
+                    'Dessinez votre signature ci-dessous comme sur papier. Elle est sauvegardée automatiquement.',
+                    'Draw your signature below like on paper. It is saved automatically.',
+                    'ارسم توقيعك أدناه كما تفعل على الورق. يتم حفظه تلقائيًا.'
+                  )}
                 </p>
               </div>
 
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {hasRules && <span className="badge badge-success">✓ {rules.length} {fr ? 'règles acceptées' : 'rules accepted'}</span>}
+                {hasRules && <span className="badge badge-success">✓ {rules.length} {tx('règles acceptées', 'rules accepted', 'قاعدة موافق عليها')}</span>}
                 <span className="badge badge-success">✓ {fullName}</span>
                 {(kycApproved || contract.kycStatus === 'review') && (
                   <span className="badge badge-success">
-                    ✓ {kycApproved ? (fr ? 'Identité validée' : 'ID approved') : fr ? 'Scan enregistré (revue hôte)' : 'ID scan saved (host review)'}
+                    ✓ {kycApproved
+                      ? tx('Identité validée', 'ID approved', 'تم تأكيد الهوية')
+                      : tx('Scan enregistré (revue hôte)', 'ID scan saved (host review)', 'تم حفظ الوثيقة (مراجعة المضيف)')}
                   </span>
                 )}
               </div>
 
               <SignaturePaintPad
                 fr={fr}
+                language={lang}
                 initialDataUrl={sigDataUrl}
                 onChange={(dataUrl, hasInkNow) => {
                   setSigDataUrl(dataUrl);
@@ -2886,7 +3054,7 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                 onSaveDraft={saveSignatureDraft}
               />
 
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.6, lineHeight: 1.45, cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 12.6, lineHeight: 1.5, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={finalConfirm}
@@ -2894,9 +3062,11 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
                   style={{ marginTop: 3, width: 16, height: 16 }}
                 />
                 <span>
-                  {fr
-                    ? `Je confirme signer ce contrat au nom de « ${fullName} » et m’engage à respecter l’ensemble des règles sélectionnées.`
-                    : `I confirm signing this agreement as "${fullName}" and agree to comply with all selected house rules.`}
+                  {tx(
+                    `Je confirme signer ce contrat au nom de « ${fullName} » et m’engage à respecter l’ensemble des règles sélectionnées.`,
+                    `I confirm signing this agreement as "${fullName}" and agree to comply with all selected house rules.`,
+                    `أؤكد توقيع هذا العقد باسم «${fullName}» وألتزم باحترام جميع قواعد الإقامة المحددة.`
+                  )}
                 </span>
               </label>
 
@@ -2904,14 +3074,14 @@ export const ContractPortal: React.FC<ContractPortalProps> = ({
 
               <div className="contract-nav-actions">
                 <button type="button" className="btn btn-secondary btn-back" onClick={() => setStep(3)}>
-                  {fr ? '← Retour' : '← Back'}
+                  {tx('← Retour', '← Back', '→ رجوع')}
                 </button>
                 <button type="button" className="btn btn-primary btn-lg btn-next" disabled={!hasStroke || !finalConfirm || submitting} onClick={() => void handleSign()}>
                   <FileSignature size={16} />
                   <span>
                     {submitting
-                      ? fr ? 'Signature...' : 'Signing...'
-                      : fr ? 'Valider & Signer' : 'Sign Contract'}
+                      ? tx('Signature...', 'Signing...', 'جارٍ التوقيع...')
+                      : tx('Valider & Signer', 'Sign Contract', 'تأكيد وتوقيع العقد')}
                   </span>
                 </button>
               </div>

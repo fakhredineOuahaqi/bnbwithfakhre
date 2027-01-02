@@ -556,7 +556,7 @@ async function fetchFullSnapshot(ownerId: string, ownerName: string, ownerEmail:
     : {};
 
   return {
-    language: s.language === 'en' ? 'en' : 'fr',
+    language: s.language === 'ar' ? 'ar' : s.language === 'en' ? 'en' : 'fr',
     currency: enumOr(s.currency, ['MAD', 'EUR', 'USD', 'GBP'], 'MAD'),
     theme: s.theme === 'dark' ? 'dark' : 'light',
     selectedMonth: isValidMonth(s.selected_month) ? s.selected_month : '2026-12',
@@ -765,7 +765,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       const ice = landlordPatch ? sanitizeText(landlordPatch.ice, 40) : String(cur.ice);
       const rib = landlordPatch ? sanitizeText(landlordPatch.rib, 100) : String(cur.rib);
 
-      const language = body.language === 'en' || body.language === 'fr' ? body.language : String(cur.language ?? 'fr');
+      const language = body.language === 'en' || body.language === 'fr' || body.language === 'ar' ? body.language : String(cur.language ?? 'fr');
       const currency = enumOr(body.currency, ['MAD', 'EUR', 'USD', 'GBP'], enumOr(cur.currency, ['MAD', 'EUR', 'USD', 'GBP'], 'MAD'));
       const theme = body.theme === 'dark' || body.theme === 'light' ? body.theme : String(cur.theme ?? 'light');
       const selectedMonth = isValidMonth(body.selectedMonth) ? body.selectedMonth : String(cur.selected_month ?? '2026-12');
@@ -1024,7 +1024,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
       if (action === 'assistant.chat') {
         if (!(await enforceRateLimit(req, res, 'assistant:chat', admin.id, 30, 300))) return;
-        const lang = data.language === 'en' ? 'en' : 'fr';
+        const lang = data.language === 'ar' ? 'ar' : data.language === 'en' ? 'en' : 'fr';
         const message = sanitizeText(data.message, 3000);
         const currentTab = sanitizeText(data.currentTab, 40);
         const result = await askGeminiWithPortfolioContext({

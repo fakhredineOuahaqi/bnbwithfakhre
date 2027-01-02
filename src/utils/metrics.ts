@@ -176,13 +176,17 @@ export function computeAlerts(state: AppState, month: string): PortfolioAlert[] 
         severity: 'danger',
         kind: 'overdue',
         title:
-          lang === 'fr'
-            ? `Loyer en retard — ${property.name}`
-            : `Overdue rent — ${property.name}`,
+          lang === 'ar'
+            ? `إيجار متأخر — ${property.name}`
+            : lang === 'fr'
+              ? `Loyer en retard — ${property.name}`
+              : `Overdue rent — ${property.name}`,
         subtitle:
-          lang === 'fr'
-            ? `${tenant.fullName} · Solde dû`
-            : `${tenant.fullName} · Balance due`,
+          lang === 'ar'
+            ? `${tenant.fullName} · الرصيد المستحق`
+            : lang === 'fr'
+              ? `${tenant.fullName} · Solde dû`
+              : `${tenant.fullName} · Balance due`,
         amountMad: due,
         propertyId: property.id,
         paymentId: payment.id,
@@ -194,13 +198,17 @@ export function computeAlerts(state: AppState, month: string): PortfolioAlert[] 
         severity: 'warning',
         kind: 'partial',
         title:
-          lang === 'fr'
-            ? `Paiement partiel — ${property.name}`
-            : `Partial payment — ${property.name}`,
+          lang === 'ar'
+            ? `دفعة جزئية — ${property.name}`
+            : lang === 'fr'
+              ? `Paiement partiel — ${property.name}`
+              : `Partial payment — ${property.name}`,
         subtitle:
-          lang === 'fr'
-            ? `${tenant.fullName} · Reste à encaisser`
-            : `${tenant.fullName} · Remaining balance`,
+          lang === 'ar'
+            ? `${tenant.fullName} · المتبقي للتحصيل`
+            : lang === 'fr'
+              ? `${tenant.fullName} · Reste à encaisser`
+              : `${tenant.fullName} · Remaining balance`,
         amountMad: due,
         propertyId: property.id,
         paymentId: payment.id,
@@ -216,9 +224,11 @@ export function computeAlerts(state: AppState, month: string): PortfolioAlert[] 
         severity: 'info',
         kind: 'vacant',
         title:
-          lang === 'fr'
-            ? `Bien vacant — ${prop.name}`
-            : `Vacant unit — ${prop.name}`,
+          lang === 'ar'
+            ? `عقار شاغر — ${prop.name}`
+            : lang === 'fr'
+              ? `Bien vacant — ${prop.name}`
+              : `Vacant unit — ${prop.name}`,
         subtitle: `${prop.city}, ${prop.neighborhood} · ${prop.surfaceSqm} m²`,
         amountMad: prop.baseRentMad + prop.syndicMad,
         propertyId: prop.id,
@@ -234,9 +244,11 @@ export function computeAlerts(state: AppState, month: string): PortfolioAlert[] 
         severity: 'danger',
         kind: 'maintenance',
         title:
-          lang === 'fr'
-            ? `Maintenance urgente — ${property?.name ?? ''}`
-            : `Urgent maintenance — ${property?.name ?? ''}`,
+          lang === 'ar'
+            ? `صيانة عاجلة — ${property?.name ?? ''}`
+            : lang === 'fr'
+              ? `Maintenance urgente — ${property?.name ?? ''}`
+              : `Urgent maintenance — ${property?.name ?? ''}`,
         subtitle: ticket.title,
         amountMad: ticket.costMad > 0 ? ticket.costMad : undefined,
         propertyId: ticket.propertyId,
@@ -265,6 +277,22 @@ export function buildWhatsAppReminder(params: {
   const contactName = parenMatch ? parenMatch[1].trim() : tenant.fullName;
   const firstName = contactName.split(' ')[0];
   const isPartial = payment.paidAmountMad > 0 && remaining > 0;
+
+  if (language === 'ar') {
+    if (tone === 'friendly') {
+      return `مرحبًا ${firstName}، أتمنى أن تكون بألف خير! 😊\n\nتذكير ودّي بخصوص ${
+        isPartial ? 'المبلغ المتبقي من إيجار' : 'إيجار'
+      } شهر ${monthLabel} لعقار «${property.name}»، وقيمته ${amountText} (شاملًا لمصاريف السانديك).\n\nهل يمكنك إبلاغي فور إتمام التحويل حتى أرسل لك وصل الإيجار؟\n\nشكرًا جزيلًا وأتمنى لك يومًا سعيدًا،\n${landlordName}`;
+    }
+    if (tone === 'professional') {
+      return `تحية طيبة ${tenant.fullName}،\n\nتشير سجلاتنا إلى عدم تسجيل ${
+        isPartial ? 'الرصيد المتبقي من' : 'دفعة'
+      } إيجار شهر ${monthLabel} الخاصة بعقار «${property.name}» (${property.city}) بمبلغ ${amountText}.\n\nنرجو التفضل بتسوية المبلغ عبر تحويل بنكي وإرسال إشعار التحويل حتى نتمكن من إصدار وصل الإيجار الرسمي.\n\nمع خالص التقدير،\n${landlordName}`;
+    }
+    return `السيد(ة) ${tenant.fullName}،\n\nنحيطكم علمًا بتأخر أداء ${
+      isPartial ? 'المبلغ المتبقي من' : ''
+    } إيجار شهر ${monthLabel} لعقار «${property.name}» (المبلغ المستحق: ${amountText}) بعد تجاوز تاريخ الاستحقاق.\n\nيرجى تسوية الوضعية خلال 48 ساعة وإرسال إثبات التحويل أو التنسيق للسداد الفوري.\n\nمع التحية،\n${landlordName}`;
+  }
 
   if (language === 'fr') {
     if (tone === 'friendly') {
@@ -320,6 +348,7 @@ export function answerPortfolioQuestion(
   const month = state.selectedMonth;
   const summary = computeMonthSummary(state, month);
   const monthLabel = formatMonthLabel(month, lang);
+  const t = (fr: string, en: string, ar: string) => (lang === 'ar' ? ar : lang === 'fr' ? fr : en);
 
   // 1. Overdue / unpaid / late / retard / impayé / whatsapp reminder
   if (
@@ -332,20 +361,25 @@ export function answerPortfolioQuestion(
     q.includes('pending') ||
     q.includes('whatsapp') ||
     q.includes('relance') ||
-    q.includes('remind')
+    q.includes('remind') ||
+    q.includes('متأخر') ||
+    q.includes('إيجار') ||
+    q.includes('تذكير') ||
+    q.includes('واتساب')
   ) {
     const unpaid = state.payments.filter(
       (p) => p.month === month && p.status !== 'paid'
     );
     if (unpaid.length === 0) {
       return {
-        answer:
-          lang === 'fr'
-            ? `Excellente nouvelle : tous les loyers de ${monthLabel} sont intégralement encaissés (${formatMoney(summary.collectedMad, cur, lang)}). Aucun retard détecté.`
-            : `Great news: all rents for ${monthLabel} are fully collected (${formatMoney(summary.collectedMad, cur, lang)}). No overdue tenants.`,
+        answer: t(
+          `Excellente nouvelle : tous les loyers de ${monthLabel} sont intégralement encaissés (${formatMoney(summary.collectedMad, cur, lang)}). Aucun retard détecté.`,
+          `Great news: all rents for ${monthLabel} are fully collected (${formatMoney(summary.collectedMad, cur, lang)}). No overdue tenants.`,
+          `خبر ممتاز: تم تحصيل جميع إيجارات ${monthLabel} بالكامل (${formatMoney(summary.collectedMad, cur, lang)}). لا توجد أي تأخيرات.`
+        ),
         highlights: [
           {
-            label: lang === 'fr' ? 'Recouvrement' : 'Collection rate',
+            label: t('Recouvrement', 'Collection rate', 'نسبة التحصيل'),
             value: '100%',
             tone: 'positive',
           },
@@ -359,38 +393,33 @@ export function answerPortfolioQuestion(
       const due = p.expectedBaseMad + p.expectedSyndicMad - p.paidAmountMad;
       const statusText =
         p.status === 'overdue'
-          ? lang === 'fr'
-            ? 'En retard'
-            : 'Overdue'
+          ? t('En retard', 'Overdue', 'متأخر')
           : p.status === 'partial'
-            ? lang === 'fr'
-              ? 'Partiel'
-              : 'Partial'
-            : lang === 'fr'
-              ? 'En attente'
-              : 'Pending';
-      return `• ${ten?.fullName ?? 'Locataire'} (${prop?.name ?? ''}) — ${statusText} : ${formatMoney(due, cur, lang)}`;
+            ? t('Partiel', 'Partial', 'جزئي')
+            : t('En attente', 'Pending', 'قيد الانتظار');
+      return `• ${ten?.fullName ?? t('Locataire', 'Tenant', 'المستأجر')} (${prop?.name ?? ''}) — ${statusText} : ${formatMoney(due, cur, lang)}`;
     });
 
     return {
-      answer:
-        lang === 'fr'
-          ? `Pour ${monthLabel}, ${unpaid.length} loyer(s) restent à encaisser pour un solde total de ${formatMoney(summary.outstandingMad, cur, lang)} :\n\n${lines.join('\n')}\n\nVous pouvez envoyer une relance WhatsApp courtoise en un clic depuis le panneau ci-contre.`
-          : `For ${monthLabel}, ${unpaid.length} rent payment(s) remain unpaid totaling ${formatMoney(summary.outstandingMad, cur, lang)}:\n\n${lines.join('\n')}\n\nYou can send a polite WhatsApp reminder in one click using the reminder cards.`,
+      answer: t(
+        `Pour ${monthLabel}, ${unpaid.length} loyer(s) restent à encaisser pour un solde total de ${formatMoney(summary.outstandingMad, cur, lang)} :\n\n${lines.join('\n')}\n\nVous pouvez envoyer une relance WhatsApp courtoise en un clic depuis le panneau ci-contre.`,
+        `For ${monthLabel}, ${unpaid.length} rent payment(s) remain unpaid totaling ${formatMoney(summary.outstandingMad, cur, lang)}:\n\n${lines.join('\n')}\n\nYou can send a polite WhatsApp reminder in one click using the reminder cards.`,
+        `بالنسبة لشهر ${monthLabel}، لا تزال ${unpaid.length} دفعة إيجار غير محصّلة بإجمالي ${formatMoney(summary.outstandingMad, cur, lang)}:\n\n${lines.join('\n')}\n\nيمكنك إرسال تذكير مهذب عبر واتساب بنقرة واحدة من بطاقات التذكير.`
+      ),
       highlights: [
         {
-          label: lang === 'fr' ? 'Reste à encaisser' : 'Outstanding',
+          label: t('Reste à encaisser', 'Outstanding', 'المتبقي للتحصيل'),
           value: formatMoney(summary.outstandingMad, cur, lang),
           tone: 'danger',
         },
         {
-          label: lang === 'fr' ? 'Taux de recouvrement' : 'Collection rate',
+          label: t('Taux de recouvrement', 'Collection rate', 'نسبة التحصيل'),
           value: `${summary.collectionRate.toFixed(0)}%`,
           tone: 'warning',
         },
       ],
       actionTab: 'financials',
-      actionLabel: lang === 'fr' ? 'Voir le suivi des loyers' : 'Open Rent Ledger',
+      actionLabel: t('Voir le suivi des loyers', 'Open Rent Ledger', 'فتح سجل الإيجارات'),
     };
   }
 
@@ -402,7 +431,10 @@ export function answerPortfolioQuestion(
     q.includes('empty') ||
     q.includes('available') ||
     q.includes('occupation') ||
-    q.includes('occupancy')
+    q.includes('occupancy') ||
+    q.includes('شاغر') ||
+    q.includes('متاح') ||
+    q.includes('إشغال')
   ) {
     const nonOccupied = state.properties.filter((p) => p.status !== 'occupied');
     const potentialLost = nonOccupied.reduce(
@@ -413,38 +445,38 @@ export function answerPortfolioQuestion(
       (p) =>
         `• ${p.name} (${p.city}, ${p.neighborhood}) — ${
           p.status === 'vacant'
-            ? lang === 'fr'
-              ? 'Vacant'
-              : 'Vacant'
-            : lang === 'fr'
-              ? 'En travaux'
-              : 'In maintenance'
-        } · ${formatMoney(p.baseRentMad + p.syndicMad, cur, lang)}/mois`
+            ? t('Vacant', 'Vacant', 'شاغر')
+            : t('En travaux', 'In maintenance', 'قيد الصيانة')
+        } · ${formatMoney(p.baseRentMad + p.syndicMad, cur, lang)}${t('/mois', '/mo', '/شهر')}`
     );
 
     return {
       answer:
         nonOccupied.length === 0
-          ? lang === 'fr'
-            ? `Votre portefeuille affiche 100% d’occupation (${summary.totalUnits}/${summary.totalUnits} biens loués).`
-            : `Your portfolio is at 100% occupancy (${summary.totalUnits}/${summary.totalUnits} units leased).`
-          : lang === 'fr'
-            ? `Votre taux d’occupation est de ${summary.occupancyRate.toFixed(0)}% (${summary.occupiedCount}/${summary.totalUnits} biens loués). Voici les biens non occupés :\n\n${lines.join('\n')}\n\nPotentiel locatif mensuel à activer : ${formatMoney(potentialLost, cur, lang)}.`
-            : `Your occupancy rate is ${summary.occupancyRate.toFixed(0)}% (${summary.occupiedCount}/${summary.totalUnits} leased). Non-occupied units:\n\n${lines.join('\n')}\n\nMonthly rental potential: ${formatMoney(potentialLost, cur, lang)}.`,
+          ? t(
+              `Votre portefeuille affiche 100% d’occupation (${summary.totalUnits}/${summary.totalUnits} biens loués).`,
+              `Your portfolio is at 100% occupancy (${summary.totalUnits}/${summary.totalUnits} units leased).`,
+              `نسبة إشغال محفظتك 100% (${summary.totalUnits}/${summary.totalUnits} عقارات مؤجَّرة).`
+            )
+          : t(
+              `Votre taux d’occupation est de ${summary.occupancyRate.toFixed(0)}% (${summary.occupiedCount}/${summary.totalUnits} biens loués). Voici les biens non occupés :\n\n${lines.join('\n')}\n\nPotentiel locatif mensuel à activer : ${formatMoney(potentialLost, cur, lang)}.`,
+              `Your occupancy rate is ${summary.occupancyRate.toFixed(0)}% (${summary.occupiedCount}/${summary.totalUnits} leased). Non-occupied units:\n\n${lines.join('\n')}\n\nMonthly rental potential: ${formatMoney(potentialLost, cur, lang)}.`,
+              `نسبة الإشغال لديك هي ${summary.occupancyRate.toFixed(0)}% (${summary.occupiedCount}/${summary.totalUnits} عقار مؤجَّر). العقارات غير المؤجّرة:\n\n${lines.join('\n')}\n\nالإمكانات الإيجارية الشهرية: ${formatMoney(potentialLost, cur, lang)}.`
+            ),
       highlights: [
         {
-          label: lang === 'fr' ? 'Occupation' : 'Occupancy',
+          label: t('Occupation', 'Occupancy', 'نسبة الإشغال'),
           value: `${summary.occupancyRate.toFixed(0)}%`,
           tone: summary.occupancyRate >= 80 ? 'positive' : 'warning',
         },
         {
-          label: lang === 'fr' ? 'Potentiel mensuel' : 'Monthly upside',
+          label: t('Potentiel mensuel', 'Monthly upside', 'الدخل المحتمل شهريًا'),
           value: formatMoney(potentialLost, cur, lang),
           tone: 'warning',
         },
       ],
       actionTab: 'properties',
-      actionLabel: lang === 'fr' ? 'Voir le patrimoine' : 'Open Portfolio',
+      actionLabel: t('Voir le patrimoine', 'Open Portfolio', 'عرض العقارات'),
     };
   }
 
@@ -457,66 +489,73 @@ export function answerPortfolioQuestion(
     q.includes('panne') ||
     q.includes('fuite') ||
     q.includes('ticket') ||
-    q.includes('repair')
+    q.includes('repair') ||
+    q.includes('صيانة') ||
+    q.includes('إصلاح') ||
+    q.includes('عطل')
   ) {
     const active = state.maintenance.filter((m) => m.status !== 'resolved');
     const totalCost = state.maintenance.reduce((s, m) => s + m.costMad, 0);
     const lines = active.map((m) => {
       const prop = state.properties.find((p) => p.id === m.propertyId);
       return `• [${m.priority.toUpperCase()}] ${m.title} — ${prop?.name ?? ''} (${
-        m.costMad > 0 ? formatMoney(m.costMad, cur, lang) : lang === 'fr' ? 'Devis en attente' : 'Quote pending'
+        m.costMad > 0 ? formatMoney(m.costMad, cur, lang) : t('Devis en attente', 'Quote pending', 'بانتظار عرض السعر')
       })`;
     });
     return {
-      answer:
-        lang === 'fr'
-          ? `Vous avez ${active.length} intervention(s) ouverte(s) ou en cours :\n\n${
-              lines.length > 0 ? lines.join('\n') : 'Aucune intervention ouverte.'
-            }\n\nLes coûts de maintenance engagés (${formatMoney(totalCost, cur, lang)} au total) sont automatiquement déduits de votre revenu net.`
-          : `You have ${active.length} open or in-progress maintenance ticket(s):\n\n${
-              lines.length > 0 ? lines.join('\n') : 'No open tickets.'
-            }\n\nLogged technician costs (${formatMoney(totalCost, cur, lang)} total) are automatically reflected in your unit profitability.`,
+      answer: t(
+        `Vous avez ${active.length} intervention(s) ouverte(s) ou en cours :\n\n${
+          lines.length > 0 ? lines.join('\n') : 'Aucune intervention ouverte.'
+        }\n\nLes coûts de maintenance engagés (${formatMoney(totalCost, cur, lang)} au total) sont automatiquement déduits de votre revenu net.`,
+        `You have ${active.length} open or in-progress maintenance ticket(s):\n\n${
+          lines.length > 0 ? lines.join('\n') : 'No open tickets.'
+        }\n\nLogged technician costs (${formatMoney(totalCost, cur, lang)} total) are automatically reflected in your unit profitability.`,
+        `لديك ${active.length} طلب صيانة مفتوح أو قيد التنفيذ:\n\n${
+          lines.length > 0 ? lines.join('\n') : 'لا توجد طلبات صيانة مفتوحة.'
+        }\n\nتُخصم تكاليف الصيانة المسجّلة (${formatMoney(totalCost, cur, lang)} إجمالًا) تلقائيًا من صافي الربح.`
+      ),
       highlights: [
         {
-          label: lang === 'fr' ? 'Tickets actifs' : 'Active tickets',
+          label: t('Tickets actifs', 'Active tickets', 'الطلبات النشطة'),
           value: String(active.length),
           tone: active.some((m) => m.priority === 'urgent') ? 'danger' : 'warning',
         },
         {
-          label: lang === 'fr' ? 'Coût maintenance' : 'Maintenance cost',
+          label: t('Coût maintenance', 'Maintenance cost', 'تكلفة الصيانة'),
           value: formatMoney(summary.maintenanceExpensesMad, cur, lang),
           tone: 'warning',
         },
       ],
       actionTab: 'maintenance',
-      actionLabel: lang === 'fr' ? 'Gérer la maintenance' : 'Open Maintenance',
+      actionLabel: t('Gérer la maintenance', 'Open Maintenance', 'إدارة الصيانة'),
     };
   }
 
   // 4. Net return / NOI / profitability / cashflow / rendement / rentabilité / summary
   return {
-    answer:
-      lang === 'fr'
-        ? `Synthèse financière de votre portefeuille pour ${monthLabel} :\n\n• Loyers attendus (CC) : ${formatMoney(summary.expectedTotalMad, cur, lang)}\n• Loyers réellement encaissés : ${formatMoney(summary.collectedMad, cur, lang)} (${summary.collectionRate.toFixed(0)}%)\n• Charges d’exploitation & maintenance : ${formatMoney(summary.totalExpensesMad, cur, lang)} (dont ${formatMoney(summary.maintenanceExpensesMad, cur, lang)} de maintenance)\n• Revenu Net d’Exploitation (NOI) : ${formatMoney(summary.noiMad, cur, lang)} (marge nette de ${summary.noiMargin.toFixed(1)}%)\n• Rendement net annualisé estimé : ~${summary.estimatedAnnualYieldPct.toFixed(1)}% sur la valeur estimée du patrimoine.`
-        : `Portfolio financial snapshot for ${monthLabel}:\n\n• Expected monthly rent (incl. syndic): ${formatMoney(summary.expectedTotalMad, cur, lang)}\n• Actually collected: ${formatMoney(summary.collectedMad, cur, lang)} (${summary.collectionRate.toFixed(0)}%)\n• Operating & maintenance expenses: ${formatMoney(summary.totalExpensesMad, cur, lang)} (incl. ${formatMoney(summary.maintenanceExpensesMad, cur, lang)} maintenance)\n• Net Operating Income (NOI): ${formatMoney(summary.noiMad, cur, lang)} (${summary.noiMargin.toFixed(1)}% net margin)\n• Estimated annualized net yield: ~${summary.estimatedAnnualYieldPct.toFixed(1)}%.`,
+    answer: t(
+      `Synthèse financière de votre portefeuille pour ${monthLabel} :\n\n• Loyers attendus (CC) : ${formatMoney(summary.expectedTotalMad, cur, lang)}\n• Loyers réellement encaissés : ${formatMoney(summary.collectedMad, cur, lang)} (${summary.collectionRate.toFixed(0)}%)\n• Charges d’exploitation & maintenance : ${formatMoney(summary.totalExpensesMad, cur, lang)} (dont ${formatMoney(summary.maintenanceExpensesMad, cur, lang)} de maintenance)\n• Revenu Net d’Exploitation (NOI) : ${formatMoney(summary.noiMad, cur, lang)} (marge nette de ${summary.noiMargin.toFixed(1)}%)\n• Rendement net annualisé estimé : ~${summary.estimatedAnnualYieldPct.toFixed(1)}% sur la valeur estimée du patrimoine.`,
+      `Portfolio financial snapshot for ${monthLabel}:\n\n• Expected monthly rent (incl. syndic): ${formatMoney(summary.expectedTotalMad, cur, lang)}\n• Actually collected: ${formatMoney(summary.collectedMad, cur, lang)} (${summary.collectionRate.toFixed(0)}%)\n• Operating & maintenance expenses: ${formatMoney(summary.totalExpensesMad, cur, lang)} (incl. ${formatMoney(summary.maintenanceExpensesMad, cur, lang)} maintenance)\n• Net Operating Income (NOI): ${formatMoney(summary.noiMad, cur, lang)} (${summary.noiMargin.toFixed(1)}% net margin)\n• Estimated annualized net yield: ~${summary.estimatedAnnualYieldPct.toFixed(1)}%.`,
+      `ملخص الوضع المالي لمحفظتك خلال ${monthLabel}:\n\n• الإيجارات المتوقعة (شاملة السانديك): ${formatMoney(summary.expectedTotalMad, cur, lang)}\n• الإيجارات المحصَّلة فعليًا: ${formatMoney(summary.collectedMad, cur, lang)} (${summary.collectionRate.toFixed(0)}%)\n• المصاريف التشغيلية والصيانة: ${formatMoney(summary.totalExpensesMad, cur, lang)} (منها ${formatMoney(summary.maintenanceExpensesMad, cur, lang)} للصيانة)\n• صافي الدخل التشغيلي (NOI): ${formatMoney(summary.noiMad, cur, lang)} (بهامش صافي ${summary.noiMargin.toFixed(1)}%)\n• العائد السنوي الصافي التقديري: ~${summary.estimatedAnnualYieldPct.toFixed(1)}%.`
+    ),
     highlights: [
       {
-        label: lang === 'fr' ? 'Revenu Net (NOI)' : 'Net Operating Income',
+        label: t('Revenu Net (NOI)', 'Net Operating Income', 'صافي الدخل التشغيلي'),
         value: formatMoney(summary.noiMad, cur, lang),
         tone: 'positive',
       },
       {
-        label: lang === 'fr' ? 'Rendement net est.' : 'Est. net yield',
+        label: t('Rendement net est.', 'Est. net yield', 'العائد الصافي التقديري'),
         value: `${summary.estimatedAnnualYieldPct.toFixed(1)}%`,
         tone: 'positive',
       },
       {
-        label: lang === 'fr' ? 'Reste à percevoir' : 'Outstanding',
+        label: t('Reste à percevoir', 'Outstanding', 'المتبقي للتحصيل'),
         value: formatMoney(summary.outstandingMad, cur, lang),
         tone: summary.outstandingMad > 0 ? 'warning' : 'positive',
       },
     ],
     actionTab: 'financials',
-    actionLabel: lang === 'fr' ? 'Explorer les finances' : 'View Financials',
+    actionLabel: t('Explorer les finances', 'View Financials', 'عرض المالية'),
   };
 }

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { AuthConfig, AuthUser, Language } from '../types';
+import { getLangDir, tr } from '../utils/i18n';
 import { MenzilLogo } from './MenzilLogo';
 
 const GoogleIcon: React.FC = () => (
@@ -38,6 +39,7 @@ interface AdminLoginPageProps {
   language: Language;
   authConfig?: AuthConfig | null;
   externalError?: string | null;
+  onChangeLanguage?: (lang: Language) => void;
   onAuthenticated: (user: AuthUser) => void;
   onBackToSite: () => void;
 }
@@ -46,10 +48,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
   language,
   authConfig,
   externalError,
+  onChangeLanguage,
   onAuthenticated,
   onBackToSite,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
@@ -60,35 +63,61 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
     switch (code) {
       case 'admin_only':
       case 'forbidden':
-        return fr
-          ? 'Accès refusé. Ce portail est strictement réservé à l’administrateur autorisé.'
-          : 'Access denied. This portal is strictly restricted to the authorized administrator.';
+        return tx(
+          'Accès refusé. Ce portail est strictement réservé à l’administrateur autorisé.',
+          'Access denied. This portal is strictly restricted to the authorized administrator.',
+          'تم رفض الوصول. هذه البوابة مخصصة حصريًا للمشرف المصرَّح له.'
+        );
       case 'invalid_credentials':
-        return fr ? 'Email ou mot de passe incorrect.' : 'Invalid email or password.';
+        return tx(
+          'Email ou mot de passe incorrect.',
+          'Invalid email or password.',
+          'البريد الإلكتروني أو كلمة المرور غير صحيحة.'
+        );
       case 'account_disabled':
-        return fr ? 'Ce compte est suspendu.' : 'This account has been suspended.';
+        return tx(
+          'Ce compte est suspendu.',
+          'This account has been suspended.',
+          'تم إيقاف هذا الحساب.'
+        );
       case 'google_not_configured':
-        return fr
-          ? 'Google OAuth n’est pas configuré sur cet environnement.'
-          : 'Google OAuth is not configured in this environment.';
+        return tx(
+          'Google OAuth n’est pas configuré sur cet environnement.',
+          'Google OAuth is not configured in this environment.',
+          'تسجيل الدخول عبر Google غير مُعدّ في هذه البيئة.'
+        );
       case 'google_cancelled':
-        return fr ? 'Connexion Google annulée.' : 'Google sign-in was cancelled.';
+        return tx(
+          'Connexion Google annulée.',
+          'Google sign-in was cancelled.',
+          'تم إلغاء تسجيل الدخول عبر Google.'
+        );
       case 'google_state_invalid':
-        return fr
-          ? 'Session OAuth expirée. Réessayez.'
-          : 'OAuth session expired. Please try again.';
+        return tx(
+          'Session OAuth expirée. Réessayez.',
+          'OAuth session expired. Please try again.',
+          'انتهت صلاحية جلسة OAuth. يرجى المحاولة مجددًا.'
+        );
       case 'google_unverified':
-        return fr
-          ? 'Votre email Google doit être vérifié.'
-          : 'Your Google email must be verified.';
+        return tx(
+          'Votre email Google doit être vérifié.',
+          'Your Google email must be verified.',
+          'يجب تأكيد بريدك الإلكتروني في Google للمتابعة.'
+        );
       case 'google_failed':
-        return fr
-          ? 'Erreur lors de la vérification Google OAuth.'
-          : 'Failed to verify Google OAuth sign-in.';
+        return tx(
+          'Erreur lors de la vérification Google OAuth.',
+          'Failed to verify Google OAuth sign-in.',
+          'تعذّر التحقق من تسجيل الدخول عبر Google OAuth.'
+        );
       default:
         return (
           fallback ||
-          (fr ? 'Impossible de se connecter au portail admin.' : 'Unable to sign in to Admin Console.')
+          tx(
+            'Impossible de se connecter au portail admin.',
+            'Unable to sign in to Admin Console.',
+            'تعذّر تسجيل الدخول إلى لوحة الإدارة.'
+          )
         );
     }
   };
@@ -122,29 +151,72 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
         setErrorMsg(mapError('admin_only'));
       }
     } catch {
-      setErrorMsg(fr ? 'Erreur réseau.' : 'Network error. Please try again.');
+      setErrorMsg(
+        tx('Erreur réseau.', 'Network error. Please try again.', 'خطأ في الشبكة. يرجى المحاولة مجددًا.')
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="admin-login-screen">
+    <div className="admin-login-screen" dir={getLangDir(language)}>
       <div className="admin-login-card">
         <div className="admin-login-top">
           <MenzilLogo variant="white" size="md" />
-          <span className="admin-restricted-pill">
-            <ShieldAlert size={12} />
-            <span>{fr ? 'ACCÈS RESTREINT' : 'RESTRICTED ACCESS'}</span>
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {onChangeLanguage && (
+              <div
+                className="lang-toggle-3"
+                role="group"
+                aria-label={tx('Langue', 'Language', 'اللغة')}
+                style={{
+                  background: 'rgba(255,255,255,0.08)',
+                  borderColor: 'rgba(255,255,255,0.16)',
+                  color: 'rgba(255,255,255,0.85)',
+                }}
+              >
+                <button
+                  type="button"
+                  className={language === 'fr' ? 'active' : ''}
+                  onClick={() => onChangeLanguage('fr')}
+                  style={language === 'fr' ? { background: '#ffffff', color: '#14110f' } : undefined}
+                >
+                  FR
+                </button>
+                <button
+                  type="button"
+                  className={language === 'en' ? 'active' : ''}
+                  onClick={() => onChangeLanguage('en')}
+                  style={language === 'en' ? { background: '#ffffff', color: '#14110f' } : undefined}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  className={language === 'ar' ? 'active' : ''}
+                  onClick={() => onChangeLanguage('ar')}
+                  style={language === 'ar' ? { background: '#ffffff', color: '#14110f' } : undefined}
+                >
+                  ع
+                </button>
+              </div>
+            )}
+            <span className="admin-restricted-pill">
+              <ShieldAlert size={12} />
+              <span>{tx('ACCÈS RESTREINT', 'RESTRICTED ACCESS', 'وصول مقيّد')}</span>
+            </span>
+          </div>
         </div>
 
         <div className="admin-login-head">
-          <h1>{fr ? 'Console Administrateur' : 'Admin Console Sign In'}</h1>
+          <h1>{tx('Console Administrateur', 'Admin Console Sign In', 'دخول لوحة الإدارة')}</h1>
           <p>
-            {fr
-              ? 'Authentification réservée exclusivement au propriétaire autorisé de MarrakechHost.'
-              : 'Strictly reserved for the authorized MarrakechHost owner account. No public signup.'}
+            {tx(
+              'Authentification réservée exclusivement au propriétaire autorisé de MarrakechHost.',
+              'Strictly reserved for the authorized MarrakechHost owner account. No public signup.',
+              'دخول مخصص حصريًا لحساب مالك مراكش هوست المصرَّح له. التسجيل العام غير متاح.'
+            )}
           </p>
         </div>
 
@@ -168,22 +240,29 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
         >
           <GoogleIcon />
           <span>
-            {fr ? 'Connexion Admin via Google' : 'Sign in with Google (Admin)'}
+            {tx(
+              'Connexion Admin via Google',
+              'Sign in with Google (Admin)',
+              'دخول المشرف عبر Google'
+            )}
           </span>
         </a>
 
         <div className="admin-login-divider">
-          <span>{fr ? 'ou identifiants admin' : 'or admin credentials'}</span>
+          <span>{tx('ou identifiants admin', 'or admin credentials', 'أو ببيانات المشرف')}</span>
         </div>
 
         <form onSubmit={handleSubmit} className="admin-login-form" noValidate>
           <div className="admin-login-field">
-            <label htmlFor="admin-login-email">Email</label>
+            <label htmlFor="admin-login-email">
+              {tx('Email', 'Email', 'البريد الإلكتروني')}
+            </label>
             <div className="admin-login-input">
               <Mail size={16} />
               <input
                 id="admin-login-email"
                 type="email"
+                dir="ltr"
                 required
                 placeholder="admin@marrakechhost.com"
                 value={email}
@@ -195,7 +274,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
 
           <div className="admin-login-field">
             <label htmlFor="admin-login-password">
-              {fr ? 'Mot de passe' : 'Password'}
+              {tx('Mot de passe', 'Password', 'كلمة المرور')}
             </label>
             <div className="admin-login-input">
               <Lock size={16} />
@@ -212,7 +291,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
                 type="button"
                 className="admin-eye-toggle"
                 onClick={() => setShowPwd((s) => !s)}
-                aria-label={showPwd ? 'Hide password' : 'Show password'}
+                aria-label={
+                  showPwd
+                    ? tx('Masquer le mot de passe', 'Hide password', 'إخفاء كلمة المرور')
+                    : tx('Afficher le mot de passe', 'Show password', 'إظهار كلمة المرور')
+                }
               >
                 {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
@@ -227,14 +310,10 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
           >
             <span>
               {submitting
-                ? fr
-                  ? 'Vérification...'
-                  : 'Verifying...'
-                : fr
-                  ? 'Accéder à la Console'
-                  : 'Enter Admin Console'}
+                ? tx('Vérification...', 'Verifying...', 'جارٍ التحقق...')
+                : tx('Accéder à la Console', 'Enter Admin Console', 'الدخول إلى لوحة الإدارة')}
             </span>
-            <ArrowRight size={16} />
+            <ArrowRight size={16} className="rtl-flip" />
           </button>
         </form>
 
@@ -242,9 +321,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
           <div className="admin-login-security-note">
             <ShieldCheck size={14} />
             <span>
-              {fr
-                ? 'Vérification serveur RBAC · Tentative tracée en audit log'
-                : 'Server-verified RBAC · Unauthorized attempts logged'}
+              {tx(
+                'Vérification serveur RBAC · Tentative tracée en audit log',
+                'Server-verified RBAC · Unauthorized attempts logged',
+                'تحقق صلاحيات على الخادم (RBAC) · تُسجَّل المحاولات غير المصرَّح بها'
+              )}
             </span>
           </div>
           <button
@@ -252,8 +333,8 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({
             className="admin-back-link"
             onClick={onBackToSite}
           >
-            <ArrowLeft size={14} />
-            <span>{fr ? 'Retour au site client' : 'Back to client portal'}</span>
+            <ArrowLeft size={14} className="rtl-flip" />
+            <span>{tx('Retour au site client', 'Back to client portal', 'العودة إلى بوابة الضيوف')}</span>
           </button>
         </div>
       </div>
@@ -274,23 +355,29 @@ export const AdminAccessDenied: React.FC<AdminAccessDeniedProps> = ({
   onBackToClient,
   onSwitchAccount,
 }) => {
-  const fr = language === 'fr';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
   return (
-    <div className="admin-login-screen">
+    <div className="admin-login-screen" dir={getLangDir(language)}>
       <div className="admin-login-card" style={{ textAlign: 'center' }}>
         <div className="admin-denied-icon">
           <ShieldAlert size={30} />
         </div>
-        <span className="admin-restricted-pill" style={{ alignSelf: 'center' }}>
+        <span className="admin-restricted-pill" style={{ alignSelf: 'center' }} dir="ltr">
           HTTP 403 · FORBIDDEN
         </span>
         <h1 style={{ margin: '10px 0 6px', fontSize: 24, fontWeight: 800 }}>
-          {fr ? 'Accès Admin Refusé' : 'Admin Access Denied'}
+          {tx('Accès Admin Refusé', 'Admin Access Denied', 'تم رفض دخول المشرف')}
         </h1>
         <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'rgba(255,255,255,0.72)', lineHeight: 1.55 }}>
-          {fr
-            ? `Votre compte (${userEmail}) est un compte client standard et n’a pas l’autorisation d’accéder à la console administrateur.`
-            : `Your account (${userEmail}) is a standard client account and is not authorized to access the MarrakechHost Admin Console.`}
+          {language === 'ar' ? (
+            <>
+              حسابك (<span dir="ltr">{userEmail}</span>) هو حساب ضيف عادي وليس لديه صلاحية الوصول إلى لوحة إدارة مراكش هوست.
+            </>
+          ) : language === 'fr' ? (
+            `Votre compte (${userEmail}) est un compte client standard et n’a pas l’autorisation d’accéder à la console administrateur.`
+          ) : (
+            `Your account (${userEmail}) is a standard client account and is not authorized to access the MarrakechHost Admin Console.`
+          )}
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -299,8 +386,14 @@ export const AdminAccessDenied: React.FC<AdminAccessDeniedProps> = ({
             className="admin-login-submit"
             onClick={onBackToClient}
           >
-            <ArrowLeft size={16} />
-            <span>{fr ? 'Aller au Tableau de Bord Client' : 'Go to Client Dashboard'}</span>
+            <ArrowLeft size={16} className="rtl-flip" />
+            <span>
+              {tx(
+                'Aller au Tableau de Bord Client',
+                'Go to Client Dashboard',
+                'الانتقال إلى لوحة الضيف'
+              )}
+            </span>
           </button>
           <button
             type="button"
@@ -310,9 +403,11 @@ export const AdminAccessDenied: React.FC<AdminAccessDeniedProps> = ({
           >
             <LogOut size={16} />
             <span>
-              {fr
-                ? 'Se déconnecter et utiliser le compte Admin'
-                : 'Sign out & switch to Admin account'}
+              {tx(
+                'Se déconnecter et utiliser le compte Admin',
+                'Sign out & switch to Admin account',
+                'تسجيل الخروج والتبديل إلى حساب المشرف'
+              )}
             </span>
           </button>
         </div>

@@ -48,6 +48,7 @@ import { LegalContractDocument } from './LegalContractDocument';
 import { useToast } from './ToastSystem';
 import { PdfExportButton } from './PdfExportButton';
 import { LoadMoreBar } from './LoadMoreBar';
+import { tr } from '../utils/i18n';
 
 interface PropertyRef {
   id: string;
@@ -74,20 +75,20 @@ function getRefCode(id: string): string {
   return `MKH-${clean || 'DRAFT'}`;
 }
 
-function getContractTypeLabel(type: ClientContract['contractType'], fr: boolean): string {
+function getContractTypeLabel(type: ClientContract['contractType'], language: Language): string {
   switch (type) {
     case 'villa_rental':
-      return fr ? 'Location villa' : 'Villa rental';
+      return tr(language, 'Location villa', 'Villa rental', 'كراء فيلا');
     case 'private_room':
-      return fr ? 'Chambre privée (partagé)' : 'Private room (shared)';
+      return tr(language, 'Chambre privée (partagé)', 'Private room (shared)', 'غرفة خاصة (مشتركة)');
     case 'short_stay':
-      return fr ? 'Courte durée' : 'Short stay';
+      return tr(language, 'Courte durée', 'Short stay', 'إقامة قصيرة');
     case 'long_term':
-      return fr ? 'Longue durée' : 'Long term';
+      return tr(language, 'Longue durée', 'Long term', 'كراء طويل الأمد');
     case 'commercial':
-      return fr ? 'Commercial' : 'Commercial';
+      return tr(language, 'Commercial', 'Commercial', 'تجاري');
     default:
-      return fr ? 'Séjour' : 'Stay';
+      return tr(language, 'Séjour', 'Stay', 'إقامة');
   }
 }
 
@@ -103,6 +104,47 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   const { state } = useApp();
   const toast = useToast();
   const fr = language === 'fr';
+  const ar = language === 'ar';
+  const locale = ar ? 'ar-MA-u-nu-latn' : fr ? 'fr-FR' : 'en-US';
+  const tx = (f: string, e: string, a: string) => tr(language, f, e, a);
+  const reqStatusLabel = (s: string) => {
+    switch (s) {
+      case 'confirmed':
+        return tx('Confirmée', 'Confirmed', 'مؤكد');
+      case 'cancelled':
+        return tx('Annulée', 'Cancelled', 'ملغى');
+      case 'pending':
+        return tx('En attente', 'Pending', 'قيد الانتظار');
+      default:
+        return s;
+    }
+  };
+  const kycStatusLabel = (s?: string) => {
+    switch (s) {
+      case 'approved':
+        return tx('approuvé', 'approved', 'مقبول');
+      case 'review':
+        return tx('à vérifier', 'review', 'قيد المراجعة');
+      case 'declined':
+        return tx('refusé', 'declined', 'مرفوض');
+      default:
+        return tx('en attente', 'pending', 'قيد الانتظار');
+    }
+  };
+  const resTypeLabel = (t: string) => {
+    switch (t) {
+      case 'short_stay':
+        return tx('Courte durée', 'Short stay', 'إقامة قصيرة');
+      case 'long_term':
+        return tx('Longue durée', 'Long term', 'إقامة طويلة');
+      case 'villa_rental':
+        return tx('Location villa', 'Villa rental', 'كراء فيلا');
+      case 'private_room':
+        return tx('Chambre privée', 'Private room', 'غرفة خاصة');
+      default:
+        return t;
+    }
+  };
   const cur = state.currency;
   const today = useMemo(() => getTodayIso(), []);
 
@@ -173,7 +215,10 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       const data = await res.json();
       return data.contract as ClientContract;
     } catch {
-      toast.notify('err', fr ? 'Impossible de charger les détails.' : 'Could not load reservation details.');
+      toast.notify(
+        'err',
+        tx('Impossible de charger les détails.', 'Could not load reservation details.', 'تعذّر تحميل تفاصيل الحجز.')
+      );
       return null;
     }
   };
@@ -205,7 +250,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   const saveContractFinancials = async (target: ClientContract) => {
     setSavingFinancials(true);
     const tid = toast.loading(
-      fr ? 'Mise à jour du revenu hôte...' : 'Updating host payout...',
+      tx('Mise à jour du revenu hôte...', 'Updating host payout...', 'جارٍ تحديث صافي المضيف...'),
       { variant: 'update' }
     );
     try {
@@ -242,12 +287,16 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           : prev;
       setInspecting(patch);
       setDetailContract(patch);
-      toast.update(tid, 'ok', fr ? 'Revenu hôte enregistré.' : 'Host payout saved.', {
+      toast.update(tid, 'ok', tx('Revenu hôte enregistré.', 'Host payout saved.', 'تم حفظ صافي المضيف.'), {
         variant: 'update',
       });
       await onReload();
     } catch {
-      toast.update(tid, 'err', fr ? 'Échec de mise à jour des frais.' : 'Failed to update payout.');
+      toast.update(
+        tid,
+        'err',
+        tx('Échec de mise à jour des frais.', 'Failed to update payout.', 'فشل تحديث الرسوم.')
+      );
     } finally {
       setSavingFinancials(false);
     }
@@ -256,7 +305,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
   const cancelContract = async (c: ClientContract) => {
     setCancellingId(c.id);
     const tid = toast.loading(
-      fr ? 'Annulation & libération des dates...' : 'Cancelling & freeing dates...',
+      tx('Annulation & libération des dates...', 'Cancelling & freeing dates...', 'جارٍ الإلغاء وتحرير التواريخ...'),
       { variant: 'delete' }
     );
     try {
@@ -270,13 +319,17 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       toast.update(
         tid,
         'ok',
-        fr ? 'Réservation annulée — dates libérées.' : 'Reservation cancelled — dates freed.',
+        tx('Réservation annulée — dates libérées.', 'Reservation cancelled — dates freed.', 'تم إلغاء الحجز وتحرير التواريخ.'),
         { variant: 'delete' }
       );
       setDetailContract(null);
       await onReload();
     } catch {
-      toast.update(tid, 'err', fr ? 'Échec de l’annulation.' : 'Failed to cancel reservation.');
+      toast.update(
+        tid,
+        'err',
+        tx('Échec de l’annulation.', 'Failed to cancel reservation.', 'فشل إلغاء الحجز.')
+      );
     } finally {
       setCancellingId(null);
     }
@@ -450,7 +503,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         return (
           <span className="badge badge-success">
             <span className="status-dot" />
-            {fr ? 'En séjour' : 'In stay'}
+            {tx('En séjour', 'In stay', 'مقيم حاليًا')}
           </span>
         );
       }
@@ -458,7 +511,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         return (
           <span className="badge badge-info">
             <Clock size={11} />
-            {fr ? 'Confirmée' : 'Confirmed'}
+            {tx('Confirmée', 'Confirmed', 'مؤكد')}
           </span>
         );
       }
@@ -466,14 +519,14 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         return (
           <span className="badge mh-badge-ended">
             <CheckCircle2 size={11} />
-            {fr ? 'Terminé' : 'Ended'}
+            {tx('Terminé', 'Ended', 'منتهٍ')}
           </span>
         );
       }
       return (
         <span className="badge badge-success">
           <CheckCircle2 size={11} />
-          {fr ? 'Confirmée' : 'Confirmed'}
+          {tx('Confirmée', 'Confirmed', 'مؤكد')}
         </span>
       );
     }
@@ -481,20 +534,20 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       return (
         <span className="badge mh-badge-ended expired">
           <Clock size={11} />
-          {fr ? 'Expiré' : 'Ended'}
+          {tx('Expiré', 'Ended', 'منتهي الصلاحية')}
         </span>
       );
     }
     if (c.status === 'viewed') {
-      return <span className="badge badge-warning">{fr ? 'Ouvert' : 'Opened'}</span>;
+      return <span className="badge badge-warning">{tx('Ouvert', 'Opened', 'تم الفتح')}</span>;
     }
     if (c.status === 'sent') {
-      return <span className="badge badge-warning">{fr ? 'En attente' : 'Pending'}</span>;
+      return <span className="badge badge-warning">{tx('En attente', 'Pending', 'قيد الانتظار')}</span>;
     }
     if (c.status === 'declined') {
-      return <span className="badge badge-danger">{fr ? 'Refusée' : 'Declined'}</span>;
+      return <span className="badge badge-danger">{tx('Refusée', 'Declined', 'مرفوض')}</span>;
     }
-    return <span className="badge badge-danger">{fr ? 'Annulée' : 'Cancelled'}</span>;
+    return <span className="badge badge-danger">{tx('Annulée', 'Cancelled', 'ملغى')}</span>;
   };
 
   const renderPayoutEditor = (target: ClientContract) => {
@@ -511,7 +564,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: 12.5 }}>
-              {fr ? 'Revenu hôte (privé)' : 'Host Payout (private)'}
+              {tx('Revenu hôte (privé)', 'Host Payout (private)', 'صافي المضيف (خاص)')}
             </strong>
             <div className="segmented" style={{ padding: 2 }}>
               <button
@@ -519,7 +572,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 className={editSource === 'direct' ? 'active' : ''}
                 onClick={() => setEditSource('direct')}
               >
-                Direct
+                {tx('Direct', 'Direct', 'مباشر')}
               </button>
               <button
                 type="button"
@@ -531,19 +584,19 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             </div>
           </div>
           <div className="num" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-            {fr ? 'Payé client' : 'Guest paid'}{' '}
-            <strong>{formatMoney(preview.grossMad, cur, language)}</strong>
+            {tx('Payé client', 'Guest paid', 'المدفوع من الضيف')}{' '}
+            <strong dir="ltr">{formatMoney(preview.grossMad, cur, language)}</strong>
             {editSource === 'airbnb' && (
               <>
                 {' · '}
                 <span style={{ color: '#dc2626', fontWeight: 700 }}>
-                  {fr ? 'Frais' : 'Fee'} -{formatMoney(preview.totalFeeMad, cur, language)}
+                  {tx('Frais', 'Fee', 'الرسوم')} <span dir="ltr">-{formatMoney(preview.totalFeeMad, cur, language)}</span>
                 </span>
               </>
             )}
             {' · '}
             <span style={{ color: '#059669', fontWeight: 800 }}>
-              {fr ? 'Net' : 'You earn'} {formatMoney(preview.netPayoutMad, cur, language)}
+              {tx('Net', 'You earn', 'الصافي')} <span dir="ltr">{formatMoney(preview.netPayoutMad, cur, language)}</span>
             </span>
           </div>
         </div>
@@ -556,9 +609,10 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 step="0.1"
                 min={0}
                 max={50}
+                dir="ltr"
                 className="input"
                 style={{ width: 66, padding: '5px 8px', fontSize: 12 }}
-                title={fr ? 'Frais hôte (%)' : 'Host fee (%)'}
+                title={tx('Frais hôte (%)', 'Host fee (%)', 'عمولة المضيف (%)')}
                 value={editFeeRate}
                 onChange={(e) => {
                   setEditFeeRate(Number(e.target.value));
@@ -570,9 +624,10 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 step="1"
                 min={0}
                 max={35}
+                dir="ltr"
                 className="input"
                 style={{ width: 58, padding: '5px 8px', fontSize: 12 }}
-                title={fr ? 'TVA (%)' : 'VAT (%)'}
+                title={tx('TVA (%)', 'VAT (%)', 'الضريبة TVA (%)')}
                 value={editVatRate}
                 onChange={(e) => {
                   setEditVatRate(Number(e.target.value));
@@ -583,10 +638,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 type="number"
                 min={0}
                 max={target.rentMad}
+                dir="ltr"
                 className="input"
                 style={{ width: 82, padding: '5px 8px', fontSize: 12 }}
                 placeholder={String(preview.totalFeeMad)}
-                title={fr ? 'Frais exacts (MAD)' : 'Exact fee (MAD)'}
+                title={tx('Frais exacts (MAD)', 'Exact fee (MAD)', 'الرسوم الدقيقة (د.م.)')}
                 value={editFeeOverride}
                 onChange={(e) => setEditFeeOverride(e.target.value)}
               />
@@ -599,7 +655,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             onClick={() => void saveContractFinancials(target)}
           >
             {savingFinancials ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
-            <span>{fr ? 'Enregistrer' : 'Save'}</span>
+            <span>{tx('Enregistrer', 'Save', 'حفظ')}</span>
           </button>
         </div>
       </div>
@@ -622,16 +678,16 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         <div className="mw-hero-top">
           <div className="mw-hero-eyebrow">
             <span className="mw-hero-live-dot" aria-hidden="true" />
-            <span>{fr ? 'RÉSERVATIONS' : 'RESERVATIONS'}</span>
+            <span>{tx('RÉSERVATIONS', 'RESERVATIONS', 'الحجوزات')}</span>
           </div>
           <div className="mw-hero-controls">
             <select
               className="mw-hero-select"
               value={propertyFilter}
               onChange={(e) => setPropertyFilter(e.target.value)}
-              aria-label={fr ? 'Filtrer par logement' : 'Filter by property'}
+              aria-label={tx('Filtrer par logement', 'Filter by property', 'تصفية حسب العقار')}
             >
-              <option value="all">{fr ? 'Tous les logements' : 'All properties'}</option>
+              <option value="all">{tx('Tous les logements', 'All properties', 'جميع العقارات')}</option>
               {properties.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -644,19 +700,19 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         {/* Centerpiece Private Net Payout Stage */}
         <div className="mw-hero-stage">
           <div className="mh-fin-stage-lbl">
-            <span>{fr ? 'Net hôte (privé)' : 'Net host payout'}</span>
+            <span>{tx('Net hôte (privé)', 'Net host payout', 'صافي المضيف (خاص)')}</span>
             <span className="mh-fin-pill neutral" style={{ textTransform: 'none', letterSpacing: 0 }}>
               <Wallet size={10} />
-              {fr ? 'Admin' : 'Private'}
+              {tx('Admin', 'Private', 'خاص')}
             </span>
           </div>
 
           {(() => {
             const full = formatMoney(kpis.netMad, cur, language);
-            const m = /^(.+?)\s+([A-Z€$£]+)$/.exec(full.trim());
-            if (!m) return <h1 className="mw-hero-balance num">{full}</h1>;
+            const m = /^(.+?)\s+(د\.م\.|[A-Z€$£]+)$/.exec(full.trim());
+            if (!m) return <h1 className="mw-hero-balance num" dir="ltr">{full}</h1>;
             return (
-              <h1 className="mw-hero-balance num">
+              <h1 className="mw-hero-balance num" dir="ltr">
                 <span>{m[1]}</span>
                 <small className="mw-hero-cur">{m[2]}</small>
               </h1>
@@ -667,11 +723,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             <span className="mh-fin-pill ok">
               <CheckCircle2 size={11} />
               {kpis.confirmedCount}{' '}
-              {fr
-                ? kpis.confirmedCount > 1
-                  ? 'confirmées'
-                  : 'confirmée'
-                : 'confirmed'}
+              {tx(
+                kpis.confirmedCount > 1 ? 'confirmées' : 'confirmée',
+                'confirmed',
+                'مؤكد'
+              )}
             </span>
             {kpis.pendingCount > 0 && (
               <button
@@ -680,7 +736,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 onClick={() => setFilter('pending')}
               >
                 <Clock size={11} />
-                {kpis.pendingCount} {fr ? 'en attente' : 'pending'}
+                {kpis.pendingCount} {tx('en attente', 'pending', 'قيد الانتظار')}
               </button>
             )}
             {kpis.requestsCount > 0 && (
@@ -690,7 +746,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 onClick={() => setFilter('requests')}
               >
                 <Sparkles size={11} />
-                {kpis.requestsCount} {fr ? 'demande(s) site' : 'site req.'}
+                {kpis.requestsCount} {tx('demande(s) site', 'site req.', 'طلب موقع')}
               </button>
             )}
             {kpis.pastCount > 0 && (
@@ -700,7 +756,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 onClick={() => setFilter('past')}
               >
                 <CheckCircle2 size={11} />
-                {kpis.pastCount} {fr ? (kpis.pastCount > 1 ? 'passées' : 'passée') : 'past'}
+                {kpis.pastCount} {tx(kpis.pastCount > 1 ? 'passées' : 'passée', 'past', 'سابقة')}
               </button>
             )}
           </div>
@@ -722,33 +778,35 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         {/* Unified 4-Col (Desktop) / Symmetrical 2×2 (Mobile) Glass Telemetry Strip */}
         <div className="mh-fin-kpis">
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Confirmées' : 'Confirmed'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('Confirmées', 'Confirmed', 'المؤكدة')}</span>
             <strong className="num" style={{ color: kpis.confirmedCount > 0 ? '#6ee7b7' : 'rgba(248,250,252,0.82)' }}>
               {kpis.confirmedCount}
             </strong>
             <small>
-              {kpis.pendingCount} {fr ? 'en attente' : 'pending'}
+              {kpis.pendingCount} {tx('en attente', 'pending', 'قيد الانتظار')}
             </small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'En séjour' : 'In stay'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('En séjour', 'In stay', 'مقيمون حاليًا')}</span>
             <strong className="num">{kpis.inStay}</strong>
-            <small>{fr ? 'Voyageurs présents' : 'Active stays'}</small>
+            <small>{tx('Voyageurs présents', 'Active stays', 'إقامات نشطة')}</small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'À venir' : 'Upcoming'}</span>
+            <span className="mw-hero-kpi-lbl">{tx('À venir', 'Upcoming', 'القادمة')}</span>
             <strong className="num">{kpis.upcoming}</strong>
-            <small>{fr ? 'Dates bloquées' : 'Dates blocked'}</small>
+            <small>{tx('Dates bloquées', 'Dates blocked', 'تواريخ محجوزة')}</small>
           </div>
           <div className="mh-fin-kpi">
-            <span className="mw-hero-kpi-lbl">{fr ? 'Brut clients' : 'Gross paid'}</span>
-            <strong className="num">{formatMoney(kpis.grossMad, cur, language)}</strong>
+            <span className="mw-hero-kpi-lbl">{tx('Brut clients', 'Gross paid', 'إجمالي الضيوف')}</span>
+            <strong className="num" dir="ltr">{formatMoney(kpis.grossMad, cur, language)}</strong>
             <small style={{ color: kpis.feeMad > 0 ? '#fda4af' : undefined }}>
               {kpis.feeMad > 0
-                ? `${fr ? 'Frais' : 'Fees'} -${formatMoney(kpis.feeMad, cur, language)}`
-                : fr
-                  ? 'Direct uniquement'
-                  : 'Direct only'}
+                ? (
+                  <>
+                    {tx('Frais', 'Fees', 'الرسوم')} <span dir="ltr">-{formatMoney(kpis.feeMad, cur, language)}</span>
+                  </>
+                )
+                : tx('Direct uniquement', 'Direct only', 'مباشر فقط')}
             </small>
           </div>
         </div>
@@ -761,7 +819,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             onClick={onOpenContracts}
           >
             <span className="mw-act-ico"><FileSignature size={15} /></span>
-            <span>{fr ? 'Contrat' : 'Contract'}</span>
+            <span>{tx('Contrat', 'Contract', 'عقد')}</span>
           </button>
           <button
             type="button"
@@ -770,7 +828,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           >
             <span className="mw-act-ico"><Clock size={15} /></span>
             <span>
-              {fr ? 'Attente' : 'Pending'}
+              {tx('Attente', 'Pending', 'معلّقة')}
               {kpis.pendingCount > 0 ? ` (${kpis.pendingCount})` : ''}
             </span>
           </button>
@@ -781,7 +839,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           >
             <span className="mw-act-ico"><Sparkles size={15} /></span>
             <span>
-              {fr ? 'Demandes' : 'Requests'}
+              {tx('Demandes', 'Requests', 'الطلبات')}
               {kpis.requestsCount > 0 ? ` (${kpis.requestsCount})` : ''}
             </span>
           </button>
@@ -789,15 +847,15 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
       </section>
 
       {/* Revolut-style Floating Pill Rail (matching Mon Argent, never wraps) */}
-      <nav className="mw-pill-rail" role="tablist" aria-label={fr ? 'Filtres réservations' : 'Reservation filters'}>
+      <nav className="mw-pill-rail" role="tablist" aria-label={tx('Filtres réservations', 'Reservation filters', 'فلاتر الحجوزات')}>
         {(
           [
-            { id: 'all' as ResFilter, label: fr ? 'Toutes' : 'All', count: kpis.totalAll, urgent: false },
-            { id: 'confirmed' as ResFilter, label: fr ? 'Confirmées' : 'Confirmed', count: kpis.confirmedCount, urgent: false },
-            { id: 'pending' as ResFilter, label: fr ? 'En attente' : 'Pending', count: kpis.pendingCount, urgent: kpis.pendingCount > 0 },
-            { id: 'requests' as ResFilter, label: fr ? 'Demandes site' : 'Site requests', count: kpis.requestsCount, urgent: false },
-            { id: 'past' as ResFilter, label: fr ? 'Passées' : 'Past', count: kpis.pastCount, urgent: false },
-            { id: 'cancelled' as ResFilter, label: fr ? 'Annulées' : 'Cancelled', count: kpis.cancelledCount, urgent: false },
+            { id: 'all' as ResFilter, label: tx('Toutes', 'All', 'الكل'), count: kpis.totalAll, urgent: false },
+            { id: 'confirmed' as ResFilter, label: tx('Confirmées', 'Confirmed', 'المؤكدة'), count: kpis.confirmedCount, urgent: false },
+            { id: 'pending' as ResFilter, label: tx('En attente', 'Pending', 'المعلّقة'), count: kpis.pendingCount, urgent: kpis.pendingCount > 0 },
+            { id: 'requests' as ResFilter, label: tx('Demandes site', 'Site requests', 'طلبات الموقع'), count: kpis.requestsCount, urgent: false },
+            { id: 'past' as ResFilter, label: tx('Passées', 'Past', 'السابقة'), count: kpis.pastCount, urgent: false },
+            { id: 'cancelled' as ResFilter, label: tx('Annulées', 'Cancelled', 'الملغاة'), count: kpis.cancelledCount, urgent: false },
           ] as const
         ).map((tab) => {
           const active = filter === tab.id;
@@ -823,7 +881,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           <Search size={14} />
           <input
             type="search"
-            placeholder={fr ? 'Client, bien, réf...' : 'Guest, stay, ref...'}
+            placeholder={tx('Client, bien, réf...', 'Guest, stay, ref...', 'ضيف، عقار، مرجع...')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -832,7 +890,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               type="button"
               className="mh-res-search-clear"
               onClick={() => setSearch('')}
-              aria-label={fr ? 'Effacer' : 'Clear'}
+              aria-label={tx('Effacer', 'Clear', 'مسح')}
             >
               <X size={13} />
             </button>
@@ -847,7 +905,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               className={channelFilter === ch ? 'active' : ''}
               onClick={() => setChannelFilter(ch)}
             >
-              {ch === 'all' ? (fr ? 'Tous' : 'All') : ch === 'airbnb' ? 'Airbnb' : 'Direct'}
+              {ch === 'all'
+                ? tx('Tous', 'All', 'الكل')
+                : ch === 'airbnb'
+                  ? 'Airbnb'
+                  : tx('Direct', 'Direct', 'مباشر')}
             </button>
           ))}
         </div>
@@ -861,19 +923,23 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               <CalendarCheck2 size={16} color="#FF385C" />
               <strong>
                 {filter === 'past'
-                  ? fr ? 'Réservations passées' : 'Past reservations'
-                  : fr ? 'Suivi des réservations' : 'Reservations'}{' '}
+                  ? tx('Réservations passées', 'Past reservations', 'الحجوزات السابقة')
+                  : tx('Suivi des réservations', 'Reservations', 'متابعة الحجوزات')}{' '}
                 ({visibleContracts.length})
               </strong>
             </div>
             <span className="mh-res-head-hint">
               {filter === 'past'
-                ? fr
-                  ? 'Séjours terminés déplacés automatiquement après la date de départ.'
-                  : 'Ended stays automatically move here after their check-out date.'
-                : fr
-                  ? 'Le bouton Contrat apparaît uniquement après signature.'
-                  : 'Contract button appears only once signed.'}
+                ? tx(
+                    'Séjours terminés déplacés automatiquement après la date de départ.',
+                    'Ended stays automatically move here after their check-out date.',
+                    'تنتقل الإقامات المنتهية تلقائيًا إلى هنا بعد تاريخ المغادرة.'
+                  )
+                : tx(
+                    'Le bouton Contrat apparaît uniquement après signature.',
+                    'Contract button appears only once signed.',
+                    'يظهر زر العقد بعد التوقيع فقط.'
+                  )}
             </span>
           </div>
 
@@ -881,13 +947,13 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             <table className="mh-clean-table">
               <thead>
                 <tr>
-                  <th>{fr ? 'Voyageur' : 'Guest'}</th>
-                  <th>{fr ? 'Logement' : 'Property'}</th>
-                  <th>{fr ? 'Séjour' : 'Dates'}</th>
-                  <th>{fr ? 'Statut' : 'Status'}</th>
-                  <th>{fr ? 'Canal' : 'Channel'}</th>
-                  <th className="text-right">{fr ? 'Net hôte' : 'Net payout'}</th>
-                  <th className="text-right">{fr ? 'Actions' : 'Actions'}</th>
+                  <th>{tx('Voyageur', 'Guest', 'الضيف')}</th>
+                  <th>{tx('Logement', 'Property', 'العقار')}</th>
+                  <th>{tx('Séjour', 'Dates', 'التواريخ')}</th>
+                  <th>{tx('Statut', 'Status', 'الحالة')}</th>
+                  <th>{tx('Canal', 'Channel', 'القناة')}</th>
+                  <th className="text-right">{tx('Net hôte', 'Net payout', 'صافي المضيف')}</th>
+                  <th className="text-right">{tx('Actions', 'Actions', 'إجراءات')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -895,12 +961,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                   <tr>
                     <td colSpan={7} style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
                       {filter === 'past'
-                        ? fr
-                          ? 'Aucune réservation passée.'
-                          : 'No past reservations yet.'
-                        : fr
-                          ? 'Aucune réservation trouvée pour ces filtres.'
-                          : 'No reservations match these filters.'}
+                        ? tx('Aucune réservation passée.', 'No past reservations yet.', 'لا توجد حجوزات سابقة بعد.')
+                        : tx(
+                            'Aucune réservation trouvée pour ces filtres.',
+                            'No reservations match these filters.',
+                            'لا توجد حجوزات مطابقة للفلاتر الحالية.'
+                          )}
                     </td>
                   </tr>
                 ) : (
@@ -917,9 +983,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     const waUrl = c.userPhone
                       ? buildWhatsAppUrl(
                           c.userPhone,
-                          fr
-                            ? `Bonjour ${c.userName}, merci pour votre réservation MarrakechHost à ${c.propertyName} (${c.startDate} → ${c.endDate}).`
-                            : `Hello ${c.userName}, thank you for your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+                          tx(
+                            `Bonjour ${c.userName}, merci pour votre réservation MarrakechHost à ${c.propertyName} (${c.startDate} → ${c.endDate}).`,
+                            `Hello ${c.userName}, thank you for your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`,
+                            `مرحبًا ${c.userName}، شكرًا لحجزك مع MarrakechHost في ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+                          )
                         )
                       : '';
 
@@ -935,39 +1003,37 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                       >
                         <td>
                           <div className="mh-res-primary">{c.userName || '—'}</div>
-                          <div className="mh-res-sub">{c.userPhone || c.userEmail || '—'}</div>
+                          <div className="mh-res-sub" dir="ltr">{c.userPhone || c.userEmail || '—'}</div>
                         </td>
                         <td>
                           <div className="mh-res-primary">{c.propertyName || '—'}</div>
-                          <div className="mh-res-sub mono">{getRefCode(c.id)}</div>
+                          <div className="mh-res-sub mono" dir="ltr">{getRefCode(c.id)}</div>
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ fontWeight: 600, fontSize: 13 }}>
+                          <div style={{ fontWeight: 600, fontSize: 13 }} dir="ltr">
                             {c.startDate ? formatDate(c.startDate, language) : '—'}
                             {c.endDate ? ` → ${formatDate(c.endDate, language)}` : ''}
                           </div>
                           <div className="mh-res-sub">
                             {nights > 0
-                              ? `${nights} ${fr ? (nights > 1 ? 'nuits' : 'nuit') : nights > 1 ? 'nights' : 'night'}`
-                              : fr
-                                ? 'Dates ouvertes'
-                                : 'Open dates'}
-                            {` · ${Math.max(1, c.guestsCount ?? 1)} ${fr ? 'pers.' : (c.guestsCount ?? 1) > 1 ? 'guests' : 'guest'}`}
+                              ? `${nights} ${tx(nights > 1 ? 'nuits' : 'nuit', nights > 1 ? 'nights' : 'night', nights === 1 ? 'ليلة' : 'ليالٍ')}`
+                              : tx('Dates ouvertes', 'Open dates', 'تواريخ مفتوحة')}
+                            {` · ${Math.max(1, c.guestsCount ?? 1)} ${tx('pers.', (c.guestsCount ?? 1) > 1 ? 'guests' : 'guest', 'ضيوف')}`}
                           </div>
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>{renderStatusPill(c)}</td>
                         <td style={{ whiteSpace: 'nowrap' }}>
                           <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                            {isAirbnb ? 'Airbnb' : 'Direct'}
+                            {isAirbnb ? 'Airbnb' : tx('Direct', 'Direct', 'مباشر')}
                           </span>
                         </td>
                         <td className="text-right num" style={{ whiteSpace: 'nowrap' }}>
-                          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#059669' }}>
+                          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#059669' }} dir="ltr">
                             {formatMoney(netMad, cur, language)}
                           </div>
                           {feeMad > 0 && (
                             <div className="mh-res-sub" style={{ maxWidth: 'none' }}>
-                              {fr ? 'Payé' : 'Paid'} {formatMoney(c.rentMad || 0, cur, language)}
+                              {tx('Payé', 'Paid', 'المدفوع')} <span dir="ltr">{formatMoney(c.rentMad || 0, cur, language)}</span>
                             </div>
                           )}
                         </td>
@@ -977,8 +1043,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               type="button"
                               className="mh-icon-action eye"
                               onClick={() => void openDetails(c)}
-                              title={fr ? 'Voir tous les détails' : 'View all details'}
-                              aria-label={fr ? 'Voir tous les détails' : 'View all details'}
+                              title={tx('Voir tous les détails', 'View all details', 'عرض جميع التفاصيل')}
+                              aria-label={tx('Voir tous les détails', 'View all details', 'عرض جميع التفاصيل')}
                             >
                               <Eye size={15} />
                             </button>
@@ -990,14 +1056,14 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                 style={{ height: 32, padding: '0 10px' }}
                                 disabled={loadingContract}
                                 onClick={() => void openContractModal(c)}
-                                title={fr ? 'Voir & Imprimer le contrat signé' : 'View & Print signed contract'}
+                                title={tx('Voir & Imprimer le contrat signé', 'View & Print signed contract', 'عرض وطباعة العقد الموقّع')}
                               >
                                 {loadingContract ? (
                                   <Loader2 size={13} className="spin" />
                                 ) : (
                                   <Printer size={13} />
                                 )}
-                                <span>{fr ? 'Contrat' : 'Contract'}</span>
+                                <span>{tx('Contrat', 'Contract', 'العقد')}</span>
                               </button>
                             )}
 
@@ -1007,8 +1073,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="mh-icon-action wa"
-                                title="WhatsApp"
-                                aria-label="WhatsApp"
+                                title={tx('WhatsApp', 'WhatsApp', 'واتساب')}
+                                aria-label={tx('WhatsApp', 'WhatsApp', 'واتساب')}
                               >
                                 <MessageCircle size={14} />
                               </a>
@@ -1020,8 +1086,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                 className="mh-icon-action danger"
                                 disabled={cancellingThis}
                                 onClick={() => void cancelContract(c)}
-                                title={fr ? 'Annuler & libérer les dates' : 'Cancel & free dates'}
-                                aria-label={fr ? 'Annuler' : 'Cancel'}
+                                title={tx('Annuler & libérer les dates', 'Cancel & free dates', 'إلغاء وتحرير التواريخ')}
+                                aria-label={tx('Annuler', 'Cancel', 'إلغاء')}
                               >
                                 {cancellingThis ? (
                                   <Loader2 size={14} className="spin" />
@@ -1045,12 +1111,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             {visibleContracts.length === 0 ? (
               <div className="mh-fin-empty-mobile">
                 {filter === 'past'
-                  ? fr
-                    ? 'Aucune réservation passée.'
-                    : 'No past reservations yet.'
-                  : fr
-                    ? 'Aucune réservation trouvée pour ces filtres.'
-                    : 'No reservations match these filters.'}
+                  ? tx('Aucune réservation passée.', 'No past reservations yet.', 'لا توجد حجوزات سابقة بعد.')
+                  : tx(
+                      'Aucune réservation trouvée pour ces filtres.',
+                      'No reservations match these filters.',
+                      'لا توجد حجوزات مطابقة للفلاتر الحالية.'
+                    )}
               </div>
             ) : (
               shownContracts.map((c) => {
@@ -1066,9 +1132,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 const waUrl = c.userPhone
                   ? buildWhatsAppUrl(
                       c.userPhone,
-                      fr
-                        ? `Bonjour ${c.userName}, merci pour votre réservation MarrakechHost à ${c.propertyName} (${c.startDate} → ${c.endDate}).`
-                        : `Hello ${c.userName}, thank you for your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+                      tx(
+                        `Bonjour ${c.userName}, merci pour votre réservation MarrakechHost à ${c.propertyName} (${c.startDate} → ${c.endDate}).`,
+                        `Hello ${c.userName}, thank you for your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`,
+                        `مرحبًا ${c.userName}، شكرًا لحجزك مع MarrakechHost في ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+                      )
                     )
                   : '';
 
@@ -1081,16 +1149,16 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                       <div style={{ minWidth: 0 }}>
                         <div className="mh-fin-mcard-name">{c.userName || '—'}</div>
                         <div className="mh-fin-mcard-meta">
-                          {c.propertyName || '—'} · <span className="mono">{getRefCode(c.id)}</span>
+                          {c.propertyName || '—'} · <span className="mono" dir="ltr">{getRefCode(c.id)}</span>
                         </div>
                       </div>
-                      <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                        <div className="mh-fin-mcard-amount num" style={{ color: '#059669' }}>
+                      <div style={{ textAlign: 'end', flexShrink: 0 }}>
+                        <div className="mh-fin-mcard-amount num" dir="ltr" style={{ color: '#059669' }}>
                           {formatMoney(netMad, cur, language)}
                         </div>
                         {feeMad > 0 && (
                           <div className="mh-fin-mcard-meta num">
-                            {fr ? 'Payé' : 'Paid'} {formatMoney(c.rentMad || 0, cur, language)}
+                            {tx('Payé', 'Paid', 'المدفوع')} <span dir="ltr">{formatMoney(c.rentMad || 0, cur, language)}</span>
                           </div>
                         )}
                       </div>
@@ -1099,9 +1167,9 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     <div className="mh-res-mcard-chips">
                       {renderStatusPill(c)}
                       <span className={`mh-channel-pill ${isAirbnb ? 'airbnb' : 'direct'}`}>
-                        {isAirbnb ? 'Airbnb' : 'Direct'}
+                        {isAirbnb ? 'Airbnb' : tx('Direct', 'Direct', 'مباشر')}
                       </span>
-                      <span className="mh-res-date-chip">
+                      <span className="mh-res-date-chip" dir="ltr">
                         {c.startDate ? formatDate(c.startDate, language) : '—'}
                         {c.endDate ? ` → ${formatDate(c.endDate, language)}` : ''}
                         {nights > 0 ? ` · ${nights}n` : ''}
@@ -1113,7 +1181,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     </div>
 
                     <div className="mh-res-mcard-foot">
-                      <span className="mh-fin-mcard-meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span className="mh-fin-mcard-meta" dir="ltr" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {c.userPhone || c.userEmail || '—'}
                       </span>
                       <div className="mh-res-actions">
@@ -1121,8 +1189,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                           type="button"
                           className="mh-icon-action eye"
                           onClick={() => void openDetails(c)}
-                          title={fr ? 'Voir tous les détails' : 'View all details'}
-                          aria-label={fr ? 'Voir tous les détails' : 'View all details'}
+                          title={tx('Voir tous les détails', 'View all details', 'عرض جميع التفاصيل')}
+                          aria-label={tx('Voir tous les détails', 'View all details', 'عرض جميع التفاصيل')}
                         >
                           <Eye size={15} />
                         </button>
@@ -1139,7 +1207,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                             ) : (
                               <Printer size={13} />
                             )}
-                            <span>{fr ? 'Contrat' : 'Contract'}</span>
+                            <span>{tx('Contrat', 'Contract', 'العقد')}</span>
                           </button>
                         )}
                         {waUrl && (
@@ -1148,8 +1216,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                             target="_blank"
                             rel="noopener noreferrer"
                             className="mh-icon-action wa"
-                            title="WhatsApp"
-                            aria-label="WhatsApp"
+                            title={tx('WhatsApp', 'WhatsApp', 'واتساب')}
+                            aria-label={tx('WhatsApp', 'WhatsApp', 'واتساب')}
                           >
                             <MessageCircle size={14} />
                           </a>
@@ -1160,8 +1228,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                             className="mh-icon-action danger"
                             disabled={cancellingThis}
                             onClick={() => void cancelContract(c)}
-                            title={fr ? 'Annuler & libérer les dates' : 'Cancel & free dates'}
-                            aria-label={fr ? 'Annuler' : 'Cancel'}
+                            title={tx('Annuler & libérer les dates', 'Cancel & free dates', 'إلغاء وتحرير التواريخ')}
+                            aria-label={tx('Annuler', 'Cancel', 'إلغاء')}
                           >
                             {cancellingThis ? (
                               <Loader2 size={14} className="spin" />
@@ -1182,6 +1250,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
             total={visibleContracts.length}
             step={RES_PAGE_SIZE}
             fr={fr}
+            language={language}
             onMore={() => bumpResLimit('contracts', RES_PAGE_SIZE)}
             onReset={() => bumpResLimit('contracts', 'reset')}
           />
@@ -1195,13 +1264,15 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Sparkles size={15} color="#0ea5e9" />
             <strong>
-              {fr ? 'Demandes depuis le site' : 'Website Requests'} ({visibleRequests.length})
+              {tx('Demandes depuis le site', 'Website Requests', 'طلبات الموقع')} ({visibleRequests.length})
             </strong>
           </div>
           <span className="mh-res-head-hint">
-            {fr
-              ? 'Confirmez la demande puis envoyez le contrat officiel.'
-              : 'Confirm the request, then send the official contract.'}
+            {tx(
+              'Confirmez la demande puis envoyez le contrat officiel.',
+              'Confirm the request, then send the official contract.',
+              'أكّد الطلب ثم أرسل العقد الرسمي.'
+            )}
           </span>
         </div>
 
@@ -1209,19 +1280,19 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           <table className="mh-clean-table">
             <thead>
               <tr>
-                <th>{fr ? 'Client' : 'Guest'}</th>
-                <th>{fr ? 'Logement' : 'Property'}</th>
-                <th>{fr ? 'Dates' : 'Dates'}</th>
-                <th>{fr ? 'Statut' : 'Status'}</th>
-                <th className="text-right">{fr ? 'Montant' : 'Amount'}</th>
-                <th className="text-right">{fr ? 'Actions' : 'Actions'}</th>
+                <th>{tx('Client', 'Guest', 'الضيف')}</th>
+                <th>{tx('Logement', 'Property', 'العقار')}</th>
+                <th>{tx('Dates', 'Dates', 'التواريخ')}</th>
+                <th>{tx('Statut', 'Status', 'الحالة')}</th>
+                <th className="text-right">{tx('Montant', 'Amount', 'المبلغ')}</th>
+                <th className="text-right">{tx('Actions', 'Actions', 'إجراءات')}</th>
               </tr>
             </thead>
             <tbody>
               {visibleRequests.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: 28, color: 'var(--text-muted)' }}>
-                    {fr ? 'Aucune demande site.' : 'No website requests.'}
+                    {tx('Aucune demande site.', 'No website requests.', 'لا توجد طلبات من الموقع.')}
                   </td>
                 </tr>
               ) : (
@@ -1235,15 +1306,15 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     >
                       <td>
                         <div className="mh-res-primary">{r.userName}</div>
-                        <div className="mh-res-sub">{r.userEmail}</div>
+                        <div className="mh-res-sub" dir="ltr">{r.userEmail}</div>
                       </td>
                       <td>
                         <div className="mh-res-primary">{r.propertyName}</div>
                         <div className="mh-res-sub">
-                          {r.reservationType} · {r.guests} {fr ? 'pers.' : 'guests'}
+                          {resTypeLabel(r.reservationType)} · {r.guests} {tx('pers.', 'guests', 'ضيوف')}
                         </div>
                       </td>
-                      <td style={{ whiteSpace: 'nowrap', fontSize: 13, fontWeight: 500 }}>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: 13, fontWeight: 500 }} dir="ltr">
                         {formatDate(r.checkIn, language)}
                         {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}
                       </td>
@@ -1251,7 +1322,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                         {ended ? (
                           <span className="badge mh-badge-ended">
                             <CheckCircle2 size={11} />
-                            {fr ? 'Terminé' : 'Ended'}
+                            {tx('Terminé', 'Ended', 'منتهٍ')}
                           </span>
                         ) : (
                           <span
@@ -1263,11 +1334,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                   : 'badge-warning'
                             }`}
                           >
-                            {r.status}
+                            {reqStatusLabel(r.status)}
                           </span>
                         )}
                       </td>
-                      <td className="text-right num" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      <td className="text-right num" dir="ltr" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
                         {r.amountMad > 0 ? formatMoney(r.amountMad, cur, language) : '—'}
                       </td>
                       <td className="text-right" style={{ whiteSpace: 'nowrap' }}>
@@ -1276,8 +1347,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                             type="button"
                             className="mh-icon-action eye"
                             onClick={() => setDetailRequest(r)}
-                            title={fr ? 'Voir détails' : 'View details'}
-                            aria-label={fr ? 'Voir détails' : 'View details'}
+                            title={tx('Voir détails', 'View details', 'عرض التفاصيل')}
+                            aria-label={tx('Voir détails', 'View details', 'عرض التفاصيل')}
                           >
                             <Eye size={15} />
                           </button>
@@ -1290,7 +1361,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               onClick={() => void handleReqStatus(r.id, 'confirmed')}
                             >
                               {busy ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
-                              <span>{fr ? 'Confirmer' : 'Confirm'}</span>
+                              <span>{tx('Confirmer', 'Confirm', 'تأكيد')}</span>
                             </button>
                           )}
                           {r.status !== 'cancelled' && (
@@ -1299,7 +1370,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               className="mh-icon-action danger"
                               disabled={busy}
                               onClick={() => void handleReqStatus(r.id, 'cancelled')}
-                              title={fr ? 'Annuler' : 'Cancel'}
+                              title={tx('Annuler', 'Cancel', 'إلغاء')}
+                              aria-label={tx('Annuler', 'Cancel', 'إلغاء')}
                             >
                               <Ban size={14} />
                             </button>
@@ -1318,7 +1390,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         <div className="mh-res-mobile-list">
           {visibleRequests.length === 0 ? (
             <div className="mh-fin-empty-mobile">
-              {fr ? 'Aucune demande site.' : 'No website requests.'}
+              {tx('Aucune demande site.', 'No website requests.', 'لا توجد طلبات من الموقع.')}
             </div>
           ) : (
             shownRequests.map((r) => {
@@ -1333,10 +1405,10 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     <div style={{ minWidth: 0 }}>
                       <div className="mh-fin-mcard-name">{r.userName}</div>
                       <div className="mh-fin-mcard-meta">
-                        {r.propertyName} · {r.reservationType}
+                        {r.propertyName} · {resTypeLabel(r.reservationType)}
                       </div>
                     </div>
-                    <div className="mh-fin-mcard-amount num">
+                    <div className="mh-fin-mcard-amount num" dir="ltr">
                       {r.amountMad > 0 ? formatMoney(r.amountMad, cur, language) : '—'}
                     </div>
                   </div>
@@ -1344,7 +1416,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     {ended ? (
                       <span className="badge mh-badge-ended">
                         <CheckCircle2 size={11} />
-                        {fr ? 'Terminé' : 'Ended'}
+                        {tx('Terminé', 'Ended', 'منتهٍ')}
                       </span>
                     ) : (
                       <span
@@ -1356,10 +1428,10 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               : 'badge-warning'
                         }`}
                       >
-                        {r.status}
+                        {reqStatusLabel(r.status)}
                       </span>
                     )}
-                    <span className="mh-res-date-chip">
+                    <span className="mh-res-date-chip" dir="ltr">
                       {formatDate(r.checkIn, language)}
                       {r.checkOut ? ` → ${formatDate(r.checkOut, language)}` : ''}
                     </span>
@@ -1369,7 +1441,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     </span>
                   </div>
                   <div className="mh-res-mcard-foot">
-                    <span className="mh-fin-mcard-meta" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span className="mh-fin-mcard-meta" dir="ltr" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {r.userEmail}
                     </span>
                     <div className="mh-res-actions">
@@ -1377,8 +1449,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                         type="button"
                         className="mh-icon-action eye"
                         onClick={() => setDetailRequest(r)}
-                        title={fr ? 'Voir détails' : 'View details'}
-                        aria-label={fr ? 'Voir détails' : 'View details'}
+                        title={tx('Voir détails', 'View details', 'عرض التفاصيل')}
+                        aria-label={tx('Voir détails', 'View details', 'عرض التفاصيل')}
                       >
                         <Eye size={15} />
                       </button>
@@ -1391,7 +1463,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                           onClick={() => void handleReqStatus(r.id, 'confirmed')}
                         >
                           {busy ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
-                          <span>{fr ? 'Confirmer' : 'Confirm'}</span>
+                          <span>{tx('Confirmer', 'Confirm', 'تأكيد')}</span>
                         </button>
                       )}
                       {r.status !== 'cancelled' && (
@@ -1400,7 +1472,8 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                           className="mh-icon-action danger"
                           disabled={busy}
                           onClick={() => void handleReqStatus(r.id, 'cancelled')}
-                          title={fr ? 'Annuler' : 'Cancel'}
+                          title={tx('Annuler', 'Cancel', 'إلغاء')}
+                          aria-label={tx('Annuler', 'Cancel', 'إلغاء')}
                         >
                           <Ban size={14} />
                         </button>
@@ -1417,6 +1490,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
           total={visibleRequests.length}
           step={RES_PAGE_SIZE}
           fr={fr}
+          language={language}
           onMore={() => bumpResLimit('requests', RES_PAGE_SIZE)}
           onReset={() => bumpResLimit('requests', 'reset')}
         />
@@ -1433,9 +1507,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
         const waUrl = c.userPhone
           ? buildWhatsAppUrl(
               c.userPhone,
-              fr
-                ? `Bonjour ${c.userName}, concernant votre réservation MarrakechHost à ${c.propertyName} (${c.startDate} → ${c.endDate}).`
-                : `Hello ${c.userName}, regarding your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+              tx(
+                `Bonjour ${c.userName}, concernant votre réservation MarrakechHost à ${c.propertyName} (${c.startDate} → ${c.endDate}).`,
+                `Hello ${c.userName}, regarding your MarrakechHost reservation at ${c.propertyName} (${c.startDate} → ${c.endDate}).`,
+                `مرحبًا ${c.userName}، بخصوص حجزك مع MarrakechHost في ${c.propertyName} (${c.startDate} → ${c.endDate}).`
+              )
             )
           : '';
 
@@ -1453,14 +1529,15 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     {loadingFull && <Loader2 size={14} className="spin" color="#64748b" />}
                   </div>
                   <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 3 }}>
-                    <span className="mono">{getRefCode(c.id)}</span> · {c.title} ·{' '}
-                    {getContractTypeLabel(c.contractType, fr)}
+                    <span className="mono" dir="ltr">{getRefCode(c.id)}</span> · {c.title} ·{' '}
+                    {getContractTypeLabel(c.contractType, language)}
                   </div>
                 </div>
                 <button
                   type="button"
                   className="icon-btn"
                   onClick={() => setDetailContract(null)}
+                  aria-label={tx('Fermer', 'Close', 'إغلاق')}
                 >
                   <X size={16} />
                 </button>
@@ -1470,30 +1547,28 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 {/* Key Stay Strip */}
                 <div className="mh-detail-stats">
                   <div className="mh-detail-stat">
-                    <span>{fr ? 'Arrivée' : 'Check-in'}</span>
+                    <span>{tx('Arrivée', 'Check-in', 'الوصول')}</span>
                     <strong>{c.startDate ? formatDate(c.startDate, language) : '—'}</strong>
                   </div>
                   <div className="mh-detail-stat">
-                    <span>{fr ? 'Départ' : 'Check-out'}</span>
+                    <span>{tx('Départ', 'Check-out', 'المغادرة')}</span>
                     <strong>{c.endDate ? formatDate(c.endDate, language) : '—'}</strong>
                   </div>
                   <div className="mh-detail-stat">
-                    <span>{fr ? 'Durée · Voyageurs' : 'Stay · Guests'}</span>
+                    <span>{tx('Durée · Voyageurs', 'Stay · Guests', 'المدة · الضيوف')}</span>
                     <strong>
                       {nights > 0
-                        ? `${nights} ${fr ? (nights > 1 ? 'nuits' : 'nuit') : nights > 1 ? 'nights' : 'night'}`
+                        ? `${nights} ${tx(nights > 1 ? 'nuits' : 'nuit', nights > 1 ? 'nights' : 'night', nights === 1 ? 'ليلة' : 'ليالٍ')}`
                         : '—'}
-                      {` · ${Math.max(1, c.guestsCount ?? 1)} ${fr ? 'pers.' : (c.guestsCount ?? 1) > 1 ? 'guests' : 'guest'}`}
+                      {` · ${Math.max(1, c.guestsCount ?? 1)} ${tx('pers.', (c.guestsCount ?? 1) > 1 ? 'guests' : 'guest', 'ضيوف')}`}
                     </strong>
                   </div>
                   <div className="mh-detail-stat">
-                    <span>{fr ? 'Caution' : 'Deposit'}</span>
-                    <strong className="num">
+                    <span>{tx('Caution', 'Deposit', 'الضمان المالي')}</span>
+                    <strong className="num" dir={(c.depositMad ?? 0) > 0 ? 'ltr' : undefined}>
                       {(c.depositMad ?? 0) > 0
                         ? formatMoney(c.depositMad, cur, language)
-                        : fr
-                          ? 'Aucune'
-                          : 'None'}
+                        : tx('Aucune', 'None', 'لا يوجد')}
                     </strong>
                   </div>
                 </div>
@@ -1507,7 +1582,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     <div className="mh-detail-card-title">
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <User size={13} />
-                        {fr ? 'Voyageur' : 'Guest Info'}
+                        {tx('Voyageur', 'Guest Info', 'بيانات الضيف')}
                       </span>
                       {waUrl && (
                         <a
@@ -1516,31 +1591,31 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                           rel="noopener noreferrer"
                           style={{ color: '#16a34a', fontSize: 11.5, textDecoration: 'none', textTransform: 'none', letterSpacing: 0 }}
                         >
-                          WhatsApp ↗
+                          {tx('WhatsApp ↗', 'WhatsApp ↗', 'واتساب ↗')}
                         </a>
                       )}
                     </div>
                     <div className="mh-detail-kv">
-                      <span>{fr ? 'Nom complet' : 'Full name'}</span>
+                      <span>{tx('Nom complet', 'Full name', 'الاسم الكامل')}</span>
                       <strong>{c.userName || '—'}</strong>
                     </div>
                     <div className="mh-detail-kv">
-                      <span>{fr ? 'Téléphone' : 'Phone'}</span>
-                      <strong className="mono">{c.userPhone || '—'}</strong>
+                      <span>{tx('Téléphone', 'Phone', 'الهاتف')}</span>
+                      <strong className="mono" dir="ltr">{c.userPhone || '—'}</strong>
                     </div>
                     <div className="mh-detail-kv">
-                      <span>Email</span>
-                      <strong>{c.userEmail || '—'}</strong>
+                      <span>{tx('Email', 'Email', 'البريد الإلكتروني')}</span>
+                      <strong dir="ltr">{c.userEmail || '—'}</strong>
                     </div>
                     {(c.guestDob || c.kycDob) && (
                       <div className="mh-detail-kv">
-                        <span>{fr ? 'Naissance' : 'Date of birth'}</span>
-                        <strong>{c.kycDob || c.guestDob}</strong>
+                        <span>{tx('Naissance', 'Date of birth', 'تاريخ الميلاد')}</span>
+                        <strong dir="ltr">{c.kycDob || c.guestDob}</strong>
                       </div>
                     )}
                     {c.kycNationality && (
                       <div className="mh-detail-kv">
-                        <span>{fr ? 'Nationalité' : 'Nationality'}</span>
+                        <span>{tx('Nationalité', 'Nationality', 'الجنسية')}</span>
                         <strong>{c.kycNationality}</strong>
                       </div>
                     )}
@@ -1550,7 +1625,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     <div className="mh-detail-card-title">
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <ShieldCheck size={13} />
-                        {fr ? 'Identité & KYC' : 'Identity & KYC'}
+                        {tx('Identité & KYC', 'Identity & KYC', 'الهوية والتحقق KYC')}
                       </span>
                       <span
                         className={`badge ${
@@ -1563,12 +1638,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                 : 'badge-neutral'
                         }`}
                       >
-                        {c.kycStatus || (fr ? 'en attente' : 'pending')}
+                        {kycStatusLabel(c.kycStatus)}
                       </span>
                     </div>
                     <div className="mh-detail-kv">
-                      <span>{fr ? 'Pièce' : 'Document'}</span>
-                      <strong className="mono">
+                      <span>{tx('Pièce', 'Document', 'الوثيقة')}</span>
+                      <strong className="mono" dir="ltr">
                         {(c.guestIdType || c.kycDocType || 'CIN').toUpperCase()} ·{' '}
                         {c.guestIdNumber || c.guestIdNumberMasked || c.kycDocNumberMasked || '—'}
                       </strong>
@@ -1578,7 +1653,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                       return (
                         <>
                           <div className="mh-detail-kv">
-                            <span>{fr ? 'Nom vérifié (CNIE)' : 'ID name (OCR)'}</span>
+                            <span>{tx('Nom vérifié (CNIE)', 'ID name (OCR)', 'الاسم المطابق للهوية')}</span>
                             <strong>{c.kycVerifiedName}</strong>
                           </div>
                           {idCmp.hasMismatch && (
@@ -1599,9 +1674,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                             >
                               <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 1 }} />
                               <span>
-                                {fr
-                                  ? `Écart détecté — Saisi : « ${idCmp.typedName} » vs Pièce : « ${idCmp.verifiedName} »${idCmp.dobStatus === 'mismatch' ? ` · Date : ${idCmp.typedDob} vs ${idCmp.verifiedDob}` : ''}`
-                                  : `Mismatch — Typed: "${idCmp.typedName}" vs ID: "${idCmp.verifiedName}"${idCmp.dobStatus === 'mismatch' ? ` · DOB: ${idCmp.typedDob} vs ${idCmp.verifiedDob}` : ''}`}
+                                {tx(
+                                  `Écart détecté — Saisi : « ${idCmp.typedName} » vs Pièce : « ${idCmp.verifiedName} »${idCmp.dobStatus === 'mismatch' ? ` · Date : ${idCmp.typedDob} vs ${idCmp.verifiedDob}` : ''}`,
+                                  `Mismatch — Typed: "${idCmp.typedName}" vs ID: "${idCmp.verifiedName}"${idCmp.dobStatus === 'mismatch' ? ` · DOB: ${idCmp.typedDob} vs ${idCmp.verifiedDob}` : ''}`,
+                                  `عدم تطابق — المُدخل: «${idCmp.typedName}» مقابل الوثيقة: «${idCmp.verifiedName}»${idCmp.dobStatus === 'mismatch' ? ` · الميلاد: ${idCmp.typedDob} مقابل ${idCmp.verifiedDob}` : ''}`
+                                )}
                               </span>
                             </div>
                           )}
@@ -1618,9 +1695,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                 fontWeight: 700,
                               }}
                             >
-                              {fr
-                                ? `Orthographe proche : « ${idCmp.typedName} » / « ${idCmp.verifiedName} »`
-                                : `Close spelling: "${idCmp.typedName}" / "${idCmp.verifiedName}"`}
+                              {tx(
+                                `Orthographe proche : « ${idCmp.typedName} » / « ${idCmp.verifiedName} »`,
+                                `Close spelling: "${idCmp.typedName}" / "${idCmp.verifiedName}"`,
+                                `تطابق إملائي قريب: «${idCmp.typedName}» / «${idCmp.verifiedName}»`
+                              )}
                             </div>
                           )}
                         </>
@@ -1628,26 +1707,22 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     })()}
                     {typeof c.kycFaceMatch === 'number' && (
                       <div className="mh-detail-kv">
-                        <span>{fr ? 'Correspondance visage' : 'Face match'}</span>
-                        <strong>{Math.round(c.kycFaceMatch <= 1 ? c.kycFaceMatch * 100 : c.kycFaceMatch)}%</strong>
+                        <span>{tx('Correspondance visage', 'Face match', 'مطابقة الوجه')}</span>
+                        <strong dir="ltr">{Math.round(c.kycFaceMatch <= 1 ? c.kycFaceMatch * 100 : c.kycFaceMatch)}%</strong>
                       </div>
                     )}
                     {c.kycExpiry && (
                       <div className="mh-detail-kv">
-                        <span>{fr ? 'Expiration' : 'Expiry'}</span>
-                        <strong>{c.kycExpiry}</strong>
+                        <span>{tx('Expiration', 'Expiry', 'تاريخ الانتهاء')}</span>
+                        <strong dir="ltr">{c.kycExpiry}</strong>
                       </div>
                     )}
                     <div className="mh-detail-kv">
-                      <span>{fr ? 'Signature' : 'Signature'}</span>
+                      <span>{tx('Signature', 'Signature', 'التوقيع')}</span>
                       <strong style={{ color: c.hasSignature || isSigned ? '#059669' : 'var(--text-muted)' }}>
                         {isSigned || c.hasSignature
-                          ? fr
-                            ? 'Signé électroniquement'
-                            : 'Electronically signed'
-                          : fr
-                            ? 'Pas encore signé'
-                            : 'Not signed yet'}
+                          ? tx('Signé électroniquement', 'Electronically signed', 'موقّع إلكترونيًا')
+                          : tx('Pas encore signé', 'Not signed yet', 'لم يُوقَّع بعد')}
                       </strong>
                     </div>
                   </div>
@@ -1665,9 +1740,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     <div className="mh-detail-card-title">
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <Users size={13} />
-                        {fr
-                          ? `Accompagnants déclarés (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} enfant${minorCount > 1 ? 's' : ''} < 18` : ''} · Fiche de police`
-                          : `Accompanying Guests (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} minor${minorCount > 1 ? 's' : ''} < 18` : ''} · Police Form`}
+                        {tx(
+                          `Accompagnants déclarés (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} enfant${minorCount > 1 ? 's' : ''} < 18` : ''} · Fiche de police`,
+                          `Accompanying Guests (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} minor${minorCount > 1 ? 's' : ''} < 18` : ''} · Police Form`,
+                          `المرافقون المصرّح بهم (${list.length} / ${(c.guestsCount ?? 1) - 1})${minorCount > 0 ? ` · ${minorCount} قاصر دون 18` : ''} · بطاقة الشرطة`
+                        )}
                       </span>
                       {list.length > 0 && (
                         <button
@@ -1685,19 +1762,21 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                               ),
                             ];
                             void navigator.clipboard?.writeText(lines.join('\n'));
-                            toast.notify('ok', fr ? 'Fiche copiée !' : 'Guest list copied!');
+                            toast.notify('ok', tx('Fiche copiée !', 'Guest list copied!', 'تم نسخ قائمة المرافقين!'));
                           }}
                         >
                           <Copy size={11} />
-                          <span>{fr ? 'Copier fiche' : 'Copy list'}</span>
+                          <span>{tx('Copier fiche', 'Copy list', 'نسخ القائمة')}</span>
                         </button>
                       )}
                     </div>
                     {list.length === 0 ? (
                       <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                        {fr
-                          ? 'Pas encore renseignés par le client. À vérifier avec les pièces originales à l’arrivée.'
-                          : 'Not yet submitted by the guest. Verify original IDs at check-in.'}
+                        {tx(
+                          'Pas encore renseignés par le client. À vérifier avec les pièces originales à l’arrivée.',
+                          'Not yet submitted by the guest. Verify original IDs at check-in.',
+                          'لم يُدخَل المرافقون بعد من طرف الضيف. يُرجى التحقّق من الوثائق الأصلية عند الوصول.'
+                        )}
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1719,7 +1798,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                           >
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                               <strong>
-                                #{idx + 2} {g.fullName || (g.transactionId || g.archivedAt ? (fr ? 'Pièce archivée (à vérifier)' : 'Archived ID (to review)') : '—')}
+                                #{idx + 2}{' '}
+                                {g.fullName ||
+                                  (g.transactionId || g.archivedAt
+                                    ? tx('Pièce archivée (à vérifier)', 'Archived ID (to review)', 'وثيقة مؤرشفة (للمراجعة)')
+                                    : '—')}
                               </strong>
                               {isMinor ? (
                                 <span
@@ -1737,9 +1820,11 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                   }}
                                 >
                                   <span>
-                                    {fr
-                                      ? `Enfant < 18 ans${g.guardianConfirmed ? ' · parent/tuteur confirmé' : ''}`
-                                      : `Minor < 18${g.guardianConfirmed ? ' · guardian confirmed' : ''}`}
+                                    {tx(
+                                      `Enfant < 18 ans${g.guardianConfirmed ? ' · parent/tuteur confirmé' : ''}`,
+                                      `Minor < 18${g.guardianConfirmed ? ' · guardian confirmed' : ''}`,
+                                      `قاصر أقل من 18 سنة${g.guardianConfirmed ? ' · ولي الأمر مؤكّد' : ''}`
+                                    )}
                                   </span>
                                 </span>
                               ) : g.transactionId ? (
@@ -1759,17 +1844,17 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                                   title={`ID Analyzer Vault: ${g.transactionId}`}
                                 >
                                   <ShieldCheck size={10} />
-                                  <span className="mono">ID Analyzer · {g.transactionId.slice(0, 10)}</span>
+                                  <span className="mono" dir="ltr">ID Analyzer · {g.transactionId.slice(0, 10)}</span>
                                 </span>
                               ) : null}
                             </div>
                             <span style={{ color: 'var(--text-secondary)' }}>{g.nationality || '—'}</span>
-                            <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            <span className="mono" dir="ltr" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                               {g.dob || '—'}
                             </span>
-                            <span className="mono" style={{ fontWeight: 700, textAlign: 'right', color: isMinor ? '#0369a1' : undefined }}>
+                            <span className="mono" dir={isMinor ? undefined : 'ltr'} style={{ fontWeight: 700, textAlign: 'end', color: isMinor ? '#0369a1' : undefined }}>
                               {isMinor
-                                ? fr ? 'Sans pièce' : 'No ID'
+                                ? tx('Sans pièce', 'No ID', 'بدون وثيقة')
                                 : `${(g.idType || 'cin').toUpperCase()} · ${g.idNumber || '—'}`}
                             </span>
                           </div>
@@ -1787,7 +1872,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     <div className="mh-detail-card-title">
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <MapPin size={13} />
-                        {fr ? 'Localisation du logement' : 'Property Location'}
+                        {tx('Localisation du logement', 'Property Location', 'موقع العقار')}
                       </span>
                       {c.propertyGoogleMapsUrl && (
                         <a
@@ -1796,7 +1881,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                           rel="noopener noreferrer"
                           style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11.5, color: '#e00b41', textDecoration: 'none', textTransform: 'none', letterSpacing: 0 }}
                         >
-                          Google Maps <ExternalLink size={11} />
+                          {tx('Google Maps', 'Google Maps', 'خرائط Google')} <ExternalLink size={11} />
                         </a>
                       )}
                     </div>
@@ -1809,19 +1894,13 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 {/* House Rules & Consent */}
                 <div className="mh-detail-card" style={{ marginBottom: 14 }}>
                   <div className="mh-detail-card-title">
-                    <span>{fr ? 'Règlement intérieur & consentements' : 'House Rules & Consents'}</span>
+                    <span>{tx('Règlement intérieur & consentements', 'House Rules & Consents', 'القانون الداخلي والموافقات')}</span>
                     <span className={`badge ${c.houseRulesAccepted ? 'badge-success' : c.status === 'declined' ? 'badge-danger' : 'badge-neutral'}`}>
                       {c.houseRulesAccepted
-                        ? fr
-                          ? 'Accepté'
-                          : 'Accepted'
+                        ? tx('Accepté', 'Accepted', 'مقبول')
                         : c.status === 'declined'
-                          ? fr
-                            ? 'Refusé'
-                            : 'Declined'
-                          : fr
-                            ? 'En attente'
-                            : 'Pending'}
+                          ? tx('Refusé', 'Declined', 'مرفوض')
+                          : tx('En attente', 'Pending', 'قيد الانتظار')}
                     </span>
                   </div>
                   {rules.length > 0 ? (
@@ -1829,13 +1908,13 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                       {rules.map((rule) => (
                         <li key={rule.id}>
                           <Check size={12} color={c.houseRulesAccepted ? '#059669' : '#94a3b8'} />
-                          <span>{fr ? rule.titleFr : rule.titleEn}</span>
+                          <span>{tx(rule.titleFr, rule.titleEn, rule.titleAr || rule.titleFr)}</span>
                         </li>
                       ))}
                     </ul>
                   ) : (
                     <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                      {fr ? 'Aucune règle spécifique jointe.' : 'No specific rules attached.'}
+                      {tx('Aucune règle spécifique jointe.', 'No specific rules attached.', 'لا توجد قواعد إضافية مرفقة.')}
                     </div>
                   )}
                   {c.customHouseRules && (
@@ -1845,7 +1924,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                   )}
                   {c.declineReason && (
                     <div style={{ fontSize: 12, color: '#b91c1c', padding: '8px 10px', borderRadius: 8, background: 'rgba(220,38,38,0.08)' }}>
-                      <strong>{fr ? 'Motif de refus :' : 'Decline reason:'}</strong> {c.declineReason}
+                      <strong>{tx('Motif de refus :', 'Decline reason:', 'سبب الرفض:')}</strong> {c.declineReason}
                     </div>
                   )}
                 </div>
@@ -1853,29 +1932,29 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 {/* Timeline */}
                 <div className="mh-detail-card">
                   <div className="mh-detail-card-title">
-                    <span>{fr ? 'Historique' : 'Timeline'}</span>
+                    <span>{tx('Historique', 'Timeline', 'السجل الزمني')}</span>
                   </div>
                   <div className="mh-detail-kv">
-                    <span>{fr ? 'Contrat envoyé' : 'Contract sent'}</span>
-                    <strong>{c.sentAt ? new Date(c.sentAt).toLocaleString() : '—'}</strong>
+                    <span>{tx('Contrat envoyé', 'Contract sent', 'إرسال العقد')}</span>
+                    <strong dir="ltr">{c.sentAt ? new Date(c.sentAt).toLocaleString(locale) : '—'}</strong>
                   </div>
                   {c.viewedAt && (
                     <div className="mh-detail-kv">
-                      <span>{fr ? 'Ouvert par le client' : 'Opened by guest'}</span>
-                      <strong>{new Date(c.viewedAt).toLocaleString()}</strong>
+                      <span>{tx('Ouvert par le client', 'Opened by guest', 'فتح العقد من طرف الضيف')}</span>
+                      <strong dir="ltr">{new Date(c.viewedAt).toLocaleString(locale)}</strong>
                     </div>
                   )}
                   {c.kycVerifiedAt && (
                     <div className="mh-detail-kv">
-                      <span>{fr ? 'KYC vérifié' : 'KYC verified'}</span>
-                      <strong>{new Date(c.kycVerifiedAt).toLocaleString()}</strong>
+                      <span>{tx('KYC vérifié', 'KYC verified', 'التحقق من الهوية KYC')}</span>
+                      <strong dir="ltr">{new Date(c.kycVerifiedAt).toLocaleString(locale)}</strong>
                     </div>
                   )}
                   {c.signedAt && (
                     <div className="mh-detail-kv">
-                      <span>{fr ? 'Signé le' : 'Signed on'}</span>
-                      <strong style={{ color: '#059669' }}>
-                        {new Date(c.signedAt).toLocaleString()}
+                      <span>{tx('Signé le', 'Signed on', 'تاريخ التوقيع')}</span>
+                      <strong dir="ltr" style={{ color: '#059669' }}>
+                        {new Date(c.signedAt).toLocaleString(locale)}
                       </strong>
                     </div>
                   )}
@@ -1892,7 +1971,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                       onClick={() => void cancelContract(c)}
                     >
                       {cancellingId === c.id ? <Loader2 size={13} className="spin" /> : <Ban size={13} />}
-                      <span>{fr ? 'Annuler & libérer dates' : 'Cancel & free dates'}</span>
+                      <span>{tx('Annuler & libérer dates', 'Cancel & free dates', 'إلغاء وتحرير التواريخ')}</span>
                     </button>
                   )}
                   {waUrl && (
@@ -1903,7 +1982,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                       className="btn btn-whatsapp btn-sm"
                     >
                       <MessageCircle size={13} />
-                      <span>WhatsApp</span>
+                      <span>{tx('WhatsApp', 'WhatsApp', 'واتساب')}</span>
                     </a>
                   )}
                 </div>
@@ -1915,7 +1994,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                       onClick={() => void openContractModal(c)}
                     >
                       <Printer size={13} />
-                      <span>{fr ? 'Voir / Imprimer le contrat' : 'View / Print Contract'}</span>
+                      <span>{tx('Voir / Imprimer le contrat', 'View / Print Contract', 'عرض / طباعة العقد')}</span>
                     </button>
                   )}
                   <button
@@ -1923,7 +2002,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     className="btn btn-secondary btn-sm"
                     onClick={() => setDetailContract(null)}
                   >
-                    {fr ? 'Fermer' : 'Close'}
+                    {tx('Fermer', 'Close', 'إغلاق')}
                   </button>
                 </div>
               </div>
@@ -1940,62 +2019,67 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
               <div>
                 <h2 style={{ margin: 0 }}>{detailRequest.propertyName}</h2>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {detailRequest.reservationType} · {detailRequest.userName}
+                  {resTypeLabel(detailRequest.reservationType)} · {detailRequest.userName}
                 </div>
               </div>
-              <button type="button" className="icon-btn" onClick={() => setDetailRequest(null)}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setDetailRequest(null)}
+                aria-label={tx('Fermer', 'Close', 'إغلاق')}
+              >
                 <X size={16} />
               </button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="mh-detail-kv">
-                <span>{fr ? 'Client' : 'Guest'}</span>
+                <span>{tx('Client', 'Guest', 'الضيف')}</span>
                 <strong>{detailRequest.userName}</strong>
               </div>
               <div className="mh-detail-kv">
-                <span>Email</span>
-                <strong>{detailRequest.userEmail}</strong>
+                <span>{tx('Email', 'Email', 'البريد الإلكتروني')}</span>
+                <strong dir="ltr">{detailRequest.userEmail}</strong>
               </div>
               <div className="mh-detail-kv">
-                <span>{fr ? 'Dates' : 'Dates'}</span>
-                <strong>
+                <span>{tx('Dates', 'Dates', 'التواريخ')}</span>
+                <strong dir="ltr">
                   {formatDate(detailRequest.checkIn, language)}
                   {detailRequest.checkOut ? ` → ${formatDate(detailRequest.checkOut, language)}` : ''}
                 </strong>
               </div>
               <div className="mh-detail-kv">
-                <span>{fr ? 'Voyageurs' : 'Guests'}</span>
+                <span>{tx('Voyageurs', 'Guests', 'الضيوف')}</span>
                 <strong>{detailRequest.guests}</strong>
               </div>
               <div className="mh-detail-kv">
-                <span>{fr ? 'Montant' : 'Amount'}</span>
-                <strong className="num">
+                <span>{tx('Montant', 'Amount', 'المبلغ')}</span>
+                <strong className="num" dir="ltr">
                   {detailRequest.amountMad > 0 ? formatMoney(detailRequest.amountMad, cur, language) : '—'}
                 </strong>
               </div>
               <div className="mh-detail-kv">
-                <span>{fr ? 'Statut' : 'Status'}</span>
+                <span>{tx('Statut', 'Status', 'الحالة')}</span>
                 <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   {isReservationRequestPast(detailRequest, today) ? (
                     <span className="badge mh-badge-ended">
                       <CheckCircle2 size={11} />
-                      {fr ? 'Terminé' : 'Ended'}
+                      {tx('Terminé', 'Ended', 'منتهٍ')}
                     </span>
                   ) : null}
-                  <span>{detailRequest.status}</span>
+                  <span>{reqStatusLabel(detailRequest.status)}</span>
                 </strong>
               </div>
               {detailRequest.notes && (
                 <div style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--bg-subtle)', fontSize: 12.5, color: 'var(--text-secondary)' }}>
                   <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 4 }}>
-                    {fr ? 'Notes du client' : 'Guest notes'}
+                    {tx('Notes du client', 'Guest notes', 'ملاحظات الضيف')}
                   </div>
                   {detailRequest.notes}
                 </div>
               )}
               <div className="mh-detail-kv">
-                <span>{fr ? 'Créée le' : 'Created'}</span>
-                <strong>{new Date(detailRequest.createdAt).toLocaleString()}</strong>
+                <span>{tx('Créée le', 'Created', 'تاريخ الإنشاء')}</span>
+                <strong dir="ltr">{new Date(detailRequest.createdAt).toLocaleString(locale)}</strong>
               </div>
             </div>
             <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
@@ -2008,7 +2092,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     onClick={() => void handleReqStatus(detailRequest.id, 'confirmed')}
                   >
                     <Check size={13} />
-                    <span>{fr ? 'Confirmer' : 'Confirm'}</span>
+                    <span>{tx('Confirmer', 'Confirm', 'تأكيد')}</span>
                   </button>
                 )}
                 {detailRequest.status !== 'cancelled' && (
@@ -2019,12 +2103,12 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                     onClick={() => void handleReqStatus(detailRequest.id, 'cancelled')}
                   >
                     <Ban size={13} />
-                    <span>{fr ? 'Annuler' : 'Cancel'}</span>
+                    <span>{tx('Annuler', 'Cancel', 'إلغاء')}</span>
                   </button>
                 )}
               </div>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDetailRequest(null)}>
-                {fr ? 'Fermer' : 'Close'}
+                {tx('Fermer', 'Close', 'إغلاق')}
               </button>
             </div>
           </div>
@@ -2046,7 +2130,7 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                 <h2 style={{ margin: 0 }}>{inspecting.title}</h2>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
                   {inspecting.propertyName} · {inspecting.userName} ·{' '}
-                  <span className="mono">{getRefCode(inspecting.id)}</span>
+                  <span className="mono" dir="ltr">{getRefCode(inspecting.id)}</span>
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
@@ -2054,14 +2138,14 @@ export const AdminReservationsPage: React.FC<AdminReservationsPageProps> = ({
                   targetSelector=".printable-document .legal-doc"
                   filename={`Contrat-${getRefCode(inspecting.id)}-${inspecting.userName || 'guest'}`}
                   title={inspecting.title}
-                  label={fr ? 'Imprimer / PDF' : 'Print / Save PDF'}
-                  loadingLabel={fr ? 'PDF...' : 'PDF...'}
+                  label={tx('Imprimer / PDF', 'Print / Save PDF', 'طباعة / PDF')}
+                  loadingLabel={tx('PDF...', 'PDF...', 'جارٍ PDF...')}
                 />
                 <button
                   type="button"
                   className="icon-btn"
                   onClick={() => setInspecting(null)}
-                  aria-label={fr ? 'Fermer' : 'Close'}
+                  aria-label={tx('Fermer', 'Close', 'إغلاق')}
                 >
                   <X size={16} />
                 </button>
