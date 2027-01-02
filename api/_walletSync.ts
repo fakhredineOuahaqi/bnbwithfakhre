@@ -148,24 +148,10 @@ export async function syncReservationPayoutToWallet(
     return { synced: false, reason: 'zero_amount' };
   }
 
-  let amountMad = fullAmountMad;
-  const propId = String(contract.property_id ?? '').trim();
-  if (propId) {
-    const propRows = await sql`
-      SELECT is_managed_for_other, owner_commission_pct
-      FROM properties
-      WHERE id = ${propId} AND owner_id = ${ownerId}
-      LIMIT 1
-    `;
-    const prop = propRows[0];
-    if (prop?.is_managed_for_other) {
-      const { hostShareMad } = computeOwnerShareMad(fullAmountMad, prop.owner_commission_pct);
-      if (hostShareMad <= 0) {
-        return { synced: false, reason: 'managed_for_other' };
-      }
-      amountMad = hostShareMad;
-    }
-  }
+  // Always record the full physical payout that hits the bank account (e.g. CIH Principal)
+  // so bank balances stay exact; PersonalWalletPage filters 100%-managed-for-other stays
+  // out of personal income, categories, charts, and transaction lists.
+  const amountMad = fullAmountMad;
 
   const existingRows = await sql`
     SELECT t.id, t.account_id, a.name AS account_name, a.currency AS account_currency
@@ -659,18 +645,9 @@ export async function syncOwnerTransferToWallet(
     await removeOwnerTransferFromWallet(sql, ownerId, transferId);
     return { synced: false, isExternal: true };
   }
-  if (propertyId) {
-    const propRows = await sql`
-      SELECT is_managed_for_other, owner_commission_pct
-      FROM properties
-      WHERE id = ${propertyId} AND owner_id = ${ownerId}
-      LIMIT 1
-    `;
-    const prop = propRows[0];
-    if (prop?.is_managed_for_other && Number(prop.owner_commission_pct ?? 0) <= 0) {
-      return { synced: false, reason: 'managed_for_other' };
-    }
-  }
+  // Keep physical bank deductions synced so CIH balance stays exact;
+  // PersonalWalletPage excludes owner_transfer rows from personal income/expenses/charts.
+  void propertyId;
   const amountMad = Math.round(Math.max(0, Number(params.amountMad) || 0) * 100) / 100;
   if (!Number.isFinite(amountMad) || amountMad <= 0) {
     return { synced: false, reason: 'zero_amount' };
